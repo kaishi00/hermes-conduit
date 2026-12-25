@@ -2,31 +2,45 @@ import AVFAudio
 import Combine
 import SwiftUI
 
-/// What the guest said since the last handover: the next one's request.
+/// What the guest is asking for: the last thing they said. What the voice
+/// answered itself doesn't go into the chat with the next request, unless the
+/// voice asked something back: then "yes" goes with what it was about.
 struct GuestHeardWords {
-    static let maxLength = 4000
+    /// The most a guest's message holds (guest_protocol.MAX_TEXT).
+    static let maxLength = 32_000
+    /// Words this soon after the last ones are the same thing being said, even when the voice cut in.
+    static let sameWords: TimeInterval = 2
     private var lines: [String] = []
-    private var open = false
+    private var at: TimeInterval = 0
+    private var voice = ""
 
-    var isEmpty: Bool { lines.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    var isEmpty: Bool { lines.allSatisfy(Self.isBlank) }
 
-    mutating func heard(_ text: String) {
-        if open, !lines.isEmpty {
-            lines[lines.count - 1] += text
-        } else if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            lines.append(text)
-        }
-        open = !lines.isEmpty
+    private static func isBlank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The voice spoke: what the guest says next is a line of its own.
-    mutating func answered() { open = false }
+    mutating func heard(_ text: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if !lines.isEmpty, Self.isBlank(voice) || now - at <= Self.sameWords {
+            lines[lines.count - 1] += text
+        } else if !Self.isBlank(text) {
+            let last = voice.last { $0.isLetter || $0.isNumber || "?\u{FF1F}\u{061F}".contains($0) }
+            if last.map({ $0.isLetter || $0.isNumber }) ?? true { lines = [] }
+            lines.append(text)
+        } else {
+            return
+        }
+        voice = ""
+        at = now
+    }
+
+    /// The voice spoke.
+    mutating func spoke(_ text: String) { voice = String((voice + text).suffix(200)) }
 
     mutating func take() -> String {
         let said = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
         lines = []
-        open = false
-        return String(said.suffix(Self.maxLength))
+        return String(said.prefix(Self.maxLength))
     }
 }
 
@@ -54,10 +68,15 @@ final class GuestLiveCall: ObservableObject {
 
     @Published private(set) var phase: Phase = .ready
     @Published private(set) var muted = false
+    /// A phone call, Siri or an alarm has the sound: nobody is heard until it lets go.
+    @Published private(set) var soundPaused = false
+    /// Something the guest asked on this call went into the chat.
+    @Published private(set) var sent = false
     private(set) var id = ""
 
     private let makePeer: @MainActor () -> GPTLivePeer
     private let microphone: @MainActor () async -> Bool
+    private let micInUse: @MainActor () -> Bool
     private let times: Times
     private var session: GuestSession?
     private var marker: String?
@@ -66,6 +85,9 @@ final class GuestLiveCall: ObservableObject {
     private var handed: Set<String> = []
     /// The owner's Hermes was asked for the call, so it's told when this device hangs up.
     private var asked = false
+    private var connected = false
+    /// OpenAI's events reach this device: without them nothing asked would ever be handed over.
+    private var started = false
     private var tasks: [Task<Void, Never>] = []
     private var drop: Task<Void, Never>?
     /// Requests go one after another, so the first names the chat the next go on in.
@@ -74,9 +96,11 @@ final class GuestLiveCall: ObservableObject {
 
     init(makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
          microphone: @escaping @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
+         micInUse: @escaping @MainActor () -> Bool = { VoiceAudioSessionCoordinator.shared.hasCaptureOwner },
          times: Times = Times()) {
         self.makePeer = makePeer
         self.microphone = microphone
+        self.micInUse = micInUse
         self.times = times
     }
 
@@ -99,6 +123,10 @@ final class GuestLiveCall: ObservableObject {
         words = GuestHeardWords()
         handed = []
         asked = false
+        connected = false
+        started = false
+        sent = false
+        soundPaused = false
         muted = false
         sending = nil
         session = model.session
@@ -120,6 +148,8 @@ final class GuestLiveCall: ObservableObject {
             let allowed = await microphone()
             guard isOn(call) else { return }
             guard allowed else { return end("no_microphone") }
+            // One switch turns WebRTC's sound on and off for the whole app: ending this call would silence the other.
+            guard !micInUse() else { return end("other_call") }
             let peer = makePeer()
             self.peer = peer
             follow(peer, call, model)
@@ -128,7 +158,7 @@ final class GuestLiveCall: ObservableObject {
             guard isOn(call) else { return }
             asked = true
             let answer = try await session.liveStart(call: call, bot: model.bot.id, marker: marker, offer: offer)
-            guard isOn(call) else { return }
+            guard isOn(call) else { return tellOver(call, session) }
             try await peer.acceptAnswer(answer)
             guard isOn(call) else { return }
             later(times.connect) { [weak self] in
@@ -137,11 +167,23 @@ final class GuestLiveCall: ObservableObject {
             }
             tasks.append(Task { await checkIn(call, session) })
         } catch let error as GuestRequestError {
-            // A Hermes that never answered may still have made the call: it's told to end it.
-            if isOn(call) { end(error.code, tell: error.code == "unreachable") }
+            // A Hermes that never answered, or not in a way that can be used, may still have made the call.
+            let mayBeOn = ["unreachable", "unavailable", "live_failed"].contains(error.code)
+            if isOn(call) { end(error.code, tell: mayBeOn) } else if mayBeOn { tellOver(call, session) }
         } catch {
-            if isOn(call) { end("live_failed") }
+            if isOn(call) { end("live_failed") } else { tellOver(call, session) }
         }
+    }
+
+    /// Hung up while the owner's Hermes was asked: that end may have reached it before the call existed there.
+    private func tellOver(_ call: String, _ session: GuestSession) {
+        guard asked || id != call else { return }
+        Task { try? await session.liveEnd(call: call) }
+    }
+
+    /// On, once the sound is connected and OpenAI's events come in.
+    private func ready() {
+        if phase == .connecting, connected, started { phase = .on }
     }
 
     private func follow(_ peer: GPTLivePeer, _ call: String, _ model: GuestChatModel) {
@@ -151,7 +193,12 @@ final class GuestLiveCall: ObservableObject {
         }
         peer.onConnected = { [weak self] in
             guard let self, self.isOn(call) else { return }
-            if self.phase == .connecting { self.phase = .on }
+            self.connected = true
+            self.ready()
+        }
+        peer.onAudioPaused = { [weak self] paused in
+            guard let self, self.isOn(call) else { return }
+            self.soundPaused = paused
         }
         peer.onDisconnected = { [weak self] in
             guard let self, self.isOn(call) else { return }
@@ -172,6 +219,8 @@ final class GuestLiveCall: ObservableObject {
     }
 
     private func received(_ text: String, _ call: String, _ model: GuestChatModel) {
+        started = true
+        ready()
         switch Self.type(of: text) {
         case "session.paused":
             phase = .standby
@@ -185,8 +234,8 @@ final class GuestLiveCall: ObservableObject {
         switch GPTLiveProtocol.decode(text) {
         case .inputTranscript(let said):
             words.heard(said)
-        case .outputTranscript:
-            words.answered()
+        case .outputTranscript(let said):
+            words.spoke(said)
         case .delegation(let delegation, _):
             guard handed.insert(delegation).inserted else { return }
             tasks.append(Task { await handOver(delegation, call, model) })
@@ -215,6 +264,7 @@ final class GuestLiveCall: ObservableObject {
         sending = Task { [weak self] in
             await before?.value
             guard let self, self.isOn(call) else { return }
+            self.sent = true
             await model.liveRequest(said, marker: marker, live: GuestLiveTurn(call: call, delegation: delegation))
         }
     }
@@ -260,6 +310,7 @@ final class GuestLiveCall: ObservableObject {
         peer?.onDisconnected = nil
         peer?.onConnectionInterrupted = nil
         peer?.onConnected = nil
+        peer?.onAudioPaused = nil
         peer?.close()
         peer = nil
         for task in running { task.cancel() }
@@ -268,9 +319,11 @@ final class GuestLiveCall: ObservableObject {
         if tell, asked, let session { Task { try? await session.liveEnd(call: call) } }
     }
 
-    /// Why a call ended or didn't start, in the guest's words.
-    static func overText(_ reason: String) -> String {
+    /// Why a call ended or didn't start, in the guest's words. `sent`: something they asked went into the chat.
+    static func overText(_ reason: String, sent: Bool) -> String {
         switch reason {
+        case "other_call":
+            return AppLocalization.string("There's already a call on. End it, then call again.")
         case "no_microphone":
             return AppLocalization.string("Conduit can't use the microphone. Allow it for Conduit in Settings, then try again.", table: .rooms)
         case "live_off":
@@ -282,7 +335,8 @@ final class GuestLiveCall: ObservableObject {
         case "live_failed", "unreachable", "unavailable":
             return AppLocalization.string("The call couldn't start. Try again in a moment.", table: .rooms)
         default:
-            return AppLocalization.string("The call ended. What you asked is in the chat.", table: .rooms)
+            return sent ? AppLocalization.string("The call ended. What you asked is in the chat.", table: .rooms)
+                : AppLocalization.string("The call ended.", table: .rooms)
         }
     }
 }
@@ -319,20 +373,32 @@ struct GuestLiveBar: View {
     @ViewBuilder private var status: some View {
         switch call.phase {
         case .ready:
-            Text(verbatim: String(format: AppLocalization.string("Live call: OpenAI hears you and speaks, on your host's OpenAI account. What you ask %@ goes into this chat, which your host can read. Choose Call if you agree.", table: .rooms), model.bot.name))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("guest.live.consent")
+            consent
         case .connecting:
             ProgressView(AppLocalization.string("Connecting…"))
         case .on:
-            Label(call.muted ? AppLocalization.string("Muted") : AppLocalization.string("On a Live call", table: .rooms),
-                  systemImage: call.muted ? "mic.slash" : "waveform")
+            onCall(AppLocalization.string("On a Live call", table: .rooms), symbol: "waveform")
         case .standby:
-            Label(call.muted ? AppLocalization.string("Muted") : AppLocalization.string("On standby. Say something to go on.", table: .rooms),
-                  systemImage: call.muted ? "mic.slash" : "pause.circle")
+            onCall(AppLocalization.string("On standby. Say something to go on.", table: .rooms), symbol: "pause.circle")
         case .over(let reason):
-            Text(verbatim: GuestLiveCall.overText(reason)).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: GuestLiveCall.overText(reason, sent: call.sent)).fixedSize(horizontal: false, vertical: true)
+            // Before every call, Call again too.
+            consent
         }
+    }
+
+    @ViewBuilder private func onCall(_ words: String, symbol: String) -> some View {
+        if call.soundPaused {
+            Label(AppLocalization.string("Paused while something else uses the sound", table: .rooms), systemImage: "speaker.slash")
+        } else {
+            Label(call.muted ? words + " · " + AppLocalization.string("Muted") : words, systemImage: call.muted ? "mic.slash" : symbol)
+        }
+    }
+
+    private var consent: some View {
+        Text(verbatim: String(format: AppLocalization.string("Live call: OpenAI hears you and speaks, on your host's OpenAI account. What you ask %@ goes into this chat, which your host can read. Choose Call if you agree.", table: .rooms), model.bot.name))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("guest.live.consent")
     }
 
     private var isOver: Bool {
@@ -346,9 +412,7 @@ struct GuestLiveBar: View {
             Button(isOver ? AppLocalization.string("Call again", table: .rooms) : AppLocalization.string("Call")) { call.start(model) }
                 .disabled(scenePhase != .active)
                 .accessibilityIdentifier("guest.live.call")
-        case .connecting:
-            EmptyView()
-        case .on, .standby:
+        case .connecting, .on, .standby:
             Button(call.muted ? AppLocalization.string("Unmute") : AppLocalization.string("Mute")) { call.mute(!call.muted) }
         }
         if model.runningTurn != nil {

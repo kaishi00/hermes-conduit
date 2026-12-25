@@ -21,7 +21,7 @@ extension GuestAccessTests {
 
     /// `refuse`: the owner's answer to a request kind, by its code.
     @MainActor
-    private func liveParts(refuse: [String: String] = [:], microphone: Bool = true) throws -> LiveParts {
+    private func liveParts(refuse: [String: String] = [:], microphone: Bool = true, micInUse: Bool = false) throws -> LiveParts {
         let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
             if let code = refuse[opened.kind] {
                 return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string(code)]))]
@@ -41,9 +41,9 @@ extension GuestAccessTests {
         session.start()
         let peer = FakeGPTLivePeer()
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina", live: true), chat: nil)
-        let call = GuestLiveCall(makePeer: { peer }, microphone: { microphone },
+        let call = GuestLiveCall(makePeer: { peer }, microphone: { microphone }, micInUse: { micInUse },
                                  times: .init(lateWords: .milliseconds(40), noWords: .milliseconds(200), checkIn: .milliseconds(150),
-                                              connect: .seconds(5), drop: .milliseconds(80)))
+                                              connect: .milliseconds(700), drop: .milliseconds(80)))
         return LiveParts(call: call, model: model, session: session, mailbox: mailbox, peer: peer)
     }
 
@@ -61,6 +61,8 @@ extension GuestAccessTests {
         parts.call.start(parts.model)
         await waitUntil("the answer is applied") { !parts.peer.acceptedAnswers.isEmpty }
         parts.peer.onConnected?()
+        XCTAssertEqual(parts.call.phase, .connecting, "a connection alone hears nothing asked")
+        parts.peer.deliver(["type": "session.started", "session": ["id": "s"]])
         XCTAssertEqual(parts.call.phase, .on)
     }
 
@@ -164,15 +166,59 @@ extension GuestAccessTests {
         await waitUntil("a long drop ends the call") { parts.call.phase == .over("lost") }
     }
 
-    func testLiveCallKeepsEachThingSaidApart() {
+    @MainActor
+    func testLiveCallGivesUpWithoutOpenAIsEvents() async throws {
+        let parts = try liveParts()
+        defer { parts.session.stop() }
+        parts.call.start(parts.model)
+        await waitUntil("the answer is applied") { !parts.peer.acceptedAnswers.isEmpty }
+        parts.peer.onConnected?()
+        await waitUntil("no events, no call") { parts.call.phase == .over("live_failed") }
+        await waitUntil("the owner is told") { parts.kinds.contains("guest.live.end") }
+    }
+
+    /// One switch turns WebRTC's sound on and off: a guest's call never starts beside the owner's own.
+    @MainActor
+    func testLiveCallNeverStartsBesideAnotherCall() async throws {
+        let parts = try liveParts(micInUse: true)
+        defer { parts.session.stop() }
+        parts.call.start(parts.model)
+        await waitUntil("the other call stays") { parts.call.phase == .over("other_call") }
+        XCTAssertFalse(parts.kinds.contains("guest.live"))
+        XCTAssertNil(parts.peer.microphoneEnabledAtOffer)
+    }
+
+    @MainActor
+    func testLiveCallShowsWhenItsSoundIsPaused() async throws {
+        let parts = try liveParts()
+        defer { parts.session.stop() }
+        await connect(parts)
+        parts.peer.onAudioPaused?(true)
+        XCTAssertTrue(parts.call.soundPaused)
+        parts.peer.onAudioPaused?(false)
+        XCTAssertFalse(parts.call.soundPaused)
+        XCTAssertFalse(parts.call.sent)
+        parts.call.end()
+        XCTAssertNotEqual(GuestLiveCall.overText("hung_up", sent: false), GuestLiveCall.overText("hung_up", sent: true))
+    }
+
+    func testLiveCallHandsOverTheLastThingAsked() {
         var words = GuestHeardWords()
         XCTAssertTrue(words.isEmpty)
-        words.heard("Hi")
-        words.heard(" there")
-        words.answered()
-        words.heard("Dinner?")
-        XCTAssertEqual(words.take(), "Hi there\nDinner?")
+        words.heard("Tell me", now: 0)
+        words.heard(" a joke", now: 0.5)
+        words.spoke("Two muffins sat in an oven.")
+        words.heard("When is", now: 9)
+        words.spoke("It")
+        words.heard(" dinner?", now: 10)  // the voice cut in: still one question
+        XCTAssertEqual(words.take(), "When is dinner?")
         XCTAssertTrue(words.isEmpty)
+        words.heard("Dinner is late", now: 20)
+        words.spoke("Shall I ask them?")
+        words.heard("Yes", now: 25)
+        XCTAssertEqual(words.take(), "Dinner is late\nYes", "what the voice asked back about goes along")
+        words.heard(String(repeating: "x", count: 33_000), now: 30)
+        XCTAssertEqual(words.take().count, 32_000)
     }
 
     /// A Live turn asked after a relaunch goes again as that call's, never as a typed message.
@@ -210,6 +256,15 @@ extension GuestAccessTests {
         XCTAssertEqual(live.settings["furina"]?.enabled, true)
         XCTAssertNil(live.settings["furina"].flatMap(GuestLiveSettings.problem))
         XCTAssertEqual(stub.calls.last?.body, ["bot": "furina", "enabled": true] as NSDictionary)
+
+        // The change went through, its answer didn't: the switch shows what the host has.
+        stub.answer = { _, method, _ in
+            if method == "POST" { throw URLError(.timedOut) }
+            return ["bots": ["furina": ["enabled": false, "available": true, "reason": NSNull()]]]
+        }
+        await live.set("furina", false, client: stub.client)
+        XCTAssertEqual(live.settings["furina"]?.enabled, false)
+        XCTAssertNotNil(live.error)
 
         stub.answer = { _, _, _ in throw GuestsRouteStub.refusal("not_found", status: 404) }
         await live.load(["furina"], client: stub.client)

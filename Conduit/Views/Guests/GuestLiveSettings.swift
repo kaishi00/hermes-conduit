@@ -12,7 +12,7 @@ final class GuestLiveSettings: ObservableObject {
     func load(_ bots: [String], client: GuestsClient) async {
         let read = try? await client.live(bots: bots)
         guard !Task.isCancelled else { return }
-        settings = (read ?? nil) ?? [:]
+        settings = read ?? [:]
     }
 
     func set(_ bot: String, _ on: Bool, client: GuestsClient) async {
@@ -24,6 +24,8 @@ final class GuestLiveSettings: ObservableObject {
             settings[bot] = try await client.setLive(bot: bot, enabled: on)
         } catch {
             self.error = GuestsError.message(for: error)
+            // A lost answer may still have changed it: the switch shows what the host has now.
+            if let read = try? await client.live(bots: [bot]), let now = read[bot] { settings[bot] = now }
         }
     }
 

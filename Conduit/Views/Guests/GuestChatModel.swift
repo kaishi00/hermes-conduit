@@ -852,6 +852,8 @@ final class GuestChatModel: ObservableObject {
             AppLocalization.string("This message is too long to send.", table: .rooms)
         case "already_retried":
             AppLocalization.string("This reply was already retried.", table: .rooms)
+        case "call_ended":
+            AppLocalization.string("The call ended before this could be sent, so it didn't run.", table: .rooms)
         case "not_sent":
             AppLocalization.string("This message didn't reach the bot. Retry to send it again.", table: .rooms)
         case "not_yours":

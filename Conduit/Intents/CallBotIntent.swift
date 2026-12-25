@@ -91,7 +91,7 @@ extension ShortcutSendError {
     }
 
     static var callAlreadyOn: ShortcutSendError {
-        ShortcutSendError(message: AppLocalization.string("There's already a call on. End it, then call again.", table: .phone))
+        ShortcutSendError(message: AppLocalization.string("There's already a call on. End it, then call again."))
     }
 
     static var callNotStarted: ShortcutSendError {
