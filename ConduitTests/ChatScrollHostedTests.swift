@@ -74,6 +74,25 @@ final class ChatScrollHostedTests: XCTestCase {
         }
     }
 
+    /// Puts `host` in a window of a phone's size.
+    private func show(_ host: UIViewController, appState: AppState, inScene: Bool) throws {
+        let scene = inScene ? try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first) : nil
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        self.window = window
+        self.host = host
+        self.appState = appState
+        if let scene {
+            // Just booted, the simulator may still be bringing the app forward.
+            XCTAssertTrue(
+                PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) { scene.activationState == .foregroundActive },
+                "the app must be in front to draw frames"
+            )
+        }
+    }
+
     /// `inScene`: in the test host's scene, where Core Animation runs a
     /// layer's animations (it drops them in a window that has none).
     /// `sends`: an open chat whose composer sends, to a Hermes that takes
@@ -101,21 +120,7 @@ final class ChatScrollHostedTests: XCTestCase {
         let host = UIHostingController(
             rootView: Self.chat(appState, composerRests: composerRests, textSize: DormancyHarnessEnvironment.pinnedChatTextSize)
         )
-        let scene = inScene ? try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first) : nil
-        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        self.window = window
-        self.host = host
-        self.appState = appState
-        if let scene {
-            // Just booted, the simulator may still be bringing the app forward.
-            XCTAssertTrue(
-                PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) { scene.activationState == .foregroundActive },
-                "the app must be in front to draw frames"
-            )
-        }
+        try show(host, appState: appState, inScene: inScene)
 
         var collectionView: TranscriptCollectionView?
         XCTAssertTrue(
@@ -1362,11 +1367,22 @@ final class ChatScrollHostedTests: XCTestCase {
         )
     }
 
-    /// A group room draws on the same transcript (#1533): GroupChatView's
-    /// rows on the collection view, the room opened at its end, and a sent
-    /// message drawn under the id its event will have, so the event takes
-    /// its row in place when the send lands, still at the end.
-    func testARoomDrawsOnTheTranscriptAndASendLandsInPlace() throws {
+    /// The gateway's log, the id the send went out under, and the send held
+    /// until the test lets it land.
+    private final class RoomGateway {
+        var events: [GroupEvent] = []
+        var sentEventID: String?
+        var release: CheckedContinuation<Void, Never>?
+
+        func land() {
+            release?.resume()
+            release = nil
+        }
+    }
+
+    /// A room of twelve messages on GroupChatView, open and settled.
+    /// `inScene` as in `mount`.
+    private func mountRoom(inScene: Bool = false) throws -> (mounted: Mounted, gateway: RoomGateway) {
         let suiteName = "chat-scroll-hosted-room"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
@@ -1378,14 +1394,7 @@ final class ChatScrollHostedTests: XCTestCase {
             roomID: "room-1", name: "Planning", members: [member], authorityGatewayID: "gw-a",
             authorityEpoch: 1, revision: 1, createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 12
         )
-        /// The gateway's log, the id the send went out under, and the send
-        /// held until the test lets it land.
-        final class Gateway {
-            var events: [GroupEvent] = []
-            var sentEventID: String?
-            var release: CheckedContinuation<Void, Never>?
-        }
-        let gateway = Gateway()
+        let gateway = RoomGateway()
         gateway.events = (1...12).map { seq in
             Self.roomEvent(
                 seq: seq, eventID: "room-e\(seq)", fromMember: seq % 2 == 0,
@@ -1434,12 +1443,6 @@ final class ChatScrollHostedTests: XCTestCase {
         )
         appState.isConnected = true
         _ = appState.adoptDashboard(forNormalizedURL: "https://groups.example")
-        defer {
-            // A send still held lands in a room already left.
-            gateway.release?.resume()
-            gateway.release = nil
-            appState.closeGroupRoom()
-        }
         Task {
             await appState.refreshGroupChatSupport()
             await appState.openGroupRoom(room)
@@ -1452,12 +1455,7 @@ final class ChatScrollHostedTests: XCTestCase {
         let host = UIHostingController(rootView: DormancyHarnessEnvironment.applying(
             GroupChatView().environmentObject(appState)
         ))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        self.window = window
-        self.host = host
-        self.appState = appState
+        try show(host, appState: appState, inScene: inScene)
         var collectionView: TranscriptCollectionView?
         XCTAssertTrue(
             PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) {
@@ -1473,39 +1471,102 @@ final class ChatScrollHostedTests: XCTestCase {
             appState: appState, host: host, scrollView: found, layout: controller.layout,
             scroller: controller.scroller, setTextSize: { _ in }
         )
+        return (mounted, gateway)
+    }
+
+    /// A group room draws on the same transcript (#1533): GroupChatView's
+    /// rows on the collection view, the room opened at its end, and a sent
+    /// message drawn under the id its event will have, so the event takes
+    /// its row in place when the send lands, still at the end.
+    func testARoomDrawsOnTheTranscriptAndASendLandsInPlace() throws {
+        let (mounted, gateway) = try mountRoom()
+        let appState = mounted.appState
+        defer {
+            // A send still held lands in a room already left.
+            gateway.land()
+            appState.closeGroupRoom()
+        }
         XCTAssertNotNil(mounted.layout.rowFrame("room-e1"), "the room's events are the transcript's rows")
         XCTAssertNotNil(mounted.layout.rowFrame("room-e12"))
-        XCTAssertGreaterThan(found.contentSize.height, found.bounds.height * 1.5)
+        XCTAssertGreaterThan(mounted.scrollView.contentSize.height, mounted.scrollView.bounds.height * 1.5)
         assertAtLatest(mounted, "a room opens at its end")
         XCTAssertTrue(mounted.scroller.isFollowingLatest)
 
         Task { await appState.sendGroupRoomMessage("Plan the trip for the weekend.") }
         XCTAssertTrue(
-            PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) {
+            PerformanceFixtureWait.eventually(pumpingLayoutOf: mounted.host.view) {
                 gateway.release != nil && appState.pendingRoomMessage != nil
             },
             "the message goes out"
         )
-        settle(host.view)
+        settle(mounted.host.view)
         let clientID = try XCTUnwrap(gateway.sentEventID)
         let landedID = GroupRoomOutbox.serverEventID(forClientEventID: clientID)
         XCTAssertNotNil(mounted.layout.rowFrame(landedID), "the message on its way is drawn under its event's id")
         XCTAssertNil(mounted.layout.rowFrame(clientID))
         assertAtLatest(mounted, "a send goes to the end")
 
-        gateway.release?.resume()
-        gateway.release = nil
+        gateway.land()
         XCTAssertTrue(
-            PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) {
+            PerformanceFixtureWait.eventually(pumpingLayoutOf: mounted.host.view) {
                 appState.activeRoomReplay.events.count == 13 && appState.pendingRoomMessage == nil
                     && !appState.activeRoomSendInFlight
             },
             "the send lands"
         )
-        settle(host.view)
+        settle(mounted.host.view)
         XCTAssertNotNil(mounted.layout.rowFrame(landedID), "the event took the row in place")
         assertAtLatest(mounted, "the room stays at its end")
         XCTAssertTrue(mounted.scroller.isFollowingLatest)
+    }
+
+    /// A room starts a sent message's drip by a path of its own
+    /// (`pendingRoomMessage` with `composerDeparture`): the row waits for its
+    /// bubble, then shows, also when the room confirms the message midway
+    /// (issue 5374).
+    func testAMessageSentInARoomLeavesTheComposer() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        let (mounted, gateway) = try mountRoom(inScene: true)
+        let appState = mounted.appState
+        defer {
+            // A send still held lands in a room already left.
+            gateway.land()
+            appState.closeGroupRoom()
+        }
+        let player = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController).dripPlayer
+
+        func send(_ text: String, confirmedMidway: Bool, line: UInt = #line) throws {
+            gateway.sentEventID = nil
+            let count = appState.activeRoomReplay.events.count
+            // As the composer sends it.
+            Task {
+                await SentBubbleDeparture.$isUnderWay.withValue(true) { _ = await appState.sendGroupRoomMessage(text) }
+            }
+            XCTAssertTrue(
+                PerformanceFixtureWait.eventually(pumpingLayoutOf: mounted.host.view) { player.isPlaying && gateway.release != nil },
+                "the message comes out of the composer", line: line
+            )
+            let row = GroupRoomOutbox.serverEventID(forClientEventID: try XCTUnwrap(gateway.sentEventID, line: line))
+            XCTAssertNotNil(collectionCell(row, in: mounted)?.layer.animation(forKey: SentBubbleFlight.awayKey),
+                            "the row waits for its bubble", line: line)
+            if confirmedMidway { gateway.land() }
+            settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
+            XCTAssertFalse(player.isPlaying, "nothing is left of the thread", line: line)
+            gateway.land()
+            XCTAssertTrue(
+                PerformanceFixtureWait.eventually(pumpingLayoutOf: mounted.host.view) {
+                    appState.activeRoomReplay.events.count == count + 1 && !appState.activeRoomSendInFlight
+                },
+                "the send lands", line: line
+            )
+            settle(mounted.host.view)
+            let landed = collectionCell(row, in: mounted)
+            XCTAssertNotNil(landed, line: line)
+            XCTAssertNil(landed?.layer.animation(forKey: SentBubbleFlight.awayKey), "the message itself shows", line: line)
+        }
+
+        try send("Plan the trip.", confirmedMidway: false)
+        try send("And the hotel.", confirmedMidway: true)
     }
 
     /// A row draws inside its cell's top and bottom, so a card folding
