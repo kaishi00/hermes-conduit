@@ -21,6 +21,31 @@ final class StreamEventParserTests: XCTestCase {
         return StreamEventParser.parse(params: AnyCodable.from(obj))
     }
 
+    // MARK: - A queued message that won't run
+
+    /// As the session authority sends it (`_settle_cancelled`), while the
+    /// chat's own turn may be running: a background update a newer one
+    /// replaced, a queued message taken back. It ended the reply on screen.
+    func testAMessageWithdrawnFromTheQueueEndsNoTurn() {
+        XCTAssertNil(parse(#"{"type":"message.complete","session_id":"s1","payload":{"text":"","content":"","admission_id":"adm-2","outcome":"cancelled"}}"#))
+        XCTAssertNil(parse(#"{"type":"message.complete","session_id":"s1","payload":{"text":"","content":"","admission_id":"adm-2","outcome":"steered"}}"#))
+        // Every turn's own end still ends it: finished, silent, stopped (which
+        // says `cancelled` too) and failed; and the dashboard's, with no outcome.
+        for payload in [
+            #"{"text":"Done.","admission_id":"adm-1","outcome":"completed","status":"complete"}"#,
+            #"{"text":"","admission_id":"adm-1","outcome":"completed","status":"complete"}"#,
+            #"{"text":"","admission_id":"adm-1","outcome":"cancelled","status":"interrupted"}"#,
+            #"{"text":"Out of credit.","admission_id":"adm-1","outcome":"failed","status":"error"}"#,
+            #"{"text":""}"#
+        ] {
+            guard case .messageComplete(let id, _, _, _, _) = parse(#"{"type":"message.complete","session_id":"s1","payload":\#(payload)}"#) else {
+                XCTFail("expected a turn's end: \(payload)")
+                continue
+            }
+            XCTAssertEqual(id, "s1")
+        }
+    }
+
     // MARK: - Hermes notices (issue 4222)
 
     func testNotificationShowAndClearParseIntoNotices() {

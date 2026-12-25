@@ -3173,7 +3173,7 @@ final class HermesClient: ObservableObject {
                        askingGeneration: Self.exactIntValue(event["execution_generation"]))
         case "message.start":
             authorityRunningSessions.formUnion(ids)
-        case "message.complete":
+        case "message.complete" where !StreamEventParser.isWithdrawnFromQueue(event):
             // The authority ends every turn with it, a failed one included
             // (its error card rides on it, run_turn_runner); it sends no
             // turn-ending `error` event.

@@ -10,8 +10,24 @@ enum StreamEventParser {
         return TurnFailure.parse(obj["payload"]?.objectValue)
     }
 
+    /// Hermes' notice that a message waiting in a chat's queue won't run
+    /// (`SessionAuthority._settle_cancelled`): one the user took back or
+    /// edited, one put into the running reply, or a background update a
+    /// newer one replaced. It comes as a `message.complete` with no text and
+    /// no `status`, while another turn may be running in the chat, so it is
+    /// no turn's end: a turn's own always says its `status`. The queue's
+    /// rows come with `session.info`.
+    static func isWithdrawnFromQueue(_ event: [String: AnyCodable]?) -> Bool {
+        guard event?["type"]?.stringValue == "message.complete",
+              let payload = event?["payload"]?.objectValue,
+              let outcome = payload["outcome"]?.stringValue else { return false }
+        return (outcome == "cancelled" || outcome == "steered")
+            && payload["status"]?.stringValue == nil
+            && (payload["text"]?.stringValue ?? "").isEmpty
+    }
+
     static func parse(params: AnyCodable) -> StreamEvent? {
-        guard let obj = params.objectValue else { return nil }
+        guard let obj = params.objectValue, !isWithdrawnFromQueue(obj) else { return nil }
         let type = obj["type"]?.stringValue ?? ""
         let sessionId = obj["session_id"]?.stringValue ?? ""
         let payload = obj["payload"]?.objectValue
