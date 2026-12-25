@@ -84,6 +84,14 @@ enum WorkspaceSaveOutcome: Equatable {
         self = now == sent ? .landed : now == before ? .lost : .unknown
     }
 
+    /// The words the host may have from here, for the draft's `unsettled`:
+    /// this save's when it can't be told. One that put the original back
+    /// leaves those of a save before it (`earlier`) in doubt.
+    func unsettled(sent: String, before: String, earlier: String?) -> String? {
+        guard self == .unknown else { return nil }
+        return sent == before ? earlier : sent
+    }
+
     /// Whether a failure says the host wrote nothing: an answer that refuses
     /// the save, or one that never went out. A timeout, a dropped connection
     /// or a server error can come after the write landed.
@@ -111,6 +119,8 @@ enum WorkspaceSaveOutcome: Equatable {
         let answer = ReadBackAnswer<Value>()
         let reading = Task { @MainActor in answer.value = await read() }
         await LocationSharingController.waitAtMost(limit, for: reading)
+        // One that ran out stops here: nobody reads its late answer.
+        reading.cancel()
         return answer.value
     }
 }
@@ -178,12 +188,16 @@ struct WorkspaceDocumentEditing {
         return decoded.map { ($0, listed) }
     }
 
+    /// `willSend` runs as the save goes out: an error before it left the host
+    /// as it was.
     @discardableResult
-    func save(_ draft: Draft, replacingChangedFile: Bool = false) async throws -> Date? {
+    func save(_ draft: Draft, replacingChangedFile: Bool = false,
+              willSend: () -> Void = {}) async throws -> Date? {
         let resolvedPath = try await resolvePath()
         guard WorkspaceDocumentPolicy.matchesEditableTarget(resolvedPath, expected: draft.resolvedPath) else {
             throw DashboardTicketBridgeError.requestFailed(AppLocalization.string("This file couldn't be opened for editing.", table: .chat))
         }
+        willSend()
         let saved = try await client.save(root: root, path: path, content: draft.text,
                                           readAt: replacingChangedFile ? nil : draft.version)
         didSave()

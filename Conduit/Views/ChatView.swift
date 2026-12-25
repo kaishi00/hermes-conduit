@@ -1672,8 +1672,9 @@ struct MessageBubble: View, Equatable {
 
     /// A link to the bot's work, as a card that opens its chat.
     private func workLinkCard(_ written: BotWorkLinks.Link) -> some View {
+        // In a chat kept beside it only reads: a tap opens over the open chat.
         BotWorkLinkCard(work: appState.chatBotWork, link: written,
-                        profile: written.profile ?? appState.composerOwnerProfile) {
+                        profile: written.profile ?? appState.composerOwnerProfile, opens: keptChat == nil) {
             let profile = written.profile ?? appState.composerOwnerProfile
             let work = appState.chatBotWork
             let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
@@ -1701,7 +1702,6 @@ struct MessageBubble: View, Equatable {
             ForEach(split?.links ?? [], id: \.ref) { written in
                 workLinkCard(written)
                     .frame(maxWidth: 560, alignment: .leading)
-                    .allowsHitTesting(keptChat == nil)
             }
         }
     }
@@ -1750,7 +1750,6 @@ struct MessageBubble: View, Equatable {
                 ForEach(split.links, id: \.ref) { written in
                     workLinkCard(written)
                     .frame(maxWidth: 560, alignment: .leading)
-                    .allowsHitTesting(keptChat == nil)
                 }
             }
         } else if let why = rowState.followUpReasons[message.id] {
@@ -2522,12 +2521,11 @@ struct UserMessageContent: View, Equatable {
         // A voice message: the recording, then what was said.
         let voice = VoiceMessage.parse(text)
         VStack(alignment: .leading, spacing: 9) {
+            // In a chat kept beside there's no jump, so a card is only words.
             if let parts {
                 QuotedPartsCards(parts: parts.parts, quotedIn: message.id)
-                    .allowsHitTesting(keptChat == nil)
             } else if let reply {
                 ReplyReferenceQuoteCard(quote: reply.quote, quotedIn: message.id)
-                    .allowsHitTesting(keptChat == nil)
             }
 
             if let voice {
@@ -2661,6 +2659,8 @@ struct UserImageAttachmentPreview: View {
     @State private var gatewayImageKey: String?
     /// The chat's pictures, which the viewer pages through.
     @Environment(\.imageGallery) private var imageGallery
+    /// In a chat kept beside, the picture is that chat's, not the open chat's.
+    @Environment(\.chatRowsKeptChat) private var keptChat
     /// The cache key a load from Hermes failed for.
     @State private var gatewayFailedKey: String?
     @State private var localPreview: UIImage?
@@ -2822,18 +2822,9 @@ struct UserImageAttachmentPreview: View {
                     return
                 }
                 guard !Task.isCancelled else { return }
-                // The server file, else the copy Hermes stored inside the
-                // message: Hermes clears the files that came in through chat
-                // platforms after a day.
                 // Read first: a sign-out during the fetch keeps it off the phone.
                 let generation = TranscriptImageCache.generation
-                var dataURL: String?
-                if isGatewayImage {
-                    dataURL = await gatewayResolver.dataURL(for: attachment.uri)
-                }
-                if dataURL == nil, !Task.isCancelled, let ref = attachment.inlineImage {
-                    dataURL = await gatewayResolver.inlineImageDataURL(ref)
-                }
+                let dataURL = await gatewayResolver.sentPictureDataURL(attachment, keptChat: keptChat)
                 guard !Task.isCancelled else { return }
                 guard let dataURL, let image = await Self.keep(dataURL, as: cacheKey, generation: generation) else {
                     if gatewayFailedKey != cacheKey {
@@ -2935,14 +2926,10 @@ struct UserImageAttachmentPreview: View {
         onAccent ? Color.white.opacity(0.13) : Color.primary.opacity(0.05)
     }
 
-    private var isGatewayImage: Bool {
-        attachment.uri.hasPrefix("/")
-    }
-
     /// Fetched through Hermes: by its server file, or as the copy stored
     /// inside its message.
     private var loadsFromHermes: Bool {
-        isGatewayImage || attachment.inlineImage != nil
+        AppState.namesHostFile(attachment.uri) || attachment.inlineImage != nil
     }
 
     /// The tile: the picture cropped to its square, else its place with a
@@ -2998,13 +2985,13 @@ struct UserImageAttachmentPreview: View {
     /// The row keeps only the downsampled/decoded image, never the original
     /// bytes, so an image-heavy transcript doesn't pin them all in memory.
     private func openPreview(showing image: UIImage?) {
-        guard let item = ImageGalleryItem.attachment(attachment, resolver: gatewayResolver) else { return }
+        guard let item = ImageGalleryItem.attachment(attachment, resolver: gatewayResolver, keptChat: keptChat) else { return }
         ImageGallery.open(item, in: imageGallery, placeholder: image, showsGrid: opensGrid)
     }
 
     /// Copies the original from its long-press menu, else the row's copy.
     private func copyPicture(showing image: UIImage) {
-        PictureClipboard.copy(ImageGalleryItem.attachment(attachment, resolver: gatewayResolver), shown: image)
+        PictureClipboard.copy(ImageGalleryItem.attachment(attachment, resolver: gatewayResolver, keptChat: keptChat), shown: image)
     }
 
     private func previewHeight(for size: CGSize) -> CGFloat {
@@ -3084,7 +3071,8 @@ struct UserDocumentAttachmentChip: View {
         Group {
             if isAudio {
                 InlineAudioClipView(
-                    id: "attachment:\(attachment.uri)",
+                    id: isHostFile ? gatewayResolver?.clipID(attachment.uri, in: attachment.id) ?? "attachment:\(attachment.uri)"
+                        : "attachment:\(attachment.uri)",
                     // A recorded voice message, not a file the user picked.
                     name: VoiceMessage.isVoiceMessageFile(attachment.name)
                         ? AppLocalization.string("Voice message")
@@ -3352,6 +3340,7 @@ struct SettledAssistantMessageContent: View, Equatable {
                 ChatCodeBlock(source: code)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .allowsHitTesting(keptChat == nil)
+                    .environment(\.markdownTapsCardsOnly, keptChat != nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3811,15 +3800,15 @@ struct AssistantBubble: View {
                 MessageReactionChips(
                     reactions: message.reactions,
                     agentName: identity.name,
-                    onTap: rowState.canReact(to: message) ? { showsTapback = true } : nil
+                    onTap: keptChat == nil && rowState.canReact(to: message) ? { showsTapback = true } : nil
                 )
-                .allowsHitTesting(keptChat == nil)
             }
 
             HStack(spacing: 4) {
                 // Pulse follows up on what Hermes promised here: opens its card.
                 if let rowID = message.rowId, let card = rowState.pulseCards[rowID] {
                     PulseMessageMark { appState.openPulse(card: card) }
+                        .accessibilityHidden(keptChat != nil)
                 }
                 // Show reply speed: how fast Hermes wrote it (ReplySpeeds).
                 // Show reply speed and Show provider: how fast Hermes wrote it,
@@ -3836,26 +3825,31 @@ struct AssistantBubble: View {
                     .padding(.leading, 4)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                if message.isAssistantReply {
-                    MessageReactButton(message: message, isPresented: $showsTapback)
-                }
+                Group {
+                    if message.isAssistantReply {
+                        MessageReactButton(message: message, isPresented: $showsTapback)
+                    }
 
-                AssistantMessageActions(message: message)
+                    AssistantMessageActions(message: message)
 
-                if message.role == .assistant {
-                    ReadAloudButton(message: message, controller: readAloudController)
-                }
+                    if message.role == .assistant {
+                        ReadAloudButton(message: message, controller: readAloudController)
+                    }
 
-                if let run = stepsAbove, let disclosure, rowState.displayPreferences.offersShowThinking {
-                    AssistantMessageMoreMenuWithThinking(
-                        message: message,
-                        run: run,
-                        disclosure: disclosure,
-                        toggles: disclosure.groupToggles
-                    )
-                } else {
-                    AssistantMessageMoreMenu(message: message)
+                    if let run = stepsAbove, let disclosure, rowState.displayPreferences.offersShowThinking {
+                        AssistantMessageMoreMenuWithThinking(
+                            message: message,
+                            run: run,
+                            disclosure: disclosure,
+                            toggles: disclosure.groupToggles
+                        )
+                    } else {
+                        AssistantMessageMoreMenu(message: message)
+                    }
                 }
+                // In a chat kept beside VoiceOver can't press them either (hit
+                // testing doesn't stop it), and still reads the time.
+                .accessibilityHidden(keptChat != nil)
             }
             .padding(.top, 2)
             // Keep footer glyphs fixed within their reserved button frames.

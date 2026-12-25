@@ -5380,6 +5380,62 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(missedPaths, ["~/.hermes/attachments/brief.pdf"], "never the open chat's folder")
     }
 
+    /// Issue 5366: a sent picture named from its chat's folder, with no copy
+    /// in its message, stayed "Image attached". It's found as a sent file is,
+    /// and kept on the phone for its own message.
+    func testASentPictureNamedFromItsChatsFolderIsReadFromTheHost() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.132.0",
+            capabilities: [WorkspaceFilesClient.capability, WorkspaceFilesClient.resolveCapability]
+        ))
+        appState.sessions = [macSession("chat-1")]
+        appState.activeSessionId = "chat-1"
+        appState.besideChatIDs = ["film-1"]
+        let kept = BackgroundChat(sessionIDs: ["film-1"], durableSessionID: "film-1", title: "Film",
+                                  dashboardID: try XCTUnwrap(appState.dashboardIDOnScreen), profile: appState.activeProfile,
+                                  isBotChat: false, state: ChatState())
+        func picture(_ id: String, _ uri: String) -> Attachment {
+            Attachment(id: id, name: "still.png", uri: uri, mimeType: "image/png", kind: .image)
+        }
+        let sent = picture("41-gateway-image-0", ".hermes/attachments/still.png")
+        let resolver = appState.keptChatMediaResolver(kept)
+        let png = "data:image/png;base64,iVBORw0KGgo="
+
+        let read = Task { await resolver.sentPictureDataURL(sent, keptChat: kept) }
+        try await held.answer(["ok": true, "path": "/film/.hermes/attachments/still.png", "via": "chat"],
+                              toPathEnding: "/workspace/resolve")
+        try await held.answer(["dataUrl": png], toPathEnding: "/api/fs/read-data-url")
+        let dataURL = await read.value
+        XCTAssertEqual(dataURL, png)
+        let lookup = try XCTUnwrap(held.sent.last { $0.path.hasSuffix("/workspace/resolve") }?.query)
+        XCTAssertTrue(lookup.contains("session_id=film-1"), lookup)
+        let file = try XCTUnwrap(held.sent.last { $0.path.hasSuffix("/api/fs/read-data-url") }?.query?.removingPercentEncoding)
+        XCTAssertTrue(file.contains("/film/.hermes/attachments/still.png"), file)
+
+        // Two chats' pictures of one name are two pictures; a full path is
+        // one file, whichever message names it.
+        let key = try XCTUnwrap(resolver.imageCacheKey(for: sent))
+        XCTAssertNotEqual(key, resolver.imageCacheKey(for: picture("52-gateway-image-0", sent.uri)))
+        XCTAssertEqual(resolver.imageCacheKey(for: picture("a", "/w/still.png")),
+                       resolver.imageCacheKey(for: picture("b", "/w/still.png")))
+        XCTAssertNil(resolver.imageCacheKey(for: picture("c", "")), "nothing says where it is")
+    }
+
+    /// Issue 5366: a clip was known by its path alone, so the same path on
+    /// two dashboards, or one named from two chats' folders, shared a player.
+    func testAClipIsKnownByWhoseFileItIs() throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        let here = appState.gatewayMediaResolver
+        let far = appState.keptGatewayMediaResolver(dashboardID: vps.id, profile: here.profile)
+        let atlas = appState.gatewayMediaResolver(for: "atlas")
+        XCTAssertNotEqual(here.clipID("/w/take.m4a"), far.clipID("/w/take.m4a"), "another dashboard's")
+        XCTAssertNotEqual(here.clipID("/w/take.m4a"), atlas.clipID("/w/take.m4a"), "another profile's")
+        XCTAssertNotEqual(here.clipID("take.m4a", in: "41-gateway-file-0"), here.clipID("take.m4a", in: "52-gateway-file-0"),
+                          "another message's folder")
+        XCTAssertEqual(here.clipID("/w/take.m4a", in: "41-gateway-file-0"), here.clipID("/w/take.m4a"), "one file is one clip")
+    }
+
     /// A kept chat's files are looked up and read as the profile it runs in
     /// (a voice job's own), on its own dashboard, and nowhere once that
     /// dashboard's connection is gone.
@@ -5421,6 +5477,11 @@ extension AppStateMultiDashboardTests {
             bridge: farHeld.bridge, connection: connection, keptAt: Date())
         let far = appState.keptChatMediaResolver(chat(on: vps.id))
         XCTAssertEqual(far.dashboardID, vps.id)
+        // The pane and the screen read one profile's files on two dashboards:
+        // neither's reader replaces the other's, or their rows would redraw
+        // on every publish (issue 5366).
+        XCTAssertTrue(appState.keptChatMediaResolver(here) === resolver)
+        XCTAssertTrue(appState.keptChatMediaResolver(chat(on: vps.id)) === far)
         let farRead = Task { await far.dataURL(for: "/vps/a.txt") }
         try await farHeld.answer(["dataUrl": "data:text/plain;base64,aGk="], toPathEnding: "/api/fs/read-data-url")
         let dataURL = await farRead.value
