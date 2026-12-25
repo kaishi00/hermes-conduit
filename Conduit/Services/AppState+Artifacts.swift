@@ -80,6 +80,19 @@ extension AppState {
         })
     }
 
+    /// The client deleting a file: its own dashboard's `DELETE /artifacts`
+    /// (another dashboard's rows in All delete there, through its kept
+    /// connection).
+    func artifactsDeleteClient(for item: ArtifactItem) -> ArtifactsClient {
+        guard let id = item.dashboardID else { return artifactsClient }
+        return ArtifactsClient(request: { [weak self] path in
+            guard let self, id != self.activeDashboardID,
+                  let bridge = self.keptDashboardRuntimes[id]?.bridge else { throw DashboardTicketBridgeError.notReady }
+            if let reader = self.keptDashboardJSONReader { return try await reader(bridge, path) }
+            return try await bridge.requestJSON(path: path, timeoutMilliseconds: 30_000)
+        })
+    }
+
     /// The client a store's list is read with: another combined
     /// dashboard's through its kept connection, while it has one.
     func artifactsClient(for source: ArtifactSource) -> ArtifactsClient {
@@ -155,6 +168,12 @@ extension AppState {
     /// 0.177+, issue 2467).
     var supportsArtifactPins: Bool {
         notifierPlugin.reports(ArtifactPinsClient.capability)
+    }
+
+    /// Whether the host's notifier plugin deletes an artifact's file
+    /// itself (`DELETE /artifacts`, capability `artifact-delete`).
+    var supportsArtifactDelete: Bool {
+        notifierPlugin.reports(ArtifactsClient.deleteCapability)
     }
 
     /// Whether the host's notifier plugin keeps project pinboards

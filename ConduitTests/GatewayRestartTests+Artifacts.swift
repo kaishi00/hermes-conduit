@@ -766,4 +766,31 @@ extension GatewayRestartTests {
         let encoded = try XCTUnwrap(DashboardPath.encodedQueryComponent("/root/out/a b.png"))
         XCTAssertEqual(asked[1].0, "\(ArtifactPinsClient.path)?id=\(encoded)&profile=default")
     }
+
+    /// Deleting names the file by its path in its store's profile; a link
+    /// has no file to delete, so no route.
+    func testDeletingNamesTheFileByItsPath() async throws {
+        var asked: [String] = []
+        let client = ArtifactsClient { path in
+            asked.append(path)
+            return ["ok": true, "deleted": true, "unsaved": false]
+        }
+        let item = try XCTUnwrap(ArtifactItem(artifactRow(["path": "/root/out/a b.png"])))
+        try await client.delete(item, profile: "atlas")
+        let encoded = try XCTUnwrap(DashboardPath.encodedQueryComponent("/root/out/a b.png"))
+        XCTAssertEqual(asked, ["\(ArtifactsClient.path)?id=\(encoded)&profile=atlas"])
+        XCTAssertEqual(ArtifactsClient.deleteRoute(item, profile: "default"),
+                       "\(ArtifactsClient.path)?id=\(encoded)&profile=default")
+
+        let link = try XCTUnwrap(ArtifactItem(artifactRow([
+            "kind": "link", "source": "link", "path": NSNull(), "url": "https://example.com/a",
+        ])))
+        XCTAssertNil(ArtifactsClient.deleteRoute(link, profile: "default"))
+        do {
+            try await client.delete(link, profile: "default")
+            XCTFail("a link has nothing to delete")
+        } catch is ArtifactsClient.Failure {
+        }
+        XCTAssertEqual(asked.count, 1, "a link asks for nothing")
+    }
 }
