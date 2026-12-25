@@ -1815,6 +1815,8 @@ final class GPTLiveConversationController: ObservableObject {
                 } else if let finished, turnEntries.first.map({ !delegatedEntries.contains($0) }) ?? true {
                     workClaim.heard(finished, at: now().timeIntervalSinceReferenceDate,
                                     answering: supervisor.callWaitsOn != nil || !supervisor.jobsWaitingOnApproval.isEmpty)
+                    // A claim can come before the words it answers.
+                    if workClaim.isWaiting { scheduleIdleFlush() }
                 }
                 admission.userFinished(acknowledging: VoiceThreadRouting.heldRequestAnswer(finished ?? "").isBareYes)
                 if let early = admission.retry(for: finished ?? "", at: now().timeIntervalSinceReferenceDate),
@@ -1889,7 +1891,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// it was sending but made none (#945).
     private func takeDelegation(id: String, text: String) {
         // A lookup isn't the work the user asked for.
-        if !LiveWorkClaim.isLookup(delegation: text) { workClaim.acted(at: now().timeIntervalSinceReferenceDate) }
+        if !LiveWorkClaim.isLookup(delegation: text), VoiceHostTool.marked(in: text, tools: supervisor.hostTools) == nil { workClaim.acted(at: now().timeIntervalSinceReferenceDate) }
         if cardSpeechTarget != nil || confirmSpeechTarget != nil {
             // A model delegation may arrive before the final transcript.
             // Wait to tell a clear card choice apart from ordinary work.

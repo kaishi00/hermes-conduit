@@ -38,9 +38,14 @@ struct LiveWorkClaim {
     private var actedSinceReply = false
     private var actedAt = -TimeInterval.infinity
     private var heardAt = -TimeInterval.infinity
+    /// When the utterance last heard began: its later pieces are no newer
+    /// words.
+    private var startedAt = -TimeInterval.infinity
     private var toldAt = -TimeInterval.infinity
     private var notedAt = -TimeInterval.infinity
     private var claimedAt: TimeInterval?
+    /// The reply that made the claim.
+    private var claim = ""
     /// A claim in a reply that came before the words it answers.
     private var earlyClaimAt: TimeInterval?
 
@@ -56,20 +61,28 @@ struct LiveWorkClaim {
             owedBefore = owed
             taken = wordsDue && justActed
             wordsDue = false
+            startedAt = at
         }
         heardAt = at
         heardSinceReply = true
-        if taken, justActed { return }
+        // One utterance isn't split: its last words went with the call too,
+        // however late they come in.
+        if taken { return }
         let wanted = Self.wants(text, answering: answering)
         if wanted == .calledOff { claimedAt = nil }
+        // The next reply is about this request, not about what Conduit said
+        // before it.
+        if wanted == .work { toldAt = -.infinity }
         owed = wanted == .work || (wanted == .nothing && owedBefore)
         if wanted == .work, let earlyClaimAt, at - Self.lateWords <= earlyClaimAt { claimedAt = earlyClaimAt }
         earlyClaimAt = nil
+        // Heard whole, it asked for nothing after all.
+        if !owed { claimedAt = nil }
     }
 
     /// The voice called a tool or delegated.
     mutating func acted(tool: String? = nil, at: TimeInterval) {
-        if let tool, Self.lookups.contains(tool) { return }
+        if let tool, Self.lookups.contains(tool) || tool.hasPrefix(Self.phoneRead) { return }
         wordsDue = !owed && !heardSinceReply
         settled(at: at)
     }
@@ -98,6 +111,8 @@ struct LiveWorkClaim {
         toldAt = -.infinity
         let claims = !aboutNews && Self.claimsWork(text)
         earlyClaimAt = nil
+        let earlier = claim
+        if claims { claim = text }
         if claims, owed {
             claimedAt = at
         } else if claims, !heardSinceReply, !actedSinceReply {
@@ -106,7 +121,7 @@ struct LiveWorkClaim {
             let said = Self.sentences(text)
             // It answered newer words without claiming anything, took it
             // back, or asks about it.
-            if heardAt > claimedAt || said.contains(where: { Self.matches($0.line, Self.takenBack) }) || Self.asksBack(said) {
+            if startedAt > claimedAt || said.contains(where: { Self.takesBack($0.line, claim: earlier) }) || Self.asksBack(said) {
                 self.claimedAt = nil
             }
         }
@@ -153,18 +168,23 @@ struct LiveWorkClaim {
     /// the screen, asking first), can make "I've added it" true, so it
     /// counts. So do list_jobs, read_last_reply and read_chat: what they
     /// return can say that earlier work is done.
-    private static let lookups: Set<String> = ["web_search", "recall_memory", "find_chat", "open_chat", "conduit_health", "conduit_location"]
+    private static let lookups: Set<String> = ["web_search", "recall_memory", "find_chat", "open_chat"]
+    /// The phone's own data, whichever kinds the host lists (/voice-tools):
+    /// a call only reads it.
+    private static let phoneRead = "conduit_"
 
-    /// The same, as GPT-Live marks them on a delegation.
+    /// The same, as GPT-Live marks them on a delegation. The phone's reads
+    /// aren't here: their markers come from the host (VoiceHostTool.marked).
     static func isLookup(delegation text: String) -> Bool {
-        matches(text.lowercased(), #"^\s*(?:look\s*-?\s*up\s*:|(?:find|open)\s+chat\b|(?:health|location)\s*:)"#)
+        matches(text.lowercased(), #"^\s*(?:look\s*-?\s*up\s*:|find\s+(?:a\s+|the\s+|my\s+)?chats?\s*:|open\s+(?:the\s+|my\s+)?(?:chats?|conversations?)\b)"#)
     }
 
     private static let doneVerbs = "created|updated|added|saved|sent|edited|deleted|removed|renamed|scheduled|booked|recorded|logged|set up|changed|moved"
     private static let doVerbs = "create|update|add|save|send|edit|delete|remove|rename|schedule|book|record|log|set up|change|move"
     private static let things = "note|file|document|list|reminder|event|message|email|task|change|entry|page"
     private static let the = "(?:a|an|the|that|those|this|your) (?:[a-z]+ ){0,2}"
-    private static let notThings = #"(?! (?:up|on|my mind|the subject|the channel)\b)"#
+    /// Not things to make: idioms, and what the voice can simply say.
+    private static let notThings = #"(?! (?:up|on|my mind|the subject|the channel|(?:a|an|the|another|some) (?:[a-z-]+ ){0,2}(?:joke|poem|story|riddle|song|haiku|limerick|rhyme|idea)s?)\b)"#
     /// "I've created the note", "I just added that", "I've made the change".
     private static let done = #"\b(?:i've|i have|i)(?: (?:just|now|already|also|gone ahead and|went ahead and))* (?:(?:\#(doneVerbs))\b\#(notThings)|(?:made|written|wrote) \#(the)(?:\#(things))s?\b)"#
     /// "The note has been updated", "Your reminder is set up".
@@ -195,7 +215,7 @@ struct LiveWorkClaim {
         let waits = asksBack(said)
         return said.indices.contains { index in
             let line = said[index].line
-            if said[index].asks || said[(index + 1)...].contains(where: { matches($0.line, takenBack) }) { return false }
+            if said[index].asks || said[(index + 1)...].contains(where: { takesBack($0.line, claim: line) }) { return false }
             if matches(line, allDone) { return true }
             if let found = line.range(of: done, options: .regularExpression) ?? line.range(of: doneTo, options: .regularExpression),
                // "If I've created …", "I can't say the note has been …":
@@ -235,6 +255,29 @@ struct LiveWorkClaim {
 
     private static func matches(_ text: String, _ pattern: String) -> Bool {
         text.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    private static let determiners: Set<String> = ["the", "a", "an", "any", "your", "that", "this"]
+    private static let notNames: Set<String> = ["yet", "now", "with", "for", "to", "on", "in", "of", "and", "or", "but", "so", "because", "is", "was", "has", "have", "isn't", "wasn't", "hasn't", "haven't"]
+
+    /// What a line names: up to three words after "the", "your" and the like.
+    private static func named(_ text: String) -> Set<String> {
+        let words = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+            .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) && $0 != "'" && $0 != "-" }.map(String.init)
+        var found: Set<String> = []
+        for (index, word) in words.enumerated() where determiners.contains(word) {
+            found.formUnion(words[(index + 1)...].prefix(3).prefix { !notNames.contains($0) })
+        }
+        return found
+    }
+
+    /// Whether `line` takes `claim` back, and doesn't only say something
+    /// else isn't done ("I haven't added the chart yet.").
+    private static func takesBack(_ line: String, claim: String) -> Bool {
+        guard matches(line, takenBack) else { return false }
+        let denied = named(line)
+        let claimed = named(claim)
+        return denied.isEmpty || claimed.isEmpty || !denied.isDisjoint(with: claimed)
     }
 
     /// The reply leaves the user something to answer about the work.

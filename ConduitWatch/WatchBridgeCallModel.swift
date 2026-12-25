@@ -787,6 +787,8 @@ final class WatchBridgeCallModel: ObservableObject {
         rejoinStartedAt = now
         phase = .reconnecting
         interruptNews()
+        // What the model said before the drop was heard.
+        workClaim.said(assistantLine, at: now)
         assistantLine = ""
         audio.stopPlayback()
         retry(after: 1)

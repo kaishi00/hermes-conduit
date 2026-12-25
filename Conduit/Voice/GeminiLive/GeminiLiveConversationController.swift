@@ -1335,6 +1335,8 @@ final class GeminiLiveConversationController: ObservableObject {
             appendTranscript(text, speaker: .user)
             if let line = transcript.last(where: { $0.id == openUserEntry }) {
                 workClaim.heard(line.text, at: now().timeIntervalSinceReferenceDate, more: earlier == openUserEntry)
+                // A claim can come before the words it answers.
+                if workClaim.isWaiting { scheduleIdleFlush() }
             }
             noteSendToHermesIfSaid()
             scheduleLateEndPhraseCheck()
@@ -1804,9 +1806,6 @@ final class GeminiLiveConversationController: ObservableObject {
         guard !pendingTextTurns.isEmpty, isConversationIdle else { return }
         let text = pendingTextTurns.removeFirst()
         let isClaimNote = text == LiveWorkClaim.toolNote
-        // The model's next reply is about Conduit's update, which can say
-        // work is done; the user's own words can't.
-        if !isClaimNote, !text.hasPrefix(LiveCallGap.notePrefix) { workClaim.told(at: now().timeIntervalSinceReferenceDate) }
         let noticeJobID = tools.textUpdateSending(text)
         let sentAt = now()
         modelTurnActive = true
@@ -1821,6 +1820,9 @@ final class GeminiLiveConversationController: ObservableObject {
                 tools.textUpdateDelivered(jobID: noticeJobID)
                 return
             }
+            // The model's next reply is about Conduit's update, which can
+            // say work is done; the user's own words can't.
+            if !isClaimNote, !text.hasPrefix(LiveCallGap.notePrefix) { self.workClaim.told(at: sentAt.timeIntervalSinceReferenceDate) }
             guard noticeJobID != nil else { return }
             self.ensureOutcomeSpoken(jobID: noticeJobID, since: sentAt)
         }, onFailure: { [weak self, weak session] in
@@ -1870,9 +1872,9 @@ final class GeminiLiveConversationController: ObservableObject {
             return false
         }
         let sentAt = now()
-        workClaim.told(at: sentAt.timeIntervalSinceReferenceDate)
         modelTurnActive = true
         session.send(.toolResponse(id: held.id, name: held.name, result: held.result, scheduling: held.scheduling), onSent: { [weak self] in
+            self?.workClaim.told(at: sentAt.timeIntervalSinceReferenceDate)
             self?.ensureOutcomeSpoken(jobID: held.jobID, since: sentAt)
         }, onFailure: { [weak self, weak session] in
             guard let self else { return }

@@ -2955,6 +2955,17 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// The tracker's own reading of a lookup's marker matches what routes it.
+    func testLookupsKnownToTheClaimCheckAreTheOnesTheBridgeRoutes() {
+        let forms = ["Look up: weather", "lookup: weather", "Look-up: weather", "Find chat: trip", "Find my chats: trip", "Find the chat: trip",
+                     "Open chat: 2", "Open chat 2", "Open my chat 2", "Open conversation: 2", "Read chat: 2", "Find the note", "Create a note", "Job 2: blue"]
+        for form in forms {
+            let routed = GPTLiveDelegationBridge.lookUpMarker(in: form) != nil || VoiceChatToolText.findChatMarker(in: form) != nil
+                || VoiceChatToolText.openChatMarker(in: form) != nil
+            XCTAssertEqual(LiveWorkClaim.isLookup(delegation: form), routed, form)
+        }
+    }
+
     /// A lookup delegated meanwhile isn't the note the model says it made.
     func testGPTLiveLookupDoesNotTakeTheClaimBack() async {
         var current = Date(timeIntervalSince1970: 1_000)
