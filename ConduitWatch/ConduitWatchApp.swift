@@ -79,8 +79,8 @@ final class WatchNotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// One that arrives with Conduit open here shows all the same, as it
-    /// did with no delegate: a delegate without this silences it.
+    /// One that arrives with Conduit open here shows too: a delegate
+    /// without this drops it, and what it asks waits on the user.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
