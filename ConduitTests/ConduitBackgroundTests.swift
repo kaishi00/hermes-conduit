@@ -7,6 +7,7 @@
 //  a bot's own pick falling back to the Everywhere one.
 //
 
+import Combine
 import UIKit
 import XCTest
 @testable import Conduit
@@ -161,6 +162,49 @@ extension ProfileModelDefaultsTests {
         let gone = ContinuousClock.now.advanced(by: .seconds(5))
         while reread.pictureReadable(picture.v + 50), ContinuousClock.now < gone { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertFalse(reread.pictureReadable(picture.v + 50), "a copy that doesn't decode leaves the glow")
+    }
+
+    /// A screen opened for a bot with its own picture draws it from the first
+    /// frame, before the picture itself has been read: a small copy stands in,
+    /// ready since launch, and the picture at its size takes its place.
+    @MainActor
+    func testBackgroundPictureHasSomethingToDrawBeforeItsRead() async throws {
+        let defaults = try backgroundDefaults()
+        let folder = backgroundFolder()
+        let atlas = try XCTUnwrap(ConduitBackgroundOwner(dashboard: UUID(), profile: "atlas"))
+        let store = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 400), format: Self.onePointPixels).image { context in
+            UIColor.systemOrange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 800, height: 400))
+        }
+        var pick = ConduitBackground.glow
+        pick.kind = .picture
+        pick.picture = try store.keepPicture(try XCTUnwrap(photo.pngData()), name: "Photo")
+        store.save(pick, for: atlas)
+
+        // The next launch, with nothing asked of it yet.
+        let ready = expectation(description: "something to draw without being asked")
+        ready.assertForOverFulfill = false
+        let launched = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        let watching = launched.objectWillChange.sink { ready.fulfill() }
+        await fulfillment(of: [ready], timeout: 5)
+        withExtendedLifetime(watching) {}
+
+        let v = launched.shown(for: atlas).picture.v
+        let first = try XCTUnwrap(launched.image(v), "the first frame of its chat has a picture")
+        XCTAssertLessThan(first.size.width, 800, "a small copy, not the picture read on the spot")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while launched.image(v)?.size.width != 800, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(launched.image(v)?.size.width, 800, "then the picture itself")
+
+        launched.forget(atlas)
+        XCTAssertNil(launched.image(v), "nothing of it is left once it's removed")
+    }
+
+    private static var onePointPixels: UIGraphicsImageRendererFormat {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return format
     }
 
     @MainActor
