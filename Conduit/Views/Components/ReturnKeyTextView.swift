@@ -492,9 +492,6 @@ class ReturnKeyTextView: UITextView {
     /// The most this field holds after a paste: less than
     /// `PastedText.fieldLimit` where a message can't be that long (a guest's).
     var fieldLimit = PastedText.fieldLimit
-    /// `fieldLimit` is in Unicode scalars, as an owner measures a guest's
-    /// message, not UTF-16 units: an emoji counts once, not twice.
-    var fieldLimitCountsScalars = false
 
     override func paste(_ sender: Any?) {
         if takesLongTextPaste() { return }
@@ -530,14 +527,12 @@ class ReturnKeyTextView: UITextView {
     }
 
     private func holds(_ added: String, replacing range: NSRange) -> Bool {
-        let units = (added as NSString).length
-        // Never fewer units than scalars: what fits by units always fits.
-        if PastedText.fieldHolds(adding: units, to: textStorage.length, replacing: range.length, limit: fieldLimit) { return true }
-        guard fieldLimitCountsScalars, NSMaxRange(range) <= textStorage.length else { return false }
-        let held = textStorage.mutableString
-        // The total alone: short text went in above, and 3,000 emoji aren't short.
-        return (held as String).unicodeScalars.count - held.substring(with: range).unicodeScalars.count
-            + added.unicodeScalars.count <= fieldLimit
+        PastedText.fieldHolds(
+            adding: (added as NSString).length,
+            to: textStorage.length,
+            replacing: range.length,
+            limit: fieldLimit
+        )
     }
 
     /// The last look at text about to go into the field, whatever brought
@@ -843,8 +838,9 @@ class ReturnKeyTextView: UITextView {
 /// A plain multi-line field with the Return shortcut, for the composers
 /// that had SwiftUI's TextField or TextEditor, which give no way to tell a
 /// hardware Return from the on-screen one and none to check a paste's
-/// length: a group room's field, a guest chat's and the full editor. With `maxLines`, it grows with its text up to that many
-/// lines and then scrolls; without, it fills the space it's given.
+/// length: a group room's field, a guest chat's and the full editor. With
+/// `maxLines`, it grows with its text up to that many lines and then
+/// scrolls; without, it fills the space it's given.
 struct ReturnKeyTextEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
@@ -855,7 +851,6 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var maxLines: Int?
     /// The most the field holds after a paste (`ReturnKeyTextView`).
     var fieldLimit = PastedText.fieldLimit
-    var fieldLimitCountsScalars = false
     @AppStorage(ComposerReturnKey.preferenceKey) private var returnKeySends = ComposerReturnKey.sendsByDefault
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
@@ -926,7 +921,6 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         view.onLongTextPaste = onLongTextPaste
         view.onDropLoading = onDropLoading
         view.fieldLimit = fieldLimit
-        view.fieldLimitCountsScalars = fieldLimitCountsScalars
         view.suggestionKeys = suggestionKeys
         view.onFocusTakenWhileOff = { [weak coordinator = context.coordinator] in
             guard let coordinator, coordinator.parent.isFocused else { return }

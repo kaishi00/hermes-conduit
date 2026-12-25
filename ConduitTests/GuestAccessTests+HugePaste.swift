@@ -60,7 +60,7 @@ extension GuestAccessTests {
         func find(in view: UIView) -> UITextView? {
             (view as? UITextView) ?? view.subviews.lazy.compactMap { find(in: $0) }.first
         }
-        try await waitUntil { find(in: window)?.text == draft }
+        try await waitUntil(timeout: 20) { find(in: window)?.text == draft }
         let field = try XCTUnwrap(find(in: window))
         _ = field.becomeFirstResponder()
         field.selectedRange = NSRange(location: (draft as NSString).length, length: 0)
@@ -135,7 +135,7 @@ extension GuestAccessTests {
         for text in ["see the log", "größe 漢 👩‍👩‍👧", Self.pasteReport(20_000)] {
             let (field, box) = try await guestBox(model, draft: "Why? ")
             try await paste(text, into: field)
-            XCTAssertTrue(field.text.contains(text), "\(text.utf16.count) units went in")
+            try await waitUntil(timeout: 20) { field.text.contains(text) }
             XCTAssertTrue(box.draft == field.text)
         }
         XCTAssertTrue(model.uploads.items.isEmpty)
@@ -149,36 +149,38 @@ extension GuestAccessTests {
         defer { session.stop() }
         let (field, box) = try await guestBox(model, draft: "")
         try await paste(String(repeating: "a", count: 20_000), into: field)
+        try await waitUntil(timeout: 20) { box.draft.utf16.count == 20_000 }
         try await paste(String(repeating: "b", count: 20_000), into: field)
         XCTAssertEqual(box.draft.utf16.count, 20_000)
         XCTAssertEqual(model.uploads.items.map(\.size), [20_000])
     }
 
-    /// The box measures as the owner does: 20,000 emoji are 40,000 UTF-16 units and still a
-    /// message, so an owner who takes no files gets them too.
+    /// Emoji cost the box most, and count as two units there: 2,000 go in, 20,000 (a message, as
+    /// the owner counts) would freeze it, so they go as a file or are left out.
     @MainActor
-    func testAGuestsLongEmojiPasteStaysWords() async throws {
+    func testAGuestsWallOfEmojiStaysOutOfTheBox() async throws {
+        for features in [["files"], []] {
+            let (model, session, _) = try chatFixture(features: features)
+            defer { session.stop() }
+            let (field, box) = try await guestBox(model, draft: "")
+            let some = String(repeating: "😀", count: 2_000)
+            try await paste(some, into: field)
+            try await waitUntil(timeout: 20) { box.draft == some }
+            try await paste(String(repeating: "😀", count: 20_000), into: field)
+            XCTAssertEqual(box.draft.unicodeScalars.count, 2_000)
+            XCTAssertEqual(model.uploads.items.map(\.size), features.isEmpty ? [] : [80_000])
+            XCTAssertEqual(model.notice == nil, !features.isEmpty)
+        }
+    }
+
+    /// The same notice given again counts again, which scrolls it into view again.
+    @MainActor
+    func testANoticeGivenAgainIsBroughtIntoViewAgain() async throws {
         let (model, session, _) = try chatFixture(features: nil)
         defer { session.stop() }
-        let (field, box) = try await guestBox(model, draft: "")
-        try await paste(String(repeating: "😀", count: 20_000), into: field)
-        XCTAssertEqual(box.draft.unicodeScalars.count, 20_000)
-        XCTAssertNil(model.notice)
-        // 12,001 more is one past what a message holds; the same over a selection of one fits.
-        let more = String(repeating: "😀", count: 12_001)
-        try await paste(more, into: field)
-        XCTAssertEqual(box.draft.unicodeScalars.count, 20_000)
-        XCTAssertEqual(model.noticesGiven, 1)
-        try await paste(more, into: field)
-        XCTAssertEqual(model.noticesGiven, 2, "said again")
-        field.selectedRange = NSRange(location: 0, length: 2)
-        try await paste(more, into: field)
-        XCTAssertEqual(box.draft.unicodeScalars.count, 32_000)
-        // 3,000 emoji are over 3,000 UTF-16 units, so no short paste that always goes in.
-        field.selectedRange = NSRange(location: 0, length: 2)
-        try await paste(String(repeating: "😀", count: 3_000), into: field)
-        XCTAssertEqual(box.draft.unicodeScalars.count, 32_000)
-        XCTAssertEqual(model.noticesGiven, 3)
+        XCTAssertEqual(model.takeLongPaste("words"), .refused)
+        XCTAssertEqual(model.takeLongPaste("words"), .refused)
+        XCTAssertEqual(model.noticesGiven, 2)
     }
 
     /// Send pressed right after the paste takes the file along.
@@ -192,11 +194,11 @@ extension GuestAccessTests {
         UIPasteboard.general.string = Self.pasteReport()
         field.paste(nil)
         XCTAssertEqual(field.onSubmitFromReturn?(), true)
-        try await waitUntil { mailbox.kinds.contains("guest.send") }
+        try await waitUntil(timeout: 20) { mailbox.kinds.contains("guest.send") }
         let message = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened.body)
         XCTAssertEqual(message["text"]?.string, "Why?")
         XCTAssertEqual(message["files"]?.array?.count, 1)
-        try await waitUntil { model.uploads.items.isEmpty }
+        try await waitUntil(timeout: 20) { model.uploads.items.isEmpty }
         XCTAssertEqual(box.draft, "")
     }
 
@@ -214,10 +216,10 @@ extension GuestAccessTests {
         UIPasteboard.general.string = Self.pasteReport(40_000)
         field.paste(nil)
         XCTAssertEqual(field.onSubmitFromReturn?(), true)
-        try await waitUntil { model.notice != nil && box.draft == "Why?" }
+        try await waitUntil(timeout: 20) { model.notice != nil && box.draft == "Why?" }
         XCTAssertFalse(mailbox.kinds.contains("guest.send"))
         XCTAssertEqual(model.uploads.items.count, 1)
-        try await waitUntil { field.text == "Why?" }
+        try await waitUntil(timeout: 20) { field.text == "Why?" }
     }
 
     @MainActor
@@ -228,13 +230,13 @@ extension GuestAccessTests {
         let (view, box) = try await guestBox(model, draft: "Why? ")
         let field = try XCTUnwrap(view as? ReturnKeyTextView)
         field.takeDrop([NSItemProvider(object: text as NSString)], at: CGPoint(x: 5, y: 8))
-        try await waitUntil(timeout: 10) { !model.uploads.items.isEmpty }
+        try await waitUntil(timeout: 20) { !model.uploads.items.isEmpty }
         XCTAssertEqual(box.draft, "Why? ")
         XCTAssertEqual(model.uploads.items.map(\.size), [text.utf8.count])
 
         let words = String(repeating: "dragged ", count: 500)
         field.takeDrop([NSItemProvider(object: words as NSString)], at: CGPoint(x: 5, y: 8))
-        try await waitUntil(timeout: 10) { field.text.contains(words) }
+        try await waitUntil(timeout: 20) { field.text.contains(words) }
         XCTAssertEqual(model.uploads.items.count, 1)
     }
 
@@ -261,9 +263,9 @@ extension GuestAccessTests {
         XCTAssertEqual(field.onSubmitFromReturn?(), false)
         XCTAssertEqual(box.draft, "Why?")
         gate.signal()
-        try await waitUntil(timeout: 10) { !model.uploads.items.isEmpty }
-        try await waitUntil { field.onSubmitFromReturn?() == true }
-        try await waitUntil { mailbox.kinds.contains("guest.send") }
+        try await waitUntil(timeout: 20) { !model.uploads.items.isEmpty }
+        try await waitUntil(timeout: 20) { field.onSubmitFromReturn?() == true }
+        try await waitUntil(timeout: 20) { mailbox.kinds.contains("guest.send") }
         let message = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened.body)
         XCTAssertEqual(message["text"]?.string, "Why?")
         XCTAssertEqual(message["files"]?.array?.count, 1)

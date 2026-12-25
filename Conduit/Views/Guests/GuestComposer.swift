@@ -118,8 +118,9 @@ struct GuestComposer: View {
             accessibilityLabel: placeholder,
             accessibilityIdentifier: "guest.composer",
             maxLines: 6,
+            // In UTF-16 units, where the owner counts scalars: what fits here always fits a message,
+            // and an emoji, two units, is what costs the field most (20,000 froze it for seconds).
             fieldLimit: GuestSession.maxText,
-            fieldLimitCountsScalars: true,
             canSubmitFromReturn: canSendNow,
             onSubmitFromReturn: {
                 guard canSendNow else { return false }
@@ -310,6 +311,8 @@ struct GuestComposer: View {
             try? await Task.sleep(nanoseconds: 20_000_000)
             waited += 1
         }
+        // Taken off the draft while it waited: there's no message left to send.
+        guard uploads.items.contains(where: { $0.id == item.id }) else { return }
         let others = uploads.items.filter { !$0.voice }.map(\.id)
         if !(await model.send(text: "", uploads: others, voice: (id: item.id, name: item.name, words: words))) {
             // Kept on the draft to send again by hand.
