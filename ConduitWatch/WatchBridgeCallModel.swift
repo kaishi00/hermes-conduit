@@ -409,6 +409,10 @@ final class WatchBridgeCallModel: ObservableObject {
         send(WatchAudioBridgeWire.end, kind: .control)
     }
 
+    /// Over now, without waiting for the host's goodbye: closing the grant
+    /// ends the bridge there.
+    func endAtOnce() { finish(WatchCallEnd.byUser) }
+
     /// The orb: stops GPT-Live while it speaks, brings the microphone back
     /// after Siri or an alarm.
     func tapOrb() {

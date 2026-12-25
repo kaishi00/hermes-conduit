@@ -311,7 +311,11 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         }
         Task { @MainActor in
             if AppState.isPhoneChangesPush(request.content.userInfo) {
-                // A calendar change Hermes asked for: its card shows once fetched.
+                // A calendar change or a confirmation Hermes asked for: its
+                // card or panel shows once fetched, never an older call.
+                if response.actionIdentifier != UNNotificationDismissActionIdentifier {
+                    PushNotificationService.shared.standDownWaitingCallTap { HermesNativeCalls.shared.isAnswered($0) }
+                }
                 await AppStateRuntimeRegistry.shared.appState.handlePhoneChangesPush(request.content.userInfo)
             } else if request.trigger is UNPushNotificationTrigger {
                 // Reply's words (issue 3607) ride the route that opens the chat.
