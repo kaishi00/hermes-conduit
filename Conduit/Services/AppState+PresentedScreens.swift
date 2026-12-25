@@ -309,10 +309,22 @@ extension AppState {
         }
     }
 
-    /// Opens Apple Maps for a confirmed Go confirmation.
-    func openPresentedMaps(_ prompt: PresentedConfirm) async {
+    /// Opens Apple Maps for a confirmed Go confirmation. `sharing`, `fix` and
+    /// `open` are the phone's own; tests pass theirs, so they take no
+    /// position and open nothing.
+    func openPresentedMaps(
+        _ prompt: PresentedConfirm,
+        sharing: LocationSharingController? = nil,
+        fix: @MainActor (LocationSharingController) async -> CLLocation? = {
+            await $0.fixes.currentFix(accuracy: LocationFixProvider.desiredAccuracy(for: .area),
+                                      maxAge: 300, timeout: .seconds(2))
+        },
+        open: @MainActor (MapsPlaceRef, MapsRequest.Mode, [LocationSavedPlace], CLLocationCoordinate2D?) async -> MapsNavigator.Outcome = {
+            await MapsNavigator.open($0, mode: $1, places: $2, near: $3)
+        }
+    ) async {
         guard let target = prompt.maps else { return }
-        let location = LocationSharingController.shared
+        let location = sharing ?? LocationSharingController.shared
         // On this phone only (nothing goes back to Hermes): the user's own
         // saved places, and where they are to find "the nearest Boots" while
         // they share their location with Conduit and haven't paused it.
@@ -322,11 +334,14 @@ extension AppState {
             return
         }
         var hint: CLLocation?
-        if location.settings.talking || location.settings.background, !location.isPaused() {
-            hint = await location.fixes.currentFix(accuracy: LocationFixProvider.desiredAccuracy(for: .area),
-                                                   maxAge: 300, timeout: .seconds(2))
+        if location.settings.isOn, !location.isPaused() {
+            hint = await fix(location)
+            // Turned off or paused during the wait: the directions they
+            // confirmed still open, looked for without where they are
+            // (issue 5404; the voice tool's navigate reads it again too).
+            if !location.settings.isOn || location.isPaused() { hint = nil }
         }
-        let outcome = await MapsNavigator.open(place, mode: target.mode, places: places, near: hint?.coordinate)
+        let outcome = await open(place, target.mode, places, hint?.coordinate)
         if case .failed = outcome {
             errorMessage = AppLocalization.string("Couldn't find that place in Apple Maps.", table: .chat)
         }
