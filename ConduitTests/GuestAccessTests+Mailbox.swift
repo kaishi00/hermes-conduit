@@ -169,6 +169,50 @@ extension GuestAccessTests {
                                                            savedGatewayIDs: protected, removedGatewayIDs: []))
     }
 
+    /// A long sweep reads the Keychain once, not once a DELETE, until a registration changes (issue 5110).
+    @MainActor
+    func testALongRelaySweepReadsTheKeychainOnce() throws {
+        let synthetic = UUID()
+        var access = try Self.access()
+        access.pushDashboardID = synthetic
+        access.pushKid = "active"
+        let recordData = try JSONEncoder().encode([access])
+        let store = GuestAccessStore(read: { .data(recordData) }, appliesPending: false)
+        let gateways = (0..<100).map { _ in
+            RelayMetaInfo.Gateway(id: UUID().uuidString, name: "Hermes", pluginVersion: nil, pluginCapabilities: [],
+                                  lastEventAt: nil, dashboardID: synthetic.uuidString.lowercased())
+        }
+        var keyReads = 0
+        let protection = GuestPairingProtection(store: store, readKeys: {
+            keyReads += 1
+            return [E2EKeyRecord(kid: "active", secret: Data(), installationID: "install", gatewayID: gateways[7].id,
+                                 dashboardID: synthetic.uuidString, profile: nil, createdAt: Date())]
+        })
+        let kept = gateways.filter { !protection.protected([$0], registering: [], removed: []).isEmpty }
+        XCTAssertEqual(kept.map(\.id), [gateways[7].id])
+        XCTAssertEqual(keyReads, 1)
+        _ = protection.protected([gateways[0]], registering: [synthetic], removed: [])
+        XCTAssertEqual(keyReads, 2)
+    }
+
+    /// A page with a full 1 MB envelope, whole and unchanged, read a byte at a time (issue 5110). The time in the
+    /// log is an unoptimised simulator build's, off the main actor.
+    func testAFullSizedPageIsReadWholeAndInTime() async throws {
+        let guest = try Self.keys("guest")
+        let mailbox = stubbedMailbox()
+        defer { GuestMailboxURLProtocolStub.handler = nil }
+        let sealed = Data((0..<1_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let page = Data(#"{"envelopes":[{"seq":7,"sender":"lane","body":"\#(sealed.base64EncodedString())"}],"next":7}"#.utf8)
+        GuestMailboxURLProtocolStub.handler = { _ in (200, page, [:]) }
+        let began = ContinuousClock.now
+        let got = try await mailbox.fetch(keys: guest, after: 0, limit: 50, wait: 0)
+        let took = began.duration(to: .now)
+        print("guest mailbox page: \(page.count) bytes in \(took)")
+        XCTAssertEqual(got.next, 7)
+        XCTAssertEqual(got.envelopes.map(\.data), [sealed])
+        XCTAssertLessThan(took, .seconds(20))
+    }
+
     func testFetchSignsAndSendsWait() async throws {
         let guest = try Self.keys("guest")
         let mailbox = stubbedMailbox()
