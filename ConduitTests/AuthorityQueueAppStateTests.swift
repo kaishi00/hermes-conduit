@@ -1004,6 +1004,25 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(app.messages.map(\.content), ["Partial", "see this"])
     }
 
+    /// A message read back while it waited stays waiting when the photo
+    /// goes ahead of it: only its own start moves it.
+    func testAPhotoGoingAheadLeavesAnOlderStoredMessageWaiting() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        var older = ChatMessage(id: "older", role: .user, content: "older", timestamp: "1")
+        older.isQueuedPrompt = true
+        app.messages.insert(older, at: 0)
+        try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+        _ = await send.value
+        app.messages.append(ChatMessage(id: "cut", role: .assistant, content: "Partial", timestamp: "2"))
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+        XCTAssertEqual(app.messages.map(\.content), ["older", "Partial", "see this"])
+        XCTAssertEqual(app.messages.first?.queuedTurnStarted, false)
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertEqual(app.messages.map(\.content), ["Partial", "see this", "older"])
+    }
+
     /// A Stop that holds the queue ends the turn with the photo waiting:
     /// the dock shows it and the chat reads as idle.
     func testAPhotoHeldByAStopShowsWaitingAndTheChatReadsIdle() async throws {

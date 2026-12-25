@@ -714,10 +714,11 @@ extension AppState {
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
                 // A stored queued row (another client's Queue send, or one
                 // read back while it waited) now starts its turn. Hermes
-                // runs the queue in order, so it's the first still waiting.
+                // runs the queue in order, so it's the first still waiting,
+                // unless the user's send that stopped a turn went ahead of it.
                 // It moves below the turn it waited in, as a docked one
                 // does, so that turn's rows stay that turn's.
-                if !repeatedStart, let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
+                if !repeatedStart, stoppingRowID == nil, let waiting = messages.firstIndex(where: { $0.isQueuedPrompt && !$0.queuedTurnStarted }) {
                     var started = messages.remove(at: waiting)
                     started.queuedTurnStarted = true
                     messages.append(started)

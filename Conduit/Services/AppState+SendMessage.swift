@@ -1141,10 +1141,10 @@ extension AppState {
               self.client === client, isCurrentOrAliasedComposerSubmission(context),
               let row = rows.first(where: { $0.inputID == submissionID }) else { return nil }
         HermesClient.forgetUnansweredSubmission(submissionID, for: requestedSessionID)
-        // Its bubble goes to the dock below, so the dock shows it at once.
-        if authorityQueue.nextUp?.submissionID == submissionID { authorityQueue.nextUp = nil }
         switch row.status {
         case .queued, .unknown:
+            // Its bubble goes to the dock, so the dock shows it at once.
+            if authorityQueue.nextUp?.submissionID == submissionID { authorityQueue.nextUp = nil }
             // Waiting, or cut off: the dock shows it (a cut-off one on its
             // card, whose Resend sends the words again), never the transcript too.
             // Its turn already started (the start came during this read):
