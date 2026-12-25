@@ -108,6 +108,12 @@ final class BotWorkStore: ObservableObject {
     func isCurrent(_ mark: ReadMark, profile: String) -> Bool { mark == self.mark(profile) }
     func noteAction(_ profile: String) { actions[profile, default: 0] += 1 }
 
+    /// How many lists Hermes has answered for the bot: one asked since a
+    /// count was taken is newer than it, where a read that failed keeps the
+    /// last list up.
+    private(set) var listsRead: [String: Int] = [:]
+    func noteListRead(_ profile: String) { listsRead[profile, default: 0] += 1 }
+
     func snapshot(_ profile: String) -> BotWorkSnapshot? { snapshots[profile] }
 
     func set(_ snapshot: BotWorkSnapshot) {
@@ -675,6 +681,7 @@ extension AppState {
                 // next read has what came after.
                 guard botWork.isCurrent(mark, profile: profile) else { continue }
                 setBotWork(listed)
+                botWork.noteListRead(profile)
             } catch {
                 // Kept as it was; the next refresh asks again. With nothing
                 // kept, the panel says it couldn't be read.

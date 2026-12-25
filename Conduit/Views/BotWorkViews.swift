@@ -447,7 +447,9 @@ struct BotWorkPanel: View {
     /// kept made behind another), where it would only hold up other tips, nor
     /// under a banner over the main screen, which the overview's sheet is above.
     private var wantsHelperTip: Bool {
-        guard asksForHelperTip, !showsResolved, !showsCoordination, shell.isTabActive, !(showsHeader && screenCovered) else { return false }
+        guard asksForHelperTip,
+              TipQueue.panelReady(openListShown: !showsResolved && !showsCoordination, tabActive: shell.isTabActive,
+                                  besideChat: showsHeader, screenCovered: screenCovered) else { return false }
         return helperSettings?.wantsHelperTip(openWork: HelperModelTip.openWork(work.snapshot(profile))) == true
     }
 
@@ -515,10 +517,16 @@ struct BotWorkPanel: View {
             helperSettings = nil
             guard asksForHelperTip, !choosesHelper else { return }
             for wait in 0... {
-                if let read = await appState.loadBotWorkSettings(profile: profile) {
+                let lists = work.listsRead[profile, default: 0]
+                if let read = await appState.loadBotWorkSettings(profile: profile), !Task.isCancelled {
                     await appState.refreshBotWork(profile: profile)
-                    if !Task.isCancelled { helperSettings = read }
-                    return
+                    if Task.isCancelled { return }
+                    // Only beside a list Hermes gave since: a read that
+                    // failed left the earlier one up.
+                    if work.listsRead[profile, default: 0] > lists {
+                        helperSettings = read
+                        return
+                    }
                 }
                 try? await Task.sleep(for: .seconds(min(60, 5 << min(wait, 4))))
                 if Task.isCancelled { return }
