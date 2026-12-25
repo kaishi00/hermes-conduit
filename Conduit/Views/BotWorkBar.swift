@@ -151,7 +151,8 @@ struct BotWorkBar: View {
         }
         // A workstream's chat reads its bot's work itself in V2 (WorkstreamBar).
         .refreshesBotWork(
-            profile: place.profile, farDashboardID: place.farDashboardID, enabled: place.openSession == nil || all == nil
+            profile: place.profile, farDashboardID: place.farDashboardID, enabled: place.openSession == nil || all == nil,
+            readsAhead: true
         )
     }
 
