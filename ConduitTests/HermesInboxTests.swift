@@ -37,6 +37,13 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(HermesInboxItem.plainPreview("**Run `make **all**` now**"), "Run make **all** now")
         XCTAssertEqual(HermesInboxItem.plainPreview("| A | B | |:-:|--| | 1 | **2** |"), "A · B · 1 · 2")
         XCTAssertEqual(HermesInboxItem.plainPreview("| A | |---| | - | - |"), "A · - · -")
+        // A backtick in it, a pipe beside a table, a fence closed by a longer one (issue 5350).
+        XCTAssertEqual(HermesInboxItem.plainPreview("```python print('`'); x = 2**3 + 4**5 ``` **Done**"), "print('`'); x = 2**3 + 4**5 Done")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Run ``echo `2**3` 4**5`` **now**"), "Run echo `2**3` 4**5 now")
+        XCTAssertEqual(HermesInboxItem.plainPreview("| A | |---| | `cat a | grep b` |"), "A · cat a | grep b")
+        XCTAssertEqual(HermesInboxItem.plainPreview("~~~text x ~~~~ **Done**"), "x Done")
+        XCTAssertEqual(HermesInboxItem.plainPreview("~~~~text x ~~~ y"), "x ~~~ y", "a shorter fence is the block's text")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Run `foo ``` 2**3 ``` 4**5` **now**"), "Run foo 2**3 4**5 now", "a block inside a span")
     }
 
     func testDecodesInboxListResponse() {

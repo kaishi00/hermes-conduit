@@ -1288,6 +1288,9 @@ struct WorkspaceFileDraft: Equatable {
     let original: String
     let readAt: Date?
     let resolvedPath: String
+    /// The words of a save that failed while the host may have them: other
+    /// text here is a change, the original included (issue 5372).
+    var unsettled: String?
 
     init(id: UUID = UUID(), text: String, original: String, readAt: Date?, resolvedPath: String) {
         self.id = id
@@ -1297,7 +1300,7 @@ struct WorkspaceFileDraft: Equatable {
         self.resolvedPath = resolvedPath
     }
 
-    var changed: Bool { text != original }
+    var changed: Bool { text != original || (unsettled.map { $0 != text } ?? false) }
 
     /// Whether discarding this draft drops words: changed, or typed back to
     /// the original while `save` still carries others to the host.
@@ -1836,7 +1839,9 @@ struct WorkspaceFileSheet: View {
         // The folder and host the save writes to: once the tab shows
         // another, the saved text isn't put on its file of the same path.
         let startedFar = explorer.far
-        let error = await explorer.change { client, root in
+        // Whether the save went out: the host may have it from then on.
+        var sent = false
+        var error = await explorer.change { client, root in
             let resolvedPath = try await AppState.resolvedWorkspaceFilePath(file.path, profile: startedScope.profile,
                                                                           bridge: owner.bridge)
             guard explorer.scope == startedScope, explorer.far == startedFar, explorer.owns(owner) else {
@@ -1848,8 +1853,28 @@ struct WorkspaceFileSheet: View {
             guard drafts[file.path]?.id == startedDraftID, !force || drafts[file.path] == edited else {
                 throw CancellationError()
             }
+            sent = true
             saved = try await client.save(root: root, path: file.path, content: text, readAt: force ? nil : edited.readAt)
             took = true
+        }
+        // It failed, but not by a refusal: the host may have written it all
+        // the same. The file is read again before a draft put back to the
+        // original counts as unchanged, and until that says, the words sent
+        // are held as possibly there (issue 5372).
+        if sent, !took, error.map(WorkspaceSaveOutcome.refused) != true, !(error is CancellationError),
+           drafts[file.path]?.id == startedDraftID {
+            var now: (entry: WorkspaceEntry, text: String)?
+            if explorer.scope == startedScope, explorer.far == startedFar, explorer.owns(owner) {
+                now = await WorkspaceSaveOutcome.readBack { await explorer.onHost(file.path) }
+            }
+            let outcome = WorkspaceSaveOutcome(sent: text, before: edited.original, now: now?.text)
+            if outcome == .landed {
+                saved = now?.entry
+                took = true
+                error = nil
+            } else if drafts[file.path]?.id == startedDraftID {
+                drafts[file.path]?.unsettled = outcome == .unknown ? text : nil
+            }
         }
         if let error {
             // A file read again while the save ran left the words put back

@@ -656,6 +656,54 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(reopened.hasUnsavedWords(during: save), "another draft's save")
     }
 
+    /// Issue 5372: a save that failed without a refusal may be on the host.
+    /// Until the file says, the words it carried are what other text is
+    /// compared with, the original included.
+    func testASaveThatMayHaveLandedKeepsAnUndoUnsaved() {
+        var draft = WorkspaceFileDraft(text: "original", original: "original", readAt: nil, resolvedPath: "/w/notes.md")
+        draft.unsettled = "changed"
+        XCTAssertTrue(draft.changed, "the host may have the other words")
+        XCTAssertTrue(draft.hasUnsavedWords(during: nil))
+
+        draft.text = "changed"
+        XCTAssertTrue(draft.changed, "the host may still have the original")
+
+        let settled = draft.acceptingSavedText("changed", startedBy: draft.id, readAt: nil)
+        XCTAssertNil(settled?.unsettled)
+        XCTAssertEqual(settled?.changed, false)
+
+        var document = WorkspaceDocumentEditing.Draft(original: "original", version: .now, resolvedPath: "/w/notes.md", text: "original")
+        XCTAssertFalse(document.hasChanges)
+        document.unsettled = "changed"
+        XCTAssertTrue(document.hasChanges)
+    }
+
+    func testTheFileReadAgainSaysWhatAFailedSaveLeft() async {
+        XCTAssertEqual(WorkspaceSaveOutcome(sent: "new", before: "old", now: "new"), .landed)
+        XCTAssertEqual(WorkspaceSaveOutcome(sent: "new", before: "old", now: "old"), .lost)
+        XCTAssertEqual(WorkspaceSaveOutcome(sent: "new", before: "old", now: "theirs"), .unknown)
+        XCTAssertEqual(WorkspaceSaveOutcome(sent: "new", before: "old", now: nil), .unknown)
+
+        for status in [400, 401, 403, 404, 409, 413, 422] {
+            XCTAssertTrue(WorkspaceSaveOutcome.refused(DashboardTicketBridgeError.http(status: status, detail: "")), "\(status)")
+        }
+        XCTAssertTrue(WorkspaceSaveOutcome.refused(DashboardTicketBridgeError.signInRequired))
+        XCTAssertTrue(WorkspaceSaveOutcome.refused(DashboardTicketBridgeError.requestFailed("not sent")))
+        for status in [0, 408, 500, 502, 504] {
+            XCTAssertFalse(WorkspaceSaveOutcome.refused(DashboardTicketBridgeError.http(status: status, detail: "")), "\(status)")
+        }
+        XCTAssertFalse(WorkspaceSaveOutcome.refused(DashboardTicketBridgeError.answeredAfterSwitch))
+        XCTAssertFalse(WorkspaceSaveOutcome.refused(WorkspaceFilesClient.Failure.malformed))
+
+        let answered = await WorkspaceSaveOutcome.readBack { "text" }
+        XCTAssertEqual(answered, "text")
+        let late = await WorkspaceSaveOutcome.readBack(within: .milliseconds(10)) { () async -> String? in
+            try? await Task.sleep(for: .seconds(5))
+            return "late"
+        }
+        XCTAssertNil(late, "a host that doesn't answer isn't waited for")
+    }
+
     func testAFailedCreateFindsTheProjectHermesMadeAnyway() {
         let old = ProjectSummary(id: "p_1", title: "Atlas", primaryPath: "/home/me/old", isHome: false, sessionCount: 0, previewSessions: [])
         let other = ProjectSummary(id: "p_2", title: "Atlas", primaryPath: "/home/me/elsewhere", isHome: false, sessionCount: 0, previewSessions: [])

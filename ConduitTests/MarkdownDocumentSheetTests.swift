@@ -194,6 +194,11 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         XCTAssertEqual(recovered, Date(timeIntervalSince1970: 456))
         XCTAssertEqual(operations, ["list", "read"], "the date is read before the text, as when the editor opens")
 
+        // The same read says what a save that timed out left there (issue 5372).
+        let now = await editor.onHost()
+        XCTAssertEqual(now?.text, "enabled = true")
+        XCTAssertEqual(now?.version, Date(timeIntervalSince1970: 456))
+
         onHost = "enabled = false # someone else"
         let changed = await editor.versionOnHost(holding: "enabled = true")
         XCTAssertNil(changed, "another edit landed: the old version stays, and the next save asks")

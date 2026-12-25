@@ -398,7 +398,7 @@ struct V2ChatsView: View {
     /// match ("In messages").
     @StateObject private var contentSearch = SessionContentSearchModel()
     /// The face whose search shows its workstreams past the first few,
-    /// until the query changes.
+    /// until the query changes or a filter is put on or taken off.
     @State private var everyWorkMatchOf: String?
     /// The Live Pages the search finds by title, read once a search starts.
     @StateObject private var pageSearch = PagesListModel()
@@ -905,6 +905,9 @@ struct V2ChatsView: View {
             everyWorkMatchOf = nil
             if isShown { appState.noteChatListInteraction() }
         }
+        // A filter hides the workstreams found: once it's off, the search
+        // starts from the first few again (issue 5306).
+        .onChange(of: selection.isEmpty) { _, _ in everyWorkMatchOf = nil }
         // Back in the app over the list: it reads the catalog again if its
         // last read is old (a chat started elsewhere meanwhile).
         .onChange(of: scenePhase) { _, phase in

@@ -397,7 +397,26 @@ struct MarkdownDocumentSheet: View {
         Task {
             defer { saving = false }
             do {
-                let savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile)
+                let savedVersion: Date?
+                do {
+                    savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile)
+                } catch where !WorkspaceSaveOutcome.refused(error) {
+                    // The host may have written it all the same: the file is
+                    // read again before a draft put back to the original
+                    // counts as unchanged (issue 5372).
+                    let now = await WorkspaceSaveOutcome.readBack { await editor.onHost() }
+                    switch WorkspaceSaveOutcome(sent: draft.text, before: draft.original, now: now?.text) {
+                    case .landed:
+                        savedVersion = now?.version
+                        editor.didSave()
+                    case .lost:
+                        self.draft?.unsettled = nil
+                        throw error
+                    case .unknown:
+                        self.draft?.unsettled = draft.text
+                        throw error
+                    }
+                }
                 text = draft.text
                 guard let newerText = self.draft?.text, newerText != draft.text else {
                     self.draft = nil

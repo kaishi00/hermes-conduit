@@ -49,8 +49,9 @@ extension AppState {
     /// last wiped is saved, and only while signed in: a list still in memory
     /// from before a sign-in failure may be another account's. A row kept
     /// from the last saved list while the older chats load is saved again
-    /// only when the phone or Hermes still pins it: saved on the list's own
-    /// word, a chat gone from Hermes would stay pinned in it (issue 5286).
+    /// only when the phone's own pins name it: saved on the list's word, or
+    /// on the flag Hermes sent when that list was read, a chat gone from
+    /// Hermes would stay pinned in it (issues 5286, 5305).
     func recordSavedChatList() {
         guard connection != nil, !showLogin,
               let dashboardID = activeDashboardID,
@@ -58,7 +59,7 @@ extension AppState {
               !isShowingSavedChatList else { return }
         let live = Set(activeProfileSessions.map(\.id))
         let list = SavedChatList.capture(
-            sessions: listedSessions.filter { live.contains($0.id) || isPinnedWithoutTheSavedList($0) },
+            sessions: listedSessions.filter { live.contains($0.id) || isInThePhonesPins($0) },
             cronSessions: activeProfileCronSessions,
             isPinned: isPinnedWithoutTheSavedList,
             voiceTags: voiceSessionTagsByKey[voiceHistoryKey(profile: activeProfile)] ?? [:],

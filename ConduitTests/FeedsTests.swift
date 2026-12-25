@@ -72,6 +72,7 @@ final class FeedsTests: XCTestCase {
             "The disk is full (98%). /srv/my_photos: 412 GB see the log Done ok"
         )
         XCTAssertEqual(FeedReport.rowPreview("Failed:\n```python\nx = 2**3 + 4**5\n```"), "Failed: x = 2**3 + 4**5")
+        XCTAssertEqual(FeedReport.rowPreview("~~~python\nprint('`', 2**3 + 4**5)\n~~~~\n**Done**"), "print('`', 2**3 + 4**5) Done")
         XCTAssertEqual(FeedReport.rowPreview("Disk is fine, 5 * 3 = 15"), "Disk is fine, 5 * 3 = 15")
         XCTAssertEqual(FeedReport.rowPreview(" \n "), "")
     }

@@ -69,6 +69,58 @@ enum WorkspaceDocumentPolicy {
     }
 }
 
+/// What a save that failed without a refusal left on the host, as the file
+/// read again says (issue 5372). The desktop has the same rules
+/// (artifactEditing.ts).
+enum WorkspaceSaveOutcome: Equatable {
+    /// The host has the words sent: the save landed after all.
+    case landed
+    /// The host has the text the draft started from.
+    case lost
+    /// Other text, or the file couldn't be read: the host may have the words.
+    case unknown
+
+    init(sent: String, before: String, now: String?) {
+        self = now == sent ? .landed : now == before ? .lost : .unknown
+    }
+
+    /// Whether a failure says the host wrote nothing: an answer that refuses
+    /// the save, or one that never went out. A timeout, a dropped connection
+    /// or a server error can come after the write landed.
+    static func refused(_ error: Error) -> Bool {
+        switch error {
+        case DashboardTicketBridgeError.http(let status, _):
+            return (400..<500).contains(status) && status != 408
+        case DashboardTicketBridgeError.signInRequired, DashboardTicketBridgeError.requestFailed(_):
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// How long the file is read back for: Save waits on it, on a host that
+    /// just failed to answer in time.
+    static let readBackLimit: Duration = .seconds(20)
+
+    /// What `read` answers within the limit, or nil.
+    @MainActor
+    static func readBack<Value>(
+        within limit: Duration = readBackLimit,
+        _ read: @escaping @MainActor () async -> Value?
+    ) async -> Value? {
+        let answer = ReadBackAnswer<Value>()
+        let reading = Task { @MainActor in answer.value = await read() }
+        await LocationSharingController.waitAtMost(limit, for: reading)
+        return answer.value
+    }
+}
+
+/// Where `WorkspaceSaveOutcome.readBack` finds the answer, when it came.
+@MainActor
+private final class ReadBackAnswer<Value> {
+    var value: Value?
+}
+
 /// An editor for the original host file, on the bridge and profile that opened
 /// the preview. The listing's version is read before the complete UTF-8 text.
 @MainActor
@@ -80,7 +132,10 @@ struct WorkspaceDocumentEditing {
         let version: Date
         let resolvedPath: String
         var text: String
-        var hasChanges: Bool { text != original }
+        /// The words of a save that failed while the host may have them:
+        /// other text here is a change, the original included (issue 5372).
+        var unsettled: String?
+        var hasChanges: Bool { text != original || (unsettled.map { $0 != text } ?? false) }
     }
 
     let path: String
@@ -107,13 +162,20 @@ struct WorkspaceDocumentEditing {
     /// read as `open` reads it: the folder's date first, then the whole text.
     /// Nil when the text is no longer what was saved, or can't be read.
     func versionOnHost(holding saved: String) async -> Date? {
+        guard let now = await onHost() else { return nil }
+        return WorkspaceDocumentPolicy.versionAfterDatelessSave(listed: now.version, textNow: now.text, saved: saved)
+    }
+
+    /// The file as the host has it now: its folder's date first, so it's
+    /// never newer than the text. Nil when either can't be read.
+    func onHost() async -> (text: String, version: Date)? {
         guard let listing = try? await client.list(root: root, path: root),
               let listed = WorkspaceDocumentPolicy.editVersion(path: path, root: root, listing: listing),
               let data = await dataURL() else { return nil }
         let decoded = await Task.detached(priority: .userInitiated) {
             MarkdownArtifact.completeText(from: data, maxBytes: Self.maxBytes)
         }.value
-        return WorkspaceDocumentPolicy.versionAfterDatelessSave(listed: listed, textNow: decoded, saved: saved)
+        return decoded.map { ($0, listed) }
     }
 
     @discardableResult
