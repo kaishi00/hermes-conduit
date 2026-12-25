@@ -1,0 +1,30 @@
+{
+  "title": "Make a first film in Studio",
+  "level": "guided",
+  "feature": "Conduit Studio",
+  "benefit": "Turn an idea or your own clips into a cut film, with a bot doing the editing.",
+  "discover": "On Studio’s home while it has no productions, and in a chat about making a video.",
+  "needs": [
+    "Conduit for desktop",
+    "FFmpeg",
+    "An agent: a Hermes bot, Claude Code or Codex"
+  ],
+  "ready": "Finds FFmpeg and the agents there are, and asks only for what is missing.",
+  "setup": [
+    "Start from footage, from a chat, or from a sample that costs nothing",
+    "Bring in an agent",
+    "Ask for the first cut"
+  ],
+  "resume": "From Studio’s home and the production it began.",
+  "success": "A first Cut plays from start to end.",
+  "apps": {
+    "ios": {
+      "status": "not applicable",
+      "note": "Studio makes films on the computer. The phone plays and comments on them."
+    },
+    "desktop": {
+      "status": "planned",
+      "note": "Studio’s empty home says how to start, but checks nothing and has no sample."
+    }
+  }
+}

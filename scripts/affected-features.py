@@ -16,13 +16,16 @@ input.
 hermes-conduit-desktop and hermes-conduit-notifier run this copy on their own
 PRs, with --prefix desktop/ or notifier/, as the map names their files. With
 --review it writes the short excerpt the AI reviewers get: the entries' Must
-preserve lines and the start of their rulings, never the whole map. The paths
-come from the PR's author, so that excerpt repeats only text of the map.
+preserve lines, how people find the feature (their Discovery line and its
+guides, docs/guides/) and the start of their rulings, never the whole map. The
+paths come from the PR's author, so that excerpt repeats only text of the map
+and the guides beside it.
 """
 
 import argparse
 import collections
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -30,6 +33,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 MUST_PRESERVE = "**Must preserve**"
 RULINGS = "**Rulings**"
+DISCOVERY = "**Discovery:**"
+GUIDE = re.compile(r"`docs/guides/([a-z0-9-]+)\.json`")
 CHECKED = "**Checked:**"
 # Most PRs edit the map itself, which says nothing about what they change.
 THE_MAP = "docs/FEATURE_MAP.md"
@@ -58,7 +63,7 @@ def _feature_map():
     return module
 
 
-Entry = collections.namedtuple("Entry", "name line preserve rulings")
+Entry = collections.namedtuple("Entry", "name line preserve rulings discovery")
 
 
 def bullets(lines, label):
@@ -86,7 +91,14 @@ def read_map(text):
             for span in fm.CODE_SPAN.findall(line):
                 if fm.is_path(span) and span != THE_MAP and len(entries) not in index[span]:
                     index[span].append(len(entries))
-        entries.append(Entry(name, number, bullets(lines, MUST_PRESERVE), bullets(lines, RULINGS)))
+        discovery = []
+        for line in lines:
+            if discovery and not line.strip():
+                break
+            if discovery or line.startswith(DISCOVERY):
+                discovery.append(line.strip())
+        discovery = " ".join(discovery)[len(DISCOVERY):].strip()
+        entries.append(Entry(name, number, bullets(lines, MUST_PRESERVE), bullets(lines, RULINGS), discovery))
     return entries, index
 
 
@@ -101,6 +113,27 @@ def rank(index, paths):
     best = sorted(score, key=lambda entry: (-score[entry], entry))
     return [(entry, sorted(why[entry], key=lambda path: len(index[path])))
             for entry in best if score[entry] >= MIN_SHARE * score[best[0]]][:MAX_ENTRIES]
+
+
+def discovery(entry, guides_dir):
+    """How people find the entry's feature: its Discovery line, and for each
+    guide it links that reads, which app has it, where people meet it, what it
+    needs, its setup and its first success."""
+    if not entry.discovery:
+        return ""
+    out = [entry.discovery.rstrip(".") + "."]
+    for guide_id in GUIDE.findall(entry.discovery):
+        try:
+            with open(os.path.join(guides_dir, guide_id + ".json"), encoding="utf-8") as fh:
+                guide = json.load(fh)
+            steps = "".join(f" {title}: {'; '.join(guide[field])}." for title, field in
+                            (("Needs", "needs"), ("Setup", "setup")) if guide.get(field))
+            out.append(f"{guide_id}: iPhone {guide['apps']['ios']['status']}, desktop "
+                       f"{guide['apps']['desktop']['status']}. Met: {guide['discover']}{steps} "
+                       f"First success: {guide['success']}")
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return " ".join(out)
 
 
 def shorten(text, limit):
@@ -119,7 +152,7 @@ def printable(path):
     return re.sub(r"[^A-Za-z0-9_./+@ -]", "?", path)[:200]
 
 
-def for_people(entries, index, ranked, paths):
+def for_people(entries, index, ranked, paths, guides_dir=""):
     """The Markdown a contributor reads."""
     out = ["### Likely affected features", ""]
     if ranked:
@@ -135,6 +168,8 @@ def for_people(entries, index, ranked, paths):
             reasons.append(f"`{path}`" + (f" (named by {shared} entries)" if shared > 5 else ""))
         out.append(f"- **{entries[entry].name}** (line {entries[entry].line}), from {', '.join(reasons)}")
         out += [f"  - Must preserve: {line}" for line in entries[entry].preserve]
+        found = discovery(entries[entry], guides_dir)
+        out += [f"  - Discovery: {found}"] if found else []
     unlisted = [path for path in dict.fromkeys(paths)
                 if path not in index and SOURCE.search(path) and not TEST.search(path)]
     if unlisted:
@@ -144,7 +179,7 @@ def for_people(entries, index, ranked, paths):
     return "\n".join(out) + "\n"
 
 
-def for_reviewers(entries, ranked):
+def for_reviewers(entries, ranked, guides_dir=""):
     """The excerpt that joins the reviewers' prompt, or nothing."""
     if not ranked:
         return ""
@@ -152,9 +187,9 @@ def for_reviewers(entries, ranked):
             "Excerpts of hermes-conduit's docs/FEATURE_MAP.md for the entries this PR's changed paths point at. "
             "They were picked by path alone, so skip an entry the change doesn't touch, and don't take a missing "
             "one as cleared. Each Must preserve line is behavior a change broke or nearly broke before: check the "
-            "diff against it, and judge a break by the severities above. Rulings are cut short. An entry being "
-            "listed here is not a finding.\n")
-    # Every entry's name, then what must hold, then rulings while they fit.
+            "diff against it, and judge a break by the severities above. A Discovery line is how people find the "
+            "feature now. Rulings are cut short. An entry being listed here is not a finding.\n")
+    # Every entry's name, then what must hold, then how it's found, then rulings while they fit.
     parts = [[f"### {entries[entry].name} (line {entries[entry].line} of the map)"] for entry, _ in ranked]
     size = len(head.encode()) + sum(len(part[0].encode()) + 3 for part in parts)
 
@@ -168,6 +203,10 @@ def for_reviewers(entries, ranked):
     for part, (entry, _) in zip(parts, ranked):
         for line in entries[entry].preserve:
             add(part, f"- Must preserve: {line}")
+    for part, (entry, _) in zip(parts, ranked):
+        found = discovery(entries[entry], guides_dir)
+        if found:
+            add(part, f"- Discovery: {found}")
     for turn in range(REVIEW_RULINGS):
         for part, (entry, _) in zip(parts, ranked):
             if turn < len(entries[entry].rulings):
@@ -185,10 +224,11 @@ def main(argv=None):
         entries, index = read_map(fh.read())
     paths = [args.prefix + line for line in sys.stdin.read().split("\n") if line]
     ranked = rank(index, paths)
+    guides_dir = os.path.join(os.path.dirname(args.map), "guides")
     if args.review:
-        sys.stdout.write(for_reviewers(entries, ranked))
+        sys.stdout.write(for_reviewers(entries, ranked, guides_dir))
         return 0
-    text = for_people(entries, index, ranked, paths)
+    text = for_people(entries, index, ranked, paths, guides_dir)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
