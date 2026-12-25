@@ -621,12 +621,12 @@ final class GuestChatModel: ObservableObject {
     }
 
     /// What a Live call's voice handed over, as this guest's own turn. Its reply reaches the voice
-    /// from the owner's Hermes; a refusal shows here.
-    func liveRequest(_ words: String, marker: String, live: GuestLiveTurn) async {
-        guard !closed, session.isLive else { return }
+    /// from the owner's Hermes; a refusal shows here, and is false.
+    func liveRequest(_ words: String, marker: String, live: GuestLiveTurn) async -> Bool {
+        guard !closed, session.isLive else { return false }
         // A late accept may have named the chat the call goes on in.
         followLateAccept()
-        await send(words, retryOf: nil, classic: marker, live: live)
+        return await send(words, retryOf: nil, classic: marker, live: live) != nil
     }
 
     /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).

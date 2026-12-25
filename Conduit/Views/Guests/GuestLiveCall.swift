@@ -267,8 +267,8 @@ final class GuestLiveCall: ObservableObject {
         sending = Task { [weak self] in
             await before?.value
             guard let self, self.isOn(call) else { return }
-            self.sent = true
-            await model.liveRequest(said, marker: marker, live: GuestLiveTurn(call: call, delegation: delegation))
+            let taken = await model.liveRequest(said, marker: marker, live: GuestLiveTurn(call: call, delegation: delegation))
+            if taken, self.id == call { self.sent = true }
         }
     }
 
