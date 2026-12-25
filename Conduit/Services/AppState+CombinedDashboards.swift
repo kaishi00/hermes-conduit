@@ -725,9 +725,10 @@ extension AppState {
         combinedDashboardPluginCapabilities.removeValue(forKey: id)
         combinedDashboardNameReads.removeValue(forKey: id)
         if combinedDashboardPulse[id] != nil { combinedDashboardPulse.removeValue(forKey: id) }
-        // Its artifact file readers too (#2644 review).
+        // Its file readers too (#2644 review).
         let prefix = "\(id.uuidString)|"
         keptGatewayMediaResolvers = keptGatewayMediaResolvers.filter { !$0.key.hasPrefix(prefix) }
+        gatewayMediaResolvers = gatewayMediaResolvers.filter { $0.key.dashboardID != id }
         if farPinnedChatOrders[id] != nil { farPinnedChatOrders.removeValue(forKey: id) }
         farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(prefix) }
         farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(prefix) }

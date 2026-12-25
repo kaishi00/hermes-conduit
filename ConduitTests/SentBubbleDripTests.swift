@@ -128,6 +128,28 @@ final class SentBubbleDripTests: XCTestCase {
         XCTAssertNil(left.freshRow(now: 100.1 + SentBubbleDrip.patience))
     }
 
+    /// Sent while the app isn't in front, or from outside a scene, a message
+    /// is just there: its row never waits for frames iOS won't draw
+    /// (issue 5374).
+    func testAMessageSentWithNoSceneInFrontIsJustThere() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.windowScene = nil
+        let transcript = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        let cell = UIView(frame: CGRect(x: 0, y: 300, width: 390, height: 60))
+        let mark = SentBubbleMark.Mark(frame: CGRect(x: 200, y: 8, width: 170, height: 44))
+        let composer = UIView(frame: CGRect(x: 16, y: 730, width: 358, height: 52))
+        cell.addSubview(mark)
+        transcript.addSubview(cell)
+        window.addSubview(transcript)
+        window.addSubview(composer)
+
+        let player = SentBubbleDripPlayer()
+        XCTAssertTrue(player.play(cell: cell, origin: composer, in: transcript, reduceMotion: false), "nothing to play again later")
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertNil(player.link)
+        XCTAssertNil(cell.layer.animation(forKey: SentBubbleFlight.awayKey), "the message itself shows")
+    }
+
     func testOnlyThisPhonesOwnRowsCarryAMark() {
         XCTAssertTrue(SentBubbleMark.isLocal("local-1766600000.1"))
         XCTAssertFalse(SentBubbleMark.isLocal("8841"))

@@ -684,6 +684,12 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(WorkspaceSaveOutcome(sent: "new", before: "old", now: "theirs"), .unknown)
         XCTAssertEqual(WorkspaceSaveOutcome(sent: "new", before: "old", now: nil), .unknown)
 
+        XCTAssertEqual(WorkspaceSaveOutcome.unknown.unsettled(sent: "new", before: "old", earlier: nil), "new")
+        XCTAssertEqual(WorkspaceSaveOutcome.unknown.unsettled(sent: "old", before: "old", earlier: "new"), "new",
+                       "putting the original back can't be told either: the host may still have the other words")
+        XCTAssertNil(WorkspaceSaveOutcome.lost.unsettled(sent: "newer", before: "old", earlier: "new"))
+        XCTAssertNil(WorkspaceSaveOutcome.landed.unsettled(sent: "newer", before: "old", earlier: "new"))
+
         for status in [400, 401, 403, 404, 409, 413, 422] {
             XCTAssertTrue(WorkspaceSaveOutcome.refused(DashboardTicketBridgeError.http(status: status, detail: "")), "\(status)")
         }

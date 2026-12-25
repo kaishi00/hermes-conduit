@@ -458,8 +458,8 @@ private struct V2BesideChatRows: View {
         let boards = placement.placement(in: settled)
         let hidden = boards.hiddenRows
         let liveThoughts = BesideChatTurn.runningThoughts(in: settled, isRunning: isRunning)
-        imageGallery.update { [gatewayResolver] in
-            ChatImageGallery.items(in: state.messages, resolver: gatewayResolver)
+        imageGallery.update { [gatewayResolver, chat] in
+            ChatImageGallery.items(in: state.messages, resolver: gatewayResolver, keptChat: chat)
         }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {

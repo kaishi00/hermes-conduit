@@ -100,23 +100,8 @@ extension AppState {
     static let defaultSessionFilterOrder: [SessionSource] =
         [.chat, .voice, .voiceJob, .discord, .telegram] + SessionSource.gatewayPlatforms + [.api, .webhook, .cron, .other]
 
-    /// Stable per-profile gateway-media resolver for settled row content.
-    /// Created lazily on first read and reused while the active profile is
-    /// unchanged, so ChatView's first body pass already has a resolver
-    /// identity (no nil → resolver invalidation sweep over the settled
-    /// transcript) and rows' Equatable gates only open on genuine profile
-    /// changes. The resolver holds this AppState weakly, so caching it here
-    /// creates no retain cycle.
-    var gatewayMediaResolver: GatewayMediaDataURLResolver {
-        if let cached = cachedGatewayMediaResolver,
-           cached.profile == activeProfile,
-           cached.resolver.dashboardID == activeDashboardID {
-            return cached.resolver
-        }
-        let resolver = GatewayMediaDataURLResolver(appState: self, profile: activeProfile)
-        cachedGatewayMediaResolver = (activeProfile, resolver)
-        return resolver
-    }
+    /// The profile in use's media resolver, for settled row content.
+    var gatewayMediaResolver: GatewayMediaDataURLResolver { gatewayMediaResolver(for: activeProfile) }
 
     /// Where the chat on screen's files are read: the resolver above, or a
     /// far chat's (another combined dashboard's, open in place) own
@@ -124,27 +109,27 @@ extension AppState {
     /// rows compare equal from one draw to the next.
     var chatMediaResolver: GatewayMediaDataURLResolver {
         guard let far = farChat, far.dashboardID != dashboardIDOnScreen else { return gatewayMediaResolver }
-        if let cached = farChatMediaResolver, cached.dashboardID == far.dashboardID, cached.profile == far.profile {
-            return cached
-        }
         // Its connection is gone: a reader that finds no file, never the
         // dashboard on screen's.
         guard let runtime = runtime(for: far.dashboardID) else {
             return keptGatewayMediaResolver(dashboardID: far.dashboardID, profile: far.profile)
         }
-        let resolver = act(onRuntime: runtime) { GatewayMediaDataURLResolver(appState: self, profile: far.profile) }
-        farChatMediaResolver = resolver
-        return resolver
+        return act(onRuntime: runtime) { gatewayMediaResolver(for: far.profile) }
     }
 
-    /// A stable resolver for another profile's media (a Live Voice job that
-    /// ran there), cached so views read the same instance on every pass.
+    /// A profile's media resolver on the dashboard acted on: one instance
+    /// for each dashboard and profile, made on first read, so ChatView's
+    /// first body pass already has a resolver identity (no nil → resolver
+    /// invalidation sweep over the settled transcript) and rows' Equatable
+    /// gates only open on genuine profile changes. A chat kept beside on
+    /// another combined dashboard has its own, so it and the chat on screen
+    /// never replace each other's (issue 5366). The resolver holds this
+    /// AppState weakly, so caching it here creates no retain cycle.
     func gatewayMediaResolver(for profile: String) -> GatewayMediaDataURLResolver {
-        if profile == activeProfile { return gatewayMediaResolver }
-        if let cached = otherProfileGatewayMediaResolvers[profile],
-           cached.dashboardID == activeDashboardID { return cached }
+        let owner = GatewayMediaOwner(dashboardID: activeDashboardID, profile: profile)
+        if let cached = gatewayMediaResolvers[owner] { return cached }
         let resolver = GatewayMediaDataURLResolver(appState: self, profile: profile)
-        otherProfileGatewayMediaResolvers[profile] = resolver
+        gatewayMediaResolvers[owner] = resolver
         return resolver
     }
 

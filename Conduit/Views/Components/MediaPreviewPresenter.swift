@@ -490,18 +490,7 @@ final class MediaPreviewPresenter {
         return presented
     }
 
-    static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .filter { $0.session.role == .windowApplication }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController, !presented.isBeingDismissed {
-            top = presented
-        }
-        return top
-    }
+    static func topViewController() -> UIViewController? { WindowInUse.topViewController }
 
     // MARK: - Content policy
 

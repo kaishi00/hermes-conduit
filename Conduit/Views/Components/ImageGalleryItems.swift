@@ -13,9 +13,11 @@ import SwiftUI
 import UIKit
 
 extension ImageGalleryItem {
-    /// A picture the user attached.
+    /// A picture the user attached, in the chat kept beside `keptChat` if
+    /// that's whose it is.
     @MainActor
-    static func attachment(_ attachment: Attachment, resolver: GatewayMediaDataURLResolver?) -> ImageGalleryItem? {
+    static func attachment(_ attachment: Attachment, resolver: GatewayMediaDataURLResolver?,
+                           keptChat: BackgroundChat? = nil) -> ImageGalleryItem? {
         guard attachment.kind == .image else { return nil }
         let filename = AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
         let keptKey = resolver?.imageCacheKey(for: attachment)
@@ -32,12 +34,7 @@ extension ImageGalleryItem {
             if let keptKey, let kept = TranscriptImageCache.cachedFile(for: keptKey, touch: true) {
                 return .file(ImageGalleryFile(url: kept, ownedDirectory: nil))
             }
-            guard let resolver else { return .unavailable }
-            var dataURL = attachment.uri.hasPrefix("/") ? await resolver.dataURL(for: attachment.uri) : nil
-            if dataURL == nil, let inline = attachment.inlineImage {
-                dataURL = await resolver.inlineImageDataURL(inline)
-            }
-            guard let dataURL else { return .unavailable }
+            guard let dataURL = await resolver?.sentPictureDataURL(attachment, keptChat: keptChat) else { return .unavailable }
             // A picture known only from its message has no file name to
             // borrow an extension from; the share sheet needs one.
             let named = (filename as NSString).pathExtension.isEmpty
@@ -122,9 +119,11 @@ extension ImageGalleryItem {
 }
 
 enum ChatImageGallery {
-    /// Every picture in `messages`, in the order the chat shows them.
+    /// Every picture in `messages`, in the order the chat shows them:
+    /// `keptChat`'s, for a chat kept beside.
     @MainActor
-    static func items(in messages: [ChatMessage], resolver: GatewayMediaDataURLResolver?) -> [ImageGalleryItem] {
+    static func items(in messages: [ChatMessage], resolver: GatewayMediaDataURLResolver?,
+                      keptChat: BackgroundChat? = nil) -> [ImageGalleryItem] {
         var items: [ImageGalleryItem] = []
         for message in messages {
             switch message.role {
@@ -133,7 +132,9 @@ enum ChatImageGallery {
                 if VoiceMessage.parse(text) == nil {
                     items += markdownItems(text, resolver: resolver, recognizesGatewayMedia: false)
                 }
-                items += (message.attachments ?? []).compactMap { ImageGalleryItem.attachment($0, resolver: resolver) }
+                items += (message.attachments ?? []).compactMap {
+                    ImageGalleryItem.attachment($0, resolver: resolver, keptChat: keptChat)
+                }
             case .assistant, .partial:
                 guard message.historyCommentary == nil else { continue }
                 items += markdownItems(message.content, resolver: resolver, recognizesGatewayMedia: resolver != nil)

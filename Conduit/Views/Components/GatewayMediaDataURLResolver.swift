@@ -71,6 +71,12 @@ enum GatewayMediaRead: Equatable, Sendable {
     }
 }
 
+/// Whose files a resolver reads: a dashboard's, as one of its profiles.
+struct GatewayMediaOwner: Hashable {
+    let dashboardID: UUID?
+    let profile: String
+}
+
 @MainActor
 final class GatewayMediaDataURLResolver {
     /// Where the files are read.
@@ -370,19 +376,52 @@ final class GatewayMediaDataURLResolver {
         return appState.activeDashboardID == dashboardID ? result : nil
     }
 
+    /// A sent picture: its server file, else the copy Hermes stored inside
+    /// the message, since Hermes clears the files that came in through chat
+    /// platforms after a day. One named from its chat's folder
+    /// (`.hermes/attachments/…`) is looked for as a sent file is, once its
+    /// message holds no copy (issue 5366). In a chat kept beside, `keptChat`
+    /// is whose picture it is.
+    func sentPictureDataURL(_ picture: Attachment, keptChat: BackgroundChat? = nil) async -> String? {
+        if AppState.isAbsoluteWorkspacePath(picture.uri) {
+            if let dataURL = await dataURL(for: picture.uri) { return dataURL }
+            guard !Task.isCancelled, let ref = picture.inlineImage else { return nil }
+            return await inlineImageDataURL(ref)
+        }
+        if let ref = picture.inlineImage, let dataURL = await inlineImageDataURL(ref) { return dataURL }
+        guard !Task.isCancelled, AppState.namesHostFile(picture.uri) else { return nil }
+        for path in await hostPaths(ofSentFile: picture.uri, keptChat: keptChat) {
+            guard !Task.isCancelled else { return nil }
+            if let dataURL = await dataURL(for: path) { return dataURL }
+        }
+        return nil
+    }
+
     /// Where a chat picture is kept on the phone: by the server file it
     /// names, else by its place inside its message. Scoped to the connected
-    /// Hermes so two servers' same-named files never mix.
+    /// Hermes so two servers' same-named files never mix, and a file named
+    /// from a chat's folder to its message, so two chats' never do.
     func imageCacheKey(for attachment: Attachment) -> String? {
         guard currentAppState != nil else { return nil }
         let dashboard = dashboardID?.uuidString ?? ""
-        if attachment.uri.hasPrefix("/") {
+        if AppState.isAbsoluteWorkspacePath(attachment.uri) {
             return TranscriptImageCache.key(dashboard: dashboard, profile: profile, path: attachment.uri)
         }
         if let ref = attachment.inlineImage {
             return TranscriptImageCache.key(dashboard: dashboard, inlineImage: ref)
         }
-        return nil
+        guard AppState.namesHostFile(attachment.uri) else { return nil }
+        return TranscriptImageCache.key(dashboard: dashboard, profile: profile, path: "\(attachment.id)|\(attachment.uri)")
+    }
+
+    /// What the one player knows a clip by: its file, on this dashboard, as
+    /// this profile, so two dashboards' same path are two clips
+    /// (issue 5366). One path in two chats there is one file, and one clip.
+    /// A file named from a chat's folder is its message's.
+    func clipID(_ path: String, in message: String? = nil) -> String {
+        let owner = "clip:\(dashboardID?.uuidString ?? "")|\(profile)|"
+        guard let message, !AppState.isAbsoluteWorkspacePath(path) else { return owner + path }
+        return owner + "\(message)|\(path)"
     }
 
     /// Where a reply's `MEDIA:` picture is kept on the phone, scoped like

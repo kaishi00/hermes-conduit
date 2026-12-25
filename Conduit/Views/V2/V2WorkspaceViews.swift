@@ -1873,7 +1873,8 @@ struct WorkspaceFileSheet: View {
                 took = true
                 error = nil
             } else if drafts[file.path]?.id == startedDraftID {
-                drafts[file.path]?.unsettled = outcome == .unknown ? text : nil
+                drafts[file.path]?.unsettled = outcome.unsettled(sent: text, before: edited.original,
+                                                                 earlier: edited.unsettled)
             }
         }
         if let error {

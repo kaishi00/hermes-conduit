@@ -4906,7 +4906,8 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(read("terminal", #"{"output":"1 failed\n","exit_code":1,"error":null}"#), "exit_code: 1\n1 failed")
         XCTAssertEqual(read("terminal", #"{"output":"3 passed","exit_code":0}"#), "3 passed")
         XCTAssertEqual(read("read_file", #"{"error":"File not found"}"#), "File not found")
-        XCTAssertEqual(read("terminal", #"{"output":"","exit_code":2}"#)?.contains("exit_code"), true)
+        XCTAssertEqual(read("terminal", #"{"output":"","exit_code":127}"#), "exit_code: 127", "it failed without a word")
+        XCTAssertEqual(read("terminal", #"{"output":"","exit_code":0}"#)?.hasPrefix("{"), true)
         let unknown = read("my_tool", #"{"content":"a","left":2}"#)
         XCTAssertEqual(unknown?.contains("content"), true, "a tool it doesn't know keeps every field")
         XCTAssertEqual(unknown?.contains("left"), true)
@@ -4921,8 +4922,6 @@ final class HermesClientTests: XCTestCase {
             let shown = read("process_manage", String(long.dropLast(dropped))) ?? ""
             XCTAssertTrue(shown.hasPrefix("one") && whole.hasPrefix(shown), "\(dropped): \(shown)")
         }
-        let nested = #"{"processes":[{"output_preview":"one pro"#
-        XCTAssertEqual(read("process_manage", nested), nested, "one process's preview isn't the list")
         // Indenting never cuts a result that fitted.
         let zeroes = "[" + Array(repeating: "0", count: 500).joined(separator: ",") + "]"
         XCTAssertEqual(read("my_tool", zeroes), zeroes)
@@ -4931,6 +4930,47 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(read("web_extract", wrapped), "Page words")
         XCTAssertNil(read("terminal", "  "))
         XCTAssertEqual(read("terminal", String(repeating: "😀", count: 2_005))?.count, 2_000)
+    }
+
+    /// Issue 5357, with desktop's cases (`test/agents.test.ts`): a result
+    /// Hermes cut reads up to the cut, wherever it fell.
+    func testAStoredToolResultHermesCutReadsUpToTheCut() throws {
+        func read(_ tool: String, _ stored: String) -> String? { SubagentTail.readable(result: stored, tool: tool) }
+        let list = #"{"processes":[{"session_id":"p1","command":"npm run dev","status":"running","output_preview":"listening on 3000\n"},"#
+            + #"{"session_id":"p2","command":"make","status":"exited","exit_code":2,"output_preview":"one problem"}]}"#
+        let whole = "npm run dev (running)\nlistening on 3000\n\nmake (exited)\nexit_code: 2\none problem"
+        XCTAssertEqual(read("process_manage", list), whole)
+        let beforeBlem = try XCTUnwrap(list.range(of: "blem")).lowerBound
+        XCTAssertEqual(read("process_manage", String(list[..<beforeBlem])), String(whole.dropLast(4)))
+        // Whatever the cut left, it never opens to raw JSON once a process is named.
+        let named = try XCTUnwrap(list.range(of: "npm")).upperBound
+        for length in list.distance(from: list.startIndex, to: named)..<list.count {
+            let shown = read("process_manage", String(list.prefix(length)))
+            XCTAssertEqual(shown?.hasPrefix("npm"), true, "\(length): \(shown ?? "nil")")
+        }
+        XCTAssertEqual(read("process_manage", #"{"processes":[]}"#)?.contains("processes"), true)
+
+        // A cut outside a string; a number at the end may have gone on.
+        for cut in [#"{"output":"ok""#, #"{"output":"ok","#, #"{"output":"ok","exit_co"#, #"{"output":"ok","exit_code":"#,
+                    #"{"output":"ok","exit_code":1"#, #"{"output":"ok","notify":tru"#, #"{"output":"ok","tags":["a","#] {
+            XCTAssertEqual(read("terminal", cut), "ok", cut)
+        }
+        XCTAssertEqual(read("terminal", #"{"output":"ok","exit_code":12,"pid":4"#), "exit_code: 12\nok")
+        XCTAssertEqual(read("read_file", #"{"content":"abc","ok":false"#), "abc")
+
+        // Broken rather than cut, or nothing readable before the cut: as it came.
+        for broken in [#"{"output":"ok","code":nope}"#, #"{"output":"ok"} and more"#, #"{"output":ok"#, #"{"output":"ok"]"#,
+                       #"{"output":"a\q","x":""#, #"{"session_id":"p1","pid":4"#] {
+            XCTAssertEqual(read("terminal", broken), broken)
+        }
+
+        // Never half an emoji.
+        let text = #"{"output":"\\ud83d hi \ud83d\ude00"}"#
+        let hi = try XCTUnwrap(text.range(of: "hi")).upperBound
+        for length in text.distance(from: text.startIndex, to: hi)..<text.count {
+            let shown = read("terminal", String(text.prefix(length))) ?? ""
+            XCTAssertTrue([#"\ud83d hi"#, #"\ud83d hi "#, #"\ud83d hi 😀"#].contains(shown), "\(length): \(shown)")
+        }
     }
 
     /// The results come from the agent's own stored session, in the chat's
@@ -4999,6 +5039,55 @@ final class HermesClientTests: XCTestCase {
         var live = rows
         live.childSessionID = nil
         XCTAssertFalse(SubagentResultReads().wants(live))
+        live.childSessionID = ""
+        XCTAssertFalse(SubagentResultReads().wants(live), "no session to ask")
+    }
+
+    /// Issue 5357: the sheet's loop. A finished agent's results are asked
+    /// for until they're answered, a transcript read that fails between the
+    /// tries included, and no longer; a running one is followed until it ends.
+    func testTheAgentSheetReadsUntilItsResultsAreIn() async {
+        let rows = failedRunTail()
+        @MainActor final class Host {
+            var running: [Bool] = []
+            var tails: [SubagentTail?] = []
+            var results: [[String: String]?] = []
+            private(set) var pauses = 0, asked = 0
+            func follow(_ reader: SubagentTailReader) async {
+                await reader.follow(
+                    isRunning: { self.running.isEmpty ? false : self.running.removeFirst() },
+                    activity: { [] },
+                    load: { self.tails.isEmpty ? nil : self.tails.removeFirst() },
+                    loadResults: { _ in
+                        self.asked += 1
+                        return self.results.isEmpty ? nil : self.results.removeFirst()
+                    },
+                    pause: { self.pauses += 1 }
+                )
+            }
+        }
+        let host = Host(), reader = SubagentTailReader()
+        host.tails = [rows, nil, rows]
+        host.results = [nil, nil, ["call-c1": "1 failed"]]
+        await host.follow(reader)
+        XCTAssertEqual(toolRow(reader.tail?.entries.last)?.result, "1 failed", "a failed transcript read didn't end the tries")
+        XCTAssertEqual(host.pauses, 2)
+        XCTAssertEqual(host.asked, 3)
+
+        let refused = Host(), kept = SubagentTailReader()
+        refused.tails = [rows]
+        await refused.follow(kept)
+        XCTAssertEqual(refused.asked, 3, "a dashboard that can't answer isn't asked for good")
+        XCTAssertEqual(kept.tail, rows, "and the rows stay up")
+
+        let live = Host(), followed = SubagentTailReader()
+        live.running = [true, true]
+        live.tails = [nil, rows, rows]
+        live.results = [["call-c1": "1 failed"]]
+        await live.follow(followed)
+        XCTAssertEqual(live.pauses, 2, "read once more after it ended, for its last rows")
+        XCTAssertEqual(live.asked, 1, "each result once")
+        XCTAssertFalse(followed.failed)
     }
 
     /// The Live output sheet's layout routing (#4739's review, #4765): stored

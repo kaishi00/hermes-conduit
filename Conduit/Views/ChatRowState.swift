@@ -395,6 +395,8 @@ private struct BesideChatRowsEnvironment: ViewModifier {
                                                                           boards: boards, chat: chat)))
             .environment(\.chatRowActions, ChatRowActions(appState: appState))
             .environment(\.chatRowsKeptChat, chat)
+            // A quote card jumps in the open chat: here it only reads.
+            .environment(\.quotedReplyJump, nil)
     }
 }
 

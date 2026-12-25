@@ -1092,16 +1092,42 @@ struct SubagentTail: Equatable {
                 "read_file": ["content"], "patch": ["diff"], "vision_analyze": ["analysis"]]
     }()
 
-    /// A stored result as a JSON object. `cut`: Hermes cuts a long one of
-    /// some tools (`process_manage`) mid-string, so its last string is closed
-    /// where the cut fell, a few characters earlier when that split an escape.
-    private static func resultObject(_ text: String, cut: Bool) -> [String: Any]? {
+    private static let processTools: Set<String> = ["process_manage", "process"]
+
+    /// A stored result as a JSON object: one Hermes cut by length (a long
+    /// `process_manage` one) up to where the cut fell.
+    private static func resultObject(_ text: String) -> [String: Any]? {
         func object(_ text: String) -> [String: Any]? {
             text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
         }
-        if let whole = object(text) { return whole }
-        guard cut, text.hasPrefix("{") else { return nil }
-        return (0...12).lazy.compactMap { object(String(text.dropLast($0)) + "\"}") }.first
+        return object(text) ?? CutJSON.closed(text).flatMap(object)
+    }
+
+    /// A result's field as words, nil when it has none.
+    private static func said(_ value: Any?) -> String? {
+        guard let words = (value as? String)?.trimmingCharacters(in: .newlines),
+              !words.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return words
+    }
+
+    private static func failingCode(_ object: [String: Any]) -> String? {
+        guard let code = object["exit_code"] as? NSNumber, CFGetTypeID(code) != CFBooleanGetTypeID(), code.intValue != 0 else {
+            return nil
+        }
+        return "exit_code: \(code.intValue)"
+    }
+
+    /// A `process_manage` list as a person reads it: each command with its
+    /// state, then the end of what it printed.
+    private static func processList(_ object: [String: Any]) -> String? {
+        let processes = (object["processes"] as? [Any] ?? []).compactMap { entry -> String? in
+            guard let process = entry as? [String: Any] else { return nil }
+            let command = [said(process["command"]), said(process["status"]).map { "(\($0))" }]
+                .compactMap { $0 }.joined(separator: " ")
+            let lines = [command.isEmpty ? nil : command, failingCode(process), said(process["output_preview"])].compactMap { $0 }
+            return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        }
+        return processes.isEmpty ? nil : processes.joined(separator: "\n\n")
     }
 
     /// A stored tool result as a row shows it: out of the wrapper Hermes
@@ -1121,23 +1147,11 @@ struct SubagentTail: Equatable {
             }
         }
         // Another tool's error can come with data, so its result stays whole.
-        if let keys = resultBody[tool.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()],
-           let object = resultObject(text, cut: true) {
-            func said(_ key: String) -> String? {
-                guard let value = (object[key] as? String)?.trimmingCharacters(in: .newlines),
-                      !value.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-                return value
-            }
-            let body = keys.compactMap(said).first
-            let error = said("error")
-            if body != nil || error != nil {
-                var exit: String?
-                if let code = object["exit_code"] as? NSNumber, CFGetTypeID(code) != CFBooleanGetTypeID(), code.intValue != 0 {
-                    exit = "exit_code: \(code.intValue)"
-                }
-                text = [exit, error, body].compactMap { $0 }.joined(separator: "\n")
-                return String(text.prefix(shownCharacters))
-            }
+        let tool = tool.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let keys = resultBody[tool], let object = resultObject(text) {
+            let body = keys.lazy.compactMap { said(object[$0]) }.first ?? (processTools.contains(tool) ? processList(object) : nil)
+            let read = [failingCode(object), said(object["error"]), body].compactMap { $0 }.joined(separator: "\n")
+            if !read.isEmpty { return String(read.prefix(shownCharacters)) }
         }
         if let pretty = ToolResultPresentation.prettyJSON(text), pretty.count <= shownCharacters { text = pretty }
         return text.isEmpty ? nil : String(text.prefix(shownCharacters))

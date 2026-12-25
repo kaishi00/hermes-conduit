@@ -745,7 +745,7 @@ struct SubagentResultReads {
     private var failures = 0
 
     func wants(_ tail: SubagentTail) -> Bool {
-        tail.childSessionID != nil && failures < 3 && !tail.unansweredCalls.isSubset(of: asked)
+        tail.childSessionID?.isEmpty == false && failures < 3 && !tail.unansweredCalls.isSubset(of: asked)
     }
 
     /// `returned`: nil when the read failed.
@@ -756,6 +756,59 @@ struct SubagentResultReads {
     }
 
     func filling(_ tail: SubagentTail) -> SubagentTail { known.isEmpty ? tail : tail.withResults(known) }
+}
+
+/// What the Live output sheet shows of an agent, read every two seconds while
+/// it runs and until its tools' results are in.
+@MainActor
+final class SubagentTailReader: ObservableObject {
+    @Published private(set) var tail: SubagentTail?
+    @Published private(set) var lines: [DelegateAgentActivity.StreamLine] = []
+    @Published private(set) var loaded = false
+    @Published private(set) var failed = false
+    /// The tool rows opened, by their call's id (issue 4544).
+    @Published var openedTools: Set<String> = []
+    private var results = SubagentResultReads()
+
+    func follow(
+        isRunning: () -> Bool,
+        activity: () -> [DelegateAgentActivity.StreamLine],
+        load: () async -> SubagentTail?,
+        loadResults: (SubagentTail) async -> [String: String]?,
+        pause: () async -> Void = { try? await Task.sleep(for: .seconds(2)) }
+    ) async {
+        set(\.lines, activity())
+        while !Task.isCancelled {
+            // Before the reads: an agent that ends during them gets one
+            // more poll, for its last rows.
+            let running = isRunning()
+            let next = (await load()).map { results.filling($0) }
+            set(\.failed, next == nil)
+            if let next {
+                set(\.openedTools, SubagentTail.keptOpen(openedTools, was: tail?.entries ?? [], now: next.entries))
+                set(\.tail, next)
+            }
+            set(\.lines, activity())
+            set(\.loaded, true)
+            var retry = false
+            // A read that failed leaves the rows up, and their results still
+            // to ask for (issue 5357).
+            if let rows = tail, results.wants(rows) {
+                let returned = await loadResults(rows)
+                guard !Task.isCancelled else { return }
+                results.note(rows, returned: returned)
+                set(\.tail, results.filling(rows))
+                retry = results.wants(rows)
+            }
+            guard running || retry else { return }
+            await pause()
+        }
+    }
+
+    /// Only a change redraws the sheet.
+    private func set<Value: Equatable>(_ field: ReferenceWritableKeyPath<SubagentTailReader, Value>, _ value: Value) {
+        if self[keyPath: field] != value { self[keyPath: field] = value }
+    }
 }
 
 private struct DelegateAgentTailSheet: View {
@@ -770,15 +823,10 @@ private struct DelegateAgentTailSheet: View {
     /// What the rows' tools returned, read once the rows are up; nil when
     /// that read failed, and the rows stand as they are.
     let loadResults: (SubagentTail) async -> [String: String]?
-    @State private var tail: SubagentTail?
-    @State private var lines: [DelegateAgentActivity.StreamLine] = []
-    @State private var loaded = false
-    @State private var failed = false
+    @StateObject private var reader = SubagentTailReader()
     /// New output scrolls into view until the reader drags or opens a
     /// tool row; Latest resumes.
     @State private var following = true
-    /// The tool rows opened, by their call's id (issue 4544).
-    @State private var openedTools: Set<String> = []
 
     @ViewBuilder private func truncatedCaption(_ tail: SubagentTail?) -> some View {
         if tail?.truncated == true {
@@ -788,7 +836,7 @@ private struct DelegateAgentTailSheet: View {
 
     /// Which of the sheet's layouts the loaded transcript and the card's lines call for.
     private var content: DelegateAgentTailContent {
-        DelegateAgentTailContent(tail: tail, lines: lines, loaded: loaded, failed: failed)
+        DelegateAgentTailContent(tail: reader.tail, lines: reader.lines, loaded: reader.loaded, failed: reader.failed)
     }
 
     var body: some View {
@@ -803,7 +851,7 @@ private struct DelegateAgentTailSheet: View {
                             // shown is `DelegateAgentTailContent`'s call, tested apart from the view.
                             switch content {
                             case .transcript(let entries):
-                                truncatedCaption(tail)
+                                truncatedCaption(reader.tail)
                                 ForEach(entries) { entry in
                                     switch entry {
                                     case .said(_, let text):
@@ -814,22 +862,22 @@ private struct DelegateAgentTailSheet: View {
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     case .tool(let id, let name, let preview, let arguments, let result):
                                         SubagentToolRow(name: name, preview: preview, arguments: arguments, result: result,
-                                                        opened: openedTools.contains(id)) {
+                                                        opened: reader.openedTools.contains(id)) {
                                             withAnimation(.snappy) {
-                                                if openedTools.contains(id) {
-                                                    openedTools.remove(id)
+                                                if reader.openedTools.contains(id) {
+                                                    reader.openedTools.remove(id)
                                                 } else {
                                                     // Reading: new output no longer pulls the sheet down
                                                     // (closing a row leaves following as it was).
                                                     following = false
-                                                    openedTools.insert(id)
+                                                    reader.openedTools.insert(id)
                                                 }
                                             }
                                         }
                                     }
                                 }
                             case .text(let text):
-                                truncatedCaption(tail)
+                                truncatedCaption(reader.tail)
                                 Text(verbatim: text)
                                     .scaledFont(.caption.monospaced())
                                     .textSelection(.enabled)
@@ -838,7 +886,7 @@ private struct DelegateAgentTailSheet: View {
                             case .cardLines(let cardLines):
                                 // The card's lines show at once; the caption
                                 // once Hermes' reads have come back empty.
-                                if loaded {
+                                if reader.loaded {
                                     Text(AppLocalization.string("Hermes didn't send this agent's full output, so this is its recent activity.", table: .chat))
                                         .scaledFont(.caption).foregroundStyle(.secondary)
                                 }
@@ -865,10 +913,10 @@ private struct DelegateAgentTailSheet: View {
                         .padding(16)
                     }
                     .simultaneousGesture(DragGesture().onChanged { _ in following = false })
-                    .onChange(of: tail) { _, _ in
+                    .onChange(of: reader.tail) { _, _ in
                         if following { proxy.scrollTo("end", anchor: .bottom) }
                     }
-                    .onChange(of: lines) { _, _ in
+                    .onChange(of: reader.lines) { _, _ in
                         if following { proxy.scrollTo("end", anchor: .bottom) }
                     }
                     .toolbar {
@@ -894,32 +942,7 @@ private struct DelegateAgentTailSheet: View {
             }
         }
         .task {
-            lines = activity()
-            var results = SubagentResultReads()
-            while !Task.isCancelled {
-                // Before the reads: an agent that ends during them gets one
-                // more poll, for its last rows.
-                let running = isRunning()
-                let read = await load()
-                let next = read.map { results.filling($0) }
-                failed = next == nil
-                if let next {
-                    openedTools = SubagentTail.keptOpen(openedTools, was: tail?.entries ?? [], now: next.entries)
-                    tail = next
-                }
-                lines = activity()
-                loaded = true
-                var retry = false
-                if let next, results.wants(next) {
-                    let returned = await loadResults(next)
-                    guard !Task.isCancelled else { break }
-                    results.note(next, returned: returned)
-                    tail = results.filling(next)
-                    retry = results.wants(next)
-                }
-                guard running || retry else { break }
-                try? await Task.sleep(for: .seconds(2))
-            }
+            await reader.follow(isRunning: isRunning, activity: activity, load: load, loadResults: loadResults)
         }
     }
 }
