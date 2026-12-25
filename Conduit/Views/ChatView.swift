@@ -2310,17 +2310,20 @@ struct JoinedNotesRow: View {
     let message: ChatMessage
     let pieces: [WorkstreamBrief.Piece]
     let agentName: String
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(pieces.indices, id: \.self) { n in
-                switch pieces[n] {
-                case .card(let brief):
+            ForEach(pieces) { piece in
+                if let brief = piece.card {
                     // Each opens on its own.
                     WorkstreamBriefCard(brief: brief, timestamp: message.timestamp,
-                                        disclosureID: n == 0 ? message.id : "\(message.id)-part\(n)")
-                case .words(let words):
-                    SteerBubble(message: saying(words))
+                                        disclosureID: "\(message.id)-part\(piece.id)", rowID: message.id)
+                } else {
+                    // Beside a chat a steer is view-only; the cards' taps
+                    // don't reach its links there either.
+                    SteerBubble(message: saying(piece.words))
+                        .allowsHitTesting(keptChat == nil)
                 }
             }
             if !message.reactions.isEmpty {

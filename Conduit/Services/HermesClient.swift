@@ -8349,6 +8349,13 @@ enum MessageNormalizer {
     /// Desktop send them) become attachments, and the context Hermes
     /// expanded for the model below the typed text is dropped. The original
     /// prompt is retained for replay/branch operations.
+    /// The user's words inside a stored row, as a bubble shows them, and
+    /// whether they named files (WorkstreamBrief.pieces).
+    static func shownWords(_ stored: String, messageId: String) -> (content: String, hasFiles: Bool) {
+        let split = splitUserAttachmentReferences(stored, messageId: messageId, stored: true)
+        return (split.content, split.attachments?.isEmpty == false)
+    }
+
     private static func splitUserAttachmentReferences(
         _ source: String,
         messageId: String,

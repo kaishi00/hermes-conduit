@@ -135,10 +135,8 @@ final class WorkNotesTests: XCTestCase {
         let work = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "s", "joined_rows": rows ?? [joined(parts)]]))
         XCTAssertNil(WorkstreamBrief.shown(message, rows: work.coordinatorRows))
         return WorkstreamBrief.pieces(message, rows: work.coordinatorRows)?.map {
-            switch $0 {
-            case .card(let brief): return "\(brief.bot)\(brief.isAnswer ? " answered" : ""): \(brief.task)"
-            case .words(let words): return "me: \(words)"
-            }
+            guard let brief = $0.card else { return "me: \($0.words)" }
+            return "\(brief.bot)\(brief.isAnswer ? " answered" : ""): \(brief.task)"
         }
     }
 
@@ -156,6 +154,8 @@ final class WorkNotesTests: XCTestCase {
         let mine = "and use the blue one — please ü"
         XCTAssertEqual(try drawn([("user", mine), ("answer", answer), ("user", "then this")]),
                        ["me: \(mine)", "Raiden answered: All **74** passed.", "me: then this"])
+        // A code block keeps its first line's indent.
+        XCTAssertEqual(try drawn([("answer", answer), ("user", "    let a = 1\n    let b = 2")])?.last, "me:     let a = 1\n    let b = 2")
     }
 
     func testAJoinedRowStaysOneMessageUnlessItsProofFits() throws {
@@ -170,6 +170,30 @@ final class WorkNotesTests: XCTestCase {
         XCTAssertNil(try drawn(parts, [["row_id": 7, "kind": "joined", "bytes": 5, "parts": ["?"]]]))
         let huge = ["kind": "send", "bytes": Int.max] as [String: Any]
         XCTAssertNil(try drawn(parts, [["row_id": 7, "kind": "joined", "bytes": Int.max, "parts": [huge, huge]]]))
+        for bad in ["?", ["kind": "other", "bytes": 1], ["kind": "send", "bytes": -1]] as [Any] {
+            XCTAssertNil(try drawn(parts, [["row_id": 7, "kind": "joined", "bytes": Int.max, "parts": [bad]]]))
+        }
+    }
+
+    /// What Hermes adds for the model beside the user's words is theirs to
+    /// see nowhere else, so not here either.
+    func testTheUsersWordsInAJoinedRowAreCleanedAsAnyMessage() throws {
+        let hidden = "use the blue one\n<memory-context>\nprivate\n</memory-context>"
+        func pieces(_ words: String) -> [WorkstreamBrief.Piece]? {
+            let parts = [("send", note), ("user", words)]
+            let message = ChatMessage(id: "1", role: .user, content: "", rawContent: parts.map(\.1).joined(separator: "\n"), timestamp: "", rowId: 7)
+            return WorkstreamBrief.pieces(message, rows: WorkstreamBrief.joinedReceipts([joined(parts)]))
+        }
+        XCTAssertEqual(pieces(hidden)?.last?.words, "use the blue one")
+        XCTAssertEqual(pieces("<memory-context>\nprivate\n</memory-context>")?.count, 1)
+    }
+
+    /// The same piece keeps its key when the host reads the row again.
+    func testAPieceIsKnownByWhereItStarts() throws {
+        let parts = [("send", note), ("peer", fact)]
+        let message = try XCTUnwrap(row(wrap(parts.map(\.1).joined(separator: "\n")), kind: "steer"))
+        let ids = WorkstreamBrief.pieces(message, rows: WorkstreamBrief.joinedReceipts([joined(parts)]))?.map(\.id)
+        XCTAssertEqual(ids, [0, note.utf8.count + 1])
     }
 
     func testABotsWordOnWhereItStandsIsItsNote() throws {

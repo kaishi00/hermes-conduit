@@ -1944,6 +1944,8 @@ struct WorkstreamBriefCard: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     /// The row's key in `disclosure`, so a rebuilt row stays open.
     let disclosureID: String
+    /// The message it's in, where a row draws several cards.
+    var rowID: String?
     @Environment(\.chatRowDisclosure) private var disclosure
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Nil until tapped here: a rebuilt row takes what the reader chose
@@ -1959,7 +1961,7 @@ struct WorkstreamBriefCard: View {
             Haptics.selection()
             let opens = !expanded
             // Tells the scroller first, as every row that opens does.
-            disclosure?.willToggle(disclosureID, to: opens)
+            disclosure?.willToggle(disclosureID, row: rowID, to: opens)
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { tapped = opens }
         } label: {
             VStack(alignment: .leading, spacing: 6) {

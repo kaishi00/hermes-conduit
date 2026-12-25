@@ -1767,27 +1767,32 @@ struct WorkstreamBrief: Equatable {
                       ["start", "send", "answer", "peer", "user"].contains(kind) else { return nil }
                 return Receipt.Part(kind: kind, bytes: size)
             }
+            guard parts.count == listed.count else { continue }
             // Taken off the row's size, so a damaged host's numbers can't overflow.
             var left = bytes - (parts.count - 1)
             for part in parts where left >= 0 { left = part.bytes <= left ? left - part.bytes : -1 }
-            guard parts.count == listed.count, left == 0 else { continue }
+            guard left == 0 else { continue }
             result[id] = result[id] == nil ? Receipt(kind: "joined", bytes: bytes, parts: parts) : Receipt(kind: "", bytes: 0)
         }
         return result
     }
 
-    /// What a joined row draws: Conduit's notes as cards, and the user's
-    /// words as theirs.
-    enum Piece {
-        case card(WorkstreamBrief)
-        case words(String)
+    /// What a joined row draws: a note of Conduit's as its card, or the
+    /// user's own words.
+    struct Piece: Identifiable {
+        /// Where it starts in the row, in bytes: the same for the same piece
+        /// however often the host's proof is read again.
+        let id: Int
+        var card: WorkstreamBrief?
+        var words = ""
     }
 
     /// The pieces of a row Hermes joined from several messages; nil for any
     /// other row, and unless every part reads. Desktop's `joinedItems`.
     static func pieces(_ message: ChatMessage, rows: [Int: Receipt]) -> [Piece]? {
         guard let (text, receipt) = proof(message, rows: rows), receipt.kind == "joined" else { return nil }
-        var rest = Array(text.utf8)[...]
+        let stored = Array(text.utf8)
+        var rest = stored[...]
         var pieces: [Piece] = []
         for (n, part) in receipt.parts.enumerated() {
             // One line break between two parts, as Hermes joins them.
@@ -1796,12 +1801,21 @@ struct WorkstreamBrief: Equatable {
                 rest = rest.dropFirst()
             }
             guard rest.count >= part.bytes, let words = String(bytes: rest.prefix(part.bytes), encoding: .utf8) else { return nil }
+            let start = stored.count - rest.count
             rest = rest.dropFirst(part.bytes)
             if part.kind != "user" {
                 guard let card = note(words, kind: part.kind) else { return nil }
-                pieces.append(.card(card))
-            } else if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                pieces.append(.words(words.trimmingCharacters(in: .whitespacesAndNewlines)))
+                pieces.append(Piece(id: start, card: card))
+            } else if !words.allSatisfy(\.isWhitespace) {
+                // Drawn as any message of theirs: what Hermes added for the
+                // model stays hidden. Only a file left: the row stays whole,
+                // as a steer's bubble draws none.
+                let shown = MessageNormalizer.shownWords(words, messageId: message.id)
+                if !shown.content.allSatisfy(\.isWhitespace) {
+                    pieces.append(Piece(id: start, words: shown.content))
+                } else if shown.hasFiles {
+                    return nil
+                }
             }
         }
         return rest.isEmpty && !pieces.isEmpty ? pieces : nil
