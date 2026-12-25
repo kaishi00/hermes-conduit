@@ -157,7 +157,7 @@ it, it's unmaintained, or its license doesn't fit.
   Kanban card leaves one lane and arrives in the other rather than gliding
   across, since each lane scrolls by itself.
   Since #5373 and desktop#2533 also the Work panel's cards (one gliding from
-  Active to Recent) on both, the workstream names in the phone's bar over the
+  one section to another, on the phone once its swipe has closed) on both, the workstream names in the phone's bar over the
   composer, and the desktop sidebar's workstreams under a bot. A list inside
   another list's row moves its own rows (`data-motion-list`).
 - **Bars around the message box**: the desktop's ease in and out since

@@ -1278,6 +1278,9 @@ private struct BotWorkRow: View {
     /// sent for a moment.
     @State private var sends = 0
     @State private var showsSent = false
+    /// The reply field is on screen, so what became of it is read out.
+    @State private var isShown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tint: Color { BotWorkLook.tint(item) }
 
@@ -1793,12 +1796,12 @@ private struct BotWorkRow: View {
     private func confirmSent() {
         sends += 1
         let send = sends
-        withAnimation(ConduitMotion.settle) { showsSent = true }
+        withAnimation(reduceMotion ? nil : ConduitMotion.settle) { showsSent = true }
         Task {
             try? await Task.sleep(for: .seconds(2.5))
             // Another reply went meanwhile: it has its own moment.
             guard sends == send else { return }
-            withAnimation(ConduitMotion.settle) { showsSent = false }
+            withAnimation(reduceMotion ? nil : ConduitMotion.settle) { showsSent = false }
         }
     }
 
@@ -1812,7 +1815,8 @@ private struct BotWorkRow: View {
                 // Whose field it is, also while it reads Sent.
                 .accessibilityLabel(AppLocalization.string("Reply to \(item.ref)…", table: .bots))
             Button {
-                let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                let draft = reply
+                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
                 Task {
                     var sent = false
@@ -1820,15 +1824,19 @@ private struct BotWorkRow: View {
                         sent = await appState.actOnWorkstream(item, profile: profile, action: .send, text: text)
                     }
                     if sent {
-                        reply = ""
+                        // Words typed while it was on its way are the next reply.
+                        if reply == draft { reply = "" }
                         confirmSent()
-                        UIAccessibility.post(notification: .announcement, argument: AppLocalization.string("Sent"))
+                        if isShown {
+                            UIAccessibility.post(notification: .announcement,
+                                                 argument: "\(item.ref): \(AppLocalization.string("Sent"))")
+                        }
                     }
                 }
             } label: {
                 let isSent = showsSent && reply.isEmpty
                 Image(systemName: isSent ? "checkmark" : "arrow.up")
-                    .contentTransition(.symbolEffect(.replace))
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(isSent ? Color.white : Color.black.opacity(0.85))
                     .frame(width: 32, height: 32)
@@ -1840,6 +1848,8 @@ private struct BotWorkRow: View {
                       || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel(AppLocalization.string("Send to \(item.ref)", table: .bots))
         }
+        .onAppear { isShown = true }
+        .onDisappear { isShown = false }
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .padding(.vertical, 4)
