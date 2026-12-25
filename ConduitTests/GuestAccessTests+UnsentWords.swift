@@ -34,8 +34,9 @@ extension GuestAccessTests {
         let (field, box) = try await openBox(model, draft: "First message")
         XCTAssertEqual(field.onSubmitFromReturn?(), true)
         XCTAssertEqual(box.draft, "")
-        try await waitUntil(timeout: 20) { field.text == "First message" }
-        XCTAssertEqual(box.draft, "First message")
+        // The refusal first: the field still shows the words until the screen catches up with the send.
+        try await waitUntil(timeout: 20) { model.notice != nil && !model.sending }
+        try await waitUntil(timeout: 20) { field.text == "First message" && box.draft == "First message" }
         XCTAssertTrue(model.unsent.isEmpty)
         XCTAssertNotNil(model.notice)
         XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.send" }.count, 1)
