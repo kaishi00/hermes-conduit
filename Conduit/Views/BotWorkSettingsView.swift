@@ -8,8 +8,13 @@ import SwiftUI
 struct BotWorkSettingsView: View {
     let profile: String
     let botName: String
+    /// The Work panel's tip led here: the helper's page opens over this one,
+    /// once, when both are read.
+    var opensHelper = false
 
     @EnvironmentObject private var appState: AppState
+    @State private var showsHelper = false
+    @State private var openedHelper = false
     @State private var settings: BotWorkSettings?
     @State private var loadFailed = false
     @State private var isSaving = false
@@ -56,6 +61,16 @@ struct BotWorkSettingsView: View {
             }
         }
         .navigationTitle(AppLocalization.string("Work (workstreams)", table: .bots))
+        .navigationDestination(isPresented: $showsHelper) {
+            if let watchSlot {
+                HelperModelPage(slot: watchSlot, settings: watchModelSettings, suggestsFor: settings?.helperUse)
+            }
+        }
+        .onChange(of: settings?.helperUse != nil && watchSlot != nil, initial: true) { _, ready in
+            guard opensHelper, ready, !openedHelper else { return }
+            openedHelper = true
+            showsHelper = true
+        }
         // Again when the connection comes back: a page opened while the
         // app reconnects (just back in the foreground) read nothing.
         .task(id: appState.isConnected) {
@@ -159,20 +174,21 @@ struct BotWorkSettingsView: View {
                 if coordination != .off {
                     caption(AppLocalization.string("This doesn’t change what workstreams may do: their approvals stay as set under Safety.", table: .bots))
                     // Only Automatic passes anything on by itself. Under Ask
-                    // Me First the same model reads along, as before.
+                    // Me First the same model reads along, as before,
+                    // unless the bot works the new way: nothing does then.
                     if coordination == .auto, let decision = settings.decision {
                         decisionControls(decision)
-                    } else if let watchSlot {
+                    } else if let watchSlot, settings.managedWork != true {
                         // The same slot as Models & providers > Helper
                         // models, in this bot's profile.
                         NavigationLink {
-                            HelperModelPage(slot: watchSlot, settings: watchModelSettings)
+                            HelperModelPage(slot: watchSlot, settings: watchModelSettings, suggestsFor: settings.helperUse)
                         } label: {
                             ModelChooserLinkRow(title: AppLocalization.string("Watch Model", table: .bots), value: watchSlot.value)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("bot.work.watchModel")
-                        caption(AppLocalization.string("A helper model reads what workstreams report while they work and tells \(botName) when one may affect another. A small, fast model is enough.", table: .bots))
+                        caption(DecisionModelControls.about(.reads, automatic: settings.decision?.isAutomatic == true, botName: botName))
                     }
                     watchBudgetControls(settings)
                 }
@@ -240,8 +256,10 @@ struct BotWorkSettingsView: View {
     private func decisionControls(_ decision: BotWorkSettings.DecisionModel) -> some View {
         DecisionModelControls(
             decision: decision,
+            botName: botName,
+            use: settings?.helperUse,
             isOn: binding(\.passesOnFindings),
-            picker: watchSlot.map { HelperModelPage(slot: $0, settings: watchModelSettings) },
+            picker: watchSlot.map { HelperModelPage(slot: $0, settings: watchModelSettings, suggestsFor: settings?.helperUse) },
             save: { await appState.setDecisionModel($0, confirmed: $1, profile: profile) },
             test: { await appState.testDecisionModel(profile: profile) },
             sendsKeyInTheOpen: appState.connection.map { ConnectionURLPolicy.isReadableOnTheWay($0.baseUrl) } ?? false

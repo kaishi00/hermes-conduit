@@ -112,7 +112,8 @@ extension BotModeTests {
     func testTipsTakeTurnsAndWaitForBanners() {
         let gestures = BotsHomeGesturesTip().id
         let shape = AvatarShapeTip().id
-        XCTAssertEqual(TipQueue.order, [gestures, shape])
+        XCTAssertEqual(TipQueue.order, [HelperModelTip.id, gestures, shape])
+        XCTAssertEqual(TipQueue.turn(ready: [shape, HelperModelTip.id]), HelperModelTip.id)
         XCTAssertEqual(TipQueue.turn(ready: [shape, gestures]), gestures)
         XCTAssertEqual(TipQueue.turn(ready: [shape]), shape)
         XCTAssertNil(TipQueue.turn(ready: []))

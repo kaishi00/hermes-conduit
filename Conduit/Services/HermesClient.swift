@@ -6664,6 +6664,10 @@ struct ProviderInfo: Equatable {
     /// The row's subscription windows or rate limit, from Hermes' cache;
     /// nil for a provider that reports none (most API keys).
     var quota: ProviderQuota? = nil
+    /// Models Hermes lists but this account can't use.
+    var unavailableModels: Set<String> = []
+    /// Listed with a sign-in that no longer works (`authenticated` false).
+    var isSignedOut = false
 
     /// Whether `model` offers Ultrafast on this route and account. Nil when
     /// the row says nothing about the model.
@@ -6798,6 +6802,8 @@ extension ProviderInfo {
         self.displayName = object["name"]?.stringValue
         self.aliases = (object["aliases"]?.arrayValue ?? []).compactMap(\.stringValue)
         self.isCurrent = object["is_current"]?.boolValue ?? false
+        self.unavailableModels = Set((object["unavailable_models"]?.arrayValue ?? []).compactMap(\.stringValue))
+        self.isSignedOut = object["authenticated"]?.boolValue == false
         let row = codable.anyValue as? [String: Any]
         self.quota = row.flatMap(ProviderQuota.init(row:))
         self.reasoningCapabilities = row.map(ModelReasoningCapability.byModel(in:)) ?? [:]

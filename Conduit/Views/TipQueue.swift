@@ -17,8 +17,9 @@ import TipKit
 final class TipQueue {
     static let shared = TipQueue()
 
-    /// Every tip, in the order they take turns when two could show.
-    nonisolated static let order: [String] = [BotsHomeGesturesTip().id, AvatarShapeTip().id]
+    /// Every tip, in the order they take turns when two could show: the one
+    /// in a panel the person opened first.
+    nonisolated static let order: [String] = [HelperModelTip.id, BotsHomeGesturesTip().id, AvatarShapeTip().id]
 
     /// Ready places, by tip id, each with how many places hold it.
     private var ready: [String: Int] = [:]

@@ -994,6 +994,8 @@ struct VoiceReplyModelSettingsSection: View {
     var pageIsChecking = false
     /// A helper model's own heading and words; nil for Voice replies.
     var helper: HelperModelSlot?
+    /// The coordination helper's: lists the models that suit it.
+    var suggestsFor: BotWorkSettings.HelperUse?
     @State private var picks = VoiceReplyModelPicks()
     @State private var providers: [ProviderInfo] = []
     @State private var providersFailed = false
@@ -1085,6 +1087,14 @@ struct VoiceReplyModelSettingsSection: View {
             ModelCatalogPlaceholder(state: .failed) { Task { await tryAgain() } }
         }
         warnings
+        if let suggestsFor {
+            HelperModelSuggestions(
+                providers: providers, use: suggestsFor,
+                choice: TaggedModelChoice(defaultTag: VoiceReplyModelPicks.sameAsChats, selection: picks.selection),
+                disabled: pickersWait || !modelsAnswered,
+                onSelect: { picks.selection = $0 }
+            )
+        }
     }
 
     /// Hermes' refusal, Use It Anyway and the endpoint, under the row and

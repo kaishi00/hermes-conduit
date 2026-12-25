@@ -232,6 +232,12 @@ struct BotWorkPanel: View {
     /// list, and the entry whose lines are shown.
     @State private var showsCoordination = false
     @State private var whyItem: BotWorkCoordination.Item?
+    /// The bot's work settings, read only while the tip on its helper model
+    /// could show; nil until Hermes answers, and no tip until then.
+    @State private var helperSettings: BotWorkSettings?
+    @State private var choosesHelper = false
+    /// What this panel told the tips' queue.
+    @State private var toldTip = false
     /// Runs just before a row opens a workstream's chat (the Bots Home
     /// overview arms the zoom with it).
     var onWillOpen: (() -> Void)? = nil
@@ -426,6 +432,49 @@ struct BotWorkPanel: View {
         .onDisappear { if opensWorkstreamsBeside { appState.closeWorkBeside() } }
     }
 
+    // MARK: The tip on the helper model
+
+    /// Two or more workstreams open for a bot whose settings open here:
+    /// another combined dashboard's are changed on its own.
+    private var asksForHelperTip: Bool {
+        farDashboardID == nil && !HelperModelTip.shared.isDone && !BotsHomeGesturesTip.hiddenForTesting
+            && appState.isConnected && appState.servesBotWorkSettings && HelperModelTip.openWork(work.snapshot(profile)) >= 2
+    }
+
+    private var wantsHelperTip: Bool {
+        asksForHelperTip && helperSettings?.wantsHelperTip(openWork: HelperModelTip.openWork(work.snapshot(profile))) == true
+    }
+
+    @ViewBuilder
+    private var helperTip: some View {
+        if wantsHelperTip, TipQueue.shared.shows(HelperModelTip.id), let use = helperSettings?.helperUse {
+            HelperModelTipCard(botName: botName, use: use) {
+                Haptics.selection()
+                finishHelperTip()
+                choosesHelper = true
+            } onDismiss: {
+                Haptics.light()
+                finishHelperTip()
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .transition(.opacity)
+        }
+    }
+
+    private func finishHelperTip() {
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { HelperModelTip.shared.finish() }
+    }
+
+    private func tellTipQueue(_ ready: Bool) {
+        guard ready != toldTip else { return }
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+            toldTip = ready
+            TipQueue.shared.setReady(HelperModelTip.id, ready)
+        }
+    }
+
     private var listBody: some View {
         VStack(spacing: 0) {
             if showsHeader || showsResolved || showsCoordination {
@@ -455,6 +504,23 @@ struct BotWorkPanel: View {
                 botName: botName
             )
         }
+        .task(id: asksForHelperTip) {
+            guard asksForHelperTip else { return }
+            helperSettings = await appState.loadBotWorkSettings(profile: profile)
+        }
+        .onChange(of: wantsHelperTip, initial: true) { _, wants in tellTipQueue(wants) }
+        // Edit Bot > Work with the helper's page over it, for this bot.
+        .sheet(isPresented: $choosesHelper) {
+            NavigationStack {
+                BotWorkSettingsView(profile: profile, botName: botName, opensHelper: true)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(AppLocalization.string("Done")) { choosesHelper = false }
+                        }
+                    }
+            }
+            .environmentObject(appState)
+        }
         // Settings' backdrop beside a Bot Chat (see Sheets in Settings'
         // look). In the Bot Overview the sheet's own shows through, so the
         // header and the list are one surface, with no seam between them.
@@ -464,7 +530,10 @@ struct BotWorkPanel: View {
         // A refusal belongs to the panel it was tapped in. The Resolved
         // list stays, so a resolved workstream opened from it knows its
         // chat; it's read again when it shows.
-        .onDisappear { work.setRefusal(nil, profile: profile) }
+        .onDisappear {
+            work.setRefusal(nil, profile: profile)
+            tellTipQueue(false)
+        }
         .accessibilityIdentifier("botWork.panel")
     }
 
@@ -579,6 +648,7 @@ struct BotWorkPanel: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
+                helperTip
                 // What the Bot Chat asked and waits on comes first: it
                 // holds the work up until the user answers.
                 if let questions = snapshot.coordination?.openQuestions, !questions.isEmpty {
