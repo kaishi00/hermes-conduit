@@ -14,6 +14,7 @@ final class ChatScrollHostedTests: XCTestCase {
     private var host: UIViewController?
     private var appState: AppState?
     private var savedReplyStartPreference: Any?
+    private var savedDripPatience: TimeInterval?
 
     override func setUp() {
         super.setUp()
@@ -22,9 +23,16 @@ final class ChatScrollHostedTests: XCTestCase {
         // TranscriptScrollerTests.
         savedReplyStartPreference = UserDefaults.standard.object(forKey: ChatReplyStartPreference.key)
         UserDefaults.standard.set(false, forKey: ChatReplyStartPreference.key)
+        // On a slow CI Mac the keyboard kept the main thread busy for four
+        // seconds after a send, longer than a sent message waits to leave
+        // its composer, so it was just there. SentBubbleDripTests holds the
+        // wait itself.
+        savedDripPatience = SentBubbleDrip.patience
+        SentBubbleDrip.patience = 30
     }
 
     override func tearDown() {
+        if let savedDripPatience { SentBubbleDrip.patience = savedDripPatience }
         // Stop streaming, remove the hosted view synchronously and drain
         // until SwiftUI has torn it down, so no deferred work from this
         // suite lands in the next one (the reason the deleted follow

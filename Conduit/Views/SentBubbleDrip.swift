@@ -42,7 +42,9 @@ final class SentBubbleDrip {
         guard let waiting, now() - waiting.at < Self.patience else { return nil }
         return waiting.row
     }
-    nonisolated static let patience: TimeInterval = 0.6
+    /// A hosted test gives it longer: a CI Mac's keyboard can hold the main
+    /// thread for seconds right after a send.
+    nonisolated(unsafe) static var patience: TimeInterval = 0.6
 
     @ObservationIgnored private var waiting: (row: String, at: TimeInterval)?
     @ObservationIgnored private var lastSent: String?
