@@ -248,6 +248,7 @@ struct BotWorkPanel: View {
     static let recentShown = 3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.v2Shell) private var shell
+    @Environment(\.tipsCovered) private var screenCovered
 
     /// The list as it was when a card was swiped, shown until the swipe has
     /// closed. iOS keeps a swiped row in its place until then: moved sooner it
@@ -443,9 +444,11 @@ struct BotWorkPanel: View {
     }
 
     /// Not while its list isn't the one shown (Resolved, Coordination, a tab
-    /// kept made behind another), where it would only hold up other tips.
+    /// kept made behind another), where it would only hold up other tips, nor
+    /// under a banner over the main screen, which the overview's sheet is above.
     private var wantsHelperTip: Bool {
-        asksForHelperTip && !showsResolved && !showsCoordination && shell.isTabActive && helperSettings?.wantsHelperTip(openWork: HelperModelTip.openWork(work.snapshot(profile))) == true
+        guard asksForHelperTip, !showsResolved, !showsCoordination, shell.isTabActive, !(showsHeader && screenCovered) else { return false }
+        return helperSettings?.wantsHelperTip(openWork: HelperModelTip.openWork(work.snapshot(profile))) == true
     }
 
     @ViewBuilder
