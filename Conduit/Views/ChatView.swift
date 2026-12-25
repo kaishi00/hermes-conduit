@@ -1980,12 +1980,15 @@ struct UserBubble: View {
                     Spacer(minLength: 0)
                     MessageTimestampLabel(timestamp: message.timestamp)
                         .lineLimit(1)
-                    UserMessageCopyButton(message: message)
-                    UserMessageMoreMenu(message: message)
+                    Group {
+                        UserMessageCopyButton(message: message)
+                        UserMessageMoreMenu(message: message)
+                    }
+                    // Nor from VoiceOver, whose activation hit testing doesn't
+                    // stop. It still reads the time.
+                    .accessibilityHidden(keptChat != nil)
                 }
                 .allowsHitTesting(keptChat == nil)
-                // Nor from VoiceOver, whose activation hit testing doesn't stop.
-                .accessibilityHidden(keptChat != nil)
             }
         }
     }
