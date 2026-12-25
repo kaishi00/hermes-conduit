@@ -1014,9 +1014,11 @@ final class WatchBridgeCallModel: ObservableObject {
                 assistantLine = ""
                 lastModelTurnEndedAt = now
             }
-            if !text.isEmpty {
-                transcript.append(.init(role: role == "user" ? .user : .assistant, text: text, at: Date()))
-                caption = String(text.suffix(120))
+            // A held handoff needs the words an empty final leaves out.
+            let line = role == "user" && !heldHandoffs.isEmpty ? said.trimmingCharacters(in: .whitespacesAndNewlines) : text
+            if !line.isEmpty {
+                transcript.append(.init(role: role == "user" ? .user : .assistant, text: line, at: Date()))
+                caption = String(line.suffix(120))
                 trimTranscript()
             }
             if role == "user", goodbyeHeardAt == nil, endRequestedAt == nil,
@@ -1143,7 +1145,7 @@ final class WatchBridgeCallModel: ObservableObject {
 
     /// The final of the line a handoff waits for never came.
     private func takeHeldHandoffsIfDue(at: TimeInterval) {
-        guard let since = heldHandoffsSince, at - since >= Self.restOfWordsWait else { return }
+        guard live, let since = heldHandoffsSince, at - since >= Self.restOfWordsWait else { return }
         if VoiceSpokenCommands.asksToEndCall(userLine, endPhrases: endPhrases) {
             goodbyeHeardAt = at
             note("bridgeGoodbyeHeard", [:])
@@ -1345,7 +1347,7 @@ final class WatchBridgeCallModel: ObservableObject {
            VoiceSpokenCommands.asksToEndCall(userLine, endPhrases: endPhrases)
             || VoiceSpokenCommands.asksToEndCall(itemText, endPhrases: endPhrases) {
             heldHandoffs.append((id, itemText))
-            heldHandoffsSince = now
+            heldHandoffsSince = heldHandoffsSince ?? now
             return
         }
         // A lookup isn't the work the user asked for.

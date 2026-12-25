@@ -3736,6 +3736,8 @@ extension VoiceConversationControllerTests {
             (["Don't hang up, check the weather."], "Don't hang up, check the weather.", "Check the weather.", false),
             (["Don't", "hang up"], "Don't hang up, check the weather.", "Check the weather.", false),
             (["Hang up"], "Hang up the laundry reminder.", "Add a laundry reminder.", false),
+            // Frameless can finish with an empty transcript, after the words.
+            (["Hang up the laundry reminder."], "", "Hang up", false),
         ]
         for each in cases {
             let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
@@ -3765,6 +3767,7 @@ extension VoiceConversationControllerTests {
         session.becomeReady()
         session.onEvent?(.inputTranscript("Hang up"))
         session.onEvent?(.delegation(id: "del_1", text: "The user wants to end the call."))
+        session.onEvent?(.delegation(id: "del_2", text: "The user is done."))
         await settle(until: { controller.phase == .ending })
         XCTAssertEqual(controller.phase, .ending)
         XCTAssertEqual(fake.submissions.count, 0)

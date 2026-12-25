@@ -1684,11 +1684,14 @@ final class GPTLiveConversationController: ObservableObject {
     /// delegations carry no text and close the turn themselves.
     private func waitsForTheWholeTurn(id: String, text: String) -> Bool {
         let open = openUserTurn
-        guard !text.isEmpty, !open.isEmpty, endRequestedAt == nil, !VoiceSpokenCommands.isEndCallMarker(text),
+        // Words that may answer a card wait in its own queue.
+        guard !text.isEmpty, !open.isEmpty, endRequestedAt == nil, cardSpeechTarget == nil, confirmSpeechTarget == nil,
+              !VoiceSpokenCommands.isEndCallMarker(text),
               VoiceSpokenCommands.asksToEndCall(open, endPhrases: activeEndPhrases)
                 || VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) else { return false }
         handoffsAwaitingWords.append((id, text))
-        restOfWordsTask?.cancel()
+        // Another handoff joins the wait, never extends it.
+        guard restOfWordsTask == nil else { return true }
         let call = session
         let wait = restOfWordsWait
         restOfWordsTask = Task { [weak self] in
