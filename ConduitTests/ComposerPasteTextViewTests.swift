@@ -739,7 +739,7 @@ final class ComposerPasteTextViewTests: XCTestCase {
             offered.isInverted = true
             view.onLongTextPaste = { _ in
                 offered.fulfill()
-                return true
+                return .attached
             }
 
             view.paste(itemProviders: [NSItemProvider(object: NSString(string: long))])

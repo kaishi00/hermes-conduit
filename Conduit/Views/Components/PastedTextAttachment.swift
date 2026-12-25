@@ -10,7 +10,19 @@
 //
 
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
+
+/// What a composer did with text too long for its field.
+enum LongPasteOutcome {
+    /// It goes in as an attachment.
+    case attached
+    /// It goes nowhere, and the composer says why: the field, and what was
+    /// selected in it, stay as they were.
+    case refused
+    /// It is the field's to insert, as any words.
+    case field
+}
 
 enum PastedText {
     /// Past this many UTF-16 units a paste becomes an attachment, Hermes
@@ -20,6 +32,68 @@ enum PastedText {
 
     static func becomesAttachment(_ text: String) -> Bool {
         text.utf16.count > characterThreshold
+    }
+
+    /// The most text (UTF-16 units) one paste, drop or keyboard action puts
+    /// in a composer's field. Past it the field isn't an option, wherever
+    /// the text came from: a text view lays all of it out on the main
+    /// thread, and 790,000 characters on one line left the app barely
+    /// usable until they were sent (issue 5326).
+    static let fieldLimit = 50_000
+
+    static func fitsField(_ text: String) -> Bool {
+        text.utf16.count <= fieldLimit
+    }
+
+    /// Where a long paste goes.
+    enum Destination: Equatable {
+        case attachment
+        case field
+        /// Too long for the field, and over the attachment limit.
+        case overAttachmentLimit
+        /// Too long for the field, where files can't be taken now.
+        case noFiles
+    }
+
+    /// `takesFiles`: the composer stages files now. `attachesPastes`: it
+    /// also takes an ordinary long paste as one (a chat being read back
+    /// takes files but keeps those as words, which can wait there as a
+    /// message). A paste past `fieldLimit` goes as a file wherever one can
+    /// be taken, and never into the field.
+    static func destination(of text: String, takesFiles: Bool, attachesPastes: Bool, limitMegabytes: Int) -> Destination {
+        let fitsField = fitsField(text)
+        let fitsFile = fits(text, limitMegabytes: limitMegabytes)
+        if takesFiles, fitsFile, attachesPastes || !fitsField { return .attachment }
+        if fitsField { return .field }
+        return takesFiles ? .overAttachmentLimit : .noFiles
+    }
+
+    /// Why text too long for the field was left out where files can't go.
+    static var noFilesMessage: String {
+        AppLocalization.string("This text is too long for the message box and can't be attached as a file right now, so it wasn't added.", table: .chat)
+    }
+
+    /// The pasteboard types whose data is the words themselves. A text file
+    /// copied from a share sheet or Files (JSON, CSV, a log) offers only its
+    /// own type, never plain text, yet the field pastes it as words.
+    /// Formatted text is left to the text system, which knows its words.
+    static func plainTextTypes(in identifiers: [String]) -> [String] {
+        identifiers.filter { identifier in
+            guard let type = UTType(identifier), type.conforms(to: .text) else { return false }
+            return ![UTType.rtf, .flatRTFD, .html, .image].contains { type.conforms(to: $0) }
+        }
+    }
+
+    /// The words on the pasteboard, also when they were copied as a text
+    /// file. Reads its contents, so only for a paste the user asked for.
+    static func copiedText(on pasteboard: UIPasteboard) -> String? {
+        if let text = pasteboard.string { return text }
+        for type in plainTextTypes(in: pasteboard.types) {
+            if let data = pasteboard.data(forPasteboardType: type), let text = String(data: data, encoding: .utf8) {
+                return text
+            }
+        }
+        return nil
     }
 
     /// Whether a chat composer takes a long paste as an attachment: not
@@ -213,7 +287,8 @@ struct PastedTextSheet: View {
             .navigationTitle(Text(PastedText.displayName))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if actions != nil, original != nil {
+                // Not for one the field couldn't hold (`fieldLimit`).
+                if actions != nil, original != nil, PastedText.fitsField(text) {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(AppLocalization.string("Paste as text", table: .chat)) {
                             Haptics.selection()

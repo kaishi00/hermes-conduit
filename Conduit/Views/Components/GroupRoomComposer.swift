@@ -1260,24 +1260,35 @@ struct GroupRoomComposer: View {
     /// A long paste goes in as a text attachment, written off the main
     /// actor and uploaded to the room's files like any other. Where the
     /// room can't store files it stays in the field as before
-    /// (`PastedText.roomComposerTakesPaste`). False leaves the paste to the
-    /// field.
-    private func attachLongPaste(_ pasted: String) -> Bool {
-        guard PastedText.roomComposerTakesPaste(
+    /// (`PastedText.roomComposerTakesPaste`), unless it is more than the
+    /// field holds (`PastedText.fieldLimit`): that one is left out with a
+    /// notice.
+    private func attachLongPaste(_ pasted: String) -> LongPasteOutcome {
+        let takesFiles = PastedText.roomComposerTakesPaste(
             canStoreFiles: appState.canAttachRoomFiles,
             disbanded: surface?.room.isDisbanded != false
-        ) else { return false }
+        )
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
         let target = Self.importTarget(surface)
-        // Past the attachment limit it can't go as a file: the words go in
-        // the field, as every paste did before.
-        guard PastedText.fits(pasted, limitMegabytes: limit) else { return false }
+        switch PastedText.destination(of: pasted, takesFiles: takesFiles, attachesPastes: takesFiles, limitMegabytes: limit) {
+        case .attachment:
+            break
+        case .field:
+            return .field
+        case .overAttachmentLimit:
+            finishImport([.tooLarge(PastedText.displayName)], target: target)
+            return .refused
+        case .noFiles:
+            composerError = PastedText.noFilesMessage
+            Haptics.error()
+            return .refused
+        }
         composerError = nil
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
                 PastedText.stage(pasted, limitMegabytes: limit)
             }.value
-            if case .failed = outcome, Self.importTarget(appState.activeRoomSurface) == target {
+            if case .failed = outcome, PastedText.fitsField(pasted), Self.importTarget(appState.activeRoomSurface) == target {
                 // The file couldn't be written: the words go in the field
                 // after all, so the paste isn't lost.
                 draft = PastedText.joined(draft, with: pasted)
@@ -1285,7 +1296,7 @@ struct GroupRoomComposer: View {
             }
             finishImport([outcome], target: target)
         }
-        return true
+        return .attached
     }
 
     /// The sheet behind a pasted text's chip: edits replace its file, and
