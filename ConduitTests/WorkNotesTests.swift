@@ -186,6 +186,10 @@ final class WorkNotesTests: XCTestCase {
         }
         XCTAssertEqual(pieces(hidden)?.last?.words, "use the blue one")
         XCTAssertEqual(pieces("<memory-context>\nprivate\n</memory-context>")?.count, 1)
+        // Hermes' stand-in for a picture is a picture, not their words; with
+        // nothing else there the row stays whole.
+        XCTAssertEqual(pieces("like this one\n[image]")?.last?.words, "like this one")
+        XCTAssertNil(pieces("[image]"))
     }
 
     /// The same piece keeps its key when the host reads the row again.

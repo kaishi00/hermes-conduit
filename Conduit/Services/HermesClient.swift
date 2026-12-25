@@ -8344,18 +8344,20 @@ enum MessageNormalizer {
         splitUserAttachmentReferences(source, messageId: "", rowId: durable ? 0 : nil, stored: true).content
     }
 
+    /// The user's words inside a stored row, as a bubble shows them, and
+    /// whether files came with them (WorkstreamBrief.pieces). Hermes' own
+    /// stand-ins for pictures at their end count as files, as on any row
+    /// with a durable id.
+    static func shownWords(_ stored: String, messageId: String) -> (content: String, hasFiles: Bool) {
+        let split = splitUserAttachmentReferences(stored, messageId: messageId, rowId: 0, stored: true)
+        return (split.content, split.attachments?.isEmpty == false)
+    }
+
     /// A persisted user prompt as its bubble shows it: images (`@image:`
     /// tokens) and staged files (leading `@file:` lines, how Conduit and
     /// Desktop send them) become attachments, and the context Hermes
     /// expanded for the model below the typed text is dropped. The original
     /// prompt is retained for replay/branch operations.
-    /// The user's words inside a stored row, as a bubble shows them, and
-    /// whether they named files (WorkstreamBrief.pieces).
-    static func shownWords(_ stored: String, messageId: String) -> (content: String, hasFiles: Bool) {
-        let split = splitUserAttachmentReferences(stored, messageId: messageId, stored: true)
-        return (split.content, split.attachments?.isEmpty == false)
-    }
-
     private static func splitUserAttachmentReferences(
         _ source: String,
         messageId: String,
