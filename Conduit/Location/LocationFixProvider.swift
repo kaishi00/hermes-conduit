@@ -42,8 +42,9 @@ final class LocationFixProvider: NSObject, CLLocationManagerDelegate {
     /// The last position iOS has, however old: nothing is asked of it.
     var lastKnownFix: CLLocation? { manager.location }
 
-    /// A position at about `accuracy`, no older than `maxAge`, or nil when
-    /// none comes within `timeout`.
+    /// A position at about `accuracy`, no older than `maxAge`. When none
+    /// comes within `timeout`, a rougher one iOS has that is no older than
+    /// `maxAge` (iOS holds it back until its own timeout, issue 5303), else nil.
     func currentFix(accuracy: CLLocationAccuracy, maxAge: TimeInterval = 60, timeout: Duration = .seconds(10)) async -> CLLocation? {
         guard canLocate else { return nil }
         if let known = manager.location, -known.timestamp.timeIntervalSinceNow <= maxAge,
@@ -61,7 +62,8 @@ final class LocationFixProvider: NSObject, CLLocationManagerDelegate {
             }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: timeout)
-                self?.resume(id, with: nil)
+                guard let self else { return }
+                self.resume(id, with: LocationFixFallback.recent(self.manager.location, maxAge: maxAge))
             }
         }
     }

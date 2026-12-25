@@ -16,6 +16,7 @@
 //  section 2); the lookup itself is always fetched sealed from the host.
 //
 
+import CoreLocation
 import Foundation
 
 struct LocationLocateRequest: Equatable {
@@ -130,9 +131,36 @@ struct LocationLocateRequest: Equatable {
     }
 }
 
+/// What to answer with when the fix that was asked for didn't come in time.
+/// iOS holds a rougher fix back until its own, longer timeout, so the wait
+/// alone would end with nothing while the phone knows roughly where it is
+/// (issue 5303).
+enum LocationFixFallback {
+    /// How old the position iOS already had may be to answer a locate or a
+    /// maps request. Its time goes with it, so the agent sees its age.
+    static let maxAge: TimeInterval = 120
+    /// Rougher than this, a position doesn't tell one street from the next.
+    static let streetAccuracy: CLLocationAccuracy = 100
+
+    /// `known`, when it's valid and no older than `maxAge`.
+    static func recent(_ known: CLLocation?, maxAge: TimeInterval = LocationFixFallback.maxAge, now: Date = Date()) -> CLLocation? {
+        guard let known, known.horizontalAccuracy >= 0,
+              now.timeIntervalSince(known.timestamp) <= maxAge else { return nil }
+        return known
+    }
+
+    /// The detail a maps answer may work out from `location`: a rough one
+    /// counts as an area, whose distances are rounded more and whose routes
+    /// have no steps, as the answer doesn't say how rough it is.
+    static func mapsDetail(_ precision: LocationPrecision, at location: CLLocation) -> LocationPrecision {
+        location.horizontalAccuracy > streetAccuracy ? precision.capped(at: .area) : precision
+    }
+}
+
 /// Main-actor, cancellation-aware single-fix wait used by `LocationPushService`.
 /// Guarantees the continuation resumes at most once (on value, timeout, or task
 /// cancellation) and runs `teardown` on the main actor before returning.
+/// A timeout ends with `atTimeout`'s value, read before the teardown.
 @MainActor
 final class LocationFixWait<Value> {
     private var continuation: CheckedContinuation<Value?, Never>?
@@ -146,6 +174,7 @@ final class LocationFixWait<Value> {
     func wait(
         timeout: TimeInterval,
         start: @MainActor () -> Void,
+        atTimeout: @escaping @MainActor () -> Value? = { nil },
         teardown: @MainActor () -> Void
     ) async -> Value? {
         guard !Task.isCancelled else {
@@ -153,7 +182,7 @@ final class LocationFixWait<Value> {
             return nil
         }
         let timer = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.resolve(nil) }
+            MainActor.assumeIsolated { self?.resolve(atTimeout()) }
         }
         defer {
             timer.cancel()
