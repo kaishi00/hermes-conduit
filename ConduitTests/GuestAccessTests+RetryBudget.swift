@@ -84,7 +84,7 @@ extension GuestAccessTests {
         let pending = try Self.pendingAccess()
         let store = GuestAccessStore()
         XCTAssertTrue(store.save(pending))
-        let clock = GuestTestClock(Date().timeIntervalSince1970)
+        let clock = GuestTestClock.real()
         let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: pending.keys)
         mailbox.sendDelay = 0.2
         mailbox.respond = Self.welcome

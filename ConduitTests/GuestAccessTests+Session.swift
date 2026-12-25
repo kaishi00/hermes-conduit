@@ -17,6 +17,10 @@ final class GuestTestClock: @unchecked Sendable {
 
     init(_ seconds: TimeInterval = 1_797_600_000) { self.seconds = seconds }
 
+    /// Starts now, for a test whose GuestApp hears from the owner: GuestApp's sessions and joins read the
+    /// real clock, and never open a message more than a week old (`RoomEnvelope.maxAge`).
+    static func real() -> GuestTestClock { GuestTestClock(Date().timeIntervalSince1970) }
+
     var now: Date { lock.withLock { Date(timeIntervalSince1970: seconds) } }
 
     func advance(_ by: TimeInterval) { lock.withLock { seconds += by } }
@@ -160,8 +164,7 @@ extension GuestAccessTests {
     }
 
     @MainActor
-    func joinFixture() throws -> (GuestAccessStore, GuestFakeOwnerMailbox, GuestTestClock) {
-        let clock = GuestTestClock()
+    func joinFixture(clock: GuestTestClock = GuestTestClock()) throws -> (GuestAccessStore, GuestFakeOwnerMailbox, GuestTestClock) {
         let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
         mailbox.advancesOnEmptyPoll = true
         return (GuestAccessStore(), mailbox, clock)
@@ -1238,11 +1241,11 @@ extension GuestAccessTests {
     /// A newer join for the same owner is finished while an old retry sleeps.
     @MainActor
     func testANewerJoinIsFinishedWhileAnOldRetrySleeps() async throws {
-        let (store, mailbox, clock) = try joinFixture()
+        let (store, mailbox, clock) = try joinFixture(clock: .real())
         mailbox.respond = { join in
             [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
         }
-        _ = try? await GuestJoin.join(try Self.invite(), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+        _ = try? await GuestJoin.join(try Self.invite(exp: Int(clock.now.timeIntervalSince1970) + 86_400), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
         let old = try XCTUnwrap(store.all.first)
         let app = GuestApp(store: store, mailbox: { _ in mailbox }, finishRetryDelay: 60)
         defer { app.sessions.values.forEach { $0.stop() } }

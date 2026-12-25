@@ -183,7 +183,8 @@ struct LocationSettingsPage: View {
             } cancel: {
                 editingPlace = nil
             } locate: {
-                await controller.fixes.currentFix(accuracy: kCLLocationAccuracyNearestTenMeters, maxAge: 30)
+                LocationFixFallback.forPin(
+                    await controller.fixes.currentFix(accuracy: kCLLocationAccuracyNearestTenMeters, maxAge: 30))
             }
         }
         .confirmationDialog(

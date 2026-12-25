@@ -103,6 +103,9 @@ extension BotWorkSettings.DecisionModel {
 struct DecisionModelControls: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let decision: BotWorkSettings.DecisionModel
+    let botName: String
+    /// What the model does for this bot; nil while it does nothing.
+    let use: BotWorkSettings.HelperUse?
     @Binding var isOn: Bool
     /// The usual model page, over the slot the model is kept in; nil until
     /// that slot is read.
@@ -146,9 +149,7 @@ struct DecisionModelControls: View {
             }
             if !decision.endpoint.isEmpty { caption(decision.endpoint) }
             if let words = decision.formatCaption { caption(words) }
-            if decision.isAutomatic {
-                caption(AppLocalization.string("Hermes chooses the helper model. Pick one to use a decision model instead.", table: .bots))
-            }
+            if let use { caption(Self.about(use, automatic: decision.isAutomatic, botName: botName)) }
             AdaptiveStack(spacing: 10) {
                 NavigationLink {
                     DecisionModelEntryPage(decision: decision, sendsKeyInTheOpen: sendsKeyInTheOpen, save: save)
@@ -173,6 +174,17 @@ struct DecisionModelControls: View {
                     .accessibilityIdentifier("bot.work.decision.tested")
             }
         }
+    }
+
+    /// What the helper does, and with none picked, what does it now.
+    static func about(_ use: BotWorkSettings.HelperUse, automatic: Bool, botName: String) -> String {
+        let job = switch use {
+        case .decides:
+            AppLocalization.string("It only decides who hears about a finding. It doesn’t write \(botName)’s replies or do the work, so a decision model such as Jev or a small, fast chat model is enough.", table: .bots)
+        case .reads:
+            AppLocalization.string("A helper model reads what workstreams report while they work and tells \(botName) when one may affect another. A small, fast model is enough.", table: .bots)
+        }
+        return automatic ? job + " " + AppLocalization.string("Automatic normally uses \(botName)’s main chat model.", table: .bots) : job
     }
 
     private func forgetTest() {

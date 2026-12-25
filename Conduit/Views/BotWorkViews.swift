@@ -232,6 +232,12 @@ struct BotWorkPanel: View {
     /// list, and the entry whose lines are shown.
     @State private var showsCoordination = false
     @State private var whyItem: BotWorkCoordination.Item?
+    /// The bot's work settings, read only while the tip on its helper model
+    /// could show; nil until Hermes answers, and no tip until then.
+    @State private var helperSettings: BotWorkSettings?
+    @State private var choosesHelper = false
+    /// What this panel told the tips' queue.
+    @State private var toldTip = false
     /// Runs just before a row opens a workstream's chat (the Bots Home
     /// overview arms the zoom with it).
     var onWillOpen: (() -> Void)? = nil
@@ -241,6 +247,8 @@ struct BotWorkPanel: View {
 
     static let recentShown = 3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.v2Shell) private var shell
+    @Environment(\.tipsCovered) private var screenCovered
 
     /// The list as it was when a card was swiped, shown until the swipe has
     /// closed. iOS keeps a swiped row in its place until then: moved sooner it
@@ -426,6 +434,52 @@ struct BotWorkPanel: View {
         .onDisappear { if opensWorkstreamsBeside { appState.closeWorkBeside() } }
     }
 
+    // MARK: The tip on the helper model
+
+    /// Two or more workstreams open for a bot whose settings open here:
+    /// another combined dashboard's are changed on its own.
+    private var asksForHelperTip: Bool {
+        farDashboardID == nil && !HelperModelTip.shared.isDone && !BotsHomeGesturesTip.hiddenForTesting
+            && appState.isConnected && appState.servesBotWorkSettings && HelperModelTip.openWork(work.snapshot(profile)) >= 2
+    }
+
+    /// Not while its list isn't the one shown (Resolved, Coordination, a tab
+    /// kept made behind another), where it would only hold up other tips, nor
+    /// under a banner over the main screen, which the overview's sheet is above.
+    private var wantsHelperTip: Bool {
+        guard asksForHelperTip, !showsResolved, !showsCoordination, shell.isTabActive, !(showsHeader && screenCovered) else { return false }
+        return helperSettings?.wantsHelperTip(openWork: HelperModelTip.openWork(work.snapshot(profile))) == true
+    }
+
+    @ViewBuilder
+    private var helperTip: some View {
+        if wantsHelperTip, TipQueue.shared.shows(HelperModelTip.id), let use = helperSettings?.helperUse {
+            HelperModelTipCard(botName: botName, use: use) {
+                Haptics.selection()
+                choosesHelper = true
+            } onDismiss: {
+                Haptics.light()
+                finishHelperTip()
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .transition(.opacity)
+        }
+    }
+
+    private func finishHelperTip() {
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { HelperModelTip.shared.finish() }
+    }
+
+    private func tellTipQueue(_ ready: Bool) {
+        guard ready != toldTip else { return }
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+            toldTip = ready
+            TipQueue.shared.setReady(HelperModelTip.id, ready)
+        }
+    }
+
     private var listBody: some View {
         VStack(spacing: 0) {
             if showsHeader || showsResolved || showsCoordination {
@@ -455,6 +509,34 @@ struct BotWorkPanel: View {
                 botName: botName
             )
         }
+        .task(id: asksForHelperTip && !choosesHelper) {
+            // Read anew each time: after a reconnect, or back from the
+            // settings, a pick made or work that closed meanwhile counts.
+            helperSettings = nil
+            guard asksForHelperTip, !choosesHelper else { return }
+            for wait in 0... {
+                if let read = await appState.loadBotWorkSettings(profile: profile) {
+                    await appState.refreshBotWork(profile: profile)
+                    if !Task.isCancelled { helperSettings = read }
+                    return
+                }
+                try? await Task.sleep(for: .seconds(min(60, 5 << min(wait, 4))))
+                if Task.isCancelled { return }
+            }
+        }
+        .onChange(of: wantsHelperTip, initial: true) { _, wants in tellTipQueue(wants) }
+        // Edit Bot > Work with the helper's page over it, for this bot.
+        .sheet(isPresented: $choosesHelper) {
+            NavigationStack {
+                BotWorkSettingsView(profile: profile, botName: botName, opensHelper: true, onOpenedHelper: finishHelperTip)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(AppLocalization.string("Done")) { choosesHelper = false }
+                        }
+                    }
+            }
+            .environmentObject(appState)
+        }
         // Settings' backdrop beside a Bot Chat (see Sheets in Settings'
         // look). In the Bot Overview the sheet's own shows through, so the
         // header and the list are one surface, with no seam between them.
@@ -464,7 +546,10 @@ struct BotWorkPanel: View {
         // A refusal belongs to the panel it was tapped in. The Resolved
         // list stays, so a resolved workstream opened from it knows its
         // chat; it's read again when it shows.
-        .onDisappear { work.setRefusal(nil, profile: profile) }
+        .onDisappear {
+            work.setRefusal(nil, profile: profile)
+            tellTipQueue(false)
+        }
         .accessibilityIdentifier("botWork.panel")
     }
 
@@ -579,6 +664,7 @@ struct BotWorkPanel: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
+                helperTip
                 // What the Bot Chat asked and waits on comes first: it
                 // holds the work up until the user answers.
                 if let questions = snapshot.coordination?.openQuestions, !questions.isEmpty {
