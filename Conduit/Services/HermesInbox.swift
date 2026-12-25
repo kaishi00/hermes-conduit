@@ -49,24 +49,79 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
     /// Hermes sends the start of the report's Markdown with every run of
     /// whitespace, line breaks too, turned into one space (cron/inbox.py), so
     /// block markers sit in the middle of the line. Those come off here; bold
-    /// and code marks go through the same stripper as a task's rows. What's
-    /// in code stays as written (`2**3`). A feed report's row uses this too
+    /// marks go through the same stripper as a task's rows. What's in code
+    /// stays as written (`2**3`). A feed report's row uses this too
     /// (FeedReport.rowPreview), and the desktop has the same rules and test
     /// cases (inboxPreview.ts).
     static func plainPreview(_ raw: String) -> String {
+        outsideCode(raw.trimmingCharacters(in: .whitespacesAndNewlines), change: plainProse)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// `text`, on one line, with `change` made to its prose only. What's in
+    /// code is held aside meanwhile and put back as it was, a backtick or a
+    /// pipe in it too (issue 5350): just the backticks around it go, or its
+    /// fence and language.
+    private static func outsideCode(_ text: String, change: (String) -> String) -> String {
+        var code: [String] = []
+        func putBack(_ text: String) -> String {
+            replacing(heldCode, in: text) { index in
+                Int(index).flatMap { code.indices.contains($0) ? code[$0] : nil } ?? ""
+            }
+        }
+        func hold(_ regex: NSRegularExpression?, in text: String) -> String {
+            replacing(regex, in: text) { inside in
+                // A block inside a span is part of the span's text.
+                let whole = putBack(inside)
+                code.append(whole)
+                return "\u{E000}\(code.count - 1)\u{E001}"
+            }
+        }
+        var prose = text.replacingOccurrences(of: #"[\x{E000}\x{E001}]"#, with: "", options: .regularExpression)
+        prose = hold(fencedBlock, in: prose)
+        prose = hold(codeSpan, in: prose)
+        return putBack(change(prose.replacingOccurrences(of: "`", with: "")))
+    }
+
+    /// Closed by a fence at least as long as the one that opened it; a block
+    /// the preview cut short runs to the end. The last group is the code.
+    private static let fencedBlock = try? NSRegularExpression(
+        pattern: #"(?<!\S)((`|~)\2{2,})[^ `]*(?!\S) *(.*?) *(?:(?<!\S)\1\2*(?!\S)|$)"#
+    )
+    /// Closed by as many backticks as opened it, so fewer inside are its
+    /// text. The last group is the code.
+    private static let codeSpan = try? NSRegularExpression(pattern: "(?<!`)(`+)(?!`)(.*?)(?<!`)\\1(?!`)")
+    /// Where `outsideCode` held a piece of code, by its place in the list.
+    private static let heldCode = try? NSRegularExpression(pattern: #"\x{E000}([0-9]+)\x{E001}"#)
+
+    /// Each match of `regex` replaced by what `replacement` makes of its
+    /// last group.
+    private static func replacing(
+        _ regex: NSRegularExpression?,
+        in text: String,
+        with replacement: (String) -> String
+    ) -> String {
+        guard let regex else { return text }
+        let source = text as NSString
+        var result = ""
+        var end = 0
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+            result += source.substring(with: NSRange(location: end, length: match.range.location - end))
+            result += replacement(source.substring(with: match.range(at: match.numberOfRanges - 1)))
+            end = NSMaxRange(match.range)
+        }
+        return result + source.substring(from: end)
+    }
+
+    /// `plainPreview`'s rules for text with no code in it.
+    private static func plainProse(_ prose: String) -> String {
         func strip(_ text: String, _ pattern: String, _ template: String = "") -> String {
             text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
-        // Matched first and put back by the template, so a rule never reaches into code.
-        let code = "(`[^`]*`)|"
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A fenced block, its language dropped, becomes a code span; one the
-        // preview cut short runs to the end.
-        text = strip(text, "(?<![^ ])(`{3,}|~{3,})[^ `]*(?![^ ]) *(.*?) *(?:(?<![^ ])\\1(?![^ ])|$)", "`$2`")
         // Headings: any at the start, "##" and deeper further in ("# 4" stays).
-        text = strip(text, "^ *(?:#{1,6} |> |[-*+] )+")
-        text = strip(text, code + "(?<![^ ])#{2,6} ", "$1")
-        text = strip(text, code + "!?\\[([^\\]]*)\\]\\([^()\\s]*\\)", "$1$2")
+        var text = strip(prose, "^ *(?:#{1,6} |> |[-*+] )+")
+        text = strip(text, "(?<![^ ])#{2,6} ")
+        text = strip(text, "!?\\[([^\\]]*)\\]\\([^()\\s]*\\)", "$1")
         // A table, known by its dashed row: its pipes become separators.
         let dashes = "\\|(?: ?(?::-+:?|-+:|-{2,}) ?\\|)+"
         if text.range(of: dashes, options: .regularExpression) != nil {
@@ -75,7 +130,7 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
             text = text.trimmingCharacters(in: CharacterSet(charactersIn: " ·"))
         }
         text = strip(text, " {2,}", " ")
-        return KanbanFullTextFormatter.plainPreview(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        return KanbanFullTextFormatter.plainPreview(text)
     }
 
     static func decode(from dict: [String: Any]) -> HermesInboxItem? {

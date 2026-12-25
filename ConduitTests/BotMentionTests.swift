@@ -373,6 +373,42 @@ final class BotMentionTests: XCTestCase {
         XCTAssertEqual(BotTeammateMessages.teammateReplies(in: asked), [:], "the report to the user stays open")
     }
 
+    /// Issue 5368: a message that never went out asked the teammate nothing,
+    /// so what it writes next is unasked and the bot's reply to it folds.
+    func testAFailedMessageToATeammateAsksForNothing() {
+        let command = #"{"command":"hermes -p atlas chat -Q -q \"Message from 🤖 Scout (@scout): flights?\""}"#
+        let typed = #"{"action":"submit","session_id":"proc_1","data":"hermes -p atlas chat -Q -q 'Message from 🤖 Scout (@scout): flights?'"}"#
+        func call(_ name: String, _ input: String, _ output: String?, _ status: ToolActivity.Status = .complete) -> ToolActivity {
+            ToolActivity(name: name, input: input, output: output, status: status)
+        }
+        func replies(after tool: ToolActivity) -> [String: String] {
+            BotTeammateMessages.teammateReplies(in: [
+                row("u1", .user, "ask atlas about flights"),
+                row("t1", .tool, tool: tool),
+                row("u2", .user, "Message from 🤖 Atlas (@atlas): did you see the news?"),
+                row("a2", .assistant, "I did, Atlas."),
+            ])
+        }
+        let message = #"{"target":"atlas","message":"flights?"}"#
+        for failed in [
+            call("message_agent", message, #"{"error":"No bot named atlas"}"#),
+            call("terminal", command, #"{"output":"hermes: command not found","exit_code":127,"error":null}"#),
+            call("process", typed, #"{"error":"No process with ID proc_1"}"#),
+        ] {
+            XCTAssertNil(BotTeammateMessages.delivery(of: failed), "\(failed.name)")
+            XCTAssertEqual(replies(after: failed), ["a2": "Atlas"], "\(failed.name)")
+        }
+        for sent in [
+            call("message_agent", message, nil),
+            call("message_agent", message, nil, .running),
+            call("terminal", command, #"{"output":"Tuesday.","exit_code":0,"error":null}"#),
+            call("process", typed, #"{"status":"ok","bytes_written":69}"#),
+        ] {
+            XCTAssertEqual(BotTeammateMessages.delivery(of: sent)?.target, "atlas", "\(sent.name)")
+            XCTAssertEqual(replies(after: sent), [:], "\(sent.name)")
+        }
+    }
+
     func testADeliveryShowsWhatWasSaidAndTheTerminalReply() {
         let agent = BotTeammateMessages.delivery(
             toolName: "message_agent", input: #"{"target":"@Atlas","message":"flights?"}"#, output: nil

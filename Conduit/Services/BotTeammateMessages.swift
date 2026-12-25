@@ -97,6 +97,20 @@ enum BotTeammateMessages {
         }
     }
 
+    /// The delivery a chat's tool call made, or nil. A finished one whose
+    /// result is an error, or a command that didn't end with 0, made none:
+    /// its row is the plain step it was, as Desktop's is, and what the
+    /// teammate writes next is unasked (issue 5368).
+    static func delivery(of tool: ToolActivity) -> Delivery? {
+        guard let delivery = delivery(toolName: tool.name, input: tool.input, output: tool.output) else { return nil }
+        if tool.status == .complete,
+           let result = ToolResultPresentation.cached(toolName: tool.name, input: tool.input, output: tool.output),
+           result.error != nil || result.exitCode != nil {
+            return nil
+        }
+        return delivery
+    }
+
     /// The delivery a shell command makes, and the answer in its `output`.
     private static func commandDelivery(_ command: String, output: String?) -> Delivery? {
         guard command.range(of: "Message from", options: .caseInsensitive) != nil,
@@ -203,7 +217,8 @@ enum BotTeammateMessages {
     }
 
     /// Whether this bot messaged one of `keys` since the last thing the
-    /// user said (or that teammate's last delivery).
+    /// user said (or that teammate's last delivery). A message that failed
+    /// asked for nothing.
     private static func dispatched(in earlier: ArraySlice<ChatMessage>, to keys: [String]) -> Bool {
         let wanted = Set(keys.map(agentKey).filter { !$0.isEmpty })
         guard !wanted.isEmpty else { return false }
@@ -214,9 +229,7 @@ enum BotTeammateMessages {
                       !wanted.contains(agentKey(inbound.handle)),
                       !wanted.contains(agentKey(inbound.sender)) else { return false }
             case .tool:
-                if let tool = message.tool,
-                   let target = deliveryTarget(toolName: tool.name, input: tool.input),
-                   wanted.contains(target) {
+                if let tool = message.tool, let sent = delivery(of: tool), wanted.contains(sent.target) {
                     return true
                 }
             default:
