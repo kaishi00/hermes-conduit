@@ -572,6 +572,9 @@ final class GPTLiveConversationController: ObservableObject {
         var reminder: UUID? = nil
     }
     private var pendingContext: [PendingSend] = []
+    /// The user's request the model talks about but never delegates
+    /// (issue 5324), in words `claimsToSendToHermes` doesn't send on.
+    private var workClaim = LiveWorkClaim()
     private struct UnconfirmedResult {
         let id: UUID
         let jobID: UUID
@@ -738,6 +741,7 @@ final class GPTLiveConversationController: ObservableObject {
         sendClaimTask?.cancel()
         sendClaimTask = nil
         sendClaim = nil
+        workClaim = LiveWorkClaim()
         conduitSentAt = nil
         cardSpeechTarget = nil
         confirmSpeechTarget = nil
@@ -1005,6 +1009,7 @@ final class GPTLiveConversationController: ObservableObject {
             _ = admission.input(at: now().timeIntervalSinceReferenceDate)
             admission.finish()
             transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
+            workClaim.heard(words, at: now().timeIntervalSinceReferenceDate)
             finishedTurn = FinishedTurn(speaker: .user, text: words)
         } else if heardSpeech {
             // The user spoke, though nothing could be transcribed: it still
@@ -1805,6 +1810,14 @@ final class GPTLiveConversationController: ObservableObject {
                     }
                     return userFinished(finished)
                 } ?? false
+                if handledLocally {
+                    workClaim.settled(at: now().timeIntervalSinceReferenceDate)
+                } else if let finished, turnEntries.first.map({ !delegatedEntries.contains($0) }) ?? true {
+                    workClaim.heard(finished, at: now().timeIntervalSinceReferenceDate,
+                                    answering: supervisor.callWaitsOn != nil || !supervisor.jobsWaitingOnApproval.isEmpty)
+                    // A claim can come before the words it answers.
+                    if workClaim.isWaiting { scheduleIdleFlush() }
+                }
                 admission.userFinished(acknowledging: VoiceThreadRouting.heldRequestAnswer(finished ?? "").isBareYes)
                 if let early = admission.retry(for: finished ?? "", at: now().timeIntervalSinceReferenceDate),
                    !handledLocally, deferred.isEmpty, !bridge.hasDraft, endRequestedAt == nil {
@@ -1835,6 +1848,10 @@ final class GPTLiveConversationController: ObservableObject {
                     finishedTurn = FinishedTurn(speaker: .assistant, text: finished)
                     confirmSpokenAnswer(finished)
                     noteSendClaim(in: finished)
+                    // Words Conduit sends on itself need no note.
+                    if sendClaim == nil {
+                        workClaim.said(finished, at: now().timeIntervalSinceReferenceDate)
+                    }
                 }
                 // A turn whose words come only here was still said.
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1873,6 +1890,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// Runs a delegation: the model's, or Conduit's own when the model said
     /// it was sending but made none (#945).
     private func takeDelegation(id: String, text: String) {
+        // A lookup isn't the work the user asked for; the phone's own tools
+        // ("Phone Add:") do it.
+        let marked = VoiceHostTool.marked(in: text, tools: supervisor.hostTools)?.tool.name
+        if !LiveWorkClaim.isLookup(delegation: text), !(marked.map(LiveWorkClaim.onlyLooksUp(tool:)) ?? false) {
+            workClaim.acted(at: now().timeIntervalSinceReferenceDate)
+        }
         if cardSpeechTarget != nil || confirmSpeechTarget != nil {
             // A model delegation may arrive before the final transcript.
             // Wait to tell a clear card choice apart from ordinary work.
@@ -2589,6 +2612,11 @@ final class GPTLiveConversationController: ObservableObject {
             pendingJobStatusRefresh = false
             sendJobStatus()
         }
+        if pendingContext.isEmpty, sendClaim == nil, endRequestedAt == nil, isConversationIdle,
+           workClaim.take(at: now().timeIntervalSinceReferenceDate) {
+            trace("The model spoke of work it never delegated: told nothing ran")
+            pendingContext.append(PendingSend(text: LiveWorkClaim.delegationNote, channel: .speakable, jobID: nil, delegationID: nil))
+        }
         while !pendingContext.isEmpty, endRequestedAt == nil, isConversationIdle, let session {
             let item = pendingContext.removeFirst()
             var text = item.text
@@ -2602,9 +2630,17 @@ final class GPTLiveConversationController: ObservableObject {
                 text = Self.resultAfterUserNote + text
             }
             guard appendContext(text, channel: item.channel, delegationID: item.delegationID, to: session) else {
-                pendingContext.insert(item, at: 0)
+                // Never kept as text: by the next connection the work may
+                // have been delegated.
+                if item.text == LiveWorkClaim.delegationNote {
+                    workClaim.notSent(at: now().timeIntervalSinceReferenceDate)
+                } else {
+                    pendingContext.insert(item, at: 0)
+                }
                 return
             }
+            // The model's next reply is about this, which can say work is done.
+            if item.channel == .speakable, item.text != LiveWorkClaim.delegationNote { workClaim.told(at: now().timeIntervalSinceReferenceDate) }
             if let id = item.reminder {
                 awaitSpeech(id, reminder: true)
             } else if let delegationID = item.delegationID {
@@ -2700,7 +2736,7 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private var hasPendingIdleWork: Bool {
-        !pendingContext.isEmpty || pendingJobStatusRefresh || (deferredJobNoticeCheck && hasUserSpoken)
+        !pendingContext.isEmpty || pendingJobStatusRefresh || (deferredJobNoticeCheck && hasUserSpoken) || workClaim.isWaiting
     }
 
     private func scheduleIdleFlush() {

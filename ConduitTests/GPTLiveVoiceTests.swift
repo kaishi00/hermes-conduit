@@ -2914,6 +2914,100 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Issue 5324: "I've created the note" with no delegation isn't a send
+    /// Conduit may make itself, so the model is told nothing ran.
+    func testGPTLiveClaimingWorkItNeverDelegatedIsToldNothingRan() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, fake) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        for (request, claim) in [("Create an Obsidian note with the dimensions.", "I've created the Obsidian note."),
+                                 ("Make it forty centimetres high.", "Got it, I'll update it.")] {
+            let told = session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count
+            session.onEvent?(.turnDone(role: "user", transcript: request))
+            session.onEvent?(.turnDone(role: "assistant", transcript: claim))
+            controller.flushPendingContextIfIdle()
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told, "the model may still delegate")
+            current += 20
+            controller.flushPendingContextIfIdle()
+            controller.flushPendingContextIfIdle()
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told + 1, claim)
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Sorry, that isn't done yet."))
+            current += 20
+        }
+        await settle(40)
+        XCTAssertEqual(fake.created, 0, "Conduit sends nothing on a guess")
+        controller.stop()
+    }
+
+    func testGPTLiveHearsNothingOfAClaimWhenItDelegated() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Create an Obsidian note with the dimensions."))
+        session.onEvent?(.turnDone(role: "assistant", transcript: "Got it, I'll create it."))
+        session.onEvent?(.delegation(id: "del_1", text: "Create an Obsidian note with the dimensions."))
+        await settle(40)
+        current += 20
+        controller.flushPendingContextIfIdle()
+        XCTAssertFalse(session.appended.contains { $0.text == LiveWorkClaim.delegationNote })
+        controller.stop()
+    }
+
+    /// The tracker's own reading of a lookup's marker matches what routes it.
+    func testLookupsKnownToTheClaimCheckAreTheOnesTheBridgeRoutes() {
+        let forms = ["Look up: weather", "lookup: weather", "Look-up: weather", "Find chat: trip", "Find my chats: trip", "Find my chat: budget", "Open chats: 2", "Find the chat: trip",
+                     "Open chat: 2", "Open chat 2", "Open my chat 2", "Open conversation: 2", "Read chat: 2", "Find the note", "Create a note", "Job 2: blue"]
+        for form in forms {
+            let routed = GPTLiveDelegationBridge.lookUpMarker(in: form) != nil || VoiceChatToolText.findChatMarker(in: form) != nil
+                || VoiceChatToolText.openChatMarker(in: form) != nil
+            XCTAssertEqual(LiveWorkClaim.isLookup(delegation: form), routed, form)
+        }
+    }
+
+    /// "Phone Add:" adds the event itself, at once: "I've added it" is true,
+    /// and a note that nothing ran would have it added twice. A read of the
+    /// calendar adds nothing.
+    func testGPTLivePhoneToolThatActsSettlesTheRequestAndAReadDoesNot() async {
+        for (name, marker, told) in [("phone_add", "Phone Add: {}", 0), ("conduit_calendar", "Calendar: {}", 1)] {
+            var current = Date(timeIntervalSince1970: 1_000)
+            let (controller, session, supervisor, _) = makeGPTController(clock: { current })
+            supervisor.hostTools = [VoiceHostTool(name: name, description: "", parameters: [:], key: "phone")]
+            await controller.start()
+            session.becomeReady()
+            session.onEvent?(.turnDone(role: "user", transcript: "Add a dentist appointment on Tuesday."))
+            session.onEvent?(.delegation(id: "del_1", text: marker))
+            await settle(40)
+            session.onEvent?(.turnDone(role: "assistant", transcript: "I've added the dentist appointment."))
+            for _ in 0..<3 {
+                current += 20
+                controller.flushPendingContextIfIdle()
+            }
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told, name)
+            controller.stop()
+        }
+    }
+
+    /// A lookup delegated meanwhile isn't the note the model says it made.
+    func testGPTLiveLookupDoesNotTakeTheClaimBack() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Create a note with the dimensions."))
+        session.onEvent?(.turnDone(role: "assistant", transcript: "I've created the note."))
+        session.onEvent?(.delegation(id: "del_1", text: "Look up: weather in Boston"))
+        await settle(40)
+        for _ in 0..<3 {
+            current += 20
+            controller.flushPendingContextIfIdle()
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Here's the weather."))
+        }
+        XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, 1)
+        controller.stop()
+    }
+
     /// #945: only a turn that says it is passing the words on now counts.
     func testGPTLiveSendClaimsAreStatementsThatHermesGetsItNow() {
         let claims = [

@@ -187,7 +187,7 @@ final class GeminiLiveConversationController: ObservableObject {
     \(answerLength.instructions(readsBack: readsBack))
     Never speak while the user is speaking. If they interrupt you, stop and listen. If you have nothing useful to add, stay silent rather than filling the pause.
     Answer quick questions yourself. \(lookups) \(LiveVoiceAcknowledgement.toolRun)
-    Call start_job only for work that needs the user's Hermes agent: their files, code, systems, accounts, or longer multi-step research. Pass the complete task. \(acknowledgesOnceStarted ? "Call start_job without announcing it first, and only once it returns started, acknowledge it out loud." : "Every time you call start_job, first acknowledge it out loud.") \(LiveVoiceAcknowledgement.rule) Then carry on with the conversation; the job runs on Hermes in the background.
+    Call start_job only for work that needs the user's Hermes agent: their files, code, systems, accounts, or longer multi-step research. Pass the complete task. \(acknowledgesOnceStarted ? "Call start_job without announcing it first, and only once it returns started, acknowledge it out loud." : "Every time you call start_job, first acknowledge it out loud.") \(LiveVoiceAcknowledgement.rule) Then carry on with the conversation; the job runs on Hermes in the background.\(acknowledgesOnceStarted ? "" : "\n" + LiveWorkClaim.rule)
     Do not comment on how a job is progressing unless the user asks; use list_jobs when they do. When a job's result arrives, tell the user the outcome once, when the conversation is quiet: what you found or did, with the details that matter.
     \(readsBack ? readBackParagraph + "\n" : "")\(onWatch ? watchFindChatParagraph + "\n" : showOnScreenParagraph + "\n" + findChatParagraph + "\n")\(onWatch ? watchApprovalParagraph : "Never approve, deny, or answer anything on a job's behalf yourself. When a job update says it needs the user's OK, ask them, and answer it with answer_approval only on their own yes or no; if a job needs any other input, tell the user to open it in Conduit.")
     When the user corrects, changes, pauses or calls off a job Hermes is still working on ("wait, make it Alex", "hold that", "never mind"), call interrupt_job with their words right away (job_id from list_jobs): Hermes takes them in at once and decides what they mean. Use cancel_job only when the user asks to cancel.
@@ -439,6 +439,12 @@ final class GeminiLiveConversationController: ObservableObject {
     /// sound ended: the session can still be settling right after it.
     static let audioResumeDelays: [Duration] = [.zero, .milliseconds(500), .seconds(1), .seconds(2)]
     private var pendingTextTurns: [String] = []
+    /// The user's request the model talks about but never hands over
+    /// (issue 5324).
+    private var workClaim = LiveWorkClaim()
+    /// The model's words since it last finished or was cut off. Its open
+    /// transcript line isn't enough: the user's words, coming in late, close it.
+    private var replyWords = ""
     /// What the user says while the connection is down, given to the model
     /// once it's back (issue 3874).
     private let gap = LiveCallGapRecorder()
@@ -574,6 +580,7 @@ final class GeminiLiveConversationController: ObservableObject {
         modelTurnActive = false
         lastModelTurnEndedAt = now()
         lastPlaybackAt = nil
+        noteWorkClaim()
         openAssistantEntry = nil
         if endRequestedAt == nil { phase = restingPhase }
         scheduleLateEndPhraseCheck()
@@ -644,6 +651,8 @@ final class GeminiLiveConversationController: ObservableObject {
         // Settings may have changed the corrections since the last call.
         userCorrections = DictationCorrections.load()
         rawUserText = [:]
+        workClaim = LiveWorkClaim()
+        replyWords = ""
         finishedTurn = nil
         hasSentOpening = false
         hasUserSpoken = false
@@ -1313,6 +1322,7 @@ final class GeminiLiveConversationController: ObservableObject {
             modelTurnActive = true
             lastModelTranscriptAt = now()
             appendTranscript(text, speaker: .assistant)
+            replyWords = restoresDroppedSpaces ? Self.joinTranscriptChunk(replyWords, text) : replyWords + text
             stopSpokenToolMarkup()
         case .inputTranscription(let text):
             backgroundInactivityWatchdog.recordActivity()
@@ -1321,7 +1331,13 @@ final class GeminiLiveConversationController: ObservableObject {
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
             lastUserSpeechAt = now()
+            let earlier = openUserEntry
             appendTranscript(text, speaker: .user)
+            if let line = transcript.last(where: { $0.id == openUserEntry }) {
+                workClaim.heard(line.text, at: now().timeIntervalSinceReferenceDate, more: earlier == openUserEntry)
+                // A claim can come before the words it answers.
+                if workClaim.isWaiting { scheduleIdleFlush() }
+            }
             noteSendToHermesIfSaid()
             scheduleLateEndPhraseCheck()
         case .interrupted:
@@ -1330,6 +1346,7 @@ final class GeminiLiveConversationController: ObservableObject {
             suppressingModelTurn = false
             modelTurnActive = false
             lastModelTurnEndedAt = now()
+            noteWorkClaim()
             openAssistantEntry = nil
             // Ending: the microphone is closed, so it isn't listening.
             if endRequestedAt == nil { phase = restingPhase }
@@ -1344,6 +1361,7 @@ final class GeminiLiveConversationController: ObservableObject {
             modelTurnActive = false
             modelWorking = true
             lastModelTurnEndedAt = now()
+            noteWorkClaim()
             publishFinished(openAssistantEntry)
             openAssistantEntry = nil
             settleAfterModelTurn()
@@ -1358,6 +1376,7 @@ final class GeminiLiveConversationController: ObservableObject {
             lastModelTurnEndedAt = now()
             if let exchangeUserEntry { endIfUserSaidGoodbye(exchangeUserEntry) }
             exchangeUserEntry = nil
+            noteWorkClaim()
             publishFinished(openUserEntry)
             publishFinished(openAssistantEntry)
             closeOpenEntries()
@@ -1376,6 +1395,7 @@ final class GeminiLiveConversationController: ObservableObject {
             let generation = calledOn?.connectionGeneration
             let epoch = callEpoch
             for call in calls {
+                workClaim.acted(tool: call.name, at: now().timeIntervalSinceReferenceDate)
                 inFlightCallIDs.insert(call.id)
                 Task { [weak self] in
                     guard let self else { return }
@@ -1522,6 +1542,7 @@ final class GeminiLiveConversationController: ObservableObject {
             let entry = VoiceConversationTranscriptEntry(speaker: .user, text: words)
             self.transcript.append(entry)
             self.finishedTurn = FinishedTurn(speaker: .user, text: words)
+            self.workClaim.heard(words, at: self.now().timeIntervalSinceReferenceDate)
             self.pendingTextTurns.append(LiveCallGap.note(words))
             self.scheduleIdleFlush()
         }
@@ -1574,6 +1595,16 @@ final class GeminiLiveConversationController: ObservableObject {
         spokenToolMarkers.compactMap { text.range(of: $0, options: .caseInsensitive)?.lowerBound }.min()
     }
 
+    /// The model's words, once it finished or was cut off, read for work it
+    /// says it did or will do.
+    /// Not on a Local Live call without a fast model: Hermes answers those
+    /// turns itself, with its own tools.
+    private func noteWorkClaim() {
+        defer { replyWords = "" }
+        guard (session as? LocalLiveSession)?.runsAgentTurns ?? true else { return }
+        workClaim.said(replyWords, at: now().timeIntervalSinceReferenceDate)
+    }
+
     /// Sent once the turn is over, so the model calls the tool it meant to
     /// and never tells the user it ran when it didn't. Not UI copy, so not
     /// localized.
@@ -1586,6 +1617,8 @@ final class GeminiLiveConversationController: ObservableObject {
         guard let openAssistantEntry, let index = transcript.firstIndex(where: { $0.id == openAssistantEntry }),
               let start = Self.spokenToolMarkupStart(in: transcript[index].text) else { return }
         let spoken = String(transcript[index].text[..<start]).trimmingCharacters(in: .whitespacesAndNewlines)
+        // The model hears about this reply from the note below.
+        replyWords = ""
         if spoken.isEmpty {
             // The whole line was markup: leave no blank line on the call.
             transcript.remove(at: index)
@@ -1720,7 +1753,7 @@ final class GeminiLiveConversationController: ObservableObject {
 
     private var hasPendingIdleSends: Bool {
         !pendingTextTurns.isEmpty || !pendingContextNotes.isEmpty || !heldOutcomes.isEmpty
-            || (deferredJobNoticeCheck && hasUserSpoken)
+            || (deferredJobNoticeCheck && hasUserSpoken) || workClaim.isWaiting
     }
 
     /// Whether Conduit may start a turn of its own right now: connected,
@@ -1764,10 +1797,15 @@ final class GeminiLiveConversationController: ObservableObject {
             guard isConversationIdle else { return }
         }
         sendPendingContextNotes(on: session)
+        if pendingTextTurns.isEmpty, heldOutcomes.isEmpty, workClaim.take(at: now().timeIntervalSinceReferenceDate) {
+            trace("The model spoke of work it never handed over: told nothing ran")
+            pendingTextTurns.append(LiveWorkClaim.toolNote)
+        }
         if sendHeldOutcome(on: session) { return }
         // A held result re-issued above may already have started a turn.
         guard !pendingTextTurns.isEmpty, isConversationIdle else { return }
         let text = pendingTextTurns.removeFirst()
+        let isClaimNote = text == LiveWorkClaim.toolNote
         let noticeJobID = tools.textUpdateSending(text)
         let sentAt = now()
         modelTurnActive = true
@@ -1782,10 +1820,21 @@ final class GeminiLiveConversationController: ObservableObject {
                 tools.textUpdateDelivered(jobID: noticeJobID)
                 return
             }
+            // The model's next reply is about Conduit's update, which can
+            // say work is done; the user's own words can't.
+            if !isClaimNote, !text.hasPrefix(LiveCallGap.notePrefix) { self.workClaim.told(at: sentAt.timeIntervalSinceReferenceDate) }
             guard noticeJobID != nil else { return }
             self.ensureOutcomeSpoken(jobID: noticeJobID, since: sentAt)
         }, onFailure: { [weak self, weak session] in
             guard let self else { return }
+            // Never kept as text: by the next connection the work may have
+            // been handed over.
+            if isClaimNote {
+                if self.session === session { self.modelTurnActive = false }
+                self.workClaim.notSent(at: self.now().timeIntervalSinceReferenceDate)
+                self.scheduleIdleFlush()
+                return
+            }
             guard self.isActive, self.endRequestedAt == nil, let session, self.session === session else {
                 self.tools.returnNotice(jobID: noticeJobID)
                 return
@@ -1825,6 +1874,7 @@ final class GeminiLiveConversationController: ObservableObject {
         let sentAt = now()
         modelTurnActive = true
         session.send(.toolResponse(id: held.id, name: held.name, result: held.result, scheduling: held.scheduling), onSent: { [weak self] in
+            self?.workClaim.told(at: sentAt.timeIntervalSinceReferenceDate)
             self?.ensureOutcomeSpoken(jobID: held.jobID, since: sentAt)
         }, onFailure: { [weak self, weak session] in
             guard let self else { return }
