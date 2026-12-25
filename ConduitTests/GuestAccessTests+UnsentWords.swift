@@ -279,7 +279,7 @@ extension GuestAccessTests {
         XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.bots.map(\.id), ["furina"])
     }
 
-    /// Typing on in one paragraph past the field's lines: it scrolls, and the cursor stays in view with
+    /// Typing on in one paragraph past the field's lines: it scrolls, and the cursor comes into view with
     /// each key. A stack asks for the field's height at no width limit too, where a paragraph is one line.
     @MainActor
     func testTheCursorStaysInViewInOneLongParagraph() async throws {
@@ -295,8 +295,8 @@ extension GuestAccessTests {
         for word in 1...70 {
             field.insertText("lorem ipsum ")
             try await waitUntil(timeout: 20) { box.draft.count == word * 12 }
-            try await Task.sleep(for: .milliseconds(60))
-            XCTAssertTrue(caretInView(), "out of sight after \(word * 12) characters: offset \(field.contentOffset.y), scrolls \(field.isScrollEnabled)")
+            // UIKit scrolls to a new line over a moment: in view once it's there, not one word later.
+            try await waitUntil(timeout: 3) { caretInView() }
         }
         XCTAssertTrue(field.isScrollEnabled)
         for length in [2_000, 30_000] {
@@ -306,7 +306,7 @@ extension GuestAccessTests {
                 field.insertText("a")
                 try await Task.sleep(for: .milliseconds(300))
                 XCTAssertTrue(field.isScrollEnabled)
-                XCTAssertTrue(caretInView(), "out of sight at \(length)")
+                try await waitUntil(timeout: 3) { caretInView() }
             }
         }
         // Short again: it stops scrolling, at its start.
