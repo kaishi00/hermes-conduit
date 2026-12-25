@@ -117,8 +117,8 @@ def rank(index, paths):
 
 def discovery(entry, guides_dir):
     """How people find the entry's feature: its Discovery line, and for each
-    guide it links that reads, which app has it, where people meet it and what
-    its first success is."""
+    guide it links that reads, which app has it, where people meet it, what it
+    needs, its setup and its first success."""
     if not entry.discovery:
         return ""
     out = [entry.discovery.rstrip(".") + "."]
@@ -126,8 +126,10 @@ def discovery(entry, guides_dir):
         try:
             with open(os.path.join(guides_dir, guide_id + ".json"), encoding="utf-8") as fh:
                 guide = json.load(fh)
+            steps = "".join(f" {title}: {'; '.join(guide[field])}." for title, field in
+                            (("Needs", "needs"), ("Setup", "setup")) if guide.get(field))
             out.append(f"{guide_id}: iPhone {guide['apps']['ios']['status']}, desktop "
-                       f"{guide['apps']['desktop']['status']}. Met: {guide['discover']} "
+                       f"{guide['apps']['desktop']['status']}. Met: {guide['discover']}{steps} "
                        f"First success: {guide['success']}")
         except (OSError, ValueError, KeyError, TypeError):
             continue
