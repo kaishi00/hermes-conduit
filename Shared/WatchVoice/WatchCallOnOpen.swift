@@ -1,0 +1,82 @@
+import Foundation
+
+/// Whether opening Conduit on the Watch starts a call (Settings' Call on
+/// open). A tap on a notification the Watch mirrors from the iPhone opens
+/// the Watch app too, since watchOS handles it where it was tapped, and it
+/// isn't an ask to talk: a confirmation tapped there started a call
+/// (issue 5409). Only a call from Hermes tapped there still does.
+/// The Watch has no test target, so its rule is here.
+struct WatchCallOnOpen {
+    /// What a tapped notification asks of the Watch.
+    enum Tap: Equatable {
+        /// A call from Hermes, or a missed one: the open starts a call, as
+        /// Call on open says.
+        case call
+        /// Anything else is answered or read on the iPhone.
+        case onPhone
+        /// A reply's Reply, whose words the Watch can't send.
+        case reply
+    }
+
+    /// The categories of a call's notifications, and the action that opens
+    /// a missed call's chat with no call (HermesCallNotifications).
+    static let callCategories: Set<String> = ["HERMES_CALL", "HERMES_CALL_MISSED"]
+    static let openChatAction = "HERMES_CALL_OPEN_CHAT"
+    /// A reply's Reply (ChatReplyNotifications).
+    static let replyAction = "CHAT_REPLY_SEND"
+
+    static func tap(category: String, action: String) -> Tap {
+        if action == replyAction { return .reply }
+        return callCategories.contains(category) && action != openChatAction ? .call : .onPhone
+    }
+
+    /// How long a tap heard before the app came to the front still counts
+    /// for that open, and how long after a call started on open a tap
+    /// heard late still takes it back.
+    static let tapLifetime: TimeInterval = 60
+    static let lateTap: TimeInterval = 5
+
+    /// The app has been in front since launch.
+    private var hasBeenActive = false
+    /// The app went to the background since it was last in front.
+    private var wasBackgrounded = false
+    private var isActive = false
+    private var tappedAt: Date?
+    private var startedAt: Date?
+
+    mutating func resignedActive(toBackground: Bool) {
+        isActive = false
+        if toBackground { wasBackgrounded = true }
+    }
+
+    /// The app came to the front. True when that's an open that may start a
+    /// call: the first since launch, or since the app went to the
+    /// background. A wrist raise never left inactive and starts nothing.
+    mutating func becameActive(at now: Date = Date()) -> Bool {
+        let opened = !hasBeenActive || wasBackgrounded
+        let tapped = tappedAt.map { now.timeIntervalSince($0) < Self.tapLifetime } ?? false
+        isActive = true
+        hasBeenActive = true
+        wasBackgrounded = false
+        tappedAt = nil
+        return opened && !tapped
+    }
+
+    /// The open started a call.
+    mutating func startedCall(at now: Date = Date()) { startedAt = now }
+
+    /// A call started any other way, or ended: a late tap leaves it alone.
+    mutating func forgetStartedCall() { startedAt = nil }
+
+    /// A notification that isn't a call was tapped. watchOS can say so
+    /// before the app is in front or just after. True when the call this
+    /// open already started is to end.
+    mutating func notificationTapped(at now: Date = Date()) -> Bool {
+        guard isActive else {
+            tappedAt = now
+            return false
+        }
+        defer { startedAt = nil }
+        return startedAt.map { now.timeIntervalSince($0) < Self.lateTap } ?? false
+    }
+}

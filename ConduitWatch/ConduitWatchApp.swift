@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import UserNotifications
 
 @main
 struct ConduitWatchApp: App {
@@ -19,6 +20,8 @@ struct ConduitWatchApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // Before launch finishes: a tapped notification can launch the app.
+        UNUserNotificationCenter.current().delegate = WatchNotificationTaps.shared
         WatchLink.shared.activate()
         // Before launch finishes: a call from Hermes that launched the app
         // waits on its PushKit registry.
@@ -43,6 +46,35 @@ struct ConduitWatchApp: App {
             // A suspended app sends nothing: the call log's waiting lines
             // go first.
             if phase == .background { WatchCallLog.shared.sendBatch() }
+        }
+    }
+}
+
+/// Taps on the iPhone's notifications the Watch mirrors: watchOS handles a
+/// tap, and a button that opens the app, on the device where it was made.
+/// A button that works in the background (Approve, Reject, Quiet for
+/// today) goes to the iPhone and never comes here.
+final class WatchNotificationTaps: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = WatchNotificationTaps()
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let category = response.notification.request.content.categoryIdentifier
+        let action = response.actionIdentifier
+        let handle: @MainActor () -> Void = {
+            if action != UNNotificationDismissActionIdentifier {
+                WatchVoiceCall.shared.notificationTapped(category: category, action: action)
+            }
+            completionHandler()
+        }
+        // At once where it can be: the app may come to the front next.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(handle)
+        } else {
+            WatchVoiceMain.async(handle)
         }
     }
 }

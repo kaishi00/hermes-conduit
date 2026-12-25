@@ -131,10 +131,11 @@ final class WatchVoiceCall: ObservableObject {
         didSet { UserDefaults.standard.set(startsOnOpen, forKey: Self.startsOnOpenKey) }
     }
     static let startsOnOpenKey = "watchStartsCallOnOpen"
-    /// The app has been in front since launch.
-    private var hasBeenActive = false
-    /// The app went to the background since it was last in front.
-    private var wasBackgrounded = false
+    /// Whether coming to the front is an open that starts a call.
+    private var callOnOpen = WatchCallOnOpen()
+    /// What a notification tapped on the Watch is answered with, over the
+    /// home screen until the app is left or a call starts (issue 5409).
+    @Published private(set) var tappedNotification: WatchCallOnOpen.Tap?
     /// A call on open was skipped for the microphone permission: logged
     /// once a launch.
     private var loggedOpenSkip = false
@@ -240,6 +241,8 @@ final class WatchVoiceCall: ObservableObject {
     /// for; nil for the hands-free profile.
     func start(ring: String? = nil, answer: HermesRingAnswer? = nil, engine chosen: WatchVoiceEngine? = nil, agent: WatchPhoneContext.WatchAgent? = nil) {
         guard !isActive else { return }
+        callOnOpen.forgetStartedCall()
+        tappedNotification = nil
         startUnconfirmed = false
         callEngine = chosen ?? engine
         callAgent = ring == nil ? agent : nil
@@ -368,7 +371,8 @@ final class WatchVoiceCall: ObservableObject {
         // to Clock runs out (WatchKit, "Taking advantage of frontmost app
         // state").
         scenePhase = newPhase
-        if newPhase == .background { wasBackgrounded = true }
+        if newPhase != .active { callOnOpen.resignedActive(toBackground: newPhase == .background) }
+        if newPhase == .background { tappedNotification = nil }
         if newPhase == .active {
             if let request = pendingRequest {
                 pendingRequest = nil
@@ -379,9 +383,7 @@ final class WatchVoiceCall: ObservableObject {
                     WatchCallLog.shared.note("callRequestExpired", ["source": request.source, "seconds": Int(age)])
                 }
             }
-            if !hasBeenActive || wasBackgrounded { startOnOpenIfWanted() }
-            hasBeenActive = true
-            wasBackgrounded = false
+            if callOnOpen.becameActive() { startOnOpenIfWanted() }
         }
         // Call diagnostics only: an idle wrist raise isn't worth a line.
         guard isActive else { return }
@@ -440,6 +442,29 @@ final class WatchVoiceCall: ObservableObject {
         WatchCallLog.shared.note("callStartedOnOpen", ["engine": engine.rawValue])
         dismissEnded()
         start()
+        callOnOpen.startedCall()
+    }
+
+    /// A notification mirrored from the iPhone was tapped here, which opens
+    /// Conduit: only a call from Hermes starts a call (issue 5409). The
+    /// rest are the iPhone's, and the home screen says so.
+    func notificationTapped(category: String, action: String) {
+        let tap = WatchCallOnOpen.tap(category: category, action: action)
+        WatchCallLog.shared.note("notificationTapped", ["tap": "\(tap)", "screen": scenePhase.map { "\($0)" } ?? "launching"])
+        guard tap != .call else { return }
+        let endsCall = callOnOpen.notificationTapped()
+        if endsCall, isActive {
+            WatchCallLog.shared.note("callOnOpenTakenBack")
+            // Straight back to the home screen: no summary of a call nobody
+            // asked for.
+            summaryDismissed = true
+            end()
+            phase = .idle
+        }
+        // A call the user is in goes on, with nothing over it.
+        guard !isActive else { return }
+        dismissEnded()
+        tappedNotification = tap
     }
 
     // MARK: Screenshot fixture

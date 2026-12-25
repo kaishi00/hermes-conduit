@@ -909,6 +909,11 @@ final class HermesNativeCalls: NSObject {
         await keepCallWhileVoiceRuns(id, appState: appState, startTimeout: Self.connectionTimeout + Self.voiceStartTimeout)
     }
 
+    /// Whether `target` is a ringing call the user answered, still going on.
+    func isAnswered(_ target: ConduitNotificationTarget) -> Bool {
+        calls.values.contains { $0.answered && $0.target == target }
+    }
+
     /// The route gave up on the call's chat, or opened it but couldn't open
     /// its voice (voice was already in use): the call ends now, not after
     /// its start wait, and its news waits in "Hermes wants to talk", as
