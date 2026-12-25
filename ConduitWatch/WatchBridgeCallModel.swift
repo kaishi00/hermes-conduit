@@ -1020,7 +1020,7 @@ final class WatchBridgeCallModel: ObservableObject {
                 trimTranscript()
             }
             if role == "user", goodbyeHeardAt == nil, endRequestedAt == nil,
-               VoiceSpokenCommands.asksToEndCall(text, endPhrases: endPhrases) {
+               VoiceSpokenCommands.asksToEndCall(said, endPhrases: endPhrases) {
                 goodbyeHeardAt = now
                 note("bridgeGoodbyeHeard", [:])
             }

@@ -254,6 +254,8 @@ final class LiveCallGapTests: XCTestCase {
     func testAHangUpSaidWhileReconnectingEndsTheCall() async {
         let (live, session, input, heard) = makeLiveController(endPhrases: ["goodbye"])
         heard.words = "Hang up."
+        // The real cue holds the simulator's main thread for seconds.
+        live.playDropCue = {}
         await live.start()
         session.becomeReady()
         session.isReady = false
@@ -280,6 +282,7 @@ final class LiveCallGapTests: XCTestCase {
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             reconnectDelay: { _ in }
         )
+        controller.playDropCue = {}
         controller.makeGapInput = { gapInput }
         controller.gapTranscriber = heard
         await controller.start()
@@ -292,6 +295,40 @@ final class LiveCallGapTests: XCTestCase {
         XCTAssertEqual(controller.phase, .ending)
         XCTAssertTrue(second.speakable.isEmpty)
         XCTAssertEqual(controller.transcript.last?.text, "Hang up.")
+        controller.stop()
+    }
+
+    /// A drop while a handoff waits for the user's whole turn: it never goes
+    /// out against what they say on the next session.
+    func testGPTLiveHandoffThatWaitedThroughADropIsNotReplayed() async {
+        let first = FakeGPTLiveSessionControl()
+        let second = FakeGPTLiveSessionControl()
+        var sessions = [first, second]
+        let client = FakeGPTLiveClient()
+        let fake = FakeVoiceJobBackend()
+        let controller = GPTLiveConversationController(
+            makeSession: { _ in sessions.removeFirst() },
+            availability: { try await client.availability() },
+            briefing: { "[rules]" },
+            supervisor: VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600)),
+            requestPermission: { true },
+            endConversationPhrases: { ["goodbye"] },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
+            reconnectDelay: { _ in }
+        )
+        controller.playDropCue = {}
+        controller.makeGapInput = { FakeGeminiLiveInput() }
+        await controller.start()
+        first.becomeReady()
+        first.onEvent?(.inputTranscript("Hang up"))
+        first.onEvent?(.delegation(id: "del_1", text: "Add a laundry reminder."))
+        first.onStateChange?(.dropped)
+        await settle(until: { second.started == 1 })
+        second.becomeReady()
+        second.onEvent?(.turnDone(role: "user", transcript: "What time is it?"))
+        for _ in 0..<40 { await Task.yield() }
+        XCTAssertEqual(fake.submissions.count, 0)
+        XCTAssertNotEqual(controller.phase, .ending)
         controller.stop()
     }
 

@@ -749,9 +749,7 @@ final class GPTLiveConversationController: ObservableObject {
         cardSpeechConsumed = false
         consumedSpeechNote = Self.questionAnsweredHere
         lastConsumedCardSpeech = nil
-        deferredDelegations = []
-        deferredEndTask?.cancel()
-        deferredEndTask = nil
+        deferredCardDelegations = []
         settledEntries = []
         delegationWords = [:]
         userEntryNumbers = [:]
@@ -1666,10 +1664,11 @@ final class GPTLiveConversationController: ObservableObject {
     /// What a delegation of words Conduit already answered hears.
     private var consumedSpeechNote = GPTLiveConversationController.questionAnsweredHere
     private var lastConsumedCardSpeech: String?
-    /// Delegations that wait for the user's whole turn: words that may
-    /// answer a card, or that would end the call as they stand.
-    private var deferredDelegations: [(id: String, text: String)] = []
-    private var deferredEndTask: Task<Void, Never>?
+    private var deferredCardDelegations: [(id: String, text: String)] = []
+
+    /// Delegations made while the user's words so far would end the call.
+    private var handoffsAwaitingWords: [(id: String, text: String)] = []
+    private var restOfWordsTask: Task<Void, Never>?
     /// How long a turn that never becomes final holds a delegation back.
     var restOfWordsWait: TimeInterval = 3
 
@@ -1688,24 +1687,30 @@ final class GPTLiveConversationController: ObservableObject {
         guard !text.isEmpty, !open.isEmpty, endRequestedAt == nil, !VoiceSpokenCommands.isEndCallMarker(text),
               VoiceSpokenCommands.asksToEndCall(open, endPhrases: activeEndPhrases)
                 || VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) else { return false }
-        if !deferredDelegations.contains(where: { $0.id == id }) { deferredDelegations.append((id, text)) }
-        deferredEndTask?.cancel()
+        handoffsAwaitingWords.append((id, text))
+        restOfWordsTask?.cancel()
         let call = session
         let wait = restOfWordsWait
-        deferredEndTask = Task { [weak self] in
+        restOfWordsTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
-            guard let self, !Task.isCancelled, self.session === call, self.isActive, self.endRequestedAt == nil,
-                  // A card's answer waits for its final, as before.
-                  self.cardSpeechTarget == nil, self.confirmSpeechTarget == nil else { return }
-            let deferred = self.deferredDelegations
-            self.deferredDelegations = []
+            guard let self, !Task.isCancelled, self.session === call, self.isActive, self.endRequestedAt == nil else { return }
+            let waiting = self.takeHandoffsAwaitingWords()
             if VoiceSpokenCommands.asksToEndCall(self.openUserTurn, endPhrases: self.activeEndPhrases) {
                 self.requestEnd()
             } else {
-                for item in deferred { self.takeDelegation(id: item.id, text: item.text, wholeTurn: true) }
+                for item in waiting { self.takeDelegation(id: item.id, text: item.text, wholeTurn: true) }
             }
         }
         return true
+    }
+
+    private func takeHandoffsAwaitingWords() -> [(id: String, text: String)] {
+        defer {
+            handoffsAwaitingWords = []
+            restOfWordsTask?.cancel()
+            restOfWordsTask = nil
+        }
+        return handoffsAwaitingWords
     }
 
     static let questionAnsweredHere = "Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result."
@@ -1785,9 +1790,8 @@ final class GPTLiveConversationController: ObservableObject {
                 let confirmTarget = confirmSpeechTarget
                 confirmSpeechTarget = nil
                 sawUserTranscript = false
-                let deferred = deferredDelegations
-                deferredDelegations = []
-                deferredEndTask?.cancel()
+                let deferred = deferredCardDelegations + takeHandoffsAwaitingWords()
+                deferredCardDelegations = []
                 defer { for item in deferred { takeDelegation(id: item.id, text: item.text) } }
                 interruptedAnswer = true
                 // A turn can arrive whole, with no pieces before it.
@@ -1945,8 +1949,8 @@ final class GPTLiveConversationController: ObservableObject {
         if cardSpeechTarget != nil || confirmSpeechTarget != nil {
             // A model delegation may arrive before the final transcript.
             // Wait to tell a clear card choice apart from ordinary work.
-            if !deferredDelegations.contains(where: { $0.id == id }) {
-                deferredDelegations.append((id, text))
+            if !deferredCardDelegations.contains(where: { $0.id == id }) {
+                deferredCardDelegations.append((id, text))
             }
             return
         }
@@ -2978,6 +2982,9 @@ final class GPTLiveConversationController: ObservableObject {
 
     private func closeOpenEntries() {
         admission.reconnect()
+        // The session that made them is gone: replayed on the next one they
+        // would take its words. Theirs stay undelegated, for a new handoff.
+        _ = takeHandoffsAwaitingWords()
         openUserEntry = nil
         openAssistantEntry = nil
         userTurnEntries = []
