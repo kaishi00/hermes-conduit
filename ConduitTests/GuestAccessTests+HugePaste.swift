@@ -11,6 +11,7 @@
 
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import Conduit
 
@@ -70,7 +71,8 @@ extension GuestAccessTests {
     private func paste(_ text: String, into field: UITextView) async throws {
         UIPasteboard.general.string = text
         field.paste(nil)
-        try await Task.sleep(for: .milliseconds(400))
+        // A long text can land well after the paste: long enough to see it if it does.
+        try await Task.sleep(for: .milliseconds(text.utf16.count > 100_000 ? 3_000 : 500))
     }
 
     /// An owner who takes every upload and accepts every send.
@@ -229,6 +231,31 @@ extension GuestAccessTests {
         field.takeDrop([NSItemProvider(object: words as NSString)], at: CGPoint(x: 5, y: 8))
         try await waitUntil(timeout: 10) { field.text.contains(words) }
         XCTAssertEqual(model.uploads.items.count, 1)
+    }
+
+    /// Send waits for a drop still loading, so its file goes with this message, not the next.
+    @MainActor
+    func testAGuestsSendWaitsForADropStillLoading() async throws {
+        let (model, session, mailbox) = try chatFixture(features: ["files"])
+        defer { session.stop() }
+        mailbox.respond = Self.takesEverything
+        let (view, box) = try await guestBox(model, draft: "Why?")
+        let field = try XCTUnwrap(view as? ReturnKeyTextView)
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { done in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { done(Data(String(repeating: "a", count: 40_000).utf8), nil) }
+            return nil
+        }
+        field.takeDrop([provider], at: CGPoint(x: 5, y: 8))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(field.onSubmitFromReturn?(), false)
+        XCTAssertEqual(box.draft, "Why?")
+        try await waitUntil(timeout: 10) { !model.uploads.items.isEmpty }
+        try await waitUntil { field.onSubmitFromReturn?() == true }
+        try await waitUntil { mailbox.kinds.contains("guest.send") }
+        let message = try XCTUnwrap(mailbox.sent.last { $0.opened.kind == "guest.send" }?.opened.body)
+        XCTAssertEqual(message["text"]?.string, "Why?")
+        XCTAssertEqual(message["files"]?.array?.count, 1)
     }
 
     /// A guest's paste keeps the limits of a guest's files.

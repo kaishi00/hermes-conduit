@@ -29,6 +29,8 @@ struct GuestComposer: View {
     @State private var usingCamera = false
     /// Photos still being received from the picker: Send waits for them, as for a file still copying.
     @State private var importingPhotos = 0
+    /// Dropped words still loading: Send waits for them too, so they go with this message.
+    @State private var loadingDrops = 0
     @State private var isFocused = false
 
     init(model: GuestChatModel, draft: Binding<String>) {
@@ -123,7 +125,8 @@ struct GuestComposer: View {
                 sendDraft()
                 return true
             },
-            onLongTextPaste: { text, fitsField in fitsField ? .field : model.takeLongPaste(text) }
+            onLongTextPaste: { text, fitsField in fitsField ? .field : model.takeLongPaste(text) },
+            onDropLoading: { loading in loadingDrops += loading ? 1 : -1 }
         )
         .background(alignment: .topLeading) {
             if draft.isEmpty {
@@ -140,7 +143,8 @@ struct GuestComposer: View {
 
     private var canSendNow: Bool {
         model.runningTurn == nil
-            && Self.canSend(draft: draft, items: uploads.items, sending: model.sending, importing: importingPhotos > 0)
+            && Self.canSend(draft: draft, items: uploads.items, sending: model.sending,
+                             importing: importingPhotos > 0 || loadingDrops > 0)
     }
 
     private func sendDraft() {

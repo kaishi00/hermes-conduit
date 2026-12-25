@@ -300,6 +300,10 @@ class ReturnKeyTextView: UITextView {
         )
     }
 
+    /// Told as dropped words start loading (true) and once they are in, or
+    /// turned down (false), so a Send can wait for them.
+    var onDropLoading: ((Bool) -> Void)?
+
     /// Takes a drop the field accepted: files to the composer, words and
     /// links into the draft where they were dropped.
     func takeDrop(_ providers: [NSItemProvider], at point: CGPoint) {
@@ -313,7 +317,10 @@ class ReturnKeyTextView: UITextView {
         let target = closestPosition(to: point).flatMap { textRange(from: $0, to: $0) }
         if let target { selectedTextRange = target }
         let dropped = selectedRange
+        let loading = onDropLoading
+        loading?(true)
         Task { @MainActor [weak self] in
+            defer { loading?(false) }
             var pieces: [String] = []
             for provider in words {
                 if let piece = await Self.droppedWords(from: provider) { pieces.append(piece) }
@@ -862,6 +869,8 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var onSubmitFromReturn: () -> Bool
     /// A long paste, offered as an attachment (`ReturnKeyTextView`).
     var onLongTextPaste: ((String, Bool) -> LongPasteOutcome)? = nil
+    /// Dropped words are loading, or done (`ReturnKeyTextView`).
+    var onDropLoading: ((Bool) -> Void)? = nil
     /// The suggestion list over the field, while one shows.
     var suggestionKeys: ComposerSuggestionKeys? = nil
 
@@ -896,6 +905,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         uiView.onSubmitFromReturn = nil
         uiView.canSubmitFromReturn = false
         uiView.onLongTextPaste = nil
+        uiView.onDropLoading = nil
         uiView.suggestionKeys = nil
         uiView.onFocusTakenWhileOff = nil
     }
@@ -917,6 +927,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         view.canSubmitFromReturn = canSubmitFromReturn
         view.onSubmitFromReturn = onSubmitFromReturn
         view.onLongTextPaste = onLongTextPaste
+        view.onDropLoading = onDropLoading
         view.fieldLimit = fieldLimit
         view.fieldLimitCountsScalars = fieldLimitCountsScalars
         view.suggestionKeys = suggestionKeys
