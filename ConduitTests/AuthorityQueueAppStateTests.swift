@@ -933,13 +933,17 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         }
     }
 
-    /// Nothing to stop, or nothing that should be: the photo is queued.
+    /// Nothing to stop, or nothing that should be: the photo is queued. The
+    /// send comes right after the read, so an open password request the read
+    /// lists is left for the user, never answered.
     func testAPhotoWithInterruptWaitsWhereNoTurnMayBeStopped() async throws {
         var steering = Self.runningRow
         steering["steering"] = true
         for resume in [
             Self.running([Self.runningRow], prompts: [["kind": "approval", "prompt_id": "p"]]),
-            Self.running([Self.runningRow], asked: [["id": "srq-1", "method": "sudo", "params": [String: Any]()]]),
+            Self.running([Self.runningRow], asked: [
+                ["id": "srq-1", "method": "sudo", "params": ["session_id": "sess-q", "command": "true"]]
+            ]),
             Self.running([steering]),
             Self.running([]),
             ["session_id": "sess-q", "running": false, "pending": [[String: Any]]()]
