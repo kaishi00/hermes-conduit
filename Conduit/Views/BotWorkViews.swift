@@ -224,8 +224,11 @@ struct BotWorkPanel: View {
     static let recentShown = 3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// A line of the open list: a section's heading, or a card, which keeps
-    /// its id whatever section it's in.
+    /// A line of the open list: a section's heading, or a card. A card keeps
+    /// its id from Active to Recent, so it glides there. Pinned it's another
+    /// row: iOS holds a swiped row where it was for most of a second, so one
+    /// that glided was thrown down the list, hung over the others and jumped
+    /// (Eric on Gridania, 2026-12-24). It fades out and in instead.
     enum Line: Identifiable, Equatable {
         enum Section: String { case pinned, active, recent }
         case heading(Section)
@@ -234,7 +237,7 @@ struct BotWorkPanel: View {
         var id: String {
             switch self {
             case .heading(let section): return "heading:\(section.rawValue)"
-            case .card(let item): return "card:\(item.id)"
+            case .card(let item): return item.isPinned ? "pinned:\(item.id)" : "card:\(item.id)"
             }
         }
     }
@@ -556,7 +559,7 @@ struct BotWorkPanel: View {
                     }
                 }
                 // One run of rows, headings and all: a card that finishes is
-                // the same row in its new section, so it glides there.
+                // the same row in Recent, so it glides there.
                 ForEach(Self.lines(snapshot, allRecent: showsAllRecent)) { line in
                     switch line {
                     case .heading(.pinned):

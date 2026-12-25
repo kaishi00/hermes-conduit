@@ -109,6 +109,16 @@ extension BotModeTests {
             ["heading:active", "card:W2", "card:A1", "heading:recent", "card:W1", "card:W3"]
         )
 
+        // Pinned by a swipe, whose row iOS holds in place for a while: another
+        // row, so nothing is left to glide.
+        rows[1]["pinned"] = true
+        response["work"] = rows
+        XCTAssertEqual(
+            BotWorkPanel.lines(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))).map(\.id),
+            ["heading:pinned", "pinned:W2", "heading:active", "card:A1", "heading:recent", "card:W1", "card:W3"]
+        )
+        rows[1]["pinned"] = false
+
         // The same rows with Show all open, past the three it shows folded.
         response["work"] = rows + (4...6).map {
             ["ref": "W\($0)", "kind": "workstream", "status": "done", "title": "Old \($0)", "session_id": "s\($0)", "actions": []]
