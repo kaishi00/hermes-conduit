@@ -1283,24 +1283,15 @@ extension AppStateVoiceCapabilityTests {
 }
 
 /// A confirmed Go's directions look near the user only while they share their
-/// location, read again once the position is in (issue 5404). The positions
-/// are made up and nothing opens.
+/// location, read again once the position is in (issue 5404). The settings and
+/// positions are made up: nothing of the phone's is read, changed or opened.
 extension AppStateVoiceCapabilityTests {
-    private func goSharing(talking: Bool = true, background: Bool = false, pausedUntil: Date? = nil) -> LocationSharingController {
+    private func goSharing(talking: Bool = true, background: Bool = false, pausedUntil: Date? = nil) -> LocationSharedConfig {
         var config = LocationSharedConfig()
-        config.binding = LocationBinding(dashboardID: UUID(), profile: "default", host: "hermes.example.com")
         config.settings.talking = talking
         config.settings.background = background
         config.settings.pausedUntil = pausedUntil
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("go-\(UUID().uuidString)", isDirectory: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        let controller = LocationSharingController(
-            engine: LocationSyncEngine(store: LocationSyncStateStore(url: folder.appendingPathComponent("state.json")),
-                                       keys: LocationKeyStore.memory()),
-            config: config, unsent: LocationUnsent(), writeStoredUnsent: { _ in true },
-            writeStoredConfig: { _ in true }, dropMarker: .memory())
-        controller.clearHostPass = {}
-        return controller
+        return config
     }
 
     private struct GoOpening {
@@ -1311,19 +1302,21 @@ extension AppStateVoiceCapabilityTests {
 
     /// One confirmed Go to "the nearest Boots": how many positions it asked
     /// for, and each Maps opening's place, mode and search hint. `meanwhile`
-    /// is what the user does while the position is on its way.
+    /// is what the user changes while the position is on its way.
     private func go(
-        sharing: LocationSharingController, meanwhile: @MainActor (LocationSharingController) async -> Void = { _ in }
+        sharing: LocationSharedConfig, meanwhile: (inout LocationSharedConfig) -> Void = { _ in }
     ) async throws -> (fixes: Int, opened: [GoOpening]) {
         let state = AppState(defaults: makeScratchDefaults("PresentedScreensGoMaps"), loadSavedConnection: false)
         let prompt = try XCTUnwrap(PresentedConfirm(json: [
             "id": "go", "title": "Go?", "maps": ["to": "the nearest Boots", "mode": "walking"],
         ]))
+        var config = sharing
         var fixes = 0
         var opened: [GoOpening] = []
-        await state.openPresentedMaps(prompt, sharing: sharing, fix: { controller in
+        await state.openPresentedMaps(prompt, sharing: { config }, fix: {
             fixes += 1
-            await meanwhile(controller)
+            await Task.yield()
+            meanwhile(&config)
             return CLLocation(latitude: 10.5, longitude: 20.5)
         }, open: { place, mode, _, hint in
             opened.append(GoOpening(place: place, mode: mode, latitude: hint?.latitude))
@@ -1334,7 +1327,7 @@ extension AppStateVoiceCapabilityTests {
     }
 
     func testAGoWhoseLocationIsPausedDuringTheWaitOpensWithoutIt() async throws {
-        let went = try await go(sharing: goSharing()) { await $0.pause(until: .distantFuture) }
+        let went = try await go(sharing: goSharing()) { $0.settings.pausedUntil = .distantFuture }
         XCTAssertEqual(went.fixes, 1)
         XCTAssertEqual(went.opened.count, 1, "the directions they confirmed still open")
         XCTAssertEqual(went.opened.first?.place, .text("the nearest Boots"))
@@ -1343,10 +1336,10 @@ extension AppStateVoiceCapabilityTests {
     }
 
     func testAGoWhoseLocationIsTurnedOffDuringTheWaitOpensWithoutIt() async throws {
-        let talking = try await go(sharing: goSharing()) { await $0.turnOff(.talking) }
+        let talking = try await go(sharing: goSharing()) { $0.settings.talking = false }
         XCTAssertEqual(talking.opened.count, 1)
         XCTAssertNil(try XCTUnwrap(talking.opened.first).latitude)
-        let background = try await go(sharing: goSharing(talking: false, background: true)) { await $0.turnOff(.background) }
+        let background = try await go(sharing: goSharing(talking: false, background: true)) { $0.settings.background = false }
         XCTAssertEqual(background.opened.count, 1)
         XCTAssertNil(try XCTUnwrap(background.opened.first).latitude)
     }
@@ -1356,7 +1349,7 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(unchanged.fixes, 1)
         XCTAssertEqual(unchanged.opened.map(\.latitude), [10.5])
         // One of the two ways of sharing turned off leaves the other on.
-        let other = try await go(sharing: goSharing(background: true)) { await $0.turnOff(.background) }
+        let other = try await go(sharing: goSharing(background: true)) { $0.settings.talking = false }
         XCTAssertEqual(other.opened.map(\.latitude), [10.5])
         // A pause whose time has passed is no pause.
         let over = try await go(sharing: goSharing(pausedUntil: Date(timeIntervalSinceNow: -60)))
