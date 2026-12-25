@@ -82,6 +82,7 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
     @Published private(set) var problems: [String: Problem] = [:]
     let progress = Progress()
 
+    private var views: [String: Set<UUID>] = [:]
     private var problemOrder: [String] = []
     private let maxProblems: Int
     private var player: AVAudioPlayer?
@@ -187,11 +188,25 @@ final class ChatAudioClipPlayer: NSObject, ObservableObject {
         progress.currentTime = player.currentTime
     }
 
-    /// Stops `id` if it is the current clip. Rows call this as they leave
-    /// the screen, so nothing plays without a visible control.
+    /// Stops `id` if it is the current clip.
     func stop(id: String) {
         guard clip?.id == id else { return }
         stop()
+    }
+
+    /// `view` shows `id`'s controls: a sent file and a reply's card of the
+    /// same file are one clip, drawn twice.
+    func shown(id: String, by view: UUID) {
+        views[id, default: []].insert(view)
+    }
+
+    /// `view` left the screen. The last one showing `id` stops it, so
+    /// nothing plays without a visible control.
+    func hidden(id: String, by view: UUID) {
+        views[id]?.remove(view)
+        guard views[id]?.isEmpty ?? true else { return }
+        views[id] = nil
+        stop(id: id)
     }
 
     /// Stops and forgets the current clip, releasing its audio.
@@ -334,6 +349,8 @@ struct InlineAudioClipView: View {
 
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @ObservedObject private var player = ChatAudioClipPlayer.shared
+    /// This row's own, to the player (`shown`).
+    @State private var view = UUID()
     let id: String
     let name: String
     let filename: String
@@ -435,7 +452,12 @@ struct InlineAudioClipView: View {
         .padding(10)
         .frame(maxWidth: 360, alignment: .leading)
         .background(background)
-        .onDisappear { player.stop(id: id) }
+        .onAppear { player.shown(id: id, by: view) }
+        .onChange(of: id) { old, new in
+            player.shown(id: new, by: view)
+            player.hidden(id: old, by: view)
+        }
+        .onDisappear { player.hidden(id: id, by: view) }
     }
 
     private var openButton: some View {

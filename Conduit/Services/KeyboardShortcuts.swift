@@ -115,9 +115,9 @@ enum KeyboardCommands {
     /// A menu shortcut works whatever is on screen, and so does a key a
     /// screen behind a sheet keeps: nothing should change behind a sheet,
     /// an alert or the call screen. Every presentation is a presented view
-    /// controller on the key window's root.
+    /// controller on the main window's root, which these all act on.
     static var nothingInFront: Bool {
-        guard let root = WindowInUse.window?.rootViewController else { return true }
+        guard let root = WindowInUse.mainWindow?.rootViewController else { return true }
         guard let presented = root.presentedViewController else { return true }
         return presented.isBeingDismissed
     }

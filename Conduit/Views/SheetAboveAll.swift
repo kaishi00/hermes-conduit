@@ -397,9 +397,9 @@ final class SheetAboveAllHost {
         controller = nil
     }
 
-    /// The topmost presented controller of the window in use, or its root
-    /// when nothing is presented.
-    static func topPresenter() -> UIViewController? { WindowInUse.topViewController }
+    /// The topmost presented controller of the main window, whose root has
+    /// these sheets, or its root when nothing is presented.
+    static func topPresenter() -> UIViewController? { WindowInUse.mainTopViewController }
 }
 
 /// What the item binding becomes when a sheet closes, kept pure so it can be tested.

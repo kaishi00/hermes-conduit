@@ -3808,6 +3808,7 @@ struct AssistantBubble: View {
                 // Pulse follows up on what Hermes promised here: opens its card.
                 if let rowID = message.rowId, let card = rowState.pulseCards[rowID] {
                     PulseMessageMark { appState.openPulse(card: card) }
+                        .accessibilityHidden(keptChat != nil)
                 }
                 // Show reply speed: how fast Hermes wrote it (ReplySpeeds).
                 // Show reply speed and Show provider: how fast Hermes wrote it,
@@ -3824,33 +3825,36 @@ struct AssistantBubble: View {
                     .padding(.leading, 4)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                if message.isAssistantReply {
-                    MessageReactButton(message: message, isPresented: $showsTapback)
-                }
+                Group {
+                    if message.isAssistantReply {
+                        MessageReactButton(message: message, isPresented: $showsTapback)
+                    }
 
-                AssistantMessageActions(message: message)
+                    AssistantMessageActions(message: message)
 
-                if message.role == .assistant {
-                    ReadAloudButton(message: message, controller: readAloudController)
-                }
+                    if message.role == .assistant {
+                        ReadAloudButton(message: message, controller: readAloudController)
+                    }
 
-                if let run = stepsAbove, let disclosure, rowState.displayPreferences.offersShowThinking {
-                    AssistantMessageMoreMenuWithThinking(
-                        message: message,
-                        run: run,
-                        disclosure: disclosure,
-                        toggles: disclosure.groupToggles
-                    )
-                } else {
-                    AssistantMessageMoreMenu(message: message)
+                    if let run = stepsAbove, let disclosure, rowState.displayPreferences.offersShowThinking {
+                        AssistantMessageMoreMenuWithThinking(
+                            message: message,
+                            run: run,
+                            disclosure: disclosure,
+                            toggles: disclosure.groupToggles
+                        )
+                    } else {
+                        AssistantMessageMoreMenu(message: message)
+                    }
                 }
+                // In a chat kept beside VoiceOver can't press them either (hit
+                // testing doesn't stop it), and still reads the time.
+                .accessibilityHidden(keptChat != nil)
             }
             .padding(.top, 2)
             // Keep footer glyphs fixed within their reserved button frames.
             .conduitFixedGlyph()
             .allowsHitTesting(keptChat == nil)
-            // Nor from VoiceOver, whose activation hit testing doesn't stop.
-            .accessibilityHidden(keptChat != nil)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

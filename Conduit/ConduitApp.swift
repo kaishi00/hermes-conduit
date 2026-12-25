@@ -533,7 +533,7 @@ struct ConduitApp: App {
             // A cold launch's timeline notes when its first screen is up.
             .onAppear { appState.noteLaunchScreenUp() }
             // Notes touches app-wide so the backdrop can rest when idle.
-            .background(InteractionIdleTouchProbe())
+            .background(InteractionIdleTouchProbe(inMainWindow: true))
             // On a Mac, a mouse wheel over a list with swipe actions
             // crashed newer macOS (#1480).
             .background(MacWheelSwipeGuardProbe())
