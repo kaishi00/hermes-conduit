@@ -2184,6 +2184,103 @@ extension BotModeTests {
         XCTAssertEqual(DecisionModelTest(response: ["works": true, "model": ""]).text, "It works: the helper model answered.")
     }
 
+    // MARK: The tip on the helper model
+
+    private func helperSettings(_ more: [String: Any?] = [:]) throws -> BotWorkSettings {
+        var response = decisionResponse("on", ["provider": "", "model": "", "automatic": true])
+        response["managed_work"] = "on"
+        for (key, value) in more { response[key] = value }
+        return try XCTUnwrap(BotWorkSettings(response: response))
+    }
+
+    func testTheHelperTipIsForABotWhoseHelperWorksUnpicked() throws {
+        XCTAssertEqual(try helperSettings().helperUse, .decides)
+        XCTAssertNil(try helperSettings(["impact_route": "off"]).helperUse)
+        XCTAssertNil(try helperSettings(["coordination": "ask"]).helperUse, "the new way passes findings on only on Automatic")
+        XCTAssertNil(try helperSettings(["coordination": "off"]).helperUse)
+        XCTAssertNil(try helperSettings(["policy": "off"]).helperUse)
+        XCTAssertNil(try helperSettings(["unavailable": "Too old"]).helperUse)
+        XCTAssertEqual(try helperSettings(["managed_work": "off"]).helperUse, .reads)
+        XCTAssertEqual(try helperSettings(["managed_work": "off", "coordination": "ask"]).helperUse, .reads)
+        // Hosts from before either setting don't say, so nothing is claimed.
+        XCTAssertNil(try helperSettings(["managed_work": nil]).helperUse)
+        XCTAssertNil(try helperSettings(["decision_model": nil]).helperUse)
+
+        let unpicked = try helperSettings()
+        XCTAssertEqual([0, 1, 2, 5].map { unpicked.wantsHelperTip(openWork: $0) }, [false, false, true, true])
+        XCTAssertFalse(try helperSettings(["decision_model": ["provider": "opencode-go", "model": "jev-1.16"]]).wantsHelperTip(openWork: 5))
+        XCTAssertFalse(try helperSettings(["decision_model": ["provider": "", "model": ""]]).wantsHelperTip(openWork: 5), "a host that names no helper")
+    }
+
+    func testTheHelperTipCountsOnlyOpenWorkstreamsHermesJustGave() throws {
+        func row(_ ref: String, _ status: String, kind: String = "workstream") -> [String: Any] {
+            ["ref": ref, "kind": kind, "title": ref, "status": status, "session_id": "s-\(ref)"]
+        }
+        var snapshot = try XCTUnwrap(BotWorkSnapshot(response: [
+            "ok": true, "policy": "lookups", "bot": "Furina",
+            "work": [row("W1", "running"), row("W2", "waiting"), row("W3", "done"), row("A1", "running", kind: "ask_in"),
+                     row("W4", "running").merging(["from_call": "phone"]) { $1 }],
+        ], profile: "furina"))
+        XCTAssertEqual(HelperModelTip.openWork(snapshot), 2)
+        snapshot.isKept = true
+        XCTAssertEqual(HelperModelTip.openWork(snapshot), 0, "the phone's copy says nothing yet")
+        XCTAssertEqual(HelperModelTip.openWork(nil), 0)
+    }
+
+    @MainActor
+    func testTheHelperTipStaysAwayOnceDone() throws {
+        let suite = "HelperTip.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let tip = HelperModelTip(defaults: defaults)
+        XCTAssertFalse(tip.isDone)
+        tip.finish()
+        XCTAssertTrue(tip.isDone)
+        XCTAssertTrue(HelperModelTip(defaults: defaults).isDone, "the next launch")
+    }
+
+    func testTheHelpersSuggestions() {
+        func provider(_ name: String, _ models: [String], current: Bool = false) -> ProviderInfo {
+            ProviderInfo(name: name, models: models.map { ModelInfo(id: $0, label: nil, reasoningCapable: false) }, isCurrent: current)
+        }
+        func ids(_ picks: [HelperModelPicks.Pick]) -> [String] { picks.map { "\($0.provider) \($0.model)" } }
+        let providers = [
+            provider("openrouter", ["big/one", "typesafe/jev-1.9", "google/gemini-3-flash-image", "google/gemini-3-flash"]),
+            provider("opencode-go", ["jev-1.9", "jev-1.16", "jev-next", "glm-5.3", "deepseek-v4.1-flash"]),
+            provider("own", ["big-chat", "own-mini"], current: true),
+            provider("more", ["x-nano"]),
+        ]
+        let picks = HelperModelPicks(providers, decides: true)
+        XCTAssertEqual(ids(picks.decide), ["openrouter typesafe/jev-1.9", "opencode-go jev-1.16"])
+        XCTAssertEqual(ids(picks.chat), ["own own-mini", "openrouter google/gemini-3-flash", "opencode-go deepseek-v4.1-flash"])
+        XCTAssertTrue(HelperModelPicks(providers, decides: false).decide.isEmpty, "a helper that writes")
+        XCTAssertTrue(HelperModelPicks([provider("elsewhere", ["jev-1.16", "big"])], decides: true).isEmpty, "Conduit couldn't ask it there")
+        XCTAssertTrue(["gpt-5-mini", "claude-haiku-4.5", "x/grok-5-fast"].allSatisfy(HelperModelPicks.isSmallChatModel))
+        XCTAssertFalse(["minimax-m3", "gemini-3-pro", "gpt-5-mini-tts", "gemini-3-flash-image", "openai/o4-mini-deep-research"].contains(where: HelperModelPicks.isSmallChatModel))
+
+        // Signed out, hidden or unavailable: the next one.
+        var go = provider("opencode-go", ["jev-1.16", "jev-1.14", "a-mini", "b-mini"])
+        let hidden = HelperModelPicks([go], decides: true) { model, _ in ["jev-1.16", "a-mini"].contains(model) }
+        XCTAssertEqual(ids(hidden.decide + hidden.chat), ["opencode-go jev-1.14", "opencode-go b-mini"])
+        go.unavailableModels = ["jev-1.16", "a-mini"]
+        XCTAssertEqual(HelperModelPicks([go], decides: true), hidden)
+        go.isSignedOut = true
+        XCTAssertTrue(HelperModelPicks([go], decides: true).isEmpty)
+    }
+
+    func testTheHelpersCaptionSaysWhatItDoes() {
+        let decides = DecisionModelControls.about(.decides, automatic: true, botName: "Furina")
+        XCTAssertTrue(decides.hasPrefix("It only decides who hears about a finding."), decides)
+        XCTAssertTrue(decides.hasSuffix("Automatic normally uses Furina’s main chat model."), decides)
+        let reads = DecisionModelControls.about(.reads, automatic: false, botName: "Furina")
+        XCTAssertFalse(reads.contains("Jev") || reads.contains("Automatic"), reads)
+        // The helper's page says the job it was opened for.
+        let page = HelperModelJob(use: .decides, botName: "Furina")
+        XCTAssertEqual(page.title, "Decision Model")
+        XCTAssertTrue(page.caption.hasPrefix("It only decides who hears about a finding."), page.caption)
+        XCTAssertEqual(HelperModelJob(use: .reads, botName: "Furina").title, "Watch Model")
+    }
+
     func testDecisionModelSwitchIsTheOnlyPartThePluginIsSent() throws {
         let on = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", ["provider": "p", "model": "m"])))
         var off = on

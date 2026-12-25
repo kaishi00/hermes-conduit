@@ -68717,94 +68717,6 @@
         }
       }
     },
-    "Hermes chooses the helper model. Pick one to use a decision model instead." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes wählt das Hilfsmodell. Wähle eines aus, um stattdessen ein Entscheidungsmodell zu verwenden."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes chooses the helper model. Pick one to use a decision model instead."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes elige el modelo auxiliar. Elige uno para usar un modelo de decisión en su lugar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes choisit le modèle auxiliaire. Choisissez-en un pour utiliser plutôt un modèle de décision."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes memilih model pembantu. Pilih satu untuk memakai model keputusan sebagai gantinya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes sceglie il modello ausiliario. Scegline uno per usare invece un modello decisionale."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "補助モデルはHermesが選びます。代わりに判断モデルを使うには、1つ選んでください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes가 보조 모델을 선택해요. 대신 판단 모델을 쓰려면 하나를 고르세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes wybiera model pomocniczy. Wybierz jeden, aby zamiast niego używać modelu decyzyjnego."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Hermes escolhe o modelo auxiliar. Escolha um para usar um modelo de decisão no lugar dele."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes сам выбирает вспомогательную модель. Выберите одну, чтобы вместо неё использовать модель решений."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yardımcı modeli Hermes seçer. Bunun yerine karar modeli kullanmak için birini seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辅助模型由 Hermes 选择。若要改用决策模型，请选择一个。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輔助模型由 Hermes 選擇。若要改用決策模型，請選擇一個。"
-          }
-        }
-      }
-    },
     "It works: the helper model answered." : {
       "localizations" : {
         "de" : {
@@ -69329,6 +69241,710 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待機器人檢查"
+          }
+        }
+      }
+    },
+    "Pick a helper for %@’s workstreams" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle ein Hilfsmodell für die Workstreams von %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick a helper for %@’s workstreams"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un modelo auxiliar para los flujos de trabajo de %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez un modèle auxiliaire pour les flux de travail de %@"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pilih model pembantu untuk alur kerja %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli un modello ausiliario per i flussi di lavoro di %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のワークストリームの補助モデルを選びましょう"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 작업 스트림을 도울 보조 모델을 고르세요"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz model pomocniczy dla wątków pracy bota %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha um modelo auxiliar para os fluxos de trabalho de %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите вспомогательную модель для рабочих потоков %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adlı botun iş akışları için bir yardımcı model seçin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 %@ 的工作流选择辅助模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為 %@ 的工作流程選擇輔助模型"
+          }
+        }
+      }
+    },
+    "With several workstreams open, a helper model decides which of them should hear about a new finding. Until you pick one, that’s normally %@’s main chat model. A decision model such as Jev or a small, fast chat model is enough: it doesn’t write replies or do the work." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sind mehrere Workstreams offen, entscheidet ein Hilfsmodell, welche davon von einer neuen Erkenntnis erfahren sollen. Bis du eines wählst, ist das normalerweise das Haupt-Chatmodell von %@. Ein Entscheidungsmodell wie Jev oder ein kleines, schnelles Chatmodell reicht: Es schreibt keine Antworten und erledigt die Arbeit nicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With several workstreams open, a helper model decides which of them should hear about a new finding. Until you pick one, that’s normally %@’s main chat model. A decision model such as Jev or a small, fast chat model is enough: it doesn’t write replies or do the work."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con varios flujos de trabajo abiertos, un modelo auxiliar decide cuáles deben saber de un nuevo hallazgo. Hasta que elijas uno, normalmente es el modelo de chat principal de %@. Basta con un modelo de decisión como Jev o un modelo de chat pequeño y rápido: no escribe respuestas ni hace el trabajo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand plusieurs flux de travail sont ouverts, un modèle auxiliaire décide lesquels doivent être informés d’une nouvelle découverte. Tant que vous n’en choisissez pas, c’est normalement le modèle de chat principal de %@. Un modèle de décision comme Jev ou un petit modèle de chat rapide suffit : il n’écrit pas de réponses et ne fait pas le travail."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat beberapa alur kerja terbuka, model pembantu memutuskan mana yang perlu tahu tentang temuan baru. Sampai kamu memilih satu, biasanya itu model obrolan utama %@. Model keputusan seperti Jev atau model obrolan kecil yang cepat sudah cukup: model ini tidak menulis balasan atau mengerjakan tugasnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con più flussi di lavoro aperti, un modello ausiliario decide quali devono sapere di una nuova scoperta. Finché non ne scegli uno, di norma è il modello di chat principale di %@. Basta un modello decisionale come Jev o un modello di chat piccolo e veloce: non scrive risposte e non svolge il lavoro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数のワークストリームが開いているときは、新しくわかったことをどれに知らせるかを補助モデルが決めます。選ぶまでは、通常%@のメインのチャットモデルが使われます。Jevのような判断モデルか、小さく速いチャットモデルで十分です。返信を書いたり作業をしたりはしません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 스트림이 여러 개 열려 있으면 새로 알게 된 내용을 어떤 작업 스트림에 알릴지 보조 모델이 정해요. 고르기 전까지는 보통 %@의 기본 채팅 모델이 맡아요. Jev 같은 판단 모델이나 작고 빠른 채팅 모델이면 충분해요. 답장을 쓰거나 작업을 하지는 않아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy otwartych jest kilka wątków pracy, model pomocniczy decyduje, które z nich powinny dowiedzieć się o nowym ustaleniu. Dopóki żadnego nie wybierzesz, zwykle jest to główny model czatu bota %@. Wystarczy model decyzyjny, taki jak Jev, albo mały, szybki model czatu: nie pisze odpowiedzi ani nie wykonuje pracy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com vários fluxos de trabalho abertos, um modelo auxiliar decide quais devem saber de uma nova descoberta. Até você escolher um, normalmente é o modelo de chat principal de %@. Um modelo de decisão como o Jev ou um modelo de chat pequeno e rápido basta: ele não escreve respostas nem faz o trabalho."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда открыто несколько рабочих потоков, вспомогательная модель решает, каким из них сообщить о новой находке. Пока вы не выбрали её, обычно это основная модель чата %@. Достаточно модели решений, такой как Jev, или небольшой быстрой модели чата: она не пишет ответы и не выполняет работу."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birkaç iş akışı açıkken, yeni bir bulguyu hangilerinin bilmesi gerektiğine bir yardımcı model karar verir. Siz bir model seçene kadar bu, normalde %@ adlı botun ana sohbet modelidir. Jev gibi bir karar modeli ya da küçük, hızlı bir sohbet modeli yeterlidir: yanıt yazmaz ve işi yapmaz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开多个工作流时，辅助模型会决定其中哪些应得知新的发现。在你选择之前，通常由 %@ 的主聊天模型负责。Jev 这类决策模型或小而快的聊天模型就够了：它不会撰写回复，也不会执行工作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟多個工作流程時，輔助模型會決定其中哪些應得知新的發現。在你選擇之前，通常由 %@ 的主要聊天模型負責。Jev 這類決策模型或小而快的聊天模型就夠了：它不會撰寫回覆，也不會執行工作。"
+          }
+        }
+      }
+    },
+    "With several workstreams open, a helper model reads what they report and tells %@ when one may affect another. Until you pick one, that’s normally %@’s main chat model. A small, fast chat model is enough: it doesn’t do the work itself." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sind mehrere Workstreams offen, liest ein Hilfsmodell, was sie melden, und sagt %@, wenn einer einen anderen betreffen könnte. Bis du eines wählst, ist das normalerweise das Haupt-Chatmodell von %@. Ein kleines, schnelles Chatmodell reicht: Es erledigt die Arbeit nicht selbst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With several workstreams open, a helper model reads what they report and tells %@ when one may affect another. Until you pick one, that’s normally %@’s main chat model. A small, fast chat model is enough: it doesn’t do the work itself."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con varios flujos de trabajo abiertos, un modelo auxiliar lee lo que informan y avisa a %@ cuando uno puede afectar a otro. Hasta que elijas uno, normalmente es el modelo de chat principal de %@. Basta con un modelo de chat pequeño y rápido: no hace el trabajo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand plusieurs flux de travail sont ouverts, un modèle auxiliaire lit ce qu’ils signalent et prévient %@ quand l’un peut en affecter un autre. Tant que vous n’en choisissez pas, c’est normalement le modèle de chat principal de %@. Un petit modèle de chat rapide suffit : il ne fait pas le travail lui-même."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat beberapa alur kerja terbuka, model pembantu membaca laporannya dan memberi tahu %@ jika satu alur bisa memengaruhi yang lain. Sampai kamu memilih satu, biasanya itu model obrolan utama %@. Model obrolan kecil yang cepat sudah cukup: model ini tidak mengerjakan tugasnya sendiri."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con più flussi di lavoro aperti, un modello ausiliario legge ciò che riportano e avvisa %@ quando uno può influire su un altro. Finché non ne scegli uno, di norma è il modello di chat principale di %@. Basta un modello di chat piccolo e veloce: non svolge il lavoro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数のワークストリームが開いているときは、補助モデルがその報告を読み、別のワークストリームに影響しそうなときに%@に知らせます。選ぶまでは、通常%@のメインのチャットモデルが使われます。小さく速いチャットモデルで十分です。作業そのものはしません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 스트림이 여러 개 열려 있으면 보조 모델이 보고를 읽고, 하나가 다른 작업 스트림에 영향을 줄 수 있으면 %@에게 알려요. 고르기 전까지는 보통 %@의 기본 채팅 모델이 맡아요. 작고 빠른 채팅 모델이면 충분해요. 작업을 직접 하지는 않아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy otwartych jest kilka wątków pracy, model pomocniczy czyta, co zgłaszają, i informuje bota %@, gdy jeden może wpłynąć na inny. Dopóki żadnego nie wybierzesz, zwykle jest to główny model czatu bota %@. Wystarczy mały, szybki model czatu: sam nie wykonuje pracy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com vários fluxos de trabalho abertos, um modelo auxiliar lê o que eles relatam e avisa %@ quando um pode afetar outro. Até você escolher um, normalmente é o modelo de chat principal de %@. Um modelo de chat pequeno e rápido basta: ele não faz o trabalho."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда открыто несколько рабочих потоков, вспомогательная модель читает их сообщения и говорит %@, когда один может повлиять на другой. Пока вы не выбрали её, обычно это основная модель чата %@. Достаточно небольшой быстрой модели чата: саму работу она не выполняет."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birkaç iş akışı açıkken, bir yardımcı model bildirdiklerini okur ve biri diğerini etkileyebilecekse %@ adlı bota söyler. Siz bir model seçene kadar bu, normalde %@ adlı botun ana sohbet modelidir. Küçük, hızlı bir sohbet modeli yeterlidir: işi kendisi yapmaz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开多个工作流时，辅助模型会读取它们的报告，并在某个工作流可能影响另一个时告诉 %@。在你选择之前，通常由 %@ 的主聊天模型负责。小而快的聊天模型就够了：它本身不执行工作。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟多個工作流程時，輔助模型會讀取它們的報告，並在某個工作流程可能影響另一個時告訴 %@。在你選擇之前，通常由 %@ 的主要聊天模型負責。小而快的聊天模型就夠了：它本身不執行工作。"
+          }
+        }
+      }
+    },
+    "Choose a helper model" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hilfsmodell wählen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a helper model"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir un modelo auxiliar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir un modèle auxiliaire"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pilih model pembantu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli un modello ausiliario"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "補助モデルを選ぶ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보조 모델 고르기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz model pomocniczy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolher um modelo auxiliar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрать вспомогательную модель"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yardımcı model seç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择辅助模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇輔助模型"
+          }
+        }
+      }
+    },
+    "It only decides who hears about a finding. It doesn’t write %@’s replies or do the work, so a decision model such as Jev or a small, fast chat model is enough." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es entscheidet nur, wer von einer Erkenntnis erfährt. Es schreibt nicht die Antworten von %@ und erledigt die Arbeit nicht, deshalb reicht ein Entscheidungsmodell wie Jev oder ein kleines, schnelles Chatmodell."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It only decides who hears about a finding. It doesn’t write %@’s replies or do the work, so a decision model such as Jev or a small, fast chat model is enough."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo decide quién debe saber de un hallazgo. No escribe las respuestas de %@ ni hace el trabajo, así que basta con un modelo de decisión como Jev o un modelo de chat pequeño y rápido."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il décide seulement qui est informé d’une découverte. Il n’écrit pas les réponses de %@ et ne fait pas le travail : un modèle de décision comme Jev ou un petit modèle de chat rapide suffit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model ini hanya memutuskan siapa yang perlu tahu tentang suatu temuan. Model ini tidak menulis balasan %@ atau mengerjakan tugasnya, jadi model keputusan seperti Jev atau model obrolan kecil yang cepat sudah cukup."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decide solo chi deve sapere di una scoperta. Non scrive le risposte di %@ e non svolge il lavoro, quindi basta un modello decisionale come Jev o un modello di chat piccolo e veloce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "わかったことを誰に知らせるかを決めるだけです。%@の返信を書いたり作業をしたりはしないので、Jevのような判断モデルか、小さく速いチャットモデルで十分です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알게 된 내용을 누구에게 알릴지만 정해요. %@의 답장을 쓰거나 작업을 하지 않으므로 Jev 같은 판단 모델이나 작고 빠른 채팅 모델이면 충분해요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decyduje tylko, kto dowie się o ustaleniu. Nie pisze odpowiedzi bota %@ ani nie wykonuje pracy, więc wystarczy model decyzyjny, taki jak Jev, albo mały, szybki model czatu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ele só decide quem fica sabendo de uma descoberta. Não escreve as respostas de %@ nem faz o trabalho, então um modelo de decisão como o Jev ou um modelo de chat pequeno e rápido basta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Она только решает, кому сообщить о находке. Она не пишет ответы %@ и не выполняет работу, поэтому достаточно модели решений, такой как Jev, или небольшой быстрой модели чата."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca bir bulguyu kimin bileceğine karar verir. %@ adlı botun yanıtlarını yazmaz ve işi yapmaz; bu yüzden Jev gibi bir karar modeli ya da küçük, hızlı bir sohbet modeli yeterlidir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它只决定谁该得知某个发现。它不会撰写 %@ 的回复，也不会执行工作，所以 Jev 这类决策模型或小而快的聊天模型就够了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它只決定誰該得知某個發現。它不會撰寫 %@ 的回覆，也不會執行工作，所以 Jev 這類決策模型或小而快的聊天模型就夠了。"
+          }
+        }
+      }
+    },
+    "Automatic normally uses %@’s main chat model." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch verwendet normalerweise das Haupt-Chatmodell von %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic normally uses %@’s main chat model."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático usa normalmente el modelo de chat principal de %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatique utilise normalement le modèle de chat principal de %@."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otomatis biasanya memakai model obrolan utama %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatico usa di norma il modello di chat principale di %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「自動」では通常、%@のメインのチャットモデルが使われます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자동은 보통 %@의 기본 채팅 모델을 사용해요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatycznie zwykle oznacza główny model czatu bota %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático normalmente usa o modelo de chat principal de %@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При автоматическом выборе обычно используется основная модель чата %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otomatik seçeneği normalde %@ adlı botun ana sohbet modelini kullanır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“自动”通常使用 %@ 的主聊天模型。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「自動」通常使用 %@ 的主要聊天模型。"
+          }
+        }
+      }
+    },
+    "Decision models" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entscheidungsmodelle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision models"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelos de decisión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modèles de décision"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model keputusan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelli decisionali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "判断モデル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "판단 모델"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modele decyzyjne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelos de decisão"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Модели решений"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karar modelleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "决策模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "決策模型"
+          }
+        }
+      }
+    },
+    "Small, fast chat models" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kleine, schnelle Chatmodelle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Small, fast chat models"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelos de chat pequeños y rápidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Petits modèles de chat rapides"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model obrolan kecil dan cepat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelli di chat piccoli e veloci"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小さく速いチャットモデル"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작고 빠른 채팅 모델"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Małe, szybkie modele czatu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelos de chat pequenos e rápidos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Небольшие быстрые модели чата"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Küçük, hızlı sohbet modelleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小而快的聊天模型"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小而快的聊天模型"
           }
         }
       }
