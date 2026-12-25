@@ -141,6 +141,21 @@ class ReturnKeyTextView: UITextView {
         revealsCaretOnLayout = false
     }
 
+    /// Whether the text is taller than the field may be, as last measured.
+    private var scrollsWanted = false
+
+    /// Taken up after the layout that measured it, the latest answer winning.
+    func setScrolls(_ wanted: Bool) {
+        scrollsWanted = wanted
+        guard isScrollEnabled != wanted else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isScrollEnabled != self.scrollsWanted else { return }
+            // The key that began the line past the last: its cursor stays in view.
+            if self.scrollsWanted, self.isFirstResponder { self.revealsCaretOnLayout = true }
+            self.isScrollEnabled = self.scrollsWanted
+        }
+    }
+
     override var isScrollEnabled: Bool {
         // A field that only now grew past its cap scrolls from here.
         didSet { if revealsCaretOnLayout, isScrollEnabled, !oldValue { setNeedsLayout() } }
@@ -948,18 +963,18 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         guard let font = uiView.font else { return nil }
         let width = proposal.width ?? uiView.bounds.width
         let insets = uiView.textContainerInset.top + uiView.textContainerInset.bottom
-        // Not laid out yet: one line.
-        guard width > 0 else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
+        // Not laid out yet, or a stack asking how wide the field could get:
+        // one line. A paragraph is one line at no width limit, however long,
+        // which says nothing of the field on screen: it used to stop
+        // scrolling there, the cursor out of sight (issue 5402).
+        guard width > 0, width.isFinite else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
         let cap = ceil(font.lineHeight * CGFloat(maxLines) + insets)
         // Asked on every key: a long text's height is only measured whole
         // when its start leaves room (issue 5402).
         let fitting = Self.startOverfills(cap, uiView, width: width, font: font)
             ? .greatestFiniteMagnitude
             : uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        let scrolls = fitting > cap
-        if uiView.isScrollEnabled != scrolls {
-            DispatchQueue.main.async { uiView.isScrollEnabled = scrolls }
-        }
+        uiView.setScrolls(fitting > cap)
         return CGSize(width: width, height: min(ceil(fitting), cap))
     }
 

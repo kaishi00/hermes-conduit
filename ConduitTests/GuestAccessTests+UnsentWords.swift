@@ -279,6 +279,41 @@ extension GuestAccessTests {
         XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.bots.map(\.id), ["furina"])
     }
 
+    /// Typing on in one paragraph past the field's lines: it scrolls, and the cursor stays in view with
+    /// each key. A stack asks for the field's height at no width limit too, where a paragraph is one line.
+    @MainActor
+    func testTheCursorStaysInViewInOneLongParagraph() async throws {
+        let (model, session, _) = try chatFixture(features: nil)
+        defer { session.stop() }
+        let (field, box) = try await openBox(model, draft: "")
+        func caretInView() -> Bool {
+            guard let end = field.selectedTextRange?.end else { return false }
+            let caret = field.caretRect(for: end)
+            return caret.height > 0 && caret.minY >= field.contentOffset.y - 1 && caret.maxY <= field.contentOffset.y + field.bounds.height + 1
+        }
+        // Word by word over the sixth line and on.
+        for word in 1...70 {
+            field.insertText("lorem ipsum ")
+            try await waitUntil(timeout: 20) { box.draft.count == word * 12 }
+            try await Task.sleep(for: .milliseconds(60))
+            XCTAssertTrue(caretInView(), "out of sight after \(word * 12) characters: offset \(field.contentOffset.y), scrolls \(field.isScrollEnabled)")
+        }
+        XCTAssertTrue(field.isScrollEnabled)
+        for length in [2_000, 30_000] {
+            box.draft = String(String(repeating: "lorem ipsum dolor ", count: length / 18 + 1).prefix(length))
+            try await waitUntil(timeout: 20) { field.text == box.draft && field.isScrollEnabled && caretInView() }
+            for _ in 0..<5 {
+                field.insertText("a")
+                try await Task.sleep(for: .milliseconds(300))
+                XCTAssertTrue(field.isScrollEnabled)
+                XCTAssertTrue(caretInView(), "out of sight at \(length)")
+            }
+        }
+        // Short again: it stops scrolling, at its start.
+        box.draft = "One line"
+        try await waitUntil(timeout: 20) { !field.isScrollEnabled && field.contentOffset.y <= 0 }
+    }
+
     /// A long draft's field is as tall as before, grows line by line, and shrinks again.
     @MainActor
     func testALongDraftsFieldKeepsItsHeight() async throws {
