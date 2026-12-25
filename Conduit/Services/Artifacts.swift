@@ -351,6 +351,8 @@ struct ArtifactFeed: Equatable {
 
 final class ArtifactsClient {
     static let capability = "artifacts"
+    /// The host deletes an artifact's file itself (`DELETE /artifacts`).
+    static let deleteCapability = "artifact-delete"
     /// The host lists videos and audio on their own (`videos` and `audios`
     /// groups), rather than only inside Images and Files.
     static let videoAudioCapability = "artifact-video-audio"
@@ -360,7 +362,6 @@ final class ArtifactsClient {
     static let showMissingKey = "artifacts.showMissing"
 
     typealias Request = @MainActor (_ path: String) async throws -> [String: Any]
-
     enum Failure: Error {
         case malformed
     }
@@ -457,6 +458,22 @@ final class ArtifactsClient {
         let items = rows.compactMap { ArtifactItem($0) }.filter { showMissing || $0.exists }
         // Each artifact once, so list identity holds whatever the host sends.
         return ArtifactPage(items: merged([], with: items), nextBefore: response["next_before"] as? Int)
+    }
+
+    /// The route deleting `item`'s file: its path in `profile`, nil for a
+    /// link (nothing on the host to delete; its pin goes with Remove from
+    /// Saved).
+    static func deleteRoute(_ item: ArtifactItem, profile: String) -> String? {
+        guard let path = item.path,
+              let encoded = DashboardPath.encodedQueryComponent(path) else { return nil }
+        return DashboardPath.withExplicitProfile("\(self.path)?id=\(encoded)", profile: profile)
+    }
+
+    @MainActor
+    func delete(_ item: ArtifactItem, profile: String) async throws {
+        guard let route = Self.deleteRoute(item, profile: profile) else { throw Failure.malformed }
+        let answer = try await request(route)
+        guard answer["ok"] as? Bool == true else { throw Failure.malformed }
     }
 
     /// `older` appended to `items`, each artifact once (its newest mention

@@ -268,6 +268,13 @@ private struct ArtifactsList: View {
     @State private var removeFailed = false
     @State private var shareFailed = false
     @State private var saveFileFailed = false
+    /// Selecting artifacts to delete: the ids picked, and the batch being
+    /// confirmed (the picked rows as they were when Delete was tapped).
+    @State private var selecting = false
+    @State private var selectedIDs: Set<String> = []
+    @State private var confirmingDelete: [ArtifactItem]?
+    @State private var deleteFailure: String?
+    @State private var deleting = false
 
     private struct OpenPage: Identifiable {
         let id = UUID()
@@ -331,6 +338,52 @@ private struct ArtifactsList: View {
     /// Whether the feed's host is the one on screen's, whose status this
     /// list may ask for again.
     private var hostIsOnScreen: Bool { appState.artifactsHostIsOnScreen(scope) }
+
+    /// The rows on screen now, the ones Select All and Delete gather.
+    private var visibleItems: [ArtifactItem] {
+        if savedOnly, hostIsOnScreen { return savedItems }
+        return items
+    }
+
+    private var deleteTitle: String {
+        let count = confirmingDelete?.count ?? 0
+        return count == 1 ? AppLocalization.string("Delete this artifact?") : AppLocalization.string("Delete these artifacts?")
+    }
+
+    private var deleteMessage: String {
+        let batch = confirmingDelete ?? []
+        let names = batch.prefix(3).map(\.name).joined(separator: ", ")
+        let more = batch.count > 3 ? " …" : ""
+        let tail = names.isEmpty ? "." : ": \(names)\(more)."
+        return AppLocalization.string("This permanently deletes the selected artifact") + tail
+    }
+
+    /// Whether this list's host deletes artifacts (`artifact-delete`):
+    /// this dashboard's rows through its own plugin, another dashboard's
+    /// through its runtime's, a far chat's through its dashboard's.
+    private var supportsDelete: Bool {
+        switch scope {
+        case .chat(_, let far?):
+            return far.dashboardID == appState.activeDashboardID
+                ? appState.supportsArtifactDelete
+                : (appState.runtime(for: far.dashboardID)?.notifierPlugin.reports(ArtifactsClient.deleteCapability) ?? false)
+        case .bot(_, let far?):
+            return far == nil
+                ? appState.supportsArtifactDelete
+                : (appState.runtime(for: far!)?.notifierPlugin.reports(ArtifactsClient.deleteCapability) ?? false)
+        default:
+            return appState.supportsArtifactDelete
+        }
+    }
+
+    /// Whether an item can be deleted here: a file still on its host
+    /// (its kept copy goes with its pin), or a saved link (its pin goes).
+    /// A missing file with no copy and no pin has nothing to delete.
+    private func canDelete(_ item: ArtifactItem) -> Bool {
+        guard supportsDelete else { return false }
+        if item.path != nil { return item.exists || item.keptPath != nil || savedIDs.contains(item.id) }
+        return savedIDs.contains(item.id)
+    }
 
     /// The dashboards whose artifacts the list can show, the one on screen
     /// first (nil), when All reaches other combined dashboards too.
@@ -472,6 +525,51 @@ private struct ArtifactsList: View {
         }
         .alert(Text("Couldn't save the file. Try again."), isPresented: $saveFileFailed) {
             Button("OK", role: .cancel) {}
+        }
+        .alert(deleteTitle, isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } })) {
+            Button("Delete", role: .destructive) {
+                let batch = confirmingDelete ?? []
+                confirmingDelete = nil
+                Task { await deleteArtifacts(batch) }
+            }
+            Button("Cancel", role: .cancel) { confirmingDelete = nil }
+        } message: {
+            Text(verbatim: deleteMessage)
+        }
+        .alert(Text("Couldn't Delete"), isPresented: Binding(get: { deleteFailure != nil }, set: { if !$0 { deleteFailure = nil } })) {
+            Button("OK", role: .cancel) { deleteFailure = nil }
+        } message: {
+            Text(verbatim: deleteFailure ?? "")
+        }
+        .toolbar {
+            if supportsDelete, !(pagesOnly && offersPages) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(selecting ? Text("Done") : Text("Select")) {
+                        if selecting {
+                            selecting = false
+                            selectedIDs = []
+                        } else {
+                            selecting = true
+                        }
+                    }
+                }
+                if selecting {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Select All") {
+                            selectedIDs = Set(visibleItems.filter { canDelete($0) }.map(\.id))
+                        }
+                        .disabled(visibleItems.filter { canDelete($0) }.isEmpty)
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button(role: .destructive) {
+                            confirmingDelete = visibleItems.filter { selectedIDs.contains($0.id) && canDelete($0) }
+                        } label: {
+                            Label(selectedIDs.isEmpty ? Text("Delete") : Text("Delete (\(selectedIDs.count))"), systemImage: "trash")
+                        }
+                        .disabled(selectedIDs.isEmpty || deleting)
+                    }
+                }
+            }
         }
     }
 
@@ -841,7 +939,11 @@ private struct ArtifactsList: View {
 
     private func tile(_ item: ArtifactItem) -> some View {
         Button {
-            open(item)
+            if selecting {
+                toggleSelected(item)
+            } else {
+                open(item)
+            }
         } label: {
             ArtifactThumbnail(item: item, resolver: resolver(for: item),
                               dashboard: item.dashboardID ?? appState.activeDashboardID,
@@ -884,6 +986,16 @@ private struct ArtifactsList: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if selecting, canDelete(item) {
+                        Image(systemName: selectedIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                            .scaledFont(.body.weight(.semibold))
+                            .foregroundStyle(selectedIDs.contains(item.id) ? Color.conduitAccent : Color.white)
+                            .shadow(color: .black.opacity(0.5), radius: 2)
+                            .padding(6)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressableButtonStyle())
@@ -908,9 +1020,19 @@ private struct ArtifactsList: View {
             .contextMenu { menu(item) }
         } else {
             Button {
-                open(item)
+                if selecting {
+                    toggleSelected(item)
+                } else {
+                    open(item)
+                }
             } label: {
                 HStack(spacing: 12) {
+                    if selecting, canDelete(item) {
+                        Image(systemName: selectedIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                            .scaledFont(.body.weight(.semibold))
+                            .foregroundStyle(selectedIDs.contains(item.id) ? Color.conduitAccent : Color.secondary)
+                            .accessibilityHidden(true)
+                    }
                     if ArtifactPreviewPolicy.isPDF(item.openPath ?? item.path ?? item.name) {
                         ArtifactPDFThumbnail(item: item, resolver: resolver(for: item),
                                              dashboard: item.dashboardID ?? appState.activeDashboardID,
@@ -1014,6 +1136,19 @@ private struct ArtifactsList: View {
                 }
             }
         }
+        if canDelete(item) {
+            Button(role: .destructive) {
+                confirmingDelete = [item]
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            Button {
+                selecting = true
+                selectedIDs.insert(item.id)
+            } label: {
+                Label("Select…", systemImage: "checkmark.circle")
+            }
+        }
         if let url = item.url {
             // Not a ShareLink: inside a context menu on iPad its popover
             // has nothing left to anchor to and never shows (issue 2701).
@@ -1038,8 +1173,17 @@ private struct ArtifactsList: View {
         }
     }
 
-    private func detail(_ item: ArtifactItem) -> String {
-        var parts = [Self.kindLabel(item.kind)]
+    /// Toggles an artifact in the selection, while selecting.
+    private func toggleSelected(_ item: ArtifactItem) {
+        guard canDelete(item) else { return }
+        if selectedIDs.contains(item.id) {
+            selectedIDs.remove(item.id)
+        } else {
+            selectedIDs.insert(item.id)
+        }
+    }
+
+    private func detail(_ item: ArtifactItem) -> String {        var parts = [Self.kindLabel(item.kind)]
         if item.source == .attached { parts.append(AppLocalization.string("You sent", table: .chat)) }
         if !item.exists {
             parts.append(AppLocalization.string("No longer on the host", table: .chat))
@@ -1608,6 +1752,8 @@ private struct ArtifactsList: View {
         }
     }
 
+    /// Unsets the Saved pin for `item`, removing its kept copy on the
+    /// host (used after a file delete fails partway, and for links).
     private func unsave(_ item: ArtifactItem) async {
         let profile = item.otherProfile ?? appState.activeProfile
         let dashboard = appState.activeDashboardID
@@ -1626,6 +1772,46 @@ private struct ArtifactsList: View {
             removeFailed = true
             saveFailure = UserFacingError.message(for: error)
         }
+    }
+
+    /// Deletes every artifact in `batch` from its host (the file itself,
+    /// with its saved copy and pin), then reads the list and Saved again.
+    /// One that fails stays picked, with the host's reason shown.
+    private func deleteArtifacts(_ batch: [ArtifactItem]) async {
+        guard !deleting else { return }
+        deleting = true
+        defer { deleting = false }
+        let dashboard = appState.activeDashboardID
+        var failed: [String] = []
+        for item in batch {
+            if Task.isCancelled { break }
+            let profile = item.otherProfile ?? appState.activeProfile
+            do {
+                if item.path != nil {
+                    try await appState.artifactsDeleteClient(for: item).delete(item, profile: profile)
+                } else {
+                    // A saved link: nothing on the host but its pin.
+                    try await appState.artifactPinsClient.remove(item, profile: profile)
+                }
+            } catch is CancellationError {
+                break
+            } catch {
+                failed.append(item.name)
+                if appState.activeDashboardID != dashboard { return }
+                Haptics.error()
+                deleteFailure = UserFacingError.message(for: error)
+                continue
+            }
+            guard appState.activeDashboardID == dashboard else { return }
+            Haptics.success()
+            selectedIDs.remove(item.id)
+        }
+        guard appState.activeDashboardID == dashboard else { return }
+        selecting = false
+        selectedIDs = []
+        if !failed.isEmpty { deleteFailure = deleteFailure ?? AppLocalization.string("Couldn't delete") }
+        await reload()
+        await reloadSaved()
     }
 
     /// A save or removal the host took, applied to every store of
