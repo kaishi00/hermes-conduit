@@ -75,6 +75,7 @@ final class GuestSession: ObservableObject {
             guard revoked else { return }
             access.sendToken = nil
             unsent = [:]
+            boxWords = [:]
         }
     }
     /// Turns refused with not_yours or revoked: their chat closes as it would for an immediate one.
@@ -340,57 +341,80 @@ final class GuestSession: ObservableObject {
     /// back shows here without another invite.
     func refreshBots() async {
         guard let bots = try? await bots(), bots != access.bots else { return }
+        let old = Set(access.bots.map(\.id)), now = Set(bots.map(\.id))
+        var shares = (access.botShares ?? [:]).filter { now.contains($0.key) }
+        for id in now.subtracting(old) { shares[id] = GuestJoin.randomID(12) }
         access.bots = bots
+        access.botShares = shares.isEmpty ? nil : shares
         persist()
-        dropDrafts(exceptBots: Set(bots.map(\.id)))
+        if !old.isSubset(of: now) { dropDrafts(exceptBots: now) }
     }
 
-    /// The owner stopped sharing some bots: the files and words waiting for them go. Sharing one
-    /// again is new access, and finds nothing left from before.
+    /// Which sharing of a bot this is (`GuestAccess.botShares`).
+    func share(of bot: String) -> String? { access.botShares?[bot] }
+
+    /// The owner stopped sharing some bots: the files and words waiting for them go. Anything that
+    /// outlives this (a copy still being made, a refusal still on its way, a quit just now) is of a
+    /// sharing that's over, so a bot shared again never shows it.
     private func dropDrafts(exceptBots kept: Set<String>) {
-        for uploads in uploadCache.values {
+        let roots = Set(uploadCache.values.map(\.root) + [GuestUploads.defaultRoot])
+        for (key, uploads) in uploadCache {
             guard let bot = uploads.bot, !kept.contains(bot) else { continue }
-            uploads.finished(uploads.items.map(\.id))
+            uploads.drop()
+            uploadCache.removeValue(forKey: key)
         }
-        for root in Set(uploadCache.values.map(\.root) + [GuestUploads.defaultRoot]) {
-            GuestUploads.dropBots(except: kept, owner: access.ownerInbox, root: root)
-        }
-        let left = unsent.mapValues { $0.filter { kept.contains($0.bot) } }.filter { !$0.value.isEmpty }
-        if left != unsent { unsent = left }
+        for root in roots { GuestUploads.dropBots(except: kept, owner: access.ownerInbox, root: root) }
+        boxWords = boxWords.filter { kept.contains($0.key.bot) }
+        if unsent.keys.contains(where: { !kept.contains($0.bot) }) { unsent = unsent.filter { kept.contains($0.key.bot) } }
     }
 
-    // MARK: - Words that didn't go
+    // MARK: - A chat's words that aren't sent
 
-    /// Words a refused send gave back.
-    struct Unsent: Identifiable, Equatable {
-        let id = UUID()
-        let text: String
+    /// A chat's draft, under one sharing of its bot.
+    struct DraftPlace: Hashable {
+        /// `GuestUploads.draftKey`, or a call's own.
+        let draft: String
         let bot: String
+        let share: String?
     }
 
-    /// Refused words by draft (`GuestUploads.draftKey`), oldest first, until the box takes them or
-    /// they're removed. Held here rather than by the chat's view, which can be closed while its
-    /// send is on its way. In memory only, as the box's own words are.
-    @Published private(set) var unsent: [String: [Unsent]] = [:]
+    /// Words refused sends gave back, by draft, oldest first, until the box takes them or they're removed. Held
+    /// here rather than by the chat's view, which can be closed while its send is on its way.
+    @Published private(set) var unsent: [DraftPlace: [String]] = [:]
+    /// The words in each chat's box, for a chat closed and opened again. In memory, as `unsent` is:
+    /// neither outlives a quit. Not published: it changes with every key.
+    var boxWords: [DraftPlace: String] = [:]
+    /// The open copy that has a bot's new chat now. One closed before its chat got its id doesn't
+    /// take along what the next new chat holds.
+    var newChatHolders: [DraftPlace: UUID] = [:]
 
-    func keepUnsent(_ text: String, draft: String, bot: String) {
+    /// Returned words go after what's there, as everywhere in Conduit.
+    static func joined(_ words: String, _ returned: String) -> String {
+        words.isEmpty ? returned : words + "\n\n" + returned
+    }
+
+    func keepUnsent(_ text: String, at place: DraftPlace) {
         guard isLive, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        unsent[draft, default: []].append(Unsent(text: text, bot: bot))
+        unsent[place, default: []].append(text)
     }
 
-    /// Takes refused words out, to go in the box or to be thrown away.
+    /// Takes refused words out, to go in the box or to be thrown away: all of them, or the newest.
     @discardableResult
-    func takeUnsent(_ id: UUID, draft: String) -> String? {
-        guard var kept = unsent[draft], let index = kept.firstIndex(where: { $0.id == id }) else { return nil }
-        let text = kept.remove(at: index).text
-        unsent[draft] = kept.isEmpty ? nil : kept
-        return text
+    func takeUnsent(at place: DraftPlace, newest: Bool = false) -> String? {
+        guard var kept = unsent[place], let last = kept.popLast() else { return nil }
+        guard newest else {
+            unsent[place] = nil
+            return (kept + [last]).reduce("", Self.joined)
+        }
+        unsent[place] = kept.isEmpty ? nil : kept
+        return last
     }
 
-    /// A new chat got its id: words refused before it did follow it.
-    func moveUnsent(from old: String, to new: String) {
-        guard old != new, let moved = unsent.removeValue(forKey: old) else { return }
-        unsent[new, default: []].append(contentsOf: moved)
+    /// A new chat got its id: its words follow it.
+    func moveWords(from old: DraftPlace, to new: DraftPlace) {
+        guard old != new else { return }
+        if let words = boxWords.removeValue(forKey: old) { boxWords[new] = words }
+        if let words = unsent.removeValue(forKey: old) { unsent[new, default: []].append(contentsOf: words) }
     }
 
     func chats(bot: String) async throws -> [GuestChatRow] {
@@ -554,19 +578,24 @@ final class GuestSession: ObservableObject {
     private var uploadCache: [String: GuestUploads] = [:]
 
     func uploads(root: URL = GuestUploads.defaultRoot, draft: String?, bot: String? = nil, now: @escaping () -> Date = Date.init) -> GuestUploads {
-        let key = root.path + "|" + (draft ?? "")
+        let share = bot.flatMap(share(of:))
+        let key = Self.uploadsKey(root, draft ?? "", share)
         if let kept = uploadCache[key] { return kept }
-        let made = GuestUploads(owner: access.ownerInbox, root: root, session: self, draft: draft, bot: bot, now: now,
+        let made = GuestUploads(owner: access.ownerInbox, root: root, session: self, draft: draft, bot: bot, share: share, now: now,
                                 onDraftChange: { [weak self] old, new in
-            self?.rekeyUploads(root: root, from: old, to: new)
+            self?.rekeyUploads(root: root, share: share, from: old, to: new)
         })
         uploadCache[key] = made
         return made
     }
 
-    private func rekeyUploads(root: URL, from old: String, to new: String) {
-        let from = root.path + "|" + old
-        let to = root.path + "|" + new
+    private static func uploadsKey(_ root: URL, _ draft: String, _ share: String?) -> String {
+        root.path + "|" + draft + "|" + (share ?? "")
+    }
+
+    private func rekeyUploads(root: URL, share: String?, from old: String, to new: String) {
+        let from = Self.uploadsKey(root, old, share)
+        let to = Self.uploadsKey(root, new, share)
         guard from != to, let kept = uploadCache.removeValue(forKey: from) else { return }
         uploadCache[to] = kept
     }

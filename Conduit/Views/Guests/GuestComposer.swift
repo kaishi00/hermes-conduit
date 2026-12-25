@@ -34,8 +34,9 @@ struct GuestComposer: View {
     /// Dropped words still loading: Send waits for them too, so they go with this message.
     @State private var loadingDrops = 0
     @State private var isFocused = false
-    /// Words refused while this chat was closed are taken once, as it opens.
+    /// What this chat's box held when it was closed is taken once, as it opens.
     @State private var openedOnce = false
+    @State private var fieldRef = ReturnKeyFieldRef()
 
     init(model: GuestChatModel, draft: Binding<String>) {
         self.model = model
@@ -52,7 +53,7 @@ struct GuestComposer: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            if !model.unsent.isEmpty { notSent }
+            if !model.unsent.isEmpty { notSent(model.unsent) }
             if model.takesFiles, !uploads.items.isEmpty { staged }
             HStack(alignment: .bottom, spacing: 10) {
                 if model.takesFiles { plus }
@@ -78,8 +79,10 @@ struct GuestComposer: View {
         .onAppear {
             guard !openedOnce else { return }
             openedOnce = true
+            if draft.isEmpty { draft = model.boxWords }
             takeRefusedWords()
         }
+        .onChange(of: draft) { _, words in model.boxWords = words }
         .onChange(of: model.unsent.count) { before, now in
             if now > before { takeRefusedWords() }
         }
@@ -142,7 +145,8 @@ struct GuestComposer: View {
                 return true
             },
             onLongTextPaste: { text, fitsField in fitsField ? .field : model.takeLongPaste(text) },
-            onDropLoading: { loading in loadingDrops += loading ? 1 : -1 }
+            onDropLoading: { loading in loadingDrops += loading ? 1 : -1 },
+            fieldRef: fieldRef
         )
         .background(alignment: .topLeading) {
             if draft.isEmpty {
@@ -166,6 +170,8 @@ struct GuestComposer: View {
     private func sendDraft() {
         let text = draft
         draft = ""
+        // Now, not with the next redraw: a chat closed at once must not open with words it sent.
+        model.boxWords = ""
         Task {
             // Refused (busy, too long, a file the owner didn't take, unreachable): the words come back.
             if !(await model.send(text)) { model.keepUnsent(text) }
@@ -175,52 +181,46 @@ struct GuestComposer: View {
     /// Refused words go back in an empty box. One with the next message begun is left alone, its
     /// words, cursor and half-typed characters too: the refused ones wait above it.
     private func takeRefusedWords() {
-        guard draft.isEmpty, let last = model.unsent.last, let text = model.takeUnsent(last.id) else { return }
+        guard draft.isEmpty, let text = model.takeUnsent(newest: true) else { return }
         draft = text
+        model.boxWords = text
     }
 
-    /// Put back: after what's in the box, as returned words are everywhere in Conduit.
-    static func joined(_ draft: String, _ returned: String) -> String {
-        draft.isEmpty ? returned : draft + "\n\n" + returned
+    private func putBack() {
+        guard let text = model.takeUnsent() else { return }
+        draft = GuestSession.joined(fieldRef.settledText() ?? draft, text)
+        isFocused = true
     }
 
-    /// Words that didn't go, waiting while the box holds newer ones. Nothing here is ever sent
-    /// by itself.
-    private var notSent: some View {
-        VStack(spacing: 6) {
-            ForEach(model.unsent) { words in
-                // A long one is only shown by its start.
-                let start = String(words.text.prefix(200))
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: AppLocalization.string("Not sent", table: .rooms))
-                            .scaledFont(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(verbatim: start).scaledFont(.caption).lineLimit(2)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                    Button(AppLocalization.string("Put back")) {
-                        guard let text = model.takeUnsent(words.id) else { return }
-                        draft = Self.joined(draft, text)
-                        isFocused = true
-                    }
-                    .scaledFont(.caption.weight(.semibold))
-                    .accessibilityIdentifier("guest.unsent.putBack")
-                    Button {
-                        model.takeUnsent(words.id)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: String(format: AppLocalization.string("Remove %@"), start)))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .transition(.opacity)
+    /// Words that didn't go, waiting while the box holds newer ones: one row, however many were
+    /// refused. Nothing here is ever sent by itself.
+    private func notSent(_ words: [String]) -> some View {
+        // Long ones are only shown by their start.
+        let start = String(words.map { $0.prefix(200) }.joined(separator: "\n").prefix(200))
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: AppLocalization.string("Not sent", table: .rooms))
+                    .scaledFont(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(verbatim: start).scaledFont(.caption).lineLimit(2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button(AppLocalization.string("Put back")) { putBack() }
+                .scaledFont(.caption.weight(.semibold))
+                .accessibilityIdentifier("guest.unsent.putBack")
+            Button {
+                model.takeUnsent()
+            } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: String(format: AppLocalization.string("Remove %@"), start)))
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .transition(.opacity)
     }
 
     private var send: some View {

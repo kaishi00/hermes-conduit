@@ -42,9 +42,10 @@ extension GuestAccessTests {
         return head + body + String(repeating: " ", count: room - body.utf16.count) + tail
     }
 
-    /// The guest's composer on screen with `draft` in its box and the cursor after it.
+    /// The guest's composer on screen with `draft` in its box and the cursor after it. `showing`: the
+    /// words the box takes up by itself, for a chat opened again.
     @MainActor
-    func guestBox(_ model: GuestChatModel, draft: String) async throws -> (field: UITextView, box: GuestPasteBox) {
+    func guestBox(_ model: GuestChatModel, draft: String, showing: String? = nil) async throws -> (field: UITextView, box: GuestPasteBox) {
         let box = GuestPasteBox()
         box.draft = draft
         let frame = CGRect(x: 0, y: 0, width: 393, height: 480)
@@ -61,7 +62,7 @@ extension GuestAccessTests {
         func find(in view: UIView) -> UITextView? {
             (view as? UITextView) ?? view.subviews.lazy.compactMap { find(in: $0) }.first
         }
-        try await waitUntil(timeout: 20) { find(in: window)?.text == draft }
+        try await waitUntil(timeout: 20) { find(in: window)?.text == showing ?? draft }
         let field = try XCTUnwrap(find(in: window))
         _ = field.becomeFirstResponder()
         field.selectedRange = NSRange(location: (draft as NSString).length, length: 0)

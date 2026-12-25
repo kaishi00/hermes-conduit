@@ -835,6 +835,19 @@ class ReturnKeyTextView: UITextView {
     }
 }
 
+/// The field behind a `ReturnKeyTextEditor`, for a button that adds to its words.
+@MainActor
+final class ReturnKeyFieldRef {
+    weak var view: ReturnKeyTextView?
+
+    /// The field's words, a half-typed one (Japanese, Chinese) taken as it
+    /// stands first: words set while one is open would replace what it becomes.
+    func settledText() -> String? {
+        view?.unmarkText()
+        return view?.text
+    }
+}
+
 /// A plain multi-line field with the Return shortcut, for the composers
 /// that had SwiftUI's TextField or TextEditor, which give no way to tell a
 /// hardware Return from the on-screen one and none to check a paste's
@@ -865,11 +878,13 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var onDropLoading: ((Bool) -> Void)? = nil
     /// The suggestion list over the field, while one shows.
     var suggestionKeys: ComposerSuggestionKeys? = nil
+    var fieldRef: ReturnKeyFieldRef? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> ReturnKeyTextView {
         let view = ReturnKeyTextView()
+        fieldRef?.view = view
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.textColor = .label
