@@ -1823,10 +1823,13 @@ struct WorkstreamBrief: Equatable {
 
     /// The card a user row draws as, if any. A host that proves none of the
     /// coordinator's rows (a plugin before `coordinator_rows`, which a newer
-    /// one leaves out when it has none) has them known by their words.
+    /// one leaves out when it has none) has them known by their words, but
+    /// never a row it did say something of: a proof that doesn't fit a row
+    /// Hermes joined would put the user's words in a bot's card.
     static func shown(_ message: ChatMessage, rows: [Int: Receipt]) -> WorkstreamBrief? {
         if let card = attributed(message, rows: rows) { return card }
-        guard !rows.values.contains(where: { ["start", "send"].contains($0.kind) }) else { return nil }
+        guard !rows.values.contains(where: { ["start", "send"].contains($0.kind) }),
+              message.rowId.flatMap({ rows[$0] }) == nil else { return nil }
         return message.isSteer ? nil : parse(message.content) ?? parseFollowUp(message.content)
     }
 
