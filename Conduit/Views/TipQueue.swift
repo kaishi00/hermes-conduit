@@ -48,6 +48,13 @@ final class TipQueue {
     nonisolated static func placeReady(shouldDisplay: Bool, tabActive: Bool, rootCovered: Bool, screenCovered: Bool) -> Bool {
         shouldDisplay && tabActive && !rootCovered && !screenCovered
     }
+
+    /// Whether a bot's Work panel can show a tip in its open list: that list
+    /// is the one shown, its tab too, and no banner lies over it. Only the
+    /// panel beside a chat lies under one: the Bot Overview's sheet is above.
+    nonisolated static func panelReady(openListShown: Bool, tabActive: Bool, besideChat: Bool, screenCovered: Bool) -> Bool {
+        openListShown && tabActive && !(besideChat && screenCovered)
+    }
 }
 
 private struct TipsCoveredKey: EnvironmentKey {
