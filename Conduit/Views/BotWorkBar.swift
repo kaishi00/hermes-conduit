@@ -236,8 +236,8 @@ struct BotWorkBar: View {
                     Color.clear.frame(width: Self.fade, height: 1)
                 }
                 // One that finishes moves along to its new place, once the
-                // names have been measured and placed.
-                .reorderMotion(items.map(\.ref), reduceMotion: reduceMotion, holds: !isPlaced)
+                // row has been laid out.
+                .reorderMotion(items.map(\.ref), reduceMotion: reduceMotion, holds: room == 0)
                 // As far as the row needs to start on a whole name.
                 .frame(minWidth: start.tail > 0 ? before + room : nil, alignment: .leading)
             }

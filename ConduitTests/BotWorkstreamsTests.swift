@@ -108,6 +108,17 @@ extension BotModeTests {
             BotWorkPanel.lines(after).map(\.id),
             ["heading:active", "card:W2", "card:A1", "heading:recent", "card:W1", "card:W3"]
         )
+
+        // The same rows with Show all open, past the three it shows folded.
+        response["work"] = rows + (4...6).map {
+            ["ref": "W\($0)", "kind": "workstream", "status": "done", "title": "Old \($0)", "session_id": "s\($0)", "actions": []]
+        }
+        let many = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(many.recent.count, 5)
+        let folded = BotWorkPanel.lines(many).map(\.id)
+        let all = BotWorkPanel.lines(many, allRecent: true).map(\.id)
+        XCTAssertEqual(all.count, folded.count + 2)
+        XCTAssertEqual(Array(all.prefix(folded.count)), folded)
     }
 
     func testWorkPanelReadsTheBotsWork() throws {

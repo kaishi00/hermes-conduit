@@ -239,11 +239,12 @@ struct BotWorkPanel: View {
         }
     }
 
-    /// Pinned, active and the newest recent work under their headings, the
-    /// rest of recent left to Show all.
-    static func lines(_ snapshot: BotWorkSnapshot) -> [Line] {
+    /// Pinned, active and recent work under their headings, only the newest
+    /// of recent until Show all.
+    static func lines(_ snapshot: BotWorkSnapshot, allRecent: Bool = false) -> [Line] {
         let sections: [(Line.Section, [BotWorkItem])] = [
-            (.pinned, snapshot.pinned), (.active, snapshot.active), (.recent, Array(snapshot.recent.prefix(recentShown))),
+            (.pinned, snapshot.pinned), (.active, snapshot.active),
+            (.recent, allRecent ? snapshot.recent : Array(snapshot.recent.prefix(recentShown))),
         ]
         return sections.flatMap { section, items in items.isEmpty ? [] : [.heading(section)] + items.map(Line.card) }
     }
@@ -556,7 +557,7 @@ struct BotWorkPanel: View {
                 }
                 // One run of rows, headings and all: a card that finishes is
                 // the same row in its new section, so it glides there.
-                ForEach(Self.lines(snapshot)) { line in
+                ForEach(Self.lines(snapshot, allRecent: showsAllRecent)) { line in
                     switch line {
                     case .heading(.pinned):
                         sectionHeader(AppLocalization.string("Pinned"), symbol: "pin.fill", tint: .orange)
@@ -569,9 +570,6 @@ struct BotWorkPanel: View {
                     }
                 }
                 let recent = snapshot.recent
-                if showsAllRecent {
-                    ForEach(recent.dropFirst(Self.recentShown)) { row($0) }
-                }
                 if recent.count > Self.recentShown {
                     Button {
                         Haptics.light()
@@ -684,7 +682,7 @@ struct BotWorkPanel: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .reorderMotion(work.snapshot(profile).map { Self.lines($0).map(\.id) }, reduceMotion: reduceMotion)
+        .reorderMotion(work.snapshot(profile).map { Self.lines($0, allRecent: showsAllRecent).map(\.id) }, reduceMotion: reduceMotion)
     }
 
     /// What the Bot Chat did to keep the work in step over the last day,
@@ -1769,6 +1767,20 @@ private struct BotWorkRow: View {
                          : prominent ? SettingsButtonStyle.settingsPrimary : SettingsButtonStyle.settings)
     }
 
+    /// Not the field's own task: folding the card away and opening it again
+    /// would show an old reply as sent once more.
+    private func confirmSent() {
+        sends += 1
+        let send = sends
+        withAnimation(ConduitMotion.settle) { showsSent = true }
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            // Another reply went meanwhile: it has its own moment.
+            guard sends == send else { return }
+            withAnimation(ConduitMotion.settle) { showsSent = false }
+        }
+    }
+
     private var replyField: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(showsSent ? AppLocalization.string("Sent") : AppLocalization.string("Reply to \(item.ref)…", table: .bots),
@@ -1776,6 +1788,8 @@ private struct BotWorkRow: View {
                 .scaledFont(.body)
                 .lineLimit(2...6)
                 .padding(.vertical, 6)
+                // Whose field it is, also while it reads Sent.
+                .accessibilityLabel(AppLocalization.string("Reply to \(item.ref)…", table: .bots))
             Button {
                 let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
@@ -1786,8 +1800,7 @@ private struct BotWorkRow: View {
                     }
                     if sent {
                         reply = ""
-                        sends += 1
-                        Haptics.success()
+                        confirmSent()
                         UIAccessibility.post(notification: .announcement, argument: AppLocalization.string("Sent"))
                     }
                 }
@@ -1805,14 +1818,6 @@ private struct BotWorkRow: View {
             .disabled(isActing || !targetIsConnected
                       || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel(AppLocalization.string("Send to \(item.ref)", table: .bots))
-        }
-        .task(id: sends) {
-            guard sends > 0 else { return }
-            withAnimation(ConduitMotion.settle) { showsSent = true }
-            try? await Task.sleep(for: .seconds(2.5))
-            // Another reply went meanwhile: it has its own moment.
-            guard !Task.isCancelled else { return }
-            withAnimation(ConduitMotion.settle) { showsSent = false }
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
