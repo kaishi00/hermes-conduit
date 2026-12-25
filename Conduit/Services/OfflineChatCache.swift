@@ -930,7 +930,8 @@ final class OfflineChatCacheStore {
     /// `keepingCopySavedSince`: rows read before then don't take the place
     /// of a copy saved since (a chat opened and left while they were read).
     /// `keepingLongerCopy`: nor do rows fewer than a copy they'd replace has,
-    /// under any of its ids (a long chat's newest page, all a resume brought).
+    /// under any of its ids (a long chat's newest page, all a resume brought);
+    /// that copy goes under `sessionID`.
     ///
     /// Only the rows are taken on the caller; resolving, encoding and the
     /// files happen on the store's queue when it writes asynchronously.
@@ -1034,17 +1035,26 @@ final class OfflineChatCacheStore {
         let replaces: (OfflineCachedTranscriptEntry) -> Bool = {
             $0.sessionID == sessionID || allIdentities.contains($0.sessionID)
         }
-        if keepsLonger, snapshot.transcripts.contains(where: { copy in
-            guard replaces(copy) else { return false }
-            let saved = loadTranscript(copy.sessionID, dashboardID: dashboardID, profile: profile)
-            return (saved?.messages.count ?? 0) > rows.count
-        }) { return }
+        var rows = rows
+        var savedAt = now
+        if keepsLonger {
+            let longer = snapshot.transcripts.filter(replaces).compactMap {
+                loadTranscript($0.sessionID, dashboardID: dashboardID, profile: profile)
+            }.filter { $0.messages.count > rows.count }
+            guard !longer.contains(where: { $0.sessionID == sessionID }) else { return }
+            if let newest = longer.max(by: { $0.savedAt < $1.savedAt }) {
+                // Kept under another of its ids: it moves to this one, which
+                // the chat's next open asks for, as old as it was.
+                rows = newest.messages
+                savedAt = newest.savedAt
+            }
+        }
         var entry: OfflineCachedTranscriptEntry
         if let unchanged = unchangedEntry(snapshot, sessionID: sessionID, title: title, rows: rows, now: now,
                                           dashboardID: dashboardID, profile: profile) {
             entry = unchanged
         } else {
-            let transcript = OfflineCachedTranscript(sessionID: sessionID, title: title, savedAt: now, messages: rows)
+            let transcript = OfflineCachedTranscript(sessionID: sessionID, title: title, savedAt: savedAt, messages: rows)
             // Its rows land first, so the index never lists a copy that isn't there.
             guard let bytes = write(transcript, dashboardID: dashboardID, profile: profile) else { return }
             entry = OfflineCachedTranscriptEntry(transcript, bytes: bytes)

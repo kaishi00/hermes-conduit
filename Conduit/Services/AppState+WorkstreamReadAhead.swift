@@ -119,6 +119,9 @@ extension AppState {
                     answer.resume(returning: $0?.savedAt)
                 }
             }
+            // Deleted while its copy was looked for: the page would leave its
+            // rows on the phone again.
+            guard offlineChatCache.removals == removals else { return }
             // One from an earlier run, or from its last open. Work that
             // changed since a read of this run is read again.
             if let kept, workstreamReadAhead.reads[key] == nil {
@@ -128,9 +131,6 @@ extension AppState {
                 workstreamReadAhead.note(key, asOf: hasAll ? item.updatedAt : kept, now: kept)
                 guard workstreamReadAhead.isDue(item, key: key, now: Date()) else { continue }
             }
-            // Deleted while its copy was looked for: the page would leave its
-            // rows on the phone again.
-            guard offlineChatCache.removals == removals else { return }
             let askedAt = Date()
             let outcome = await persistedTranscriptOutcome(
                 sessionId: item.sessionID, profile: profile, using: bridge, readsAhead: true
