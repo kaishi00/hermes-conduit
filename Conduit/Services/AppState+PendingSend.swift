@@ -376,7 +376,11 @@ extension AppState {
             guard let self else { return }
             let sent = await SendTrace.$sending.withValue(tap) {
                 SendTrace.shared.note("The waiting message goes now the chat is ready")
-                let sent = await self.submitComposer(text: pending.outboundText, context: context)
+                // Drawn already, waiting: it stays put as it goes, whatever
+                // task started this one.
+                let sent = await SentBubbleDeparture.$isUnderWay.withValue(false) {
+                    await self.submitComposer(text: pending.outboundText, context: context)
+                }
                 SendTrace.shared.note(sent ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
                 return sent
             }

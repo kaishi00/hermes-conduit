@@ -323,7 +323,10 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         XCTAssertTrue(opened)
         let key = harness.appState.durableComposerDraftKeyOnScreen
 
-        let submitted = await harness.appState.submitComposer(text: text)
+        // As the composer sends it (SentBubbleDrip).
+        let submitted = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+            await harness.appState.submitComposer(text: text)
+        }
 
         XCTAssertFalse(submitted)
         XCTAssertEqual(harness.appState.chatTakeover?.phase, .waiting, "Take over automatically started")
@@ -358,6 +361,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         for _ in 0..<300 where sent.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
 
         XCTAssertEqual(sent, ["From my phone", "From my phone"], "Sent again once the chat is Conduit's")
+        XCTAssertNil(harness.appState.composerDeparture, "It left the composer the first time")
         XCTAssertNil(harness.appState.chatTakeover, "No notice asks to send again")
         XCTAssertTrue(harness.appState.composerRestoreRequests.isEmpty, "Nothing comes back to send twice")
         box.client.disconnect()

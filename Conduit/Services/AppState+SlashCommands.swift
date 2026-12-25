@@ -954,14 +954,18 @@ extension AppState {
             return true
         }
         if retry {
-            _ = await performComposerSubmission(
-                text: text,
-                attachments: [],
-                submissionContext: current,
-                onBusy: nil,
-                busyMode: chatBusyInputMode,
-                runsSlashCommands: false
-            )
+            // Asked for in the composer, but the message didn't leave it now
+            // (SentBubbleDrip).
+            _ = await SentBubbleDeparture.$isUnderWay.withValue(false) {
+                await performComposerSubmission(
+                    text: text,
+                    attachments: [],
+                    submissionContext: current,
+                    onBusy: nil,
+                    busyMode: chatBusyInputMode,
+                    runsSlashCommands: false
+                )
+            }
             return true
         }
         guard !text.isEmpty else {

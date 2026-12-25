@@ -211,7 +211,12 @@ extension AppState {
     ) async {
         guard composerDraftStore.clearCount(for: held.restore.dashboardID) == clearCount else { return }
         lifecycleLog.notice("took the chat over; sending the refused message again")
-        if await submitComposer(text: held.text, attachments: held.restore.draft.attachments, context: context) {
+        // It left the composer the first time (SentBubbleDrip), in the task
+        // this one came from.
+        let sent = await SentBubbleDeparture.$isUnderWay.withValue(false) {
+            await submitComposer(text: held.text, attachments: held.restore.draft.attachments, context: context)
+        }
+        if sent {
             if let pending = held.restore.pending { removePendingComposerSendFile(pending) }
             return
         }
