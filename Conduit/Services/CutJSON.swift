@@ -11,9 +11,10 @@ import Foundation
 
 enum CutJSON {
     /// `text` with its open string, objects and lists closed, or nil when it
-    /// isn't JSON that was cut (it's whole, or broken before its end). A key
-    /// without its value goes, and so does a number at the very end, which
-    /// may have gone on.
+    /// isn't an object or a list that was cut (it's whole, or broken before
+    /// its end). A key without its value goes, and so does a number at the
+    /// very end, which may have gone on. A word or a string on its own is
+    /// given back as it is.
     static func closed(_ text: String) -> String? {
         let bytes = Array(text.utf8)
         /// What closes each object and list still open.
