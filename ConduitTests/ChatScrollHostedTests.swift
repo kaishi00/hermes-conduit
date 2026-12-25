@@ -74,22 +74,48 @@ final class ChatScrollHostedTests: XCTestCase {
         }
     }
 
-    private func mount(_ messages: [ChatMessage], composerRests: Bool = false) throws -> Mounted {
+    /// `inScene`: in the test host's scene, where Core Animation runs a
+    /// layer's animations (it drops them in a window that has none).
+    /// `sends`: an open chat whose composer sends, to a Hermes that takes
+    /// whatever it's given.
+    private func mount(_ messages: [ChatMessage], composerRests: Bool = false, inScene: Bool = false, sends: Bool = false) throws -> Mounted {
         let suiteName = "chat-scroll-hosted"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        var operations = ChatResumeLifecycleOperations.live
+        if sends { operations.sendPrompt = { _, _, _ in .accepted } }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, chatResumeLifecycleOperations: operations)
+        if sends {
+            let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+            appState.connection = connection
+            appState.client = HermesClient(connection: connection, profile: "default")
+            appState.sessions = [SessionSummary(
+                id: "sends", alternateIds: [], title: "Sends", model: "Hermes", updatedLabel: "now",
+                profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+            )]
+            appState.activeSessionId = "sends"
+            appState.isConnected = true
+        }
         appState.messages = messages
 
         let host = UIHostingController(
             rootView: Self.chat(appState, composerRests: composerRests, textSize: DormancyHarnessEnvironment.pinnedChatTextSize)
         )
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let scene = inScene ? try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first) : nil
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         window.rootViewController = host
         window.makeKeyAndVisible()
         self.window = window
         self.host = host
         self.appState = appState
+        if let scene {
+            // Just booted, the simulator may still be bringing the app forward.
+            XCTAssertTrue(
+                PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) { scene.activationState == .foregroundActive },
+                "the app must be in front to draw frames"
+            )
+        }
 
         var collectionView: TranscriptCollectionView?
         XCTAssertTrue(
@@ -910,6 +936,131 @@ final class ChatScrollHostedTests: XCTestCase {
         checkpoint("hold after completion", mounted, recorder)
         XCTAssertEqual(mounted.scrollView.contentOffset.y, landed, accuracy: 1, "completion leaves the reader at the stop\n\(recorder.dump(since: completionMark))")
         XCTAssertEqual(mounted.scroller.mode, .browsing)
+    }
+
+    private func collectionCell(_ id: String, in mounted: Mounted) -> TranscriptCell? {
+        (mounted.scrollView as? UICollectionView)?.visibleCells.compactMap { $0 as? TranscriptCell }.first { $0.hostedRowID == id }
+    }
+
+    /// A message sent from here comes out of the composer (SentBubbleDrip):
+    /// its row waits while its bubble comes, and the chat's own move is the
+    /// one any other message gets (#3962). A queued message whose turn starts
+    /// moves the chat too, and doesn't come out of the composer.
+    func testASentMessageLeavesTheComposerAndTheChatMovesTheSame() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        let mounted = try mount(Self.uneven(0..<60), inScene: true)
+        let appState = mounted.appState
+        let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
+        let gap = mounted.scrollView.adjustedContentInset.top + TranscriptScroller.replyStartTopGap
+
+        /// Whether the row waited for its bubble, and the most the
+        /// offset ever went back up by.
+        func land(_ id: String, sentHere: Bool) -> (slid: Bool, back: CGFloat) {
+            appState.messages.append(ChatMessage(id: id, role: .user, content: "Do the thing.", timestamp: "2026-01-01T00:00:00Z"))
+            appState.requestChatScrollToLatest(leavingComposer: sentHere ? id : nil)
+            var slid = false
+            var back: CGFloat = 0
+            var furthest = mounted.scrollView.contentOffset.y
+            for _ in 0..<50 {
+                settle(mounted.host.view, seconds: 0.02)
+                let cell = (mounted.scrollView as? UICollectionView)?.visibleCells
+                    .compactMap { $0 as? TranscriptCell }.first { $0.hostedRowID == id }
+                if cell?.layer.animation(forKey: SentBubbleFlight.awayKey) != nil { slid = true }
+                back = max(back, furthest - mounted.scrollView.contentOffset.y)
+                furthest = max(furthest, mounted.scrollView.contentOffset.y)
+            }
+            return (slid, back)
+        }
+
+        let other = land("local-queued-1", sentHere: false)
+        XCTAssertFalse(other.slid, "a queued message doesn't come out of the composer as its turn starts")
+        XCTAssertEqual(try XCTUnwrap(screenY(of: "local-queued-1", in: mounted)), gap, accuracy: 2)
+        appState.messages.append(ChatMessage(id: "reply", role: .assistant, content: "Done.", timestamp: "2026-01-01T00:00:00Z"))
+        settle(mounted.host.view)
+
+        let sent = land("local-1", sentHere: true)
+        XCTAssertTrue(sent.slid, "the sent message comes out of the composer")
+        XCTAssertEqual(sent.back, other.back, accuracy: 1, "the chat moves as it does without the drip")
+        XCTAssertEqual(try XCTUnwrap(screenY(of: "local-1", in: mounted)), gap, accuracy: 2, "and lands where it does without it")
+        XCTAssertTrue(mounted.scroller.isFollowingLatest)
+        settle(mounted.host.view, seconds: 0.5)
+        XCTAssertFalse(controller.dripPlayer.isPlaying, "nothing is left of the thread")
+        let landed = collectionCell("local-1", in: mounted)
+        XCTAssertNotNil(landed)
+        XCTAssertNil(landed?.layer.animation(forKey: SentBubbleFlight.awayKey), "the message itself shows")
+    }
+
+    /// The composer's own Send, with the keyboard up: the bubble rides on
+    /// the composer as the keyboard goes, and its row isn't seen meanwhile
+    /// (it flashed in place first: Eric on Gridania, 2026-12-24).
+    func testTheComposersSendCarriesItsBubble() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        let mounted = try mount(Self.uneven(0..<24), composerRests: true, inScene: true, sends: true)
+        let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
+        let field = try XCTUnwrap(Self.find(ReturnKeyTextView.self, in: mounted.host.view))
+        // The keyboard and the haptics once before: their first time in a
+        // new process holds the main thread for seconds.
+        field.becomeFirstResponder()
+        settle(mounted.host.view, seconds: 1)
+        Haptics.medium()
+        self.window?.endEditing(true)
+        settle(mounted.host.view, seconds: 1)
+        let typing = try XCTUnwrap(Self.find(ReturnKeyTextView.self, in: mounted.host.view))
+        typing.becomeFirstResponder()
+        typing.insertText("Yeah, let's do that")
+        settle(mounted.host.view, seconds: 1)
+        typing.commandReturnKeyCommandPressed()
+
+        var rode = false
+        var rowID: String?
+        let start = Date()
+        while Date().timeIntervalSince(start) < 10, rowID == nil || controller.dripPlayer.isPlaying || !rode {
+            settle(mounted.host.view, seconds: 0.016)
+            rowID = mounted.appState.messages.last { $0.role == .user && SentBubbleMark.isLocal($0.id) }?.id
+            guard let rowID, controller.dripPlayer.isPlaying else { continue }
+            rode = true
+            if let cell = collectionCell(rowID, in: mounted) {
+                XCTAssertNotNil(cell.layer.animation(forKey: SentBubbleFlight.awayKey), "the row isn't seen twice")
+            }
+        }
+        XCTAssertTrue(rode, "the sent message comes out of the composer")
+        XCTAssertFalse(controller.dripPlayer.isPlaying)
+        XCTAssertNil(collectionCell(try XCTUnwrap(rowID), in: mounted)?.layer.animation(forKey: SentBubbleFlight.awayKey))
+    }
+
+    /// iOS can stop drawing frames while a bubble is on its way: the message
+    /// still shows, once, a moment later, and at once when the app is left.
+    func testAMessageWhoseFramesStopStillLands() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        let mounted = try mount(Self.uneven(0..<24), inScene: true)
+        let player = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController).dripPlayer
+
+        func sendAndFreeze(_ id: String) throws {
+            mounted.appState.messages.append(ChatMessage(id: id, role: .user, content: "Do the thing.", timestamp: "2026-01-01T00:00:00Z"))
+            mounted.appState.requestChatScrollToLatest(leavingComposer: id)
+            for _ in 0..<100 where !player.isPlaying { settle(mounted.host.view, seconds: 0.01) }
+            try XCTUnwrap(player.link, "the message is on its way").isPaused = true
+            settle(mounted.host.view, seconds: 0.3)
+            XCTAssertTrue(player.isPlaying)
+        }
+        func assertLanded(_ id: String, line: UInt = #line) {
+            XCTAssertFalse(player.isPlaying, line: line)
+            XCTAssertNil(player.link, line: line)
+            let cell = collectionCell(id, in: mounted)
+            XCTAssertNotNil(cell, line: line)
+            XCTAssertNil(cell?.layer.animation(forKey: SentBubbleFlight.awayKey), "the message itself shows", line: line)
+        }
+
+        try sendAndFreeze("local-1")
+        settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
+        assertLanded("local-1")
+
+        try sendAndFreeze("local-2")
+        NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: window?.windowScene)
+        assertLanded("local-2")
     }
 
     /// A short reply ends well above the composer, in the room under the

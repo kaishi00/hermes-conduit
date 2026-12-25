@@ -2827,6 +2827,23 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertTrue(harness.appState.messages.last?.content.hasPrefix("Usage: /undo [N].") ?? false)
     }
 
+    /// /retry is typed in the composer, but the message it sends again left
+    /// it before: it doesn't come out of it a second time (SentBubbleDrip).
+    func testARetriedMessageDoesntLeaveTheComposerAgain() async throws {
+        let harness = rewindHarness(
+            turns: SessionRewindSnapshot(turns: [.init(rowID: 11, text: "first ask")], revision: 5, generation: 2),
+            reopens: true
+        ) { _, _ in }
+        let before = harness.appState.chatScrollRequest
+
+        _ = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+            await harness.appState.submitComposer(text: "/retry")
+        }
+
+        XCTAssertGreaterThan(harness.appState.chatScrollRequest, before, "the message was sent again")
+        XCTAssertNil(harness.appState.composerDeparture)
+    }
+
     func testRetryOfAPictureTurnTakesNothingBack() async throws {
         var rewinds: [Int] = []
         var operations = ChatResumeLifecycleOperations()

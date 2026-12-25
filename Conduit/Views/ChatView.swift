@@ -543,6 +543,8 @@ struct ChatView: View {
     /// All in the bar over a bot's composer: its Work list, which the screen
     /// around the chat shows (V2's; the classic shell has none).
     var allWork: BotWorkBarGate.All? = nil
+    /// Takes a sent message out of the composer.
+    @State private var sentDrip = SentBubbleDrip()
 
     /// The chat-only text-size preference (issue #85). Local, device-only
     /// @AppStorage like ComposerReturnKey — never synced to Hermes or the
@@ -626,6 +628,7 @@ struct ChatView: View {
                 bottomBar
             }
         }
+        .environment(sentDrip)
         // The composer mic's lock and Pause, above the composer: drawn out
         // here, where they take touches, rather than inside the edge bar.
         .voiceMessageLockAccessoryHost(recorder: VoiceMessageRecorder.shared)
@@ -780,7 +783,8 @@ struct ChatView: View {
                 pasteTarget: .chat,
                 swapMotion: swapMotion,
                 holdsRows: coverFade != nil && appState.botChatCoverBot != nil,
-                coverFade: coverFade
+                coverFade: coverFade,
+                sentDrip: sentDrip
             )
             .ignoresSafeArea()
         }
@@ -1258,6 +1262,7 @@ struct ChatView: View {
             .onChange(of: appState.chatScrollRequest) { _, _ in
                 ChatViewportWatch.shared.command("explicitLatest (send pulse)")
                 requestLatest(animated: false, armsReplyHold: true)
+                if let row = appState.composerDeparture?.freshRow() { sentDrip.sent(row: row) }
             }
             .onChange(of: appState.chatReplyStartLandingRequest) { _, _ in
                 takeReplyStartLanding()
@@ -2565,6 +2570,7 @@ struct UserMessageContent: View, Equatable {
                 )
                 .shadow(color: Color.conduitAccent.opacity(0.16), radius: 14, y: 6)
         }
+        .background { if SentBubbleMark.isLocal(message.id) { SentBubbleMark() } }
         .overlay {
             RoundedRectangle(cornerRadius: 21, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.20), lineWidth: 1)

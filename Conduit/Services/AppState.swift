@@ -1606,6 +1606,9 @@ final class AppState: ObservableObject {
     /// An explicit user-send request lets ChatView scroll after SwiftUI has
     /// inserted the outgoing bubble, even if the user previously browsed up.
     @Published var chatScrollRequest = 0
+    /// The message the last send took out of a composer (SentBubbleDrip):
+    /// nil when what moved the chat to its end was anything else.
+    var composerDeparture: SentBubbleDeparture?
     @Published var chatScrollToTopRequest = 0
     /// Bumped once an unread chat's open has its transcript in, or as it
     /// opens when its saved rows end mid-turn (#1533): ChatView lands it at

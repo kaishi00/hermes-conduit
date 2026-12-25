@@ -1585,9 +1585,11 @@ extension AppState {
             return false
         }
         let epoch = groupRoomEpoch
+        let isRetry = groupRoomOutbox.pending != nil
         let logical = groupRoomOutbox.beginSend(text: text, threadID: threadID, attachments: attachments) {
             "conduit-\(UUID().uuidString.lowercased())"
         }
+        noteRoomMessageLeavingComposer(logical, isRetry: isRetry)
         pendingRoomMessage = groupRoomOutbox.pending
         let sendKey = Self.roomKey(for: surface)
         activeRoomSendInFlight = true
@@ -2141,9 +2143,11 @@ extension AppState {
             return false
         }
         let epoch = groupRoomEpoch
+        let isRetry = groupRoomOutbox.pending != nil
         let logical = groupRoomOutbox.beginSend(text: text) {
             "conduit-\(UUID().uuidString.lowercased())"
         }
+        noteRoomMessageLeavingComposer(logical, isRetry: isRetry)
         pendingRoomMessage = groupRoomOutbox.pending
         // Sent again, it's sending until your Hermes answers.
         activeRoomCopyPost = nil
@@ -2165,6 +2169,13 @@ extension AppState {
             showRoomSendError(RoomPostText.postFailure(error))
         }
         return true
+    }
+
+    /// The room's composer lets go of `message` on screen (SentBubbleDrip),
+    /// once: a retry is drawn already.
+    private func noteRoomMessageLeavingComposer(_ message: GroupRoomOutbox.Pending, isRetry: Bool) {
+        composerDeparture = SentBubbleDeparture.isUnderWay && !isRetry
+            ? SentBubbleDeparture(row: GroupRoomOutbox.serverEventID(forClientEventID: message.eventID)) : nil
     }
 
     /// How the pending post stands, as your Hermes says. Posted, it's the

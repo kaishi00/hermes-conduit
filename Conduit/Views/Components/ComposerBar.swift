@@ -1053,6 +1053,7 @@ struct ComposerBar: View {
     private func chromeStage(_ content: AnyView) -> some View {
         content
         .background(composerFoundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .background { SentBubbleOrigin() }
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .strokeBorder(composerStroke, lineWidth: 1)
@@ -2340,16 +2341,18 @@ struct ComposerBar: View {
         Task {
             defer { collapsedSubmission.finish(collapseID) }
             let didSubmit = await SendTrace.$sending.withValue(tap) {
-                let didSubmit = await chat.submitComposer(
-                    text: outboundText,
-                    attachments: submittedAttachments,
-                    context: submissionContext,
-                    onBusy: nil,
-                    busyMode: choice?.busyInputMode,
-                    runsSlashCommands: true,
-                    voiceTurn: false,
-                    turnSurface: nil
-                )
+                let didSubmit = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+                    await chat.submitComposer(
+                        text: outboundText,
+                        attachments: submittedAttachments,
+                        context: submissionContext,
+                        onBusy: nil,
+                        busyMode: choice?.busyInputMode,
+                        runsSlashCommands: true,
+                        voiceTurn: false,
+                        turnSurface: nil
+                    )
+                }
                 SendTrace.shared.note(didSubmit ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
                 return didSubmit
             }
