@@ -2955,6 +2955,25 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// A lookup delegated meanwhile isn't the note the model says it made.
+    func testGPTLiveLookupDoesNotTakeTheClaimBack() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Create a note with the dimensions."))
+        session.onEvent?(.turnDone(role: "assistant", transcript: "I've created the note."))
+        session.onEvent?(.delegation(id: "del_1", text: "Look up: weather in Boston"))
+        await settle(40)
+        for _ in 0..<3 {
+            current += 20
+            controller.flushPendingContextIfIdle()
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Here's the weather."))
+        }
+        XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, 1)
+        controller.stop()
+    }
+
     /// #945: only a turn that says it is passing the words on now counts.
     func testGPTLiveSendClaimsAreStatementsThatHermesGetsItNow() {
         let claims = [

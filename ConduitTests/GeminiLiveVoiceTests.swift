@@ -3936,6 +3936,71 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// A claim the user talked over was still heard, the user's own words
+    /// coming in late don't hide it, and a correction said right after a
+    /// call is a request of its own.
+    func testLiveCallReadsAClaimTheUserCutIntoAndACorrectionRightAfterACall() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+
+        session.onEvent?(.inputTranscription("Create a note with the dimensions."))
+        session.onEvent?(.outputTranscription("I've created the note. It has"))
+        session.onEvent?(.inputTranscription(" Um."))
+        session.onEvent?(.interrupted)
+        session.onEvent?(.turnComplete)
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveWorkClaim.toolNote])
+
+        session.onEvent?(.toolCall([.init(id: "c1", name: "start_job", arguments: ["instructions": "Create the note"])]))
+        session.onEvent?(.turnComplete)
+        for _ in 0..<20 { await Task.yield() }
+        session.onEvent?(.inputTranscription("Create it now."))
+        session.onEvent?(.toolCall([.init(id: "c2", name: "list_jobs", arguments: [:])]))
+        session.onEvent?(.turnComplete)
+        current += 1
+        session.onEvent?(.inputTranscription("Make it forty centimetres high."))
+        session.onEvent?(.outputTranscription("Got it, I'll update it. Anything else?"))
+        session.onEvent?(.turnComplete)
+        for _ in 0..<20 { await Task.yield() }
+        for _ in 0..<3 {
+            current += 20
+            controller.flushPendingTextIfIdle()
+            session.onEvent?(.turnComplete)
+        }
+        XCTAssertEqual(session.textTurns.filter { $0 == LiveWorkClaim.toolNote }.count, 2)
+        controller.stop()
+    }
+
+    /// A note that couldn't go is never kept as text: work handed over
+    /// meanwhile takes it back.
+    func testLiveCallDropsAFailedClaimNoteOnceTheWorkIsHandedOver() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+
+        session.onEvent?(.inputTranscription("Create a note with the dimensions."))
+        session.onEvent?(.outputTranscription("I've created the note."))
+        session.onEvent?(.turnComplete)
+        session.failSends = true
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveWorkClaim.toolNote])
+        XCTAssertEqual(controller.pendingTextTurnCountForTesting, 0)
+
+        session.failSends = false
+        session.onEvent?(.toolCall([.init(id: "c1", name: "start_job", arguments: ["instructions": "Create the note"])]))
+        session.onEvent?(.turnComplete)
+        for _ in 0..<20 { await Task.yield() }
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.filter { $0 == LiveWorkClaim.toolNote }.count, 1)
+        controller.stop()
+    }
+
     func testOnlyTheModesThatAcknowledgeFirstCarryTheWorkClaimRule() {
         let rule = LiveWorkClaim.rule
         for text in [GeminiLiveConversationController.instructions(search: .hermes), GeminiLiveConversationController.instructions(search: .hermes, onWatch: true)] {

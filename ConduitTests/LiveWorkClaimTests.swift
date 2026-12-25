@@ -1,7 +1,5 @@
 import XCTest
-#if canImport(Conduit)
 @testable import Conduit
-#endif
 
 /// Issue 5324: a live voice said "I've created the note" and called nothing.
 /// Mirrors the desktop's test/liveWorkClaim.test.ts: keep the lists the same.
@@ -16,7 +14,6 @@ final class LiveWorkClaimTests: XCTestCase {
 
     func testWhatClaimsWork() {
         let claims = [
-            // As reported (issue 5324).
             "I've created the Obsidian note with those dimensions.",
             "Got it, I'll update it.",
             "I've updated the note with the height, you can find it in Obsidian.",
@@ -28,11 +25,21 @@ final class LiveWorkClaimTests: XCTestCase {
             "All done.",
             "Sure, I'll add that to the note.",
             "I'll make a note of that.",
+            "I've written the note.",
+            "I'll write that down.",
+            "I've created the note. Anything else?",
+            "Got it, I'll update it. Anything else?",
+            "I've created the note, if you still want it.",
+            "Okay, sure, great, right, I'll update the project note with the new height.",
         ]
         for text in claims { XCTAssertTrue(LiveWorkClaim.claimsWork(text), text) }
         let notClaims = [
             "Shall I create the note?",
-            "I've created a plan in my head. Want me to write it down?",
+            "I'll send it to Alex. Is that right?",
+            "I've created the note. Actually, I haven't done that yet.",
+            "I changed the subject.",
+            "I've written a joke for you: why did the chicken cross the road.",
+            "I'll write you a poem.",
             "I haven't created the note yet.",
             "I can't say I've sent it.",
             "I'll create it once you say yes.",
@@ -49,12 +56,49 @@ final class LiveWorkClaimTests: XCTestCase {
         for text in notClaims { XCTAssertFalse(LiveWorkClaim.claimsWork(text), text) }
     }
 
-    func testARequestIsToldFromThanksAndQuestionsAboutHowThingsStand() {
-        for text in ["Create a note with the dimensions", "Can you add the height?", "Forty centimetres high", "Yes, go ahead"] {
-            XCTAssertTrue(LiveWorkClaim.asksForWork(text), text)
+    func testARequestIsToldFromThanksQuestionsAndWordsThatCallItOff() {
+        let work = [
+            "Create a note with the dimensions",
+            "Can you add the height?",
+            "Forty centimetres high",
+            "Yes, go ahead",
+            "What's the weather? Send the forecast to Alex.",
+            "Never mind that, create a list instead",
+            "Don't forget to add milk",
+        ]
+        for text in work { XCTAssertEqual(LiveWorkClaim.wants(text), .work, text) }
+        let nothing = [
+            "Thanks!",
+            "Okay, great.",
+            "Did you create the note?",
+            "So is it done?",
+            "What's on it?",
+            "Is it done? I can't see it.",
+            " ",
+        ]
+        for text in nothing { XCTAssertEqual(LiveWorkClaim.wants(text), .nothing, text) }
+        let calledOff = [
+            "Never mind",
+            "Actually, never mind.",
+            "Forget it",
+            "Don't send it",
+            "No, cancel that",
+        ]
+        for text in calledOff { XCTAssertEqual(LiveWorkClaim.wants(text), .calledOff, text) }
+        for text in ["Yes, approve it", "Send it", "Yes", "The second one"] {
+            XCTAssertEqual(LiveWorkClaim.wants(text, answering: true), .nothing, text)
         }
-        for text in ["Thanks!", "Okay, great.", "Did you create the note?", "So is it done?", "What's on it?", " "] {
-            XCTAssertFalse(LiveWorkClaim.asksForWork(text), text)
+        for text in ["Create a note with the dimensions", "Yes, and add milk to the list"] {
+            XCTAssertEqual(LiveWorkClaim.wants(text, answering: true), .work, text)
+        }
+    }
+
+    func testALookupIsKnownFromWorkByItsMarker() {
+        for text in ["Look up: weather in Boston", "Health: {\"days\":7}", "Find chat: the trip", "Open chat 2"] {
+            XCTAssertTrue(LiveWorkClaim.isLookup(delegation: text), text)
+        }
+        for text in ["Create the note", "Job 2: make it blue", "Read back:", ""] {
+            XCTAssertFalse(LiveWorkClaim.isLookup(delegation: text), text)
         }
     }
 
@@ -93,43 +137,94 @@ final class LiveWorkClaimTests: XCTestCase {
         }
     }
 
-    func testAResultMayBeSaidAgainAndACorrectionAfterItStillCounts() {
+    func testACorrectionRightAfterTheCallIsOwed() {
         var claim = asked()
-        claim.acted(tool: "start_job", at: 10.5)
-        claim.heard("Did you add the height?", at: 20)
-        claim.said("Yes, I've added it.", at: 21)
-        XCTAssertFalse(claim.take(at: 21 + late))
-        claim.heard("Make it forty centimetres high", at: 30)
-        claim.said("I've updated the note with the height.", at: 31)
-        XCTAssertTrue(claim.take(at: 31 + late))
+        claim.acted(tool: "start_job", at: 11)
+        claim.heard("Make it forty centimetres high", at: 12)
+        claim.said("Got it, I'll update it.", at: 13)
+        XCTAssertTrue(claim.take(at: 13 + late))
+        // Nor does a second call for the same request take the words after it.
+        var twice = asked()
+        twice.acted(tool: "start_job", at: 11)
+        twice.acted(tool: "list_jobs", at: 11.5)
+        twice.heard("Make it blue", at: 12)
+        twice.said("Got it, I'll change it.", at: 13)
+        XCTAssertTrue(twice.take(at: 13 + late))
     }
 
-    func testWordsTranscribedAfterTheCallTheyAskedForOweNothing() {
+    func testWordsTranscribedAfterTheCallThatTookThemOweNothing() {
         var claim = LiveWorkClaim()
         claim.acted(tool: "start_job", at: 10)
-        claim.heard("Create a note", at: 11)
+        claim.heard("Create", at: 11)
+        claim.heard("Create a note", at: 11.5, more: true)
         claim.said("I'll create it.", at: 12)
         XCTAssertFalse(claim.take(at: 12 + late))
     }
 
-    func testAGrowingUtteranceIsJudgedWhole() {
-        var claim = LiveWorkClaim()
-        claim.heard("I", at: 10)
-        claim.heard("Is it done?", at: 10.5, more: true)
-        claim.said("Yes, it's done.", at: 11)
+    func testTheReplyThatTellsAResultIsLeftAloneAndTheClaimThatWaitedIsKept() {
+        var claim = asked()
+        claim.told(at: 10.5)
+        claim.said("I've created the other note.", at: 11)
         XCTAssertFalse(claim.take(at: 11 + late))
+        claim.said("I've created the note.", at: 20)
+        claim.told(at: 21)
+        claim.said("The other job is done too.", at: 22)
+        XCTAssertTrue(claim.take(at: 22 + late))
     }
 
-    func testItWaitsWhileTheUserTalksAndLetsGoOnceTheyMovedOn() {
+    func testAClaimWhoseRequestCameInAfterItCounts() {
+        var claim = LiveWorkClaim()
+        claim.said("I've created the note.", at: 10)
+        claim.heard("Create a note", at: 11)
+        XCTAssertTrue(claim.take(at: 11 + late))
+        // Not one that said again what a call did.
+        var backed = asked()
+        backed.acted(tool: "start_job", at: 10.5)
+        backed.said("I've created the note.", at: 11)
+        backed.heard("Now add milk to the list", at: 12)
+        XCTAssertFalse(backed.take(at: 12 + late))
+    }
+
+    func testWhatWasCalledOffOrTakenBackIsLetGo() {
+        var off = asked()
+        off.said("I'll create it.", at: 11)
+        off.heard("Never mind", at: 12)
+        XCTAssertFalse(off.take(at: 12 + late))
+        off.said("Okay, I'll remove it.", at: 18)
+        XCTAssertFalse(off.take(at: 18 + late))
+        for text in ["Actually, I haven't created it yet.", "Shall I create it now?"] {
+            var back = asked()
+            back.said("I've created the note.", at: 11)
+            back.said(text, at: 12)
+            XCTAssertFalse(back.take(at: 12 + late), text)
+        }
+        var kept = asked()
+        kept.said("I've created the note.", at: 11)
+        kept.said("Anything else?", at: 12)
+        XCTAssertTrue(kept.take(at: 12 + late))
+    }
+
+    func testANoteThatNeverArrivedIsDueAgainUnlessTheCallMovedOn() {
+        var claim = asked()
+        claim.said("I've created the note.", at: 11)
+        XCTAssertTrue(claim.take(at: 20))
+        claim.notSent(at: 20.1)
+        XCTAssertTrue(claim.take(at: 20.1 + late))
+        claim.acted(tool: "start_job", at: 25)
+        claim.notSent(at: 25.1)
+        XCTAssertFalse(claim.take(at: 40))
+    }
+
+    func testAGrowingUtteranceIsJudgedWholeAndTheNoteWaitsWhileTheUserTalks() {
+        var question = LiveWorkClaim()
+        question.heard("I", at: 10)
+        question.heard("Is it done?", at: 10.5, more: true)
+        question.said("Yes, it's done.", at: 11)
+        XCTAssertFalse(question.take(at: 11 + late))
         var claim = asked()
         claim.said("I've created the note.", at: 11)
         claim.heard("and make it blue", at: 14)
         XCTAssertFalse(claim.take(at: 11 + late))
         XCTAssertTrue(claim.take(at: 14 + late))
-        var dropped = asked()
-        dropped.said("I'll create it.", at: 11)
-        dropped.heard("Never mind", at: 12)
-        dropped.said("Sure, no problem.", at: 13)
-        XCTAssertFalse(dropped.take(at: 20))
     }
 }

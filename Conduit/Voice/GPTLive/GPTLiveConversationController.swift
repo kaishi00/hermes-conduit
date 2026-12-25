@@ -1811,9 +1811,10 @@ final class GPTLiveConversationController: ObservableObject {
                     return userFinished(finished)
                 } ?? false
                 if handledLocally {
-                    workClaim.acted(at: now().timeIntervalSinceReferenceDate)
+                    workClaim.settled(at: now().timeIntervalSinceReferenceDate)
                 } else if let finished, turnEntries.first.map({ !delegatedEntries.contains($0) }) ?? true {
-                    workClaim.heard(finished, at: now().timeIntervalSinceReferenceDate)
+                    workClaim.heard(finished, at: now().timeIntervalSinceReferenceDate,
+                                    answering: supervisor.callWaitsOn != nil || !supervisor.jobsWaitingOnApproval.isEmpty)
                 }
                 admission.userFinished(acknowledging: VoiceThreadRouting.heldRequestAnswer(finished ?? "").isBareYes)
                 if let early = admission.retry(for: finished ?? "", at: now().timeIntervalSinceReferenceDate),
@@ -1845,9 +1846,8 @@ final class GPTLiveConversationController: ObservableObject {
                     finishedTurn = FinishedTurn(speaker: .assistant, text: finished)
                     confirmSpokenAnswer(finished)
                     noteSendClaim(in: finished)
-                    // Words Conduit sends on itself need no note, and an
-                    // approval or an answer goes only on its own marker.
-                    if sendClaim == nil, supervisor.callWaitsOn == nil, supervisor.jobsWaitingOnApproval.isEmpty {
+                    // Words Conduit sends on itself need no note.
+                    if sendClaim == nil {
                         workClaim.said(finished, at: now().timeIntervalSinceReferenceDate)
                     }
                 }
@@ -1888,7 +1888,8 @@ final class GPTLiveConversationController: ObservableObject {
     /// Runs a delegation: the model's, or Conduit's own when the model said
     /// it was sending but made none (#945).
     private func takeDelegation(id: String, text: String) {
-        workClaim.acted(at: now().timeIntervalSinceReferenceDate)
+        // A lookup isn't the work the user asked for.
+        if !LiveWorkClaim.isLookup(delegation: text) { workClaim.acted(at: now().timeIntervalSinceReferenceDate) }
         if cardSpeechTarget != nil || confirmSpeechTarget != nil {
             // A model delegation may arrive before the final transcript.
             // Wait to tell a clear card choice apart from ordinary work.
@@ -2623,11 +2624,17 @@ final class GPTLiveConversationController: ObservableObject {
                 text = Self.resultAfterUserNote + text
             }
             guard appendContext(text, channel: item.channel, delegationID: item.delegationID, to: session) else {
-                pendingContext.insert(item, at: 0)
+                // Never kept as text: by the next connection the work may
+                // have been delegated.
+                if item.text == LiveWorkClaim.delegationNote {
+                    workClaim.notSent(at: now().timeIntervalSinceReferenceDate)
+                } else {
+                    pendingContext.insert(item, at: 0)
+                }
                 return
             }
-            // Conduit's update can say work is done.
-            if item.channel == .speakable { workClaim.acted(at: now().timeIntervalSinceReferenceDate) }
+            // The model's next reply is about this, which can say work is done.
+            if item.channel == .speakable, item.text != LiveWorkClaim.delegationNote { workClaim.told(at: now().timeIntervalSinceReferenceDate) }
             if let id = item.reminder {
                 awaitSpeech(id, reminder: true)
             } else if let delegationID = item.delegationID {

@@ -442,6 +442,9 @@ final class GeminiLiveConversationController: ObservableObject {
     /// The user's request the model talks about but never hands over
     /// (issue 5324).
     private var workClaim = LiveWorkClaim()
+    /// The model's words since it last finished or was cut off. Its open
+    /// transcript line isn't enough: the user's words, coming in late, close it.
+    private var replyWords = ""
     /// What the user says while the connection is down, given to the model
     /// once it's back (issue 3874).
     private let gap = LiveCallGapRecorder()
@@ -577,6 +580,7 @@ final class GeminiLiveConversationController: ObservableObject {
         modelTurnActive = false
         lastModelTurnEndedAt = now()
         lastPlaybackAt = nil
+        noteWorkClaim()
         openAssistantEntry = nil
         if endRequestedAt == nil { phase = restingPhase }
         scheduleLateEndPhraseCheck()
@@ -648,6 +652,7 @@ final class GeminiLiveConversationController: ObservableObject {
         userCorrections = DictationCorrections.load()
         rawUserText = [:]
         workClaim = LiveWorkClaim()
+        replyWords = ""
         finishedTurn = nil
         hasSentOpening = false
         hasUserSpoken = false
@@ -1317,6 +1322,7 @@ final class GeminiLiveConversationController: ObservableObject {
             modelTurnActive = true
             lastModelTranscriptAt = now()
             appendTranscript(text, speaker: .assistant)
+            replyWords = restoresDroppedSpaces ? Self.joinTranscriptChunk(replyWords, text) : replyWords + text
             stopSpokenToolMarkup()
         case .inputTranscription(let text):
             backgroundInactivityWatchdog.recordActivity()
@@ -1338,6 +1344,7 @@ final class GeminiLiveConversationController: ObservableObject {
             suppressingModelTurn = false
             modelTurnActive = false
             lastModelTurnEndedAt = now()
+            noteWorkClaim()
             openAssistantEntry = nil
             // Ending: the microphone is closed, so it isn't listening.
             if endRequestedAt == nil { phase = restingPhase }
@@ -1586,13 +1593,14 @@ final class GeminiLiveConversationController: ObservableObject {
         spokenToolMarkers.compactMap { text.range(of: $0, options: .caseInsensitive)?.lowerBound }.min()
     }
 
-    /// The model's finished words, read for work it says it did or will do.
+    /// The model's words, once it finished or was cut off, read for work it
+    /// says it did or will do.
     /// Not on a Local Live call without a fast model: Hermes answers those
     /// turns itself, with its own tools.
     private func noteWorkClaim() {
-        guard (session as? LocalLiveSession)?.runsAgentTurns ?? true,
-              let line = transcript.last(where: { $0.id == openAssistantEntry }) else { return }
-        workClaim.said(line.text, at: now().timeIntervalSinceReferenceDate)
+        defer { replyWords = "" }
+        guard (session as? LocalLiveSession)?.runsAgentTurns ?? true else { return }
+        workClaim.said(replyWords, at: now().timeIntervalSinceReferenceDate)
     }
 
     /// Sent once the turn is over, so the model calls the tool it meant to
@@ -1607,6 +1615,8 @@ final class GeminiLiveConversationController: ObservableObject {
         guard let openAssistantEntry, let index = transcript.firstIndex(where: { $0.id == openAssistantEntry }),
               let start = Self.spokenToolMarkupStart(in: transcript[index].text) else { return }
         let spoken = String(transcript[index].text[..<start]).trimmingCharacters(in: .whitespacesAndNewlines)
+        // The model hears about this reply from the note below.
+        replyWords = ""
         if spoken.isEmpty {
             // The whole line was markup: leave no blank line on the call.
             transcript.remove(at: index)
@@ -1793,8 +1803,10 @@ final class GeminiLiveConversationController: ObservableObject {
         // A held result re-issued above may already have started a turn.
         guard !pendingTextTurns.isEmpty, isConversationIdle else { return }
         let text = pendingTextTurns.removeFirst()
-        // Conduit's update can say work is done; the user's words can't.
-        if !text.hasPrefix(LiveCallGap.notePrefix) { workClaim.acted(at: now().timeIntervalSinceReferenceDate) }
+        let isClaimNote = text == LiveWorkClaim.toolNote
+        // The model's next reply is about Conduit's update, which can say
+        // work is done; the user's own words can't.
+        if !isClaimNote, !text.hasPrefix(LiveCallGap.notePrefix) { workClaim.told(at: now().timeIntervalSinceReferenceDate) }
         let noticeJobID = tools.textUpdateSending(text)
         let sentAt = now()
         modelTurnActive = true
@@ -1813,6 +1825,14 @@ final class GeminiLiveConversationController: ObservableObject {
             self.ensureOutcomeSpoken(jobID: noticeJobID, since: sentAt)
         }, onFailure: { [weak self, weak session] in
             guard let self else { return }
+            // Never kept as text: by the next connection the work may have
+            // been handed over.
+            if isClaimNote {
+                if self.session === session { self.modelTurnActive = false }
+                self.workClaim.notSent(at: self.now().timeIntervalSinceReferenceDate)
+                self.scheduleIdleFlush()
+                return
+            }
             guard self.isActive, self.endRequestedAt == nil, let session, self.session === session else {
                 self.tools.returnNotice(jobID: noticeJobID)
                 return
@@ -1850,7 +1870,7 @@ final class GeminiLiveConversationController: ObservableObject {
             return false
         }
         let sentAt = now()
-        workClaim.acted(at: sentAt.timeIntervalSinceReferenceDate)
+        workClaim.told(at: sentAt.timeIntervalSinceReferenceDate)
         modelTurnActive = true
         session.send(.toolResponse(id: held.id, name: held.name, result: held.result, scheduling: held.scheduling), onSent: { [weak self] in
             self?.ensureOutcomeSpoken(jobID: held.jobID, since: sentAt)
