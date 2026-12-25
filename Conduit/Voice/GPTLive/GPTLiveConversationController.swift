@@ -1935,8 +1935,13 @@ final class GPTLiveConversationController: ObservableObject {
         // goodbye has played, unless the user emptied their end
         // phrases to turn ending by voice off. Never a job for Hermes.
         let ownWords = parts.request.components(separatedBy: Self.delegationContextMarker).first ?? parts.request
+        // The latest utterance alone too: GPT-Live can hand over before that
+        // turn is final, and earlier small talk it answered itself is still
+        // undelegated ("How are you?" … "Hang up.").
+        let latest = transcript.last { $0.speaker == .user && delegationWords[id]?.contains($0.id) == true }?.text ?? ""
         if VoiceSpokenCommands.isEndCallMarker(ownWords)
-            || VoiceSpokenCommands.asksToEndCall(ownWords, endPhrases: activeEndPhrases) {
+            || VoiceSpokenCommands.asksToEndCall(ownWords, endPhrases: activeEndPhrases)
+            || VoiceSpokenCommands.asksToEndCall(latest, endPhrases: activeEndPhrases) {
             if !activeEndPhrases.isEmpty { requestEnd() }
             return
         }

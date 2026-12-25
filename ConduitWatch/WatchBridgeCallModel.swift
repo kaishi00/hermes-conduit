@@ -1355,7 +1355,10 @@ final class WatchBridgeCallModel: ObservableObject {
         // delegation carries none): the call ends once the goodbye has
         // played, as after a spoken end phrase, unless the user emptied
         // their end phrases to turn ending by voice off. Never a job for Hermes.
-        if VoiceSpokenCommands.isEndCallMarker(ownWords) || VoiceSpokenCommands.asksToEndCall(ownWords, endPhrases: endPhrases) {
+        // The line still open counts alone too: earlier small talk is still
+        // undelegated beside it.
+        if VoiceSpokenCommands.isEndCallMarker(ownWords) || VoiceSpokenCommands.asksToEndCall(ownWords, endPhrases: endPhrases)
+            || VoiceSpokenCommands.asksToEndCall(open, endPhrases: endPhrases) {
             if !endPhrases.isEmpty {
                 goodbyeHeardAt = now
                 note("bridgeEndCallDelegated", [:])

@@ -3725,6 +3725,24 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// GPT-Live can hand over before the user's turn is final, with small
+    /// talk it answered itself still undelegated.
+    func testGPTLiveHangUpHandedOverAfterSmallTalkSendsHermesNothing() async {
+        for (words, ends) in [("Hang up.", true), ("Don't hang up, check the weather.", false)] {
+            let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+            await controller.start()
+            session.becomeReady()
+            session.onEvent?(.turnDone(role: "user", transcript: "How are you?"))
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Great, you?"))
+            session.onEvent?(.inputTranscript(words))
+            session.onEvent?(.delegation(id: "del_1", text: ends ? "The user wants to end the call." : "Check the weather."))
+            await settle(40)
+            XCTAssertEqual(controller.phase == .ending, ends, words)
+            XCTAssertEqual(fake.submissions.count, ends ? 0 : 1, words)
+            controller.stop()
+        }
+    }
+
     func testGPTLiveBriefingAsksForEndCallOnGoodbye() {
         for onWatch in [false, true] {
             XCTAssertTrue(GPTLiveConversationController.briefing(onWatch: onWatch).contains(GPTLiveConversationController.endCallRule))
