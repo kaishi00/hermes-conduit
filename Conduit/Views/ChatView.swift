@@ -1770,6 +1770,8 @@ struct MessageBubble: View, Equatable {
         case .user:
             if message.isContentRefused {
                 ContentRefusedBubble(message: message, gatewayResolver: gatewayResolver)
+            } else if let pieces = WorkstreamBrief.pieces(message, rows: rowState.coordinatorRows) {
+                JoinedNotesRow(message: message, pieces: pieces, agentName: rowState.agentIdentity.name)
             } else if let brief = WorkstreamBrief.shown(message, rows: rowState.coordinatorRows) {
                 // A workstream's brief from the bot coordinating it, or what
                 // the bot passed on after it: a card, not something the user
@@ -2302,6 +2304,40 @@ struct UserMessageMoreMenu: View {
 /// A message steered into a running turn (issue #337). Right-aligned like
 /// the user's own bubble, but a lighter outlined surface with the steering
 /// glyph, so it reads as guidance delivered mid-turn rather than a new prompt.
+/// A row Hermes joined from several messages added to a turn at once: each
+/// note of Conduit's as its card, the user's own words as their steer.
+struct JoinedNotesRow: View {
+    let message: ChatMessage
+    let pieces: [WorkstreamBrief.Piece]
+    let agentName: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(pieces.indices, id: \.self) { n in
+                switch pieces[n] {
+                case .card(let brief):
+                    // Each opens on its own.
+                    WorkstreamBriefCard(brief: brief, timestamp: message.timestamp,
+                                        disclosureID: n == 0 ? message.id : "\(message.id)-part\(n)")
+                case .words(let words):
+                    SteerBubble(message: saying(words))
+                }
+            }
+            if !message.reactions.isEmpty {
+                MessageReactionChips(reactions: message.reactions, agentName: agentName)
+            }
+        }
+    }
+
+    private func saying(_ words: String) -> ChatMessage {
+        var own = message
+        own.content = words
+        own.rawContent = nil
+        own.attachments = nil
+        return own
+    }
+}
+
 struct SteerBubble: View {
     let message: ChatMessage
     @Environment(\.sizeCategory) private var sizeCategory

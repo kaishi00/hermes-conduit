@@ -141,6 +141,7 @@ struct BotWorkItem: Identifiable, Equatable {
         coordinatorRows = kind == .workstream
             ? WorkstreamBrief.receipts(row["coordinator_rows"])
                 .merging(WorkstreamBrief.receipts(row["note_rows"], kinds: ["answer", "peer"])) { _, _ in .init(kind: "", bytes: 0) }
+                .merging(WorkstreamBrief.joinedReceipts(row["joined_rows"])) { _, _ in .init(kind: "", bytes: 0) }
             : [:]
         title = (row["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         goal = row["goal"] as? String ?? ""
@@ -1727,8 +1728,17 @@ struct WorkstreamBrief: Equatable {
     /// In the first line of every brief in the new way of working.
     static let managedOpening = "Use work_ask(bot,text) only for scoped dependencies"
     struct Receipt: Equatable {
+        /// One of the messages Hermes joined into a row: a note of Conduit's,
+        /// or `user` for the user's own words.
+        struct Part: Equatable {
+            let kind: String
+            let bytes: Int
+        }
+
         let kind: String
         let bytes: Int
+        /// What a `joined` row is made of, in order.
+        var parts: [Part] = []
     }
 
     static func receipts(_ value: Any?, kinds: Set<String> = ["start", "send"]) -> [Int: Receipt] {
@@ -1743,6 +1753,60 @@ struct WorkstreamBrief: Equatable {
         return result
     }
 
+    /// The rows Hermes joined from several messages (`joined_rows`): only
+    /// those whose parts, and the line breaks between them, add up to the row.
+    static func joinedReceipts(_ value: Any?) -> [Int: Receipt] {
+        var result: [Int: Receipt] = [:]
+        for case let row as [String: Any] in value as? [Any] ?? [] {
+            guard let id = row["row_id"] as? Int, id > 0, row["kind"] as? String == "joined",
+                  let bytes = row["bytes"] as? Int, bytes > 0,
+                  let listed = row["parts"] as? [Any], !listed.isEmpty else { continue }
+            let parts = listed.compactMap { entry -> Receipt.Part? in
+                guard let part = entry as? [String: Any], let size = part["bytes"] as? Int, size >= 0, size <= bytes,
+                      let kind = part["kind"] as? String,
+                      ["start", "send", "answer", "peer", "user"].contains(kind) else { return nil }
+                return Receipt.Part(kind: kind, bytes: size)
+            }
+            // Taken off the row's size, so a damaged host's numbers can't overflow.
+            var left = bytes - (parts.count - 1)
+            for part in parts where left >= 0 { left = part.bytes <= left ? left - part.bytes : -1 }
+            guard parts.count == listed.count, left == 0 else { continue }
+            result[id] = result[id] == nil ? Receipt(kind: "joined", bytes: bytes, parts: parts) : Receipt(kind: "", bytes: 0)
+        }
+        return result
+    }
+
+    /// What a joined row draws: Conduit's notes as cards, and the user's
+    /// words as theirs.
+    enum Piece {
+        case card(WorkstreamBrief)
+        case words(String)
+    }
+
+    /// The pieces of a row Hermes joined from several messages; nil for any
+    /// other row, and unless every part reads. Desktop's `joinedItems`.
+    static func pieces(_ message: ChatMessage, rows: [Int: Receipt]) -> [Piece]? {
+        guard let (text, receipt) = proof(message, rows: rows), receipt.kind == "joined" else { return nil }
+        var rest = Array(text.utf8)[...]
+        var pieces: [Piece] = []
+        for (n, part) in receipt.parts.enumerated() {
+            // One line break between two parts, as Hermes joins them.
+            if n > 0 {
+                guard rest.first == 0x0A else { return nil }
+                rest = rest.dropFirst()
+            }
+            guard rest.count >= part.bytes, let words = String(bytes: rest.prefix(part.bytes), encoding: .utf8) else { return nil }
+            rest = rest.dropFirst(part.bytes)
+            if part.kind != "user" {
+                guard let card = note(words, kind: part.kind) else { return nil }
+                pieces.append(.card(card))
+            } else if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pieces.append(.words(words.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+        }
+        return rest.isEmpty && !pieces.isEmpty ? pieces : nil
+    }
+
     /// The card a user row draws as, if any. A host that proves none of the
     /// coordinator's rows (a plugin before `coordinator_rows`, which a newer
     /// one leaves out when it has none) has them known by their words.
@@ -1753,15 +1817,25 @@ struct WorkstreamBrief: Equatable {
     }
 
     static func attributed(_ message: ChatMessage, rows: [Int: Receipt]) -> WorkstreamBrief? {
+        guard let (text, receipt) = proof(message, rows: rows), receipt.kind != "joined" else { return nil }
+        return note(text, kind: receipt.kind)
+    }
+
+    /// The host's proof for a row, and the exact words it counted.
+    private static func proof(_ message: ChatMessage, rows: [Int: Receipt]) -> (text: String, receipt: Receipt)? {
         guard message.role == .user, !message.isContentRefused, let id = message.rowId,
               let receipt = rows[id] else { return nil }
         // The stored words, where the bubble shows fewer (a quoted message's pictures).
         let text = message.rawContent ?? message.content
         guard text.utf8.count == receipt.bytes,
               message.attachments?.isEmpty != false || message.rawContent != nil else { return nil }
-        switch receipt.kind {
+        return (text, receipt)
+    }
+
+    private static func note(_ text: String, kind: String) -> WorkstreamBrief? {
+        switch kind {
         case "send": return parseFollowUp(text)
-        case "answer": return parseAnswer(text)
+        case "answer": return parseAnswer(text) ?? parseStatus(text)
         case "peer": return parsePeerFact(text)
         default: return parse(text)
         }
@@ -1868,6 +1942,23 @@ struct WorkstreamBrief: Equatable {
         let task = body.dropFirst(2).dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !bot.isEmpty, !task.isEmpty else { return nil }
         return WorkstreamBrief(bot: bot, task: task, userWords: nil, isAnswer: true)
+    }
+
+    /// Where a bot says it stands before its answer: its note, with the
+    /// rule for the model after it left out.
+    static func parseStatus(_ raw: String) -> WorkstreamBrief? {
+        let text = raw.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let newline = text.firstIndex(of: "\n"),
+              let named = text[..<newline].range(of: #" is still on A\d+, the ask .+ for this work,"#, options: .regularExpression)
+        else { return nil }
+        let body = text[newline...]
+        guard body.hasPrefix("\n«"), let close = body.lastIndex(of: "»") else { return nil }
+        let after = body[body.index(after: close)...]
+        guard after.isEmpty || after.hasPrefix("\n"), !after.contains("«") else { return nil }
+        let bot = text[..<named.lowerBound].trimmingCharacters(in: .whitespaces)
+        let task = body[..<close].dropFirst(2).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bot.isEmpty, !task.isEmpty else { return nil }
+        return WorkstreamBrief(bot: bot, task: task, userWords: nil, isFollowUp: true)
     }
 
     /// What another workstream passed on (the plugin's `PEER_FACT`).

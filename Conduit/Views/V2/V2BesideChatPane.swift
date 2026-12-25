@@ -538,7 +538,9 @@ enum BesideChatCards {
     /// words: its result, or what its bot told it (`workRows`).
     static func holdsCards(_ row: ChatMessage, boards: LineBoards.Placement,
                            workRows: [Int: WorkstreamBrief.Receipt] = [:]) -> Bool {
-        if row.role == .user { return WorkstreamBrief.shown(row, rows: workRows) != nil }
+        if row.role == .user {
+            return WorkstreamBrief.shown(row, rows: workRows) != nil || WorkstreamBrief.pieces(row, rows: workRows) != nil
+        }
         if row.role == .system, row.displayKind == "internal_notification" { return WorkResultNote.parse(row.content) != nil }
         if row.role == .tool, let tool = row.tool {
             return ClarifyActivity.historyRecord(for: tool, rowID: row.id) == nil && RichBoard.board(for: tool) != nil
