@@ -881,6 +881,25 @@ final class WorkspaceExplorer: ObservableObject {
         keepPreview(text, for: entry)
     }
 
+    /// The file as the host has it now, after a save that failed without a
+    /// refusal (issue 5372): its folder's date first, so it's never newer
+    /// than the text. Nil when either can't be read, or not whole.
+    func onHost(_ path: String) async -> (entry: WorkspaceEntry, text: String)? {
+        guard let appState, let scope, let parent = AppState.parentWorkspacePath(path) else { return nil }
+        let ticket = generation
+        let far = self.far
+        let owner = appState.workspaceRuntimeOwner(far)
+        let base = AppState.normalizedWorkspacePath(scope.root)
+        let folder = AppState.normalizedWorkspacePath(parent) == base ? scope.root : parent
+        guard let listing = try? await appState.workspaceFilesClient(profile: scope.profile, far: far)
+                  .list(root: scope.root, path: folder),
+              let entry = listing.entries.first(where: { $0.path == path }),
+              isCurrent(ticket, owner, scope.profile),
+              let read = try? await appState.readWorkspaceText(path, profile: scope.profile, far: far),
+              isCurrent(ticket, owner, scope.profile), !read.binary, !read.truncated else { return nil }
+        return (entry, read.text)
+    }
+
     /// Whether `path`'s text is kept for its tab. Readable for tests.
     func keepsPreview(of path: String) -> Bool { previews[path] != nil }
     /// Whether a reply link's read waits to be taken up. Readable for tests.

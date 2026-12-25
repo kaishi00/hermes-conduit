@@ -323,14 +323,21 @@ extension AppState {
     /// list is saved by, so a pin it alone remembers isn't saved into it
     /// again (issue 5286).
     func isPinnedWithoutTheSavedList(_ session: SessionSummary) -> Bool {
-        let ids = SessionPinSync.pinIDs(for: session)
-        if pinnedSessionIDs.contains(where: { ids.contains($0) }) { return true }
+        if isInThePhonesPins(session) { return true }
         // Hermes' flag on this row can stand in for a pin a read left out of
         // the phone's list (a read that never reconciled, or a row another
         // dashboard handed us). It cannot repaint a value one of our writes
         // is still waiting to land (issue 4081).
         guard session.isPinned == true, let host = dashboardTicketBridge?.baseURL else { return false }
         return sessionPinSync.canTrustHostPinnedFlag(for: session, profile: rowProfile(session), host: host)
+    }
+
+    /// Whether the phone's own list of pins names the row, under any of its
+    /// ids. The one word a row kept from the saved list is saved again on:
+    /// its flag was read with that list, not with the live one.
+    func isInThePhonesPins(_ session: SessionSummary) -> Bool {
+        let ids = SessionPinSync.pinIDs(for: session)
+        return pinnedSessionIDs.contains { ids.contains($0) }
     }
 
     func toggleSessionPinned(_ session: SessionSummary) {

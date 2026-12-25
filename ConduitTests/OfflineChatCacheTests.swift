@@ -3005,6 +3005,47 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(saved.pinnedRowIDs, ["still-pinned"])
     }
 
+    /// A chat pinned elsewhere and since gone from Hermes: the pinned flag on
+    /// its row came with the saved list, so it isn't Hermes naming the chat
+    /// now, and the next save lets it go (issue 5305). A listed row's flag
+    /// is Hermes' own word, and still counts.
+    func testAKeptRowsOwnPinnedFlagDoesNotSaveItAgain() throws {
+        let (appState, store, dashboard) = makeAppState()
+        let host = "https://one.example"
+        var gone = session("gone")
+        gone.isPinned = true
+        var listed = session("listed-pinned")
+        listed.isPinned = true
+        store.recordChatList(
+            SavedChatList.capture(
+                sessions: [session("a"), gone],
+                cronSessions: [],
+                isPinned: { $0.id == "gone" },
+                voiceTags: [:],
+                projects: [],
+                supportsProjects: false
+            ),
+            dashboardID: dashboard,
+            profile: "default"
+        )
+        appState.presentSavedChatListIfAvailable(dashboardID: dashboard)
+        appState.connection = HermesConnection(baseUrl: host, ticket: "ticket")
+        appState.showLogin = false
+        appState.dashboardTicketBridge = DashboardTicketBridge(baseURL: host)
+        appState.sessionPinSync.setHost(host)
+        _ = appState.sessionPinSync.reconcile(pins: [], listed: [listed], profile: "default")
+        appState.sessions = [listed, session("a")]
+        appState.savedChatListReplacedByLiveList(newestPageOnly: true, dashboardID: dashboard)
+        XCTAssertTrue(appState.isPinnedWithoutTheSavedList(gone), "Hermes' flags are trusted for this profile")
+        XCTAssertEqual(appState.listedSessions.map(\.id), ["listed-pinned", "a", "gone"], "It stays listed meanwhile")
+
+        appState.recordSavedChatList()
+
+        let saved = try XCTUnwrap(store.loadChatList(dashboardID: dashboard, profile: "default"))
+        XCTAssertEqual(saved.sessions.map(\.id), ["listed-pinned", "a"])
+        XCTAssertEqual(saved.pinnedRowIDs, ["listed-pinned"])
+    }
+
     /// After a dashboard switch the phone's pins start over from the newest
     /// page's alone: the saved list's own pins still keep its older pinned
     /// chats, which then count as kept rows.

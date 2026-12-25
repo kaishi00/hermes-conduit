@@ -2706,13 +2706,17 @@ final class BotModeTests: XCTestCase {
 
     /// A workstream tapped in the bar is the open chat before Hermes has
     /// sent it. Back meanwhile leaves the screen for good: the open lands
-    /// under the list rather than push the workstream back over it. With no
-    /// Back, it still comes forward over a list, as a link's does.
+    /// under the list rather than push the workstream back over it. A plain
+    /// chat's link does the same (issue 5365). With no Back, an open still
+    /// comes forward over a list, as a link's does.
     func testBackWhileAWorkstreamOpensStaysOnTheList() async throws {
         let resume = ControlledSuspension()
+        var asked: Set<String> = []
         let harness = makeBotHarness(lifecycleOperations: ChatResumeLifecycleOperations(
             openSessionWithProfile: { _, id, _, _ in
-                await resume.suspend()
+                // An open that resumes a second time (no history to read)
+                // waits on its first alone.
+                if asked.insert(id).inserted { await resume.suspend() }
                 return SessionResumeResult(
                     sessionId: id, storedSessionId: id,
                     messages: [ChatMessage(id: "\(id)-reply", role: .assistant, content: "Done", timestamp: "1")],
@@ -2738,8 +2742,6 @@ final class BotModeTests: XCTestCase {
             let deadline = Date().addingTimeInterval(5)
             while appState.explicitSessionOpenRequestID != nil || appState.messages.first?.id != "\(id)-reply",
                   Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
-            // The open's own last step, after its task's value.
-            try? await Task.sleep(for: .milliseconds(100))
             XCTAssertEqual(appState.messages.first?.id, "\(id)-reply", "\(id) landed")
         }
 
@@ -2754,12 +2756,27 @@ final class BotModeTests: XCTestCase {
         appState.standDownChatOpenOnItsWay()
         resume.resume()
         await landed("work1")
+        // The open's own last step, after its task's value.
+        try? await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(appState.showSidebar, "Back stands")
+
+        appState.sessions = [makeSessionSummary(id: "plain", title: "Trip")]
+        appState.showSidebar = false
+        appState.openLinkedSession("plain", unavailable: "gone")
+        await resume.waitUntilSuspended()
+        appState.showSidebar = true
+        appState.noteChatScreenLeft()
+        resume.resume()
+        await landed("plain")
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(appState.showSidebar, "Back stands for a plain chat's link")
 
         appState.openLinkedSession("work2", unavailable: "gone")
         await resume.waitUntilSuspended()
         resume.resume()
         await landed("work2")
+        let forward = Date().addingTimeInterval(5)
+        while appState.showSidebar, Date() < forward { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(appState.showSidebar, "a later open comes forward over the list")
         appState.activeSessionId = nil
     }

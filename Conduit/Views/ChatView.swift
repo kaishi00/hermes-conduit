@@ -4655,17 +4655,6 @@ private struct SettledToolCardContent: View, Equatable {
             && lhs.gatewayResolver === rhs.gatewayResolver
     }
 
-    /// A delivery to a teammate bot, unless it failed: Desktop shows a
-    /// failed one as the plain step it was.
-    private func delivery(_ tool: ToolActivity) -> BotTeammateMessages.Delivery? {
-        guard let delivery = BotTeammateMessages.delivery(toolName: tool.name, input: tool.input, output: tool.output)
-        else { return nil }
-        if tool.status == .complete, let presentation, presentation.error != nil || presentation.exitCode != nil {
-            return nil
-        }
-        return delivery
-    }
-
     private func teammateName(_ key: String) -> String {
         let _ = rowState.botLabels
         return BotTeammateMessages.displayName(for: key, in: rowActions?.appState.shownBotRoster ?? [])
@@ -4697,7 +4686,7 @@ private struct SettledToolCardContent: View, Equatable {
         if let tool = message.tool {
             let style = ChatStepStyle(toolName: tool.name)
             let running = tool.status == .running
-            let delivery = delivery(tool)
+            let delivery = BotTeammateMessages.delivery(of: tool)
             let work = BotWorkCall.parse(toolName: tool.name, input: tool.input, output: tool.output)
             // Run on this computer: the step ran (or was refused) on the
             // user's computer, not the Hermes host.
