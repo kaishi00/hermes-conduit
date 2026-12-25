@@ -139,7 +139,7 @@ struct BotWorkSettingsView: View {
                 Toggle(AppLocalization.string("Use It for This Bot", table: .bots), isOn: binding(\.usesManagedWork))
                     .tint(.conduitAccent)
                     .accessibilityIdentifier("bot.work.managed")
-                caption(AppLocalization.string("You talk to each workstream directly, and workstreams tell each other what matters, so \(botName) has less to pass on. TestFlight builds turn this on. Work that’s already running carries on either way.", table: .bots))
+                caption(AppLocalization.string("You talk to each workstream directly, and workstreams tell each other what matters, so \(botName) has less to pass on. Conduit turns this on unless you turn it off here. Work that’s already running carries on either way.", table: .bots))
             }
         }
         if settings.isOn, let coordination = settings.coordination {

@@ -1,20 +1,10 @@
 import Foundation
-import StoreKit
 
-/// How this copy of Conduit was installed, as Apple signs it.
-enum ConduitBuildKind {
-    /// Whether it came from TestFlight. App Store copies and builds run
-    /// from Xcode say no, and so does one Apple couldn't answer for.
-    static func isTestFlight() async -> Bool {
-        guard case .verified(let transaction)? = try? await AppTransaction.shared else { return false }
-        return transaction.environment == .sandbox
-    }
-}
-
-/// The new way of working is on by default for the people testing it: a
-/// TestFlight build turns it on for each Hermes it connects to. The host
-/// keeps a choice already made, and a bot's own switch (Edit Bot > Work)
-/// always wins, so asking again changes nothing.
+/// The new way of working is on by default from Conduit 2.8.0 on: the app
+/// that draws it turns it on for each Hermes it connects to, so an older
+/// Conduit alone never does (Eric, 2026-12-25). The host keeps a choice
+/// already made, and a bot's own switch (Edit Bot > Work) always wins, so
+/// asking again changes nothing.
 extension AppState {
     static let managedWorkCapability = "managed-work"
 
@@ -26,16 +16,15 @@ extension AppState {
     }
 
     func turnOnManagedWork(on plugin: NotifierPluginStatus, bridge: DashboardTicketBridge, dashboard: UUID?) async {
-        await turnOnManagedWork(on: plugin, dashboard: dashboard, isTestFlight: { await ConduitBuildKind.isTestFlight() }) { path, body in
+        await turnOnManagedWork(on: plugin, dashboard: dashboard) { path, body in
             try await bridge.requestJSON(path: path, method: "POST", body: body, timeoutMilliseconds: 30_000)
         }
     }
 
-    func turnOnManagedWork(on plugin: NotifierPluginStatus, dashboard: UUID?, isTestFlight: @MainActor () async -> Bool,
+    func turnOnManagedWork(on plugin: NotifierPluginStatus, dashboard: UUID?,
                            send: @MainActor (String, [String: Any]) async throws -> [String: Any]) async {
         guard Self.tellsManagedWork(plugin, dashboard: dashboard, told: managedWorkTold), let dashboard else { return }
         managedWorkTold.insert(dashboard)
-        guard await isTestFlight() else { return }
         do {
             let answer = try await send(BotWorkSettingsClient.path, ["managed_work_host": "on"])
             // It answers with what this Hermes runs now, its own earlier choice included.
