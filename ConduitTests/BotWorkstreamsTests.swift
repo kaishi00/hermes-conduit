@@ -90,6 +90,26 @@ extension BotModeTests {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
+    /// A card that finishes is the same row under its new heading, so the
+    /// Work panel's list moves it there instead of drawing another.
+    @MainActor
+    func testACardKeepsItsRowWhenItChangesSection() throws {
+        var response = workResponse()
+        let before = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(
+            BotWorkPanel.lines(before).map(\.id),
+            ["heading:active", "card:W2", "card:W1", "card:A1", "heading:recent", "card:W3"]
+        )
+        var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+        rows[0]["status"] = "done"
+        response["work"] = rows
+        let after = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(
+            BotWorkPanel.lines(after).map(\.id),
+            ["heading:active", "card:W2", "card:A1", "heading:recent", "card:W1", "card:W3"]
+        )
+    }
+
     func testWorkPanelReadsTheBotsWork() throws {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
         XCTAssertTrue(snapshot.isOn)
