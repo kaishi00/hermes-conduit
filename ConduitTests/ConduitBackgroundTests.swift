@@ -163,6 +163,88 @@ extension ProfileModelDefaultsTests {
         XCTAssertFalse(reread.pictureReadable(picture.v + 50), "a copy that doesn't decode leaves the glow")
     }
 
+    /// A store that kept a picture 800 points wide for a bot, its small copy
+    /// written: what the next launch finds.
+    @MainActor
+    private func backgroundKept(_ defaults: UserDefaults, _ folder: URL, for owner: ConduitBackgroundOwner?) async throws -> Int {
+        let store = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 400), format: Self.onePointPixels).image { context in
+            UIColor.systemOrange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 800, height: 400))
+        }
+        var pick = ConduitBackground.glow
+        pick.kind = .picture
+        pick.picture = try store.keepPicture(try XCTUnwrap(photo.pngData()), name: "Photo")
+        if let owner { store.save(pick, for: owner) } else { store.saveEverywhere(pick) }
+        let small = folder.appendingPathComponent("small-\(pick.picture.v).jpg").path
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !FileManager.default.fileExists(atPath: small), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        return pick.picture.v
+    }
+
+    /// The first screen of a launch, a chat of a bot with its own picture,
+    /// draws a small copy of it from its first frame, and the picture itself
+    /// takes its place once it's read.
+    @MainActor
+    func testBackgroundPictureHasSomethingToDrawFromALaunchsFirstFrame() async throws {
+        let defaults = try backgroundDefaults()
+        let folder = backgroundFolder()
+        let atlas = try XCTUnwrap(ConduitBackgroundOwner(dashboard: UUID(), profile: "atlas"))
+        let v = try await backgroundKept(defaults, folder, for: atlas)
+
+        let launched = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        // Asked in the same turn the store is made in, so nothing can have landed yet.
+        let first = try XCTUnwrap(launched.image(v), "the first frame has a picture")
+        XCTAssertLessThan(first.size.width, 800, "a small copy, not the picture read on the spot")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while launched.image(v)?.size.width != 800, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(launched.image(v)?.size.width, 800, "then the picture itself")
+
+        launched.forget(atlas)
+        XCTAssertNil(launched.image(v), "nothing of it is left once it's removed")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [], "nor on disk")
+    }
+
+    /// Giving a bot a background of its own starts from the Everywhere
+    /// picture, which stays on the bot's open chat through the change.
+    @MainActor
+    func testBackgroundGivenToABotKeepsItsPictureOnScreen() async throws {
+        let defaults = try backgroundDefaults()
+        let folder = backgroundFolder()
+        let atlas = try XCTUnwrap(ConduitBackgroundOwner(dashboard: UUID(), profile: "atlas"))
+        let everywhere = try await backgroundKept(defaults, folder, for: nil)
+        let store = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        try store.giveOwn(atlas)
+        let own = store.shown(for: atlas).picture.v
+        XCTAssertNotEqual(own, everywhere, "a copy of its own")
+        XCTAssertNotNil(store.image(own), "drawn in the turn it's given")
+        // And it's the bot's to lose: the Everywhere one stays.
+        store.forget(atlas)
+        XCTAssertNotNil(store.image(everywhere))
+    }
+
+    /// A damaged picture leaves the glow, and Settings doesn't preview its
+    /// small copy as if it could still be drawn.
+    @MainActor
+    func testBackgroundSmallCopyGoesWithAPictureThatCantBeRead() async throws {
+        let defaults = try backgroundDefaults()
+        let folder = backgroundFolder()
+        let v = try await backgroundKept(defaults, folder, for: nil)
+        try Data("not a picture".utf8).write(to: folder.appendingPathComponent("picture-\(v).jpg"))
+        let store = ConduitBackgroundStore(defaults: defaults, folder: folder)
+        _ = store.image(v)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while store.pictureReadable(v), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertFalse(store.pictureReadable(v))
+        XCTAssertNil(store.image(v))
+    }
+
+    private static var onePointPixels: UIGraphicsImageRendererFormat {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return format
+    }
+
     @MainActor
     func testBackgroundPictureIsCopiedForABotAndRemovedWithIt() throws {
         let store = ConduitBackgroundStore(defaults: try backgroundDefaults(), folder: backgroundFolder())

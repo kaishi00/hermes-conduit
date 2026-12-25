@@ -482,6 +482,16 @@ final class ConduitBackgroundStore: ObservableObject {
         cache.totalCostLimit = 64 * 1024 * 1024
         return cache
     }()
+    /// A small copy of each picture a pick names, by version: about 60 KB
+    /// decoded, so every one is kept, whatever the cache above lets go. It's
+    /// what a screen draws while the picture itself is read: a chat pushed
+    /// for a bot with its own picture came up on the flat ground first. Each
+    /// has a file of its own beside the picture's, so the first screen of a
+    /// launch has it too.
+    private var smallCopies: [Int: UIImage] = [:]
+    private var makingSmallCopies: Set<Int> = []
+    /// A small copy's longest side, in pixels.
+    static let smallSide: CGFloat = 160
 
     /// `defaults` and `folder` are test seams.
     init(defaults: UserDefaults = .standard, folder: URL? = nil) {
@@ -497,6 +507,9 @@ final class ConduitBackgroundStore: ObservableObject {
         // Copies left by a removal that failed are swept at launch too, not only when Settings opens;
         picksRead = (storedEverywhere == nil || readEverywhere != nil) && (storedBots == nil || readBots != nil)
         sweepPictures()
+        // A few KB each, read here so no screen is drawn before them; decoding the pictures themselves would take far longer.
+        for v in namedPictures { smallCopies[v] = Self.decode(smallURL(v), longSide: Self.smallSide) }
+        keepSmallCopies()
     }
 
     /// The bot's own pick, or nil when it shows the Everywhere one.
@@ -520,6 +533,7 @@ final class ConduitBackgroundStore: ObservableObject {
         everywhere = background
         if background == .glow { defaults.removeObject(forKey: Self.everywhereKey) }
         else if let data = try? JSONEncoder().encode(background) { defaults.set(data, forKey: Self.everywhereKey) }
+        keepSmallCopies()
     }
 
     /// Keeps a bot's own pick, or with nil drops it so it shows the Everywhere one again.
@@ -531,6 +545,7 @@ final class ConduitBackgroundStore: ObservableObject {
         bots = all
         if all.isEmpty { defaults.removeObject(forKey: Self.botsKey) }
         else if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: Self.botsKey) }
+        keepSmallCopies()
     }
 
     /// Give a bot its own: the Everywhere pick as the start, its picture copied so the two change apart.
@@ -539,6 +554,10 @@ final class ConduitBackgroundStore: ObservableObject {
         if start.picture.v > 0 {
             let v = freshVersion()
             try FileManager.default.copyItem(at: pictureURL(start.picture.v), to: pictureURL(v))
+            // The same picture, so what's in memory of it serves the bot's own at once.
+            if let image = images.object(forKey: NSNumber(value: start.picture.v)) { remember(image, v) }
+            smallCopies[v] = smallCopies[start.picture.v]
+            try? FileManager.default.copyItem(at: smallURL(start.picture.v), to: smallURL(v))
             start.picture.v = v
         }
         save(start, for: owner)
@@ -561,6 +580,8 @@ final class ConduitBackgroundStore: ObservableObject {
     // MARK: Pictures
 
     func pictureURL(_ v: Int) -> URL { folder.appendingPathComponent("picture-\(v).jpg") }
+
+    private func smallURL(_ v: Int) -> URL { folder.appendingPathComponent("small-\(v).jpg") }
 
     private func freshVersion() -> Int {
         var v = Int(Date().timeIntervalSince1970 * 1000)
@@ -612,8 +633,10 @@ final class ConduitBackgroundStore: ObservableObject {
     func removePicture(_ v: Int) {
         guard v > 0 else { return }
         images.removeObject(forKey: NSNumber(value: v))
+        smallCopies[v] = nil
         unreadable.remove(v)
         try? FileManager.default.removeItem(at: pictureURL(v))
+        try? FileManager.default.removeItem(at: smallURL(v))
     }
 
     func hasPicture(_ v: Int) -> Bool { v > 0 && FileManager.default.fileExists(atPath: pictureURL(v).path) }
@@ -623,21 +646,54 @@ final class ConduitBackgroundStore: ObservableObject {
         images.setObject(image, forKey: NSNumber(value: v), cost: Int(pixels) * 4)
     }
 
-    /// The stored copy when it's in memory. Otherwise nil, and the copy is
-    /// read off the main actor, at the screen's size, and drawn once it
-    /// lands: a backdrop's body never reads a file or decodes 2560 px, and
-    /// the copy is blurred and dimmed, so the screen's size draws the same
-    /// (issue 4582).
+    /// The stored copy when it's in memory. Otherwise its small copy, or nil
+    /// before that's made, and the copy is read off the main actor, at the
+    /// screen's size, and drawn once it lands: a backdrop's body never reads
+    /// a file or decodes 2560 px, and the copy is blurred and dimmed, so the
+    /// screen's size draws the same (issue 4582).
     func image(_ v: Int) -> UIImage? {
         guard v > 0 else { return nil }
         if let image = images.object(forKey: NSNumber(value: v)) { return image }
         read(v)
-        return nil
+        return smallCopies[v]
+    }
+
+    /// The pictures the picks name.
+    private var namedPictures: Set<Int> {
+        Set([everywhere.picture.v] + bots.values.flatMap { $0.values.map(\.picture.v) }).subtracting([0])
+    }
+
+    /// Makes the small copies the picks still lack, each off the main actor
+    /// and drawn as it lands, and lets go of those no pick names. One that
+    /// can't be read now (the device not unlocked yet) is tried again after
+    /// the next change or read.
+    private func keepSmallCopies() {
+        let named = namedPictures
+        smallCopies = smallCopies.filter { named.contains($0.key) }
+        for v in named where smallCopies[v] == nil && !makingSmallCopies.contains(v) && !unreadable.contains(v) {
+            makingSmallCopies.insert(v)
+            let url = pictureURL(v)
+            let side = Self.smallSide
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let image = Self.decode(url, longSide: side)
+                let file = image?.jpegData(compressionQuality: 0.8)
+                await MainActor.run {
+                    guard let self else { return }
+                    self.makingSmallCopies.remove(v)
+                    // Only for the picks as they are now: one removed meanwhile stays gone, and one whose picture didn't decode has none.
+                    guard let image, self.namedPictures.contains(v), !self.unreadable.contains(v) else { return }
+                    self.smallCopies[v] = image
+                    try? file?.write(to: self.smallURL(v), options: .atomic)
+                    // Drawn now by a backdrop already waiting for its picture.
+                    self.objectWillChange.send()
+                }
+            }
+        }
     }
 
     /// Whether the copy can be drawn: in memory, or on disk and not found
     /// unreadable. A copy still being read counts, so the pick stays applied
-    /// (its ground drawn) until the picture lands.
+    /// (its small copy drawn) until the picture lands.
     func pictureReadable(_ v: Int) -> Bool {
         guard v > 0, !unreadable.contains(v) else { return false }
         return images.object(forKey: NSNumber(value: v)) != nil || hasPicture(v)
@@ -659,8 +715,10 @@ final class ConduitBackgroundStore: ObservableObject {
                 self.reading.remove(v)
                 if let image {
                     self.remember(image, v)
+                    self.keepSmallCopies()
                 } else {
                     self.unreadable.insert(v)
+                    self.smallCopies[v] = nil
                 }
                 // Drawn now: the backdrops showing this pick read it again.
                 self.objectWillChange.send()
@@ -709,6 +767,7 @@ final class ConduitBackgroundStore: ObservableObject {
             if all.isEmpty { defaults.removeObject(forKey: Self.botsKey) } else if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: Self.botsKey) }
         }
         sweepPictures()
+        keepSmallCopies()
     }
 
     /// Deletes copies no pick names (a removal that failed, a bot or dashboard
@@ -716,11 +775,12 @@ final class ConduitBackgroundStore: ObservableObject {
     /// pick still being saved is left alone.
     private func sweepPictures(now: Date = Date()) {
         guard picksRead else { return }
-        let named = Set([everywhere.picture.v] + bots.values.flatMap { $0.values.map(\.picture.v) }).subtracting([0])
+        let named = namedPictures
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
-        for name in names where name.hasPrefix("picture-") && name.hasSuffix(".jpg") {
-            guard let v = Int(name.dropFirst("picture-".count).dropLast(".jpg".count)), v > 0, !named.contains(v) else { continue }
-            let url = pictureURL(v)
+        for name in names where name.hasSuffix(".jpg") {
+            guard let kind = ["picture-", "small-"].first(where: { name.hasPrefix($0) }),
+                  let v = Int(name.dropFirst(kind.count).dropLast(".jpg".count)), v > 0, !named.contains(v) else { continue }
+            let url = folder.appendingPathComponent(name)
             guard let made = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
                   now.timeIntervalSince(made) > 60 else { continue }
             images.removeObject(forKey: NSNumber(value: v))
