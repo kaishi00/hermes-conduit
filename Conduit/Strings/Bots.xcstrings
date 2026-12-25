@@ -69069,90 +69069,90 @@
         }
       }
     },
-    "You talk to each workstream directly, and workstreams tell each other what matters, so %@ has less to pass on. TestFlight builds turn this on. Work that’s already running carries on either way." : {
+    "You talk to each workstream directly, and workstreams tell each other what matters, so %@ has less to pass on. Conduit turns this on unless you turn it off here. Work that’s already running carries on either way." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du sprichst direkt mit jedem Workstream, und Workstreams sagen einander, was wichtig ist, sodass %@ weniger weitergeben muss. TestFlight-Versionen schalten dies ein. Arbeit, die schon läuft, geht in jedem Fall weiter."
+            "value" : "Du sprichst direkt mit jedem Workstream, und Workstreams sagen einander, was wichtig ist, sodass %@ weniger weitergeben muss. Conduit schaltet dies ein, solange du es hier nicht ausschaltest. Arbeit, die schon läuft, geht in jedem Fall weiter."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You talk to each workstream directly, and workstreams tell each other what matters, so %@ has less to pass on. TestFlight builds turn this on. Work that’s already running carries on either way."
+            "value" : "You talk to each workstream directly, and workstreams tell each other what matters, so %@ has less to pass on. Conduit turns this on unless you turn it off here. Work that’s already running carries on either way."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hablas directamente con cada flujo de trabajo, y los flujos se cuentan entre sí lo importante, así que %@ tiene menos que transmitir. Las versiones de TestFlight lo activan. El trabajo que ya está en marcha continúa en cualquier caso."
+            "value" : "Hablas directamente con cada flujo de trabajo, y los flujos se cuentan entre sí lo importante, así que %@ tiene menos que transmitir. Conduit lo activa a menos que lo desactives aquí. El trabajo que ya está en marcha continúa en cualquier caso."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous parlez directement à chaque flux de travail, et les flux se transmettent l’essentiel, si bien que %@ a moins à relayer. Les versions TestFlight l’activent. Le travail déjà en cours se poursuit dans tous les cas."
+            "value" : "Vous parlez directement à chaque flux de travail, et les flux se transmettent l’essentiel, si bien que %@ a moins à relayer. Conduit l’active, sauf si vous le désactivez ici. Le travail déjà en cours se poursuit dans tous les cas."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anda berbicara langsung dengan setiap alur kerja, dan alur kerja saling memberi tahu hal yang penting, sehingga %@ tidak perlu banyak meneruskan. Versi TestFlight mengaktifkannya. Pekerjaan yang sudah berjalan tetap berlanjut."
+            "value" : "Anda berbicara langsung dengan setiap alur kerja, dan alur kerja saling memberi tahu hal yang penting, sehingga %@ tidak perlu banyak meneruskan. Conduit mengaktifkannya kecuali Anda mematikannya di sini. Pekerjaan yang sudah berjalan tetap berlanjut."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Parli direttamente con ogni flusso di lavoro e i flussi si dicono tra loro ciò che conta, così %@ ha meno da riferire. Le versioni TestFlight lo attivano. Il lavoro già in corso prosegue in ogni caso."
+            "value" : "Parli direttamente con ogni flusso di lavoro e i flussi si dicono tra loro ciò che conta, così %@ ha meno da riferire. Conduit lo attiva, a meno che tu non lo disattivi qui. Il lavoro già in corso prosegue in ogni caso."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "各ワークストリームと直接話せます。ワークストリーム同士が大事なことを伝え合うので、%@が取り次ぐことが減ります。TestFlight版ではオンになります。実行中の作業は、どちらの場合もそのまま続きます。"
+            "value" : "各ワークストリームと直接話せます。ワークストリーム同士が大事なことを伝え合うので、%@が取り次ぐことが減ります。ここでオフにしない限り、Conduitがオンにします。実行中の作業は、どちらの場合もそのまま続きます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "각 작업 스트림과 직접 대화하고, 작업 스트림끼리 중요한 내용을 서로 알려 주므로 %@이(가) 전달할 일이 줄어요. TestFlight 버전에서는 켜져요. 이미 실행 중인 작업은 어느 쪽이든 계속돼요."
+            "value" : "각 작업 스트림과 직접 대화하고, 작업 스트림끼리 중요한 내용을 서로 알려 주므로 %@이(가) 전달할 일이 줄어요. 여기서 끄지 않으면 Conduit가 켜요. 이미 실행 중인 작업은 어느 쪽이든 계속돼요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rozmawiasz bezpośrednio z każdym wątkiem pracy, a wątki przekazują sobie to, co ważne, więc %@ ma mniej do przekazywania. Wersje TestFlight to włączają. Praca, która już trwa, toczy się dalej w obu przypadkach."
+            "value" : "Rozmawiasz bezpośrednio z każdym wątkiem pracy, a wątki przekazują sobie to, co ważne, więc %@ ma mniej do przekazywania. Conduit to włącza, chyba że wyłączysz to tutaj. Praca, która już trwa, toczy się dalej w obu przypadkach."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você fala diretamente com cada fluxo de trabalho, e os fluxos contam uns aos outros o que importa, então %@ tem menos a repassar. As versões do TestFlight ativam isso. O trabalho em andamento continua de qualquer forma."
+            "value" : "Você fala diretamente com cada fluxo de trabalho, e os fluxos contam uns aos outros o que importa, então %@ tem menos a repassar. O Conduit ativa isso, a menos que você desative aqui. O trabalho em andamento continua de qualquer forma."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вы общаетесь с каждым рабочим потоком напрямую, а потоки сообщают друг другу важное, поэтому %@ меньше передаёт. Версии TestFlight включают это. Уже идущая работа продолжится в любом случае."
+            "value" : "Вы общаетесь с каждым рабочим потоком напрямую, а потоки сообщают друг другу важное, поэтому %@ меньше передаёт. Conduit включает это, если вы не выключите здесь. Уже идущая работа продолжится в любом случае."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Her iş akışıyla doğrudan konuşursun; iş akışları da önemli olanı birbirine söyler, böylece %@ daha az şey aktarır. TestFlight sürümleri bunu açar. Zaten süren işler her durumda devam eder."
+            "value" : "Her iş akışıyla doğrudan konuşursun; iş akışları da önemli olanı birbirine söyler, böylece %@ daha az şey aktarır. Buradan kapatmadığın sürece Conduit bunu açar. Zaten süren işler her durumda devam eder."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你可以直接与每个工作流对话，工作流之间也会互相告知重要的事，因此 %@ 需要转达的更少。TestFlight 版本会开启此功能。已在进行的工作无论如何都会继续。"
+            "value" : "你可以直接与每个工作流对话，工作流之间也会互相告知重要的事，因此 %@ 需要转达的更少。除非你在这里关闭，否则 Conduit 会开启此功能。已在进行的工作无论如何都会继续。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你可以直接與每個工作流程對話，工作流程之間也會互相告知重要的事，因此 %@ 需要轉達的更少。TestFlight 版本會開啟此功能。已在進行的工作無論如何都會繼續。"
+            "value" : "你可以直接與每個工作流程對話，工作流程之間也會互相告知重要的事，因此 %@ 需要轉達的更少。除非你在這裡關閉，否則 Conduit 會開啟此功能。已在進行的工作無論如何都會繼續。"
           }
         }
       }
