@@ -181,7 +181,7 @@ struct GuestComposer: View {
     /// Refused words go back in an empty box. One with the next message begun is left alone, its
     /// words, cursor and half-typed characters too: the refused ones wait above it.
     private func takeRefusedWords() {
-        guard draft.isEmpty, let text = model.takeUnsent(newest: true) else { return }
+        guard draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let text = model.takeUnsent(newest: true) else { return }
         draft = text
         model.boxWords = text
     }

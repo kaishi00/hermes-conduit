@@ -67,6 +67,7 @@ final class GuestChatModel: ObservableObject {
             guard oldValue != chat, oldValue != nil || classic || session.newChatHolders[place(nil)] == holder else { return }
             uploads.move(to: draftKey(chat))
             session.moveWords(from: place(oldValue), to: place(chat))
+            if oldValue == nil, !classic { session.newChatHolders[place(nil)] = nil }
         }
     }
     /// Others can post here (the owner or another guest started it).
@@ -141,7 +142,7 @@ final class GuestChatModel: ObservableObject {
         self.chat = chat
         self.isShared = isShared
         self.now = now
-        if chat == nil { session.newChatHolders[place(nil)] = holder }
+        if chat == nil, !classic { session.newChatHolders[place(nil)] = holder }
         watching = session.objectWillChange.merge(with: uploads.objectWillChange).sink { [weak self] _ in self?.objectWillChange.send() }
     }
 

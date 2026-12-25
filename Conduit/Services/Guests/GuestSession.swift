@@ -341,6 +341,9 @@ final class GuestSession: ObservableObject {
     /// back shows here without another invite.
     func refreshBots() async {
         guard let bots = try? await bots(), bots != access.bots else { return }
+        // Someone signed in again as this guest, and this session hasn't been stopped yet: the list, and
+        // the files under this owner, are the new sign-in's.
+        if let current = store.access(ownerInbox: access.ownerInbox), current.deviceID != access.deviceID { return }
         let old = Set(access.bots.map(\.id)), now = Set(bots.map(\.id))
         var shares = (access.botShares ?? [:]).filter { now.contains($0.key) }
         for id in now.subtracting(old) { shares[id] = GuestJoin.randomID(12) }
@@ -365,6 +368,7 @@ final class GuestSession: ObservableObject {
         }
         for root in roots { GuestUploads.dropBots(except: kept, owner: access.ownerInbox, root: root) }
         boxWords = boxWords.filter { kept.contains($0.key.bot) }
+        newChatHolders = newChatHolders.filter { kept.contains($0.key.bot) }
         if unsent.keys.contains(where: { !kept.contains($0.bot) }) { unsent = unsent.filter { kept.contains($0.key.bot) } }
     }
 
@@ -394,7 +398,9 @@ final class GuestSession: ObservableObject {
     }
 
     func keepUnsent(_ text: String, at place: DraftPlace) {
-        guard isLive, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        // Refused after the owner stopped sharing the bot: nothing would ever show them.
+        guard isLive, access.bots.contains(where: { $0.id == place.bot }), share(of: place.bot) == place.share,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         unsent[place, default: []].append(text)
     }
 

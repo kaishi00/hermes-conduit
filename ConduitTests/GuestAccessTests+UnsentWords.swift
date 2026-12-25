@@ -222,6 +222,7 @@ extension GuestAccessTests {
         XCTAssertEqual(zhongli.boxWords, "typed to zhongli")
         // What was still on its way when it ended: a refusal, a file.
         furina.keepUnsent("refused late")
+        XCTAssertTrue(furina.unsent.isEmpty)
         XCTAssertEqual(furina.takeLongPaste("copied late"), .refused)
         await furina.tick()
         XCTAssertTrue(furina.closed)
@@ -249,6 +250,33 @@ extension GuestAccessTests {
         XCTAssertTrue(session.unsent.isEmpty)
         zhongli.keepUnsent("late")
         XCTAssertTrue(session.unsent.isEmpty)
+    }
+
+    /// Someone signs in again as the same guest before the old session is stopped: a late list to the
+    /// old one, without a bot the new one has, deletes none of the new one's files.
+    @MainActor
+    func testAnEarlierSignInsListLeavesTheNewOnesFiles() async throws {
+        let root = Self.tempRoot()
+        let (session, mailbox, store, _) = try sessionFixture()
+        defer { session.stop() }
+        session.start()
+        let old = session.access
+        // The folder this session knows, as an open chat of it does.
+        _ = GuestChatModel(session: session, bot: old.bots[0], chat: "c_1", uploadsRoot: root)
+        let new = GuestAccess(ownerInbox: old.ownerInbox, ownerName: old.ownerName, mailbox: old.mailbox, ownerSign: old.ownerSign,
+                              ownerSeal: old.ownerSeal, keys: old.keys, deviceID: "dev_replacement", laneToken: old.laneToken, pendingJoin: nil,
+                              sendToken: old.sendToken, guestID: old.guestID, guestName: old.guestName, bots: old.bots, cursor: 0, openTurns: [])
+        XCTAssertTrue(store.save(new))
+        let owner = GuestFakeUploadOwner()
+        let picked = GuestUploads(owner: old.ownerInbox, root: root, session: owner, draft: "chat:c_2", bot: "furina", share: "new")
+        try picked.stagePaste("picked under the new sign-in")
+        mailbox.respond = { opened in
+            opened.kind == "guest.bots" ? Self.ok(opened, .obj(["bots": .array([.obj(["id": .string("zhongli"), "name": .string("Zhongli")])])])) : []
+        }
+        await session.refreshBots()
+        XCTAssertTrue(mailbox.kinds.contains("guest.bots"))
+        XCTAssertEqual(GuestUploads(owner: old.ownerInbox, root: root, session: owner, draft: "chat:c_2", bot: "furina", share: "new").items.count, 1)
+        XCTAssertEqual(store.access(ownerInbox: old.ownerInbox)?.bots.map(\.id), ["furina"])
     }
 
     /// A long draft's field is as tall as before, grows line by line, and shrinks again.
