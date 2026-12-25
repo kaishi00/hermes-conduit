@@ -224,11 +224,28 @@ struct BotWorkPanel: View {
     static let recentShown = 3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// A line of the open list: a section's heading, or a card. A card keeps
-    /// its id from Active to Recent, so it glides there. Pinned it's another
-    /// row: iOS holds a swiped row where it was for most of a second, so one
-    /// that glided was thrown down the list, hung over the others and jumped
-    /// (Eric on Gridania, 2026-12-24). It fades out and in instead.
+    /// The list as it was when a card was swiped, shown until the swipe has
+    /// closed. iOS keeps a swiped row in its place until then: moved sooner it
+    /// was thrown down the list, hung over the others and jumped, and fading
+    /// out and in it smeared through them (Eric on Gridania, 2026-12-24).
+    @State private var held: BotWorkSnapshot?
+    @State private var holds = 0
+    /// iOS lets go of the row 0.79 s after the tap (measured on iOS 27.2).
+    static let swipeCloses: Duration = .milliseconds(850)
+
+    private func holdUntilSwipeCloses() {
+        held = held ?? work.snapshot(profile)
+        holds += 1
+        let hold = holds
+        Task {
+            try? await Task.sleep(for: Self.swipeCloses)
+            // Another card was swiped meanwhile: its own hold ends this one.
+            if holds == hold { held = nil }
+        }
+    }
+
+    /// A line of the open list: a section's heading, or a card, which keeps
+    /// its id whatever section it's in, so it glides there.
     enum Line: Identifiable, Equatable {
         enum Section: String { case pinned, active, recent }
         case heading(Section)
@@ -237,7 +254,7 @@ struct BotWorkPanel: View {
         var id: String {
             switch self {
             case .heading(let section): return "heading:\(section.rawValue)"
-            case .card(let item): return item.isPinned ? "pinned:\(item.id)" : "card:\(item.id)"
+            case .card(let item): return "card:\(item.id)"
             }
         }
     }
@@ -303,9 +320,9 @@ struct BotWorkPanel: View {
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if item.manage.contains(.pin) {
-                manageButton(item, .pin)
+                manageButton(item, .pin, swiped: true)
             } else if item.manage.contains(.unpin) {
-                manageButton(item, .unpin)
+                manageButton(item, .unpin, swiped: true)
             }
         }
         // Resolve takes a tap after the swipe, so a long swipe never files
@@ -331,7 +348,7 @@ struct BotWorkPanel: View {
         }
     }
 
-    private func manageButton(_ item: BotWorkItem, _ action: BotWorkItem.Action) -> some View {
+    private func manageButton(_ item: BotWorkItem, _ action: BotWorkItem.Action, swiped: Bool = false) -> some View {
         let (title, symbol, tint): (String, String, Color) = {
             switch action {
             case .pin: return (AppLocalization.string("Pin"), "pin", .orange)
@@ -344,6 +361,7 @@ struct BotWorkPanel: View {
         }()
         return Button {
             Haptics.light()
+            if swiped { holdUntilSwipeCloses() }
             Task {
                 await appState.runOnWorkDashboard(farDashboardID) {
                     await appState.actOnWorkstream(item, profile: profile, action: action)
@@ -515,7 +533,7 @@ struct BotWorkPanel: View {
 
     private var openList: some View {
         List {
-            if let snapshot = work.snapshot(profile) {
+            if let snapshot = held ?? work.snapshot(profile) {
                 // A question alone is something that needs them, and processes still run with no
                 // workstream (a Bot Chat can start one itself): never "No work yet" above either.
                 if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 {
@@ -559,7 +577,7 @@ struct BotWorkPanel: View {
                     }
                 }
                 // One run of rows, headings and all: a card that finishes is
-                // the same row in Recent, so it glides there.
+                // the same row in its new section, so it glides there.
                 ForEach(Self.lines(snapshot, allRecent: showsAllRecent)) { line in
                     switch line {
                     case .heading(.pinned):
@@ -685,7 +703,7 @@ struct BotWorkPanel: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .reorderMotion(work.snapshot(profile).map { Self.lines($0, allRecent: showsAllRecent).map(\.id) }, reduceMotion: reduceMotion)
+        .reorderMotion((held ?? work.snapshot(profile)).map { Self.lines($0, allRecent: showsAllRecent).map(\.id) }, reduceMotion: reduceMotion)
     }
 
     /// What the Bot Chat did to keep the work in step over the last day,
