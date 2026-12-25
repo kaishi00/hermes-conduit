@@ -495,6 +495,9 @@ struct ConduitApp: App {
             .tint(.conduitAccent)
             .environment(\.conduitAccent, accentChoice)
             .background(WindowAccentTint(choice: accentChoice))
+            // A touch here is use of the app too, and says which window a
+            // file opens over (WindowInUse).
+            .background(InteractionIdleTouchProbe())
     }
 
     private var rootContent: some View {

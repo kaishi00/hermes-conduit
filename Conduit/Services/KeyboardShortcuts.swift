@@ -117,12 +117,7 @@ enum KeyboardCommands {
     /// an alert or the call screen. Every presentation is a presented view
     /// controller on the key window's root.
     static var nothingInFront: Bool {
-        let scenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .filter { $0.session.role == .windowApplication }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        guard let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first,
-              let root = window.rootViewController else { return true }
+        guard let root = WindowInUse.window?.rootViewController else { return true }
         guard let presented = root.presentedViewController else { return true }
         return presented.isBeingDismissed
     }

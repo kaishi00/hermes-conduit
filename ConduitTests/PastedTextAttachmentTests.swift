@@ -147,7 +147,8 @@ extension ComposerAttachmentPolicyTests {
         XCTAssertTrue(AppState.namesHostFile(".hermes/attachments/notes.txt"), "named from the chat's folder")
         XCTAssertTrue(AppState.namesHostFile("C:\\Users\\me\\notes.txt"), "a Windows host's")
         XCTAssertFalse(AppState.namesHostFile("file:///tmp/notes.txt"), "a copy on this device")
-        XCTAssertFalse(AppState.namesHostFile("notes.txt"), "a bare name")
+        XCTAssertTrue(AppState.namesHostFile("notes.txt"), "a file in the chat's folder (issue 5366)")
+        XCTAssertFalse(AppState.namesHostFile(""), "a picture known only by its message")
         XCTAssertFalse(AppState.namesHostFile("data:text/plain;base64,YS9i"))
     }
 

@@ -256,10 +256,11 @@ extension AppState {
         return (joined == path ? [home ?? path] : [joined, home].compactMap { $0 })
     }
 
-    /// Whether a sent file's reference is a path on the host to read it
-    /// from, not a copy on this device or a bare name.
+    /// Whether a sent file's reference names a file on the host to read,
+    /// not a copy on this device. A bare name (`brief.pdf`) is a file in its
+    /// chat's folder (issue 5366).
     nonisolated static func namesHostFile(_ uri: String) -> Bool {
-        !uri.hasPrefix("data:") && !uri.contains("://") && (uri.contains("/") || uri.contains("\\"))
+        !uri.isEmpty && !uri.hasPrefix("data:") && !uri.contains("://")
     }
 
     /// A file path tapped in a reply: the open chat shows it in the Folder

@@ -2079,6 +2079,8 @@ struct BotWorkLinkCard: View {
     @ObservedObject var work: BotWorkStore
     let link: BotWorkLinks.Link
     let profile: String
+    /// False in a chat kept beside the open one, where the card only reads.
+    var opens = true
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.v2Shell) private var shell
@@ -2089,47 +2091,55 @@ struct BotWorkLinkCard: View {
     }
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                let item = item
-                Group {
-                    if let item, BotWorkLook.drawsOrb(item) {
-                        ConduitOrb(state: .working, displaySize: 18, moving: shell.isTabActive)
-                    } else {
-                        Image(systemName: item.map(BotWorkLook.symbol) ?? "arrow.triangle.branch")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(item.map(BotWorkLook.tint) ?? .conduitAccent)
-                    }
-                }
-                .frame(width: 30, height: 30)
-                .background((item.map(BotWorkLook.tint) ?? .conduitAccent).opacity(0.16), in: Circle())
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(verbatim: link.ref)
-                            .scaledFont(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        Text(item?.shownTitle ?? AppLocalization.string("Open \(link.ref)’s chat", table: .bots))
-                            .scaledFont(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    }
-                    WorkStartStatusLine(work: work, profile: profile, ref: link.ref)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+        Group {
+            if opens {
+                Button(action: open) { card }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(AppLocalization.string("Open \(link.ref)’s chat", table: .bots))
+            } else {
+                card.accessibilityElement(children: .combine)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.06)))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .accessibilityHint(AppLocalization.string("Open \(link.ref)’s chat", table: .bots))
         .accessibilityIdentifier("botWork.link.\(link.ref)")
+    }
+
+    private var card: some View {
+        HStack(spacing: 12) {
+            let item = item
+            Group {
+                if let item, BotWorkLook.drawsOrb(item) {
+                    ConduitOrb(state: .working, displaySize: 18, moving: shell.isTabActive)
+                } else {
+                    Image(systemName: item.map(BotWorkLook.symbol) ?? "arrow.triangle.branch")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(item.map(BotWorkLook.tint) ?? .conduitAccent)
+                }
+            }
+            .frame(width: 30, height: 30)
+            .background((item.map(BotWorkLook.tint) ?? .conduitAccent).opacity(0.16), in: Circle())
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(verbatim: link.ref)
+                        .scaledFont(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Text(item?.shownTitle ?? AppLocalization.string("Open \(link.ref)’s chat", table: .bots))
+                        .scaledFont(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                }
+                WorkStartStatusLine(work: work, profile: profile, ref: link.ref)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

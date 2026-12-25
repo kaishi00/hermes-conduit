@@ -3133,7 +3133,7 @@ private struct GatewayMediaFileCard: View {
             if kind == .audio {
                 // Audio plays in place (#439); expand still opens Quick Look.
                 InlineAudioClipView(
-                    id: "MEDIA:\(path)",
+                    id: gatewayMediaFiles?.clipID(path) ?? "MEDIA:\(path)",
                     name: displayName,
                     filename: path,
                     style: .card,
@@ -3695,6 +3695,7 @@ struct ChatCodeBlock: View {
     var selectionSegment: MarkdownSelectionSegmentDescriptor?
     @State private var copied = false
     @Environment(\.chatTextSize) private var chatTextSize
+    @Environment(\.markdownTapsCardsOnly) private var tapsCardsOnly
 
     /// Code content scales with the chat text size (issue #85); the
     /// language label and Copy button above stay interface chrome.
@@ -3720,6 +3721,8 @@ struct ChatCodeBlock: View {
                     Label(copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy"), systemImage: copied ? "checkmark" : "doc.on.doc").scaledFont(.caption2.weight(.semibold))
                 }
                 .tint(usesAccentSurface ? .white : .conduitAccent)
+                // Where only cards take taps, VoiceOver reads the code alone.
+                .accessibilityHidden(tapsCardsOnly)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

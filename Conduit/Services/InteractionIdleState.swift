@@ -219,6 +219,7 @@ final class InteractionIdleTouchRecognizer: UIGestureRecognizer, UIGestureRecogn
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesBegan(touches, with: event)
+        WindowInUse.noteTouch(in: view as? UIWindow)
         note()
     }
 

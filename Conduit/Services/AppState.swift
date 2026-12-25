@@ -300,7 +300,9 @@ final class AppState: ObservableObject {
     }
     @Published var sessionFilterOrder: [SessionSource] = AppState.defaultSessionFilterOrder
 
-    var cachedGatewayMediaResolver: (profile: String, resolver: GatewayMediaDataURLResolver)?
+    /// The file readers handed out, one for each dashboard and profile
+    /// (`gatewayMediaResolver(for:)`).
+    var gatewayMediaResolvers: [GatewayMediaOwner: GatewayMediaDataURLResolver] = [:]
     /// See `roomFilePicturesResolver` (GroupRoomFiles.swift).
     var cachedRoomFilesResolver: GatewayMediaDataURLResolver? {
         get { shownRuntime.cachedRoomFilesResolver }
@@ -316,9 +318,6 @@ final class AppState: ObservableObject {
         return ChatImageGallery.items(in: self.chatRowsOnScreen, resolver: self.chatMediaResolver)
     }
 
-    /// The far chat on screen's (`chatMediaResolver`).
-    var farChatMediaResolver: GatewayMediaDataURLResolver?
-    var otherProfileGatewayMediaResolvers: [String: GatewayMediaDataURLResolver] = [:]
     /// Another combined dashboard's file readers, by dashboard and profile
     /// (its Artifacts in All).
     var keptGatewayMediaResolvers: [String: GatewayMediaDataURLResolver] = [:]
