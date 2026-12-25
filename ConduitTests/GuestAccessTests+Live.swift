@@ -217,7 +217,13 @@ extension GuestAccessTests {
         words.spoke("Shall I ask them?")
         words.heard("Yes", now: 25)
         XCTAssertEqual(words.take(), "Dinner is late\nYes", "what the voice asked back about goes along")
-        words.heard(String(repeating: "x", count: 33_000), now: 30)
+        words.heard("Book a table", now: 30)
+        words.heard(" ", now: 31)
+        words.heard("And a taxi", now: 32.5)  // a pause with no word from the voice: two things, not one run together
+        words.spoke("For how many?")
+        words.heard("Two", now: 33)  // answered at once
+        XCTAssertEqual(words.take(), "Book a table\nAnd a taxi\nTwo")
+        words.heard(String(repeating: "x", count: 33_000), now: 40)
         XCTAssertEqual(words.take().count, 32_000)
     }
 

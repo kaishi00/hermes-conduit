@@ -21,14 +21,17 @@ struct GuestHeardWords {
     }
 
     mutating func heard(_ text: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        if !lines.isEmpty, Self.isBlank(voice) || now - at <= Self.sameWords {
-            lines[lines.count - 1] += text
-        } else if !Self.isBlank(text) {
-            let last = voice.last { $0.isLetter || $0.isNumber || "?\u{FF1F}\u{061F}".contains($0) }
-            if last.map({ $0.isLetter || $0.isNumber }) ?? true { lines = [] }
-            lines.append(text)
-        } else {
+        let same = !lines.isEmpty && now - at <= Self.sameWords
+        guard !Self.isBlank(text) else {
+            if same { lines[lines.count - 1] += text }
             return
+        }
+        let asked = voice.last { $0.isLetter || $0.isNumber || "?\u{FF1F}\u{061F}".contains($0) }.map { !$0.isLetter && !$0.isNumber } ?? false
+        if same, !asked {
+            lines[lines.count - 1] += text
+        } else {
+            if !Self.isBlank(voice), !asked { lines = [] }
+            lines.append(text)
         }
         voice = ""
         at = now
