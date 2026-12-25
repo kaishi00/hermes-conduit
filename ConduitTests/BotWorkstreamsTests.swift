@@ -2222,41 +2222,35 @@ extension BotModeTests {
     }
 
     @MainActor
-    func testOnlyATestFlightBuildTurnsTheNewWayOnAndOncePerHermes() async {
+    func testConduitTurnsTheNewWayOnOncePerHermes() async {
         let app = AppState(loadSavedConnection: false)
         var plugin = NotifierPluginStatus()
         plugin.state = .reported(version: "0.341.0", capabilities: [AppState.managedWorkCapability])
         let home = UUID(), office = UUID()
         var sent: [String] = []
-        func connect(_ plugin: NotifierPluginStatus, _ dashboard: UUID?, testFlight: Bool, fails: Bool = false,
+        func connect(_ plugin: NotifierPluginStatus, _ dashboard: UUID?, fails: Bool = false,
                      answer: [String: Any] = ["ok": true, "managed_work_host": "on"]) async {
-            await app.turnOnManagedWork(on: plugin, dashboard: dashboard, isTestFlight: { testFlight }) { path, body in
+            await app.turnOnManagedWork(on: plugin, dashboard: dashboard) { path, body in
                 XCTAssertEqual(body as? [String: String], ["managed_work_host": "on"])
                 sent.append(path)
                 if fails { throw URLError(.timedOut) }
                 return answer
             }
         }
-        await connect(NotifierPluginStatus(), home, testFlight: true) // a plugin that hasn't got it
-        await connect(plugin, nil, testFlight: true)
-        await connect(plugin, home, testFlight: true, fails: true)
+        await connect(NotifierPluginStatus(), home) // a plugin that hasn't got it
+        await connect(plugin, nil)
+        await connect(plugin, home, fails: true)
         XCTAssertEqual(sent.count, 1)
-        await connect(plugin, home, testFlight: true) // asked again after a failure
-        await connect(plugin, home, testFlight: true)
-        await connect(plugin, office, testFlight: true)
+        await connect(plugin, home) // asked again after a failure
+        await connect(plugin, home)
+        await connect(plugin, office)
         XCTAssertEqual(sent, Array(repeating: BotWorkSettingsClient.path, count: 3))
         // Refused in its answer, it's asked again too; a Hermes that chose off has answered.
         let shop = UUID()
-        await connect(plugin, shop, testFlight: true, answer: ["ok": false, "error": "invalid"])
-        await connect(plugin, shop, testFlight: true, answer: ["ok": true, "managed_work_host": "off"])
-        await connect(plugin, shop, testFlight: true)
+        await connect(plugin, shop, answer: ["ok": false, "error": "invalid"])
+        await connect(plugin, shop, answer: ["ok": true, "managed_work_host": "off"])
+        await connect(plugin, shop)
         XCTAssertEqual(sent.count, 5)
-
-        let store = AppState(loadSavedConnection: false)
-        await store.turnOnManagedWork(on: plugin, dashboard: home, isTestFlight: { false }) { _, _ in
-            XCTFail("An App Store build changes nothing")
-            return [:]
-        }
     }
 
     func testAKeyIsCalledReadableOnlyWhereItIs() {

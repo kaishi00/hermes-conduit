@@ -156,7 +156,7 @@ extension AppState {
         Task { await refreshWatchCallVoices() }
         // Settings Hermes may change: share them, take its requests.
         Task { await syncAgentSettings() }
-        // A TestFlight build turns the new way of working on for this host.
+        // The new way of working goes on for this host, unless it chose.
         // Named now: by the time it runs another dashboard may be open.
         let reported = notifierPlugin, reportedBy = activeDashboardID
         Task { await turnOnManagedWork(on: reported, bridge: bridge, dashboard: reportedBy) }
