@@ -105,7 +105,11 @@ final class GuestChatModel: ObservableObject {
         let at: Date
     }
     @Published private(set) var loadingPage = false
-    @Published private(set) var notice: String?
+    @Published private(set) var notice: String? {
+        didSet { if notice != nil { noticesGiven += 1 } }
+    }
+    /// Counts every notice, so the same one given again is brought into view again.
+    @Published private(set) var noticesGiven = 0
     /// A send is waiting for the owner's accept: Send waits too.
     @Published private(set) var sending = false
     @Published var retryAsk: RetryAsk?

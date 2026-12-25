@@ -91,7 +91,8 @@ extension GuestAccessTests {
         XCTAssertNil(model.notice)
         XCTAssertEqual(model.uploads.items.count, 1)
         let item = try XCTUnwrap(model.uploads.items.first)
-        XCTAssertTrue(PastedText.isPastedText(item.name))
+        XCTAssertEqual(PastedText.shownName(item.name), PastedText.displayName)
+        XCTAssertEqual(PastedText.shownName("notes.txt"), "notes.txt")
         XCTAssertEqual(item.kind, .file)
         XCTAssertTrue(try String(decoding: Data(contentsOf: item.url), as: UTF8.self) == text, "every character is in the file")
 
@@ -149,6 +150,28 @@ extension GuestAccessTests {
         try await paste(String(repeating: "b", count: 20_000), into: field)
         XCTAssertEqual(box.draft.utf16.count, 20_000)
         XCTAssertEqual(model.uploads.items.map(\.size), [20_000])
+    }
+
+    /// The box measures as the owner does: 20,000 emoji are 40,000 UTF-16 units and still a
+    /// message, so an owner who takes no files gets them too.
+    @MainActor
+    func testAGuestsLongEmojiPasteStaysWords() async throws {
+        let (model, session, _) = try chatFixture(features: nil)
+        defer { session.stop() }
+        let (field, box) = try await guestBox(model, draft: "")
+        try await paste(String(repeating: "😀", count: 20_000), into: field)
+        XCTAssertEqual(box.draft.unicodeScalars.count, 20_000)
+        XCTAssertNil(model.notice)
+        // 12,001 more is one past what a message holds; the same over a selection of one fits.
+        let more = String(repeating: "😀", count: 12_001)
+        try await paste(more, into: field)
+        XCTAssertEqual(box.draft.unicodeScalars.count, 20_000)
+        XCTAssertEqual(model.noticesGiven, 1)
+        try await paste(more, into: field)
+        XCTAssertEqual(model.noticesGiven, 2, "said again")
+        field.selectedRange = NSRange(location: 0, length: 2)
+        try await paste(more, into: field)
+        XCTAssertEqual(box.draft.unicodeScalars.count, 32_000)
     }
 
     /// Send pressed right after the paste takes the file along.

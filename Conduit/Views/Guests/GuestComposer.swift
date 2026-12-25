@@ -116,6 +116,7 @@ struct GuestComposer: View {
             accessibilityIdentifier: "guest.composer",
             maxLines: 6,
             fieldLimit: GuestSession.maxText,
+            fieldLimitCountsScalars: true,
             canSubmitFromReturn: canSendNow,
             onSubmitFromReturn: {
                 guard canSendNow else { return false }

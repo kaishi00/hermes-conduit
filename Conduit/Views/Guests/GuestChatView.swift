@@ -61,8 +61,10 @@ struct GuestChatView: View {
                     if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
                 }
                 // Why something didn't go, or a paste was left out, is under the last message: brought into view.
-                .onChange(of: model.notice) { _, notice in
-                    if notice != nil { withAnimation { proxy.scrollTo("guest.chat.notice", anchor: .bottom) } }
+                .onChange(of: model.noticesGiven) { _, _ in
+                    guard model.notice != nil else { return }
+                    // Once the row is in the list: this change is what puts it there.
+                    Task { withAnimation { proxy.scrollTo("guest.chat.notice", anchor: .bottom) } }
                 }
             }
             if classic {

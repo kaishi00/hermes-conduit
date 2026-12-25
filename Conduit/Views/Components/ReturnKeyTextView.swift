@@ -485,6 +485,9 @@ class ReturnKeyTextView: UITextView {
     /// The most this field holds after a paste: less than
     /// `PastedText.fieldLimit` where a message can't be that long (a guest's).
     var fieldLimit = PastedText.fieldLimit
+    /// `fieldLimit` is in Unicode scalars, as an owner measures a guest's
+    /// message, not UTF-16 units: an emoji counts once, not twice.
+    var fieldLimitCountsScalars = false
 
     override func paste(_ sender: Any?) {
         if takesLongTextPaste() { return }
@@ -520,10 +523,15 @@ class ReturnKeyTextView: UITextView {
     }
 
     private func holds(_ added: String, replacing range: NSRange) -> Bool {
-        PastedText.fieldHolds(
-            adding: (added as NSString).length,
-            to: textStorage.length,
-            replacing: range.length,
+        let units = (added as NSString).length
+        // Never fewer units than scalars: what fits by units always fits.
+        if PastedText.fieldHolds(adding: units, to: textStorage.length, replacing: range.length, limit: fieldLimit) { return true }
+        guard fieldLimitCountsScalars, NSMaxRange(range) <= textStorage.length else { return false }
+        let held = textStorage.mutableString
+        return PastedText.fieldHolds(
+            adding: added.unicodeScalars.count,
+            to: (held as String).unicodeScalars.count,
+            replacing: held.substring(with: range).unicodeScalars.count,
             limit: fieldLimit
         )
     }
@@ -843,6 +851,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var maxLines: Int?
     /// The most the field holds after a paste (`ReturnKeyTextView`).
     var fieldLimit = PastedText.fieldLimit
+    var fieldLimitCountsScalars = false
     @AppStorage(ComposerReturnKey.preferenceKey) private var returnKeySends = ComposerReturnKey.sendsByDefault
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
@@ -909,6 +918,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         view.onSubmitFromReturn = onSubmitFromReturn
         view.onLongTextPaste = onLongTextPaste
         view.fieldLimit = fieldLimit
+        view.fieldLimitCountsScalars = fieldLimitCountsScalars
         view.suggestionKeys = suggestionKeys
         view.onFocusTakenWhileOff = { [weak coordinator = context.coordinator] in
             guard let coordinator, coordinator.parent.isFocused else { return }
