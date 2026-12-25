@@ -222,6 +222,52 @@ struct BotWorkPanel: View {
     var opensWorkstreamsBeside = false
 
     static let recentShown = 3
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The list as it was when a card was swiped, shown until the swipe has
+    /// closed. iOS keeps a swiped row in its place until then: moved sooner it
+    /// was thrown down the list, hung over the others and jumped, and fading
+    /// out and in it smeared through them (Eric on Gridania, 2026-12-24).
+    @State private var held: BotWorkSnapshot?
+    @State private var holds = 0
+    /// iOS lets go of the row 0.79 s after the tap (measured on iOS 27.2).
+    static let swipeCloses: Duration = .milliseconds(850)
+
+    private func holdUntilSwipeCloses() {
+        held = held ?? work.snapshot(profile)
+        holds += 1
+        let hold = holds
+        Task {
+            try? await Task.sleep(for: Self.swipeCloses)
+            // Another card was swiped meanwhile: its own hold ends this one.
+            if holds == hold { held = nil }
+        }
+    }
+
+    /// A line of the open list: a section's heading, or a card, which keeps
+    /// its id whatever section it's in, so it glides there.
+    enum Line: Identifiable, Equatable {
+        enum Section: String { case pinned, active, recent }
+        case heading(Section)
+        case card(BotWorkItem)
+
+        var id: String {
+            switch self {
+            case .heading(let section): return "heading:\(section.rawValue)"
+            case .card(let item): return "card:\(item.id)"
+            }
+        }
+    }
+
+    /// Pinned, active and recent work under their headings, only the newest
+    /// of recent until Show all.
+    static func lines(_ snapshot: BotWorkSnapshot, allRecent: Bool = false) -> [Line] {
+        let sections: [(Line.Section, [BotWorkItem])] = [
+            (.pinned, snapshot.pinned), (.active, snapshot.active),
+            (.recent, allRecent ? snapshot.recent : Array(snapshot.recent.prefix(recentShown))),
+        ]
+        return sections.flatMap { section, items in items.isEmpty ? [] : [.heading(section)] + items.map(Line.card) }
+    }
 
     /// Opens a row's workstream: here when the panel is beside its Bot
     /// Chat, else in the chat's own column.
@@ -274,9 +320,9 @@ struct BotWorkPanel: View {
         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if item.manage.contains(.pin) {
-                manageButton(item, .pin)
+                manageButton(item, .pin, swiped: true)
             } else if item.manage.contains(.unpin) {
-                manageButton(item, .unpin)
+                manageButton(item, .unpin, swiped: true)
             }
         }
         // Resolve takes a tap after the swipe, so a long swipe never files
@@ -302,7 +348,7 @@ struct BotWorkPanel: View {
         }
     }
 
-    private func manageButton(_ item: BotWorkItem, _ action: BotWorkItem.Action) -> some View {
+    private func manageButton(_ item: BotWorkItem, _ action: BotWorkItem.Action, swiped: Bool = false) -> some View {
         let (title, symbol, tint): (String, String, Color) = {
             switch action {
             case .pin: return (AppLocalization.string("Pin"), "pin", .orange)
@@ -315,6 +361,7 @@ struct BotWorkPanel: View {
         }()
         return Button {
             Haptics.light()
+            if swiped { holdUntilSwipeCloses() }
             Task {
                 await appState.runOnWorkDashboard(farDashboardID) {
                     await appState.actOnWorkstream(item, profile: profile, action: action)
@@ -486,7 +533,7 @@ struct BotWorkPanel: View {
 
     private var openList: some View {
         List {
-            if let snapshot = work.snapshot(profile) {
+            if let snapshot = held ?? work.snapshot(profile) {
                 // A question alone is something that needs them, and processes still run with no
                 // workstream (a Bot Chat can start one itself): never "No work yet" above either.
                 if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 {
@@ -529,35 +576,37 @@ struct BotWorkPanel: View {
                         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                     }
                 }
-                if !snapshot.pinned.isEmpty {
-                    sectionHeader(AppLocalization.string("Pinned"), symbol: "pin.fill", tint: .orange)
-                    ForEach(snapshot.pinned) { row($0) }
-                }
-                if !snapshot.active.isEmpty {
-                    sectionHeader(AppLocalization.string("Active"), symbol: "bolt.fill", tint: .conduitAccent)
-                    ForEach(snapshot.active) { row($0) }
+                // One run of rows, headings and all: a card that finishes is
+                // the same row in its new section, so it glides there.
+                ForEach(Self.lines(snapshot, allRecent: showsAllRecent)) { line in
+                    switch line {
+                    case .heading(.pinned):
+                        sectionHeader(AppLocalization.string("Pinned"), symbol: "pin.fill", tint: .orange)
+                    case .heading(.active):
+                        sectionHeader(AppLocalization.string("Active"), symbol: "bolt.fill", tint: .conduitAccent)
+                    case .heading(.recent):
+                        sectionHeader(AppLocalization.string("Recent"), symbol: "clock.fill", tint: .green)
+                    case .card(let item):
+                        row(item)
+                    }
                 }
                 let recent = snapshot.recent
-                if !recent.isEmpty {
-                    sectionHeader(AppLocalization.string("Recent"), symbol: "clock.fill", tint: .green)
-                    ForEach(showsAllRecent ? recent : Array(recent.prefix(Self.recentShown))) { row($0) }
-                    if recent.count > Self.recentShown {
-                        Button {
-                            Haptics.light()
-                            withAnimation(ConduitMotion.response) { showsAllRecent.toggle() }
-                        } label: {
-                            Text(showsAllRecent ? AppLocalization.string("Show less")
-                                 : AppLocalization.string("Show all \(String(recent.count))", table: .bots))
-                                .scaledFont(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.conduitAccent)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 16))
+                if recent.count > Self.recentShown {
+                    Button {
+                        Haptics.light()
+                        withAnimation(ConduitMotion.response) { showsAllRecent.toggle() }
+                    } label: {
+                        Text(showsAllRecent ? AppLocalization.string("Show less")
+                             : AppLocalization.string("Show all \(String(recent.count))", table: .bots))
+                            .scaledFont(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.conduitAccent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 16))
                 }
                 if let done = snapshot.coordination?.items, !done.isEmpty {
                     Button {
@@ -654,6 +703,7 @@ struct BotWorkPanel: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .reorderMotion((held ?? work.snapshot(profile)).map { Self.lines($0, allRecent: showsAllRecent).map(\.id) }, reduceMotion: reduceMotion)
     }
 
     /// What the Bot Chat did to keep the work in step over the last day,
@@ -1224,6 +1274,13 @@ private struct BotWorkRow: View {
     /// Bot Chat, or in the chat's own column); `willOpen` runs first.
     var open: (() -> Void)? = nil
     @State private var screenTarget: BotScreenTarget?
+    /// Counts the replies sent from here, and whether the last one shows as
+    /// sent for a moment.
+    @State private var sends = 0
+    @State private var showsSent = false
+    /// The reply field is on screen, so what became of it is read out.
+    @State private var isShown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tint: Color { BotWorkLook.tint(item) }
 
@@ -1734,28 +1791,56 @@ private struct BotWorkRow: View {
                          : prominent ? SettingsButtonStyle.settingsPrimary : SettingsButtonStyle.settings)
     }
 
+    /// Not the field's own task: folding the card away and opening it again
+    /// would show an old reply as sent once more.
+    private func confirmSent() {
+        sends += 1
+        let send = sends
+        withAnimation(reduceMotion ? nil : ConduitMotion.settle) { showsSent = true }
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            // Another reply went meanwhile: it has its own moment.
+            guard sends == send else { return }
+            withAnimation(reduceMotion ? nil : ConduitMotion.settle) { showsSent = false }
+        }
+    }
+
     private var replyField: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField(AppLocalization.string("Reply to \(item.ref)…", table: .bots), text: $reply, axis: .vertical)
+            TextField(showsSent ? AppLocalization.string("Sent") : AppLocalization.string("Reply to \(item.ref)…", table: .bots),
+                      text: $reply, axis: .vertical)
                 .scaledFont(.body)
                 .lineLimit(2...6)
                 .padding(.vertical, 6)
+                // Whose field it is, also while it reads Sent.
+                .accessibilityLabel(AppLocalization.string("Reply to \(item.ref)…", table: .bots))
             Button {
-                let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                let draft = reply
+                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
                 Task {
                     var sent = false
                     await appState.runOnWorkDashboard(farDashboardID) {
                         sent = await appState.actOnWorkstream(item, profile: profile, action: .send, text: text)
                     }
-                    if sent { reply = "" }
+                    if sent {
+                        // Words typed while it was on its way are the next reply.
+                        if reply == draft { reply = "" }
+                        confirmSent()
+                        if isShown {
+                            UIAccessibility.post(notification: .announcement,
+                                                 argument: "\(item.ref): \(AppLocalization.string("Sent"))")
+                        }
+                    }
                 }
             } label: {
-                Image(systemName: "arrow.up")
+                let isSent = showsSent && reply.isEmpty
+                Image(systemName: isSent ? "checkmark" : "arrow.up")
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.black.opacity(0.85))
+                    .foregroundStyle(isSent ? Color.white : Color.black.opacity(0.85))
                     .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.conduitAccent))
+                    .background(Circle().fill(isSent ? Color.green : Color.conduitAccent))
             }
             .buttonStyle(.plain)
             .padding(.bottom, 4)
@@ -1763,6 +1848,8 @@ private struct BotWorkRow: View {
                       || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel(AppLocalization.string("Send to \(item.ref)", table: .bots))
         }
+        .onAppear { isShown = true }
+        .onDisappear { isShown = false }
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .padding(.vertical, 4)
