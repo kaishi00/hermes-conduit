@@ -289,7 +289,8 @@ extension GuestAccessTests {
         func caretInView() -> Bool {
             guard let end = field.selectedTextRange?.end else { return false }
             let caret = field.caretRect(for: end)
-            return caret.height > 0 && caret.minY >= field.contentOffset.y - 1 && caret.maxY <= field.contentOffset.y + field.bounds.height + 1
+            // Until the field is laid out with a new line, UIKit gives a cursor one point tall at its top.
+            return caret.height > 10 && caret.minY >= field.contentOffset.y - 1 && caret.maxY <= field.contentOffset.y + field.bounds.height + 1
         }
         // Word by word over the sixth line and on.
         for word in 1...70 {
@@ -298,7 +299,7 @@ extension GuestAccessTests {
             // UIKit scrolls to a new line over a moment: in view once it's there, not one word later.
             try await waitUntil(timeout: 3) { caretInView() }
         }
-        XCTAssertTrue(field.isScrollEnabled)
+        try await waitUntil(timeout: 3) { field.isScrollEnabled && caretInView() }
         for length in [2_000, 30_000] {
             box.draft = String(String(repeating: "lorem ipsum dolor ", count: length / 18 + 1).prefix(length))
             try await waitUntil(timeout: 20) { field.text == box.draft && field.isScrollEnabled && caretInView() }
