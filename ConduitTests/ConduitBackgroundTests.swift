@@ -306,6 +306,14 @@ extension ProfileModelDefaultsTests {
         let botCopy = folder.appendingPathComponent("picture-14.jpg")
         try Data([1]).write(to: botCopy)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: botCopy.path)
+        // The small copies go by the same rule (issue 5382).
+        let oldSmall = folder.appendingPathComponent("small-11.jpg")
+        let freshSmall = folder.appendingPathComponent("small-12.jpg")
+        let namedSmall = folder.appendingPathComponent("small-13.jpg")
+        for url in [oldSmall, freshSmall, namedSmall] { try Data([1]).write(to: url) }
+        for url in [oldSmall, namedSmall] {
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: url.path)
+        }
         // The picks are saved through a store over another folder, so its own launch sweep can't touch these.
         let first = ConduitBackgroundStore(defaults: defaults, folder: backgroundFolder())
         first.saveEverywhere(everywhere)
@@ -316,6 +324,9 @@ extension ProfileModelDefaultsTests {
         XCTAssertTrue(FileManager.default.fileExists(atPath: botCopy.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: fresh.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldSmall.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: freshSmall.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: namedSmall.path))
     }
 
     @MainActor

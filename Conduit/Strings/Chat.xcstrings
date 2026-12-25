@@ -34175,6 +34175,88 @@
         }
       }
     },
+    "This text is too long for the message box and can't be attached as a file right now, so it wasn't added." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Text ist zu lang für das Nachrichtenfeld und kann gerade nicht als Datei angehängt werden. Er wurde deshalb nicht eingefügt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este texto es demasiado largo para el cuadro de mensaje y ahora no se puede adjuntar como archivo, así que no se ha añadido."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce texte est trop long pour le champ de message et ne peut pas être joint comme fichier pour le moment. Il n’a donc pas été ajouté."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teks ini terlalu panjang untuk kotak pesan dan saat ini tidak dapat dilampirkan sebagai file, jadi tidak ditambahkan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo testo è troppo lungo per il campo del messaggio e al momento non può essere allegato come file, quindi non è stato aggiunto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このテキストはメッセージ欄には長すぎ、今はファイルとして添付することもできないため、追加されませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 텍스트는 메시지 입력란에 넣기에 너무 길고 지금은 파일로 첨부할 수도 없어서 추가되지 않았어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten tekst jest za długi na pole wiadomości i nie można go teraz załączyć jako pliku, więc nie został dodany."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este texto é longo demais para o campo de mensagem e não pode ser anexado como arquivo agora, por isso não foi adicionado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот текст слишком длинный для поля сообщения, и сейчас его нельзя прикрепить как файл, поэтому он не добавлен."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu metin mesaj kutusu için çok uzun ve şu anda dosya olarak eklenemiyor, bu yüzden eklenmedi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这段文本太长，消息框放不下，目前也无法作为文件附加，因此未添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這段文字太長，訊息欄放不下，目前也無法以檔案附加，因此未加入。"
+          }
+        }
+      }
+    },
     "This voice message is larger than the %@ MB attachment limit. You can raise the limit in Settings › Chat." : {
       "localizations" : {
         "de" : {

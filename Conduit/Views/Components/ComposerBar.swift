@@ -1186,9 +1186,10 @@ struct ComposerBar: View {
                     guard currentEditorIdentity == editorIdentity else { return }
                     handleDroppedFiles(providers)
                 } : nil,
-                onLongTextPaste: { pasted in
-                    guard currentEditorIdentity == editorIdentity else { return false }
-                    return attachLongPaste(pasted)
+                onLongTextPaste: { pasted, fitsField in
+                    // A field already replaced: nowhere for it to go.
+                    guard currentEditorIdentity == editorIdentity else { return fitsField ? .field : .refused }
+                    return attachLongPaste(pasted, fitsField: fitsField)
                 },
                 programmaticRevision: composerRevision,
                 programmaticCursorAtEnd: composerCursorAtEnd,
@@ -1274,7 +1275,7 @@ struct ComposerBar: View {
                 onSubmitFromReturn: { submitFromReturnKey() },
                 // Off while the composer is locked, as on the chat itself.
                 onDropFiles: takesAttachments ? { providers in handleDroppedFiles(providers) } : nil,
-                onLongTextPaste: { pasted in attachLongPaste(pasted) },
+                onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
                 attachments: {
                     // A drop on the editor that left files out says so here,
                     // not only behind the sheet.
@@ -3726,40 +3727,47 @@ struct ComposerBar: View {
     }
 
     /// A paste past `PastedText.characterThreshold` goes in as a text
-    /// attachment, written off the main actor. Where the composer can't
-    /// take files it stays in the field as before
-    /// (`PastedText.chatComposerTakesPaste`). False leaves the paste to the
-    /// field.
-    private func attachLongPaste(_ pasted: String) -> Bool {
-        guard takesAttachments else { return false }
-        guard PastedText.chatComposerTakesPaste(
-            enabled: chat.composerIsEnabled,
-            waitsForChat: chat.composerWaitsForChat
-        ) else { return false }
+    /// attachment. Where the composer can't take files it stays in the
+    /// field as before (`PastedText.chatComposerTakesPaste`), unless the
+    /// field can't hold it: that one goes as a file even while the chat is
+    /// read back, or is left out with a notice. Its file is written before
+    /// this answers (a few milliseconds for a megabyte), so Send never goes
+    /// without it and a failed write costs neither words nor selection.
+    private func attachLongPaste(_ pasted: String, fitsField: Bool) -> LongPasteOutcome {
         let limitMegabytes = attachmentLimitMegabytes
-        // Past the attachment limit it can't go as a file: the words go in
-        // the field, as every paste did before.
-        guard PastedText.fits(pasted, limitMegabytes: limitMegabytes) else { return false }
-        composerErrorMessage = nil
-        let origin = asyncAttachmentContext
-        Task {
-            let outcome = await Task.detached(priority: .userInitiated) {
-                PastedText.stage(pasted, limitMegabytes: limitMegabytes)
-            }.value
-            guard shouldAcceptAsyncAttachmentCompletion(startedIn: origin) else {
-                if case .staged(let attachment) = outcome { Self.discardStagedFile(attachment) }
-                return
-            }
-            if case .staged(let attachment) = outcome {
-                attachments.append(attachment)
-                Haptics.light()
-            } else {
-                // The file couldn't be written: the words go in the field
-                // after all, so the paste isn't lost.
-                replaceComposerText(PastedText.joined(text, with: pasted), cursorAtEnd: true)
-            }
+        switch PastedText.destination(
+            of: pasted,
+            fitsField: fitsField,
+            takesFiles: takesAttachments,
+            attachesPastes: PastedText.chatComposerTakesPaste(
+                enabled: chat.composerIsEnabled,
+                waitsForChat: chat.composerWaitsForChat
+            ),
+            limitMegabytes: limitMegabytes
+        ) {
+        case .attachment:
+            break
+        case .field:
+            return .field
+        case .overAttachmentLimit:
+            reportImportProblems(oversized: [PastedText.displayName], failed: [], limitMegabytes: limitMegabytes)
+            return .refused
+        case .noFiles:
+            composerErrorMessage = PastedText.noFilesMessage
+            Haptics.error()
+            return .refused
         }
-        return true
+        guard case .staged(let attachment) = PastedText.stage(pasted, limitMegabytes: limitMegabytes) else {
+            // The file couldn't be written: the words go in the field after
+            // all, so the paste isn't lost, or stay on the clipboard.
+            if fitsField { return .field }
+            reportImportProblems(oversized: [], failed: [PastedText.displayName], limitMegabytes: limitMegabytes)
+            return .refused
+        }
+        composerErrorMessage = nil
+        attachments.append(attachment)
+        Haptics.light()
+        return .attached
     }
 
     /// The sheet behind a pasted text's chip: edits replace its file, and
