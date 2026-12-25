@@ -389,7 +389,7 @@ final class GuestSession: ObservableObject {
     var newChatHolders: [DraftPlace: UUID] = [:]
 
     /// Returned words go after what's there, as everywhere in Conduit.
-    static func joined(_ words: String, _ returned: String) -> String {
+    nonisolated static func joined(_ words: String, _ returned: String) -> String {
         words.isEmpty ? returned : words + "\n\n" + returned
     }
 

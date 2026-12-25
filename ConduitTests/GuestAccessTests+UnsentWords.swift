@@ -192,7 +192,8 @@ extension GuestAccessTests {
         defer { session.stop() }
         let shares: ([String]) -> Void = { ids in
             mailbox.respond = { opened in
-                opened.kind == "guest.bots" ? Self.ok(opened, .obj(["bots": .array(ids.map { .obj(["id": .string($0), "name": .string($0)]) })])) : []
+                opened.kind == "guest.bots" ? Self.ok(opened, .obj(["bots": .array(ids.map { .obj(["id": .string($0), "name": .string($0)]) }),
+                                                                             "features": .array([.string("files")])])) : []
             }
         }
         shares(["furina", "zhongli"])
