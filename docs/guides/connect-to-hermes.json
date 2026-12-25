@@ -12,10 +12,11 @@
     "Check that the dashboard is running",
     "Choose how the phone reaches it: the same network, Tailscale or your own address",
     "Enter the address and sign-in",
-    "Run the connection test"
+    "Run the connection test",
+    "Use the settings it found, then tap Continue on the sign-in screen (a repair reconnects from the assistant)"
   ],
   "resume": "Open it again from the sign-in screen. Its answers last only while it is open.",
-  "success": "The connection test passes, and Conduit signs in with what it found.",
+  "success": "Conduit is signed in to that Hermes and shows its chats.",
   "apps": {
     "ios": {
       "status": "available",

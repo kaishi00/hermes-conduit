@@ -3,11 +3,12 @@
   "level": "hint",
   "feature": "Bots Home",
   "benefit": "Put the bots you use most where you want them, and start a group chat by dropping one bot on another.",
-  "discover": "Once, beside the bots, when there are two or more to arrange.",
+  "discover": "Once, beside the bots, when two or more can be arranged and no search is on.",
   "needs": [
-    "Two or more bots"
+    "Two or more bots",
+    "For a group chat, bots that can share one"
   ],
-  "success": "A bot moves to where it was dropped, or a group chat with both bots begins.",
+  "success": "A bot moves to where it was dropped, or a new group chat with both waits to be created.",
   "apps": {
     "ios": {
       "status": "available",

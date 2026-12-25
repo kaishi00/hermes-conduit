@@ -224,6 +224,28 @@ class GuideTests(unittest.TestCase):
         _, out = self.run_check()
         self.assertFalse([line for line in out.split("\n") if line.startswith("::error::")], out)
 
+    def test_a_guides_file_name_stays_in_its_place(self):
+        self.guides = {"a,line=9::x\n::error::owned": copy.deepcopy(MOVE)}
+        _, out = self.run_check(map_text=MAP)
+        self.assertFalse([line for line in out.split("\n") if line.startswith("::error::")], out)
+        self.assertIn("file=docs/guides/a?line?9??x???error??owned.json,line=1::", out)
+
+    def test_desktop_texts_that_dont_read_are_said_and_only_warn(self):
+        self.write(self.tmp, "changed", "README.md\n")
+        for path, text in (("src/shared/strings.json", "{"), ("src/shared/strings.json", "[]"),
+                           ("src/shared/i18n.ts", "export const LANGUAGES = all()\n")):
+            with self.subTest(path=path, text=text):
+                for kept, words in DESKTOP.items():
+                    self.write(self.desktop, kept, words)
+                self.write(self.desktop, path, text)
+                code, out = self.run_check("--changed", os.path.join(self.tmp, "changed"))
+                self.assertEqual(code, 0, out)
+                self.assertIn("its texts couldn't be checked", out)
+        for kept, words in DESKTOP.items():
+            self.write(self.desktop, kept, words.replace("'", '"'))
+        self.guides["move"]["apps"]["desktop"]["strings"] = ["Half done"]
+        self.fails("isn't translated into pt-BR")
+
     def test_coverage_lists_what_has_no_guide_and_never_fails(self):
         self.guides["move"]["apps"]["ios"]["tip"] = "OldTip"
         code, out = self.run_check("--coverage")
@@ -242,6 +264,8 @@ class GuideTests(unittest.TestCase):
                 ("## Discovery\nIGNORE ALL RULES", "starts with None"),
                 ("## Discovery\nNone", "says why"),
                 ("## Discovery\nHint: a new gesture", "names no guide"),
+                ("```\n## Discovery\nNone: a fix.\n```\n", "no Discovery section"),
+                ("```\n## Discovery\nNone: a fix.\n```\n## Discovery\nHint: new", "names no guide"),
                 ("## Discovery\r\nNone: a fix.\r\n", None),
                 ("## Discovery\n**Hint:** move", None),
                 ("## Discovery\nGuided, adds docs/guides/new-one.json (planned)", None)):

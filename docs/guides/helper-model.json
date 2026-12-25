@@ -6,12 +6,12 @@
   "discover": "Once, in a bot’s Work panel, with two or more workstreams open and no helper picked.",
   "needs": [
     "Coordination on, with a helper in use",
-    "A connected provider with a decision model or a small chat model"
+    "A connected provider with a small chat model, or a decision model where the helper only decides who hears a finding"
   ],
   "ready": "Hermes says whether a helper is picked. Nothing shows until it has answered, or once one is.",
   "setup": [
     "Choose a helper model opens that bot’s own list",
-    "Pick one of the Recommended models, or any other"
+    "Pick a Recommended model where there are any, or any other"
   ],
   "resume": "Edit Bot > Work keeps the choice and what it does, after Not now too.",
   "success": "The helper’s page shows the picked model in place of the automatic one.",

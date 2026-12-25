@@ -86,15 +86,15 @@ class AffectedFeaturesTests(unittest.TestCase):
 
     def test_how_people_find_it_comes_from_the_map_and_its_guides(self):
         entries, index = af.read_map(entry("Bots", "`a/b.swift`", "- Keep.\n").replace(
-            "**Code**", "**Discovery:** Hint `docs/guides/move.json`, `docs/guides/gone.json`\n\n**Code**"))
+            "**Code**", "**Discovery:** Hint `docs/guides/move.json`,\n`docs/guides/gone.json`\n\n**Code**"))
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "move.json"), "w", encoding="utf-8") as fh:
-                json.dump({"success": "A bot moves.", "apps": {"ios": {"status": "available"},
+                json.dump({"discover": "By the bots.", "success": "A bot moves.", "apps": {"ios": {"status": "available"},
                                                                "desktop": {"status": "planned"}}}, fh)
             ranked = af.rank(index, ["a/b.swift"])
             for out in (af.for_reviewers(entries, ranked, tmp), af.for_people(entries, index, ranked, [], tmp)):
                 self.assertIn("- Discovery: Hint `docs/guides/move.json`, `docs/guides/gone.json`. "
-                              "move: iPhone available, desktop planned; first success: A bot moves.\n", out)
+                              "move: iPhone available, desktop planned. Met: By the bots. First success: A bot moves.\n", out)
         out = af.for_reviewers(entries, ranked)
         self.assertLess(out.index("Must preserve: Keep."), out.index("- Discovery: "))
         self.assertLess(out.index("- Discovery: "), out.index("- Ruling: "))

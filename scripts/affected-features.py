@@ -91,7 +91,13 @@ def read_map(text):
             for span in fm.CODE_SPAN.findall(line):
                 if fm.is_path(span) and span != THE_MAP and len(entries) not in index[span]:
                     index[span].append(len(entries))
-        discovery = next((line[len(DISCOVERY):].strip() for line in lines if line.startswith(DISCOVERY)), "")
+        discovery = []
+        for line in lines:
+            if discovery and not line.strip():
+                break
+            if discovery or line.startswith(DISCOVERY):
+                discovery.append(line.strip())
+        discovery = " ".join(discovery)[len(DISCOVERY):].strip()
         entries.append(Entry(name, number, bullets(lines, MUST_PRESERVE), bullets(lines, RULINGS), discovery))
     return entries, index
 
@@ -111,7 +117,8 @@ def rank(index, paths):
 
 def discovery(entry, guides_dir):
     """How people find the entry's feature: its Discovery line, and for each
-    guide it links that reads, where it is and what its first success is."""
+    guide it links that reads, which app has it, where people meet it and what
+    its first success is."""
     if not entry.discovery:
         return ""
     out = [entry.discovery.rstrip(".") + "."]
@@ -120,7 +127,8 @@ def discovery(entry, guides_dir):
             with open(os.path.join(guides_dir, guide_id + ".json"), encoding="utf-8") as fh:
                 guide = json.load(fh)
             out.append(f"{guide_id}: iPhone {guide['apps']['ios']['status']}, desktop "
-                       f"{guide['apps']['desktop']['status']}; first success: {guide['success']}")
+                       f"{guide['apps']['desktop']['status']}. Met: {guide['discover']} "
+                       f"First success: {guide['success']}")
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return " ".join(out)

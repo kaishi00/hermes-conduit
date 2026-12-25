@@ -3,13 +3,13 @@
   "level": "guided",
   "feature": "Conduit plugin update",
   "benefit": "Notifications, calls from Hermes and voice work from the first day, instead of being found one by one later.",
-  "discover": "At the top of Chats and Bots, after the first connection to a dashboard added on this iPhone.",
+  "discover": "At the top of Chats and Bots under the tabs, after the first connection to a dashboard added on this iPhone. Not in the drawer layout.",
   "needs": [
     "A connected dashboard"
   ],
   "ready": "Each row reads what is already there: the plugin on the host, whether iOS allows notifications, and a voice that can start. A finished one has a check and no button.",
   "setup": [
-    "Install or update the Conduit plugin",
+    "Install or update the Conduit plugin, and restart Hermes when the row asks",
     "Turn on notifications",
     "Set up voice"
   ],

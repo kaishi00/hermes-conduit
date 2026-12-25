@@ -955,10 +955,11 @@ jobs:
               what it needs, the setup and the first success). Each of these
               is a minor finding: such a PR with no answer; None for
               something people won't come across, or can't use before setting
-              it up; a guide that calls available what the code doesn't have;
-              a Guided one that repeats steps already done, changes a setting
-              or spends money without asking, or puts its demo in the chat's
-              history. Name what's missing and the lightest level that would
+              it up; a guide that calls available what the code doesn't have.
+              An introduction that itself does wrong (repeats steps already
+              done, changes a setting or spends money without asking, puts
+              its demo in the chat's history) is judged by the severities
+              above. Name what's missing and the lightest level that would
               do. Fixes, refactors, internal work, CI, docs and a feature
               whose guide still holds need nothing: never ask one of those
               for a guide or a tutorial.

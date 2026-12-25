@@ -57,6 +57,7 @@ def load(name, filename):
 
 
 fm = load("check_feature_map", "check-feature-map.py")
+pr = load("check_pr_desktop", "check-pr-desktop.py")
 
 
 class Files:
@@ -103,7 +104,7 @@ def tips(files, app):
         found = re.search(r"\border: \[String\] = \[([^\]]*)\]", text)
         return re.findall(r"(\w+)(?:\(\))?\.id\b", found.group(1)) if found else []
     found = re.search(r"\bTIPS = \[([^\]]*)\]", text)
-    return re.findall(r"'(\w+)'", found.group(1)) if found else []
+    return re.findall(r"['\"](\w+)['\"]", found.group(1)) if found else []
 
 
 def _said(localization):
@@ -147,10 +148,17 @@ def ios_strings(root):
 
 
 def desktop_strings(files):
-    catalog = json.loads(files.text(DESKTOP_STRINGS) or "{}")
+    """As ios_strings, or None when the catalog or its languages don't read:
+    the texts can't be checked then, and saying they hold would be wrong."""
+    try:
+        catalog = json.loads(files.text(DESKTOP_STRINGS) or "")
+    except ValueError:
+        return None
     found = re.search(r"\bLANGUAGES = \[([^\]]*)\]", files.text(DESKTOP_LANGUAGES) or "")
-    languages = set(re.findall(r"'([\w-]+)'", found.group(1))) - {"en"} if found else set()
-    return {key: sorted(language for language in languages if not said.get(language))
+    languages = set(re.findall(r"['\"]([\w-]+)['\"]", found.group(1))) - {"en"} if found else set()
+    if not languages or not isinstance(catalog, dict):
+        return None
+    return {key: sorted(language for language in languages if not (isinstance(said, dict) and said.get(language)))
             for key, said in catalog.items()}
 
 
@@ -238,8 +246,12 @@ def side_problems(files, app, side, strings):
         found.append(problem)
     if side.get("tip") and side["tip"] not in tips(files, app):
         found.append(f"its tip {side['tip']} isn't in {TIPS[app]}'s order.")
-    for key in side.get("strings", []):
-        missing = strings().get(key)
+    texts = strings() if side.get("strings") else {}
+    if texts is None:
+        found.append(f"its texts couldn't be checked: {DESKTOP_STRINGS} or the languages in {DESKTOP_LANGUAGES} "
+                     "don't read.")
+    for key in side.get("strings", []) if texts is not None else []:
+        missing = texts.get(key)
         if missing is None:
             found.append(f"no catalog has the text {key!r}.")
         elif missing:
@@ -370,6 +382,7 @@ def section_hint(body, guides):
     """What a PR description's Discovery section is missing, or None. Fixed
     words only: the description is the author's."""
     body = re.sub(r"<!--.*?-->", "", (body or "").replace("\r\n", "\n"), flags=re.DOTALL)
+    body = pr.unfenced(body)  # A template quoted in a code block isn't an answer.
     start = re.search(r"^##\s+Discovery\s*$", body, re.IGNORECASE | re.MULTILINE)
     if not start:
         return ("This description has no Discovery section. That's fine for a fix. A new feature adds "
@@ -460,9 +473,10 @@ def main(argv=None):
 
     for kind, found in (("warning", warnings), ("error", errors)):
         for path, line, problem in sorted(found):
-            # A guide may be a PR's: its words never start a workflow command.
-            said = problem.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-            print(f"::{kind} file={path},line={line}::{os.path.basename(path)}: {said}")
+            # A guide may be a PR's: its words and its name never start a
+            # workflow command, or another property of this one.
+            said = f"{os.path.basename(path)}: {problem}".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::{kind} file={re.sub(r'[^A-Za-z0-9_./-]', '?', path)},line={line}::{said}")
     if errors:
         return 1
     print(f"{GUIDES}: {len(guides)} guides, {sum(not planned(guide) for guide in guides.values())} of them in an "
