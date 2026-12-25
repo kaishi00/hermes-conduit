@@ -60,7 +60,8 @@ struct GuestComposer: View {
                     }
                     .accessibilityLabel(Text(AppLocalization.string("Stop")))
                     .accessibilityIdentifier("guest.stop")
-                } else if model.takesFiles, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, uploads.items.isEmpty, importingPhotos == 0 {
+                } else if model.takesFiles, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, uploads.items.isEmpty, importingPhotos == 0,
+                          loadingDrops == 0 || (ownsTake && recorder.phase != .idle) {
                     mic
                 } else {
                     send
@@ -303,6 +304,12 @@ struct GuestComposer: View {
         // The staged copy is the message now; the recorder's own goes, and so does this chat's claim on it.
         recorder.finishSending()
         takeSession = nil
+        // Words dropped while it recorded and still loading go with it: wait for them (up to 30 s).
+        waited = 0
+        while loadingDrops > 0, waited < 1500 {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            waited += 1
+        }
         let others = uploads.items.filter { !$0.voice }.map(\.id)
         if !(await model.send(text: "", uploads: others, voice: (id: item.id, name: item.name, words: words))) {
             // Kept on the draft to send again by hand.

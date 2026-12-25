@@ -535,12 +535,9 @@ class ReturnKeyTextView: UITextView {
         if PastedText.fieldHolds(adding: units, to: textStorage.length, replacing: range.length, limit: fieldLimit) { return true }
         guard fieldLimitCountsScalars, NSMaxRange(range) <= textStorage.length else { return false }
         let held = textStorage.mutableString
-        return PastedText.fieldHolds(
-            adding: added.unicodeScalars.count,
-            to: (held as String).unicodeScalars.count,
-            replacing: held.substring(with: range).unicodeScalars.count,
-            limit: fieldLimit
-        )
+        // The total alone: short text went in above, and 3,000 emoji aren't short.
+        return (held as String).unicodeScalars.count - held.substring(with: range).unicodeScalars.count
+            + added.unicodeScalars.count <= fieldLimit
     }
 
     /// The last look at text about to go into the field, whatever brought

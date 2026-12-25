@@ -174,6 +174,11 @@ extension GuestAccessTests {
         field.selectedRange = NSRange(location: 0, length: 2)
         try await paste(more, into: field)
         XCTAssertEqual(box.draft.unicodeScalars.count, 32_000)
+        // 3,000 emoji are over 3,000 UTF-16 units, so no short paste that always goes in.
+        field.selectedRange = NSRange(location: 0, length: 2)
+        try await paste(String(repeating: "😀", count: 3_000), into: field)
+        XCTAssertEqual(box.draft.unicodeScalars.count, 32_000)
+        XCTAssertEqual(model.noticesGiven, 3)
     }
 
     /// Send pressed right after the paste takes the file along.
@@ -241,15 +246,21 @@ extension GuestAccessTests {
         mailbox.respond = Self.takesEverything
         let (view, box) = try await guestBox(model, draft: "Why?")
         let field = try XCTUnwrap(view as? ReturnKeyTextView)
+        // Loads only once the test says so.
+        let gate = DispatchSemaphore(value: 0)
         let provider = NSItemProvider()
         provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { done in
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { done(Data(String(repeating: "a", count: 40_000).utf8), nil) }
+            DispatchQueue.global().async {
+                gate.wait()
+                done(Data(String(repeating: "a", count: 40_000).utf8), nil)
+            }
             return nil
         }
         field.takeDrop([provider], at: CGPoint(x: 5, y: 8))
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(field.onSubmitFromReturn?(), false)
         XCTAssertEqual(box.draft, "Why?")
+        gate.signal()
         try await waitUntil(timeout: 10) { !model.uploads.items.isEmpty }
         try await waitUntil { field.onSubmitFromReturn?() == true }
         try await waitUntil { mailbox.kinds.contains("guest.send") }
