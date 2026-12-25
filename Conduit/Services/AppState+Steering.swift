@@ -586,10 +586,23 @@ extension AppState {
         if authorityQueue.started(admissionID) { adoptOwnQueuedSends(authorityQueue.rows) }
     }
 
+    /// The user's send that stopped a turn stayed in the chat while Hermes
+    /// ended that turn: as its own starts, it moves below what that turn
+    /// had said, as a message back from the dock does.
+    private func moveStoppingSendBelowStoppedTurn(_ admissionID: String, rowID: String?) {
+        guard authorityQueue.isNextUp(admissionID),
+              let index = messages.firstIndex(where: { $0.id == rowID }) else { return }
+        settleReasoningSegmentIntoTranscript()
+        var started = messages.remove(at: index)
+        started.queuedTurnStarted = true
+        messages.append(started)
+    }
+
     private func releaseKeptQueuedSendRow(admissionID: String) {
         let keptRowID = shownChat.ownSendRowIDs.removeValue(forKey: admissionID)
         shownChat.startedAdmissionIDs.insert(admissionID)
         noteTurnAdmission(admissionID, rowID: keptRowID)
+        moveStoppingSendBelowStoppedTurn(admissionID, rowID: keptRowID)
         // Listed waiting until the next push, its send never docked or not.
         dropStartedQueueRow(admissionID)
         guard var started = takeQueuedSendRow(admissionID: admissionID) else { return }
@@ -683,6 +696,7 @@ extension AppState {
         }
         shownChat.startedAdmissionIDs.insert(admissionID)
         guard let row = takeQueuedSendRow(admissionID: admissionID) else {
+            if eventBelongsToActiveSession(sessionID) { moveStoppingSendBelowStoppedTurn(admissionID, rowID: keptRowID) }
             // A send that started as it was admitted stayed in the chat,
             // its row listed waiting until the next push.
             dropStartedQueueRow(admissionID)

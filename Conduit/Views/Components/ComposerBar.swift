@@ -2064,7 +2064,8 @@ struct ComposerBar: View {
         let choices = ComposerSendChoice.choices(
             for: action,
             hasAttachments: !attachments.isEmpty,
-            isSlashCommand: AppState.parseSlashCommand(trimmed) != nil
+            isSlashCommand: AppState.parseSlashCommand(trimmed) != nil,
+            filesInterrupt: chat.composerFilesInterrupt
         )
         // A pane's composer sends /btw and /background to the chat's own
         // column (AppState+KeptChatSlash.swift): it offers the busy modes alone.

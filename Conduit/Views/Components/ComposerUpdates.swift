@@ -21,6 +21,7 @@ struct ComposerInputs: Equatable {
     let takesText: Bool
     /// `composerAction(hasText:hasAttachments:)` for each draft shape.
     let actions: [ComposerAction]
+    let filesInterrupt: Bool
     let placeholder: String
     let shortPlaceholder: String
     let notice: String?
@@ -87,6 +88,7 @@ struct ComposerInputs: Equatable {
         actions = [(false, false), (true, false), (false, true), (true, true)].map {
             chat.composerAction(hasText: $0.0, hasAttachments: $0.1)
         }
+        filesInterrupt = chat.composerFilesInterrupt
         placeholder = chat.composerPlaceholder
         shortPlaceholder = chat.composerShortPlaceholder
         notice = chat.composerNotice

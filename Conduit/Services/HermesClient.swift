@@ -4490,12 +4490,17 @@ final class HermesClient: ObservableObject {
     /// message as the next turn, on its side, instead of steering or
     /// interrupting with it. A gateway that refuses the key is never sent
     /// the message without it, which would steer or interrupt instead.
+    /// `stopping` is Interrupt for a message with files: the turn
+    /// (`interruptibleAdmission`) the authority stops once it has the
+    /// message, which then goes next. A Hermes from before that key (1.0.7)
+    /// refuses it before anything runs, and gets the message as Queue.
     func sendPrompt(
         _ sessionId: String,
         text: String,
         surface: String? = nil,
         voiceTurn: Bool = false,
         queued: Bool = false,
+        stopping: String? = nil,
         hidden: Bool = false,
         titlePreview: String? = nil,
         receipt: PromptReceipt? = nil
@@ -4558,9 +4563,11 @@ final class HermesClient: ObservableObject {
         var answer: AnyCodable?
         // Resumed on this socket once already for this send (`asksForResume`).
         var resumedForSend = false
+        var stopped = stopping
         while answer == nil {
             do {
                 let current = params
+                let stops = stopped
                 // A resend after a switch the call went on across handed the
                 // socket on: it goes where the socket is now, as the first
                 // send's answer did.
@@ -4573,6 +4580,12 @@ final class HermesClient: ObservableObject {
                         shaped["submission_id"] = submissionID
                         receipt?.submissionID = submissionID
                         if !stagedImages.isEmpty { shaped["attachments"] = stagedImages }
+                        receipt?.stopsTurn = stops != nil
+                        if let stops {
+                            // The authority takes one or the other.
+                            shaped["interrupt_admission_id"] = stops
+                            shaped.removeValue(forKey: "queued")
+                        }
                     }
                     return GatewayRequest(method: "prompt.submit", params: shaped)
                 }
@@ -4586,6 +4599,9 @@ final class HermesClient: ObservableObject {
                 gatewayRefusesTitlePreview = true
                 socketHolder.gatewayRefusesTitlePreview = true
                 params.removeValue(forKey: "title_preview")
+            } catch let error as RpcError where stopped != nil && sentToAuthority && error.reason == "invalid_params" {
+                // Nothing was admitted: the same send, under the same id, waits its turn.
+                stopped = nil
             } catch let error as RpcError where queued && error.refusesUnknownParam("queued") {
                 gatewayRefusesQueued = true
                 socketHolder.gatewayRefusesQueued = true
@@ -4702,6 +4718,8 @@ final class HermesClient: ObservableObject {
     @MainActor final class PromptReceipt {
         fileprivate(set) var submissionID: String?
         fileprivate(set) var admissionID: String?
+        /// This send stops the running turn and goes next (`stopping`).
+        fileprivate(set) var stopsTurn = false
 
         /// A send Hermes made itself (VoiceMessageArrival).
         func noteAdmission(_ admission: String?) { admissionID = admission }
@@ -4850,6 +4868,27 @@ final class HermesClient: ObservableObject {
             throw HermesError.invalidResponse
         }
         return "rejected"
+    }
+
+    /// The admission a message with files may stop (`sendPrompt`'s
+    /// `stopping`): the turn running now, by the row the chat's snapshot
+    /// lists as started. Read before the files go up, so a slow upload
+    /// never stops a turn that began meanwhile. Nil where nothing should be
+    /// stopped, and the message waits its turn: `hermes dashboard`, no turn
+    /// running, one that waits on an answer of the user's (an approval, a
+    /// question), one Hermes doesn't name, or a read that failed.
+    func interruptibleAdmission(_ sessionId: String, profile: String? = nil) async -> String? {
+        guard speaksSessionAuthority,
+              let snapshot = try? await resumeSessionObject(sessionId, omitMessages: true, profile: profile),
+              snapshot["running"]?.boolValue == true,
+              snapshot["prompts"]?.arrayValue?.isEmpty ?? true else { return nil }
+        // A message on its way into the running turn is listed as started
+        // too: it isn't the turn.
+        let turn = snapshot["pending"]?.arrayValue?.compactMap(\.objectValue).first {
+            $0["status"]?.stringValue == "started" && $0["steering"]?.boolValue != true
+        }
+        guard let admission = turn?["admission_id"]?.stringValue, !admission.isEmpty else { return nil }
+        return admission
     }
 
     /// Returns the turn the interrupt that went through named, by its

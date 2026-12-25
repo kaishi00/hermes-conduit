@@ -66,6 +66,7 @@ extension AppState {
         attachments: [Attachment],
         context: ComposerSubmissionContext,
         queued: Bool,
+        interrupts: Bool,
         optimisticRowID: String,
         error: Error,
         voiceTurn: Bool,
@@ -90,7 +91,7 @@ extension AppState {
             return false
         }
         return await sendMessage(
-            text, attachments: attachments, context: recovered, queued: queued,
+            text, attachments: attachments, context: recovered, queued: queued, interrupts: interrupts,
             afterReplacingLostChat: true, afterResumingStoredChat: true,
             voiceTurn: voiceTurn, turnSurface: turnSurface
         )
@@ -98,11 +99,16 @@ extension AppState {
 
     /// `queued` is Queue (#842): Hermes keeps the message as the next turn
     /// while one runs. That turn's reply goes on streaming meanwhile.
+    /// `interrupts`, with `queued` and files: the turn running now is
+    /// stopped once Hermes has the message, which goes next. Where Hermes
+    /// can't, or the turn shouldn't be (`HermesClient.interruptibleAdmission`,
+    /// a compaction), it's a Queue send.
     func sendMessage(
         _ text: String,
         attachments: [Attachment] = [],
         context: ComposerSubmissionContext? = nil,
         queued: Bool = false,
+        interrupts: Bool = false,
         preservesRunningTurn: Bool = false,
         afterReplacingLostChat: Bool = false,
         afterResumingStoredChat: Bool = false,
@@ -113,7 +119,7 @@ extension AppState {
         // opened in place acts there (AppState+FarChat.swift).
         if let done = await onChatRuntime(unreachable: false, {
             await self.sendMessage(
-                text, attachments: attachments, context: context, queued: queued,
+                text, attachments: attachments, context: context, queued: queued, interrupts: interrupts,
                 preservesRunningTurn: preservesRunningTurn,
                 afterReplacingLostChat: afterReplacingLostChat, afterResumingStoredChat: afterResumingStoredChat,
                 voiceTurn: voiceTurn, turnSurface: turnSurface
@@ -243,6 +249,9 @@ extension AppState {
         // Images this send staged, taken back if it fails (stageAttachments).
         var stagedImagePaths: [String] = []
         var fileReferences: [String] = []
+        // Named before the upload: a turn that begins during it runs on.
+        let stopping = interrupts && !isCompressingActiveSession
+            ? await client.interruptibleAdmission(sessionId, profile: presentationProfile(for: sessionId)) : nil
         let stagingStartedAt = Date()
         do {
             (fileReferences, stagedImagePaths) = try await stageAttachments(
@@ -264,7 +273,7 @@ extension AppState {
             if !afterResumingStoredChat, !afterReplacingLostChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendAfterResumingStoredChat(
                     text, attachments: attachments, context: submissionContext, queued: queued,
-                    optimisticRowID: userMessage.id, error: error,
+                    interrupts: interrupts, optimisticRowID: userMessage.id, error: error,
                     voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
             }
@@ -302,6 +311,7 @@ extension AppState {
         let preSendRevision = shownChat.turnLifecycleEvidence.revision
         let promptSentAt = Date()
         let receipt = HermesClient.PromptReceipt()
+        if stopping != nil { authorityQueue.nextUp = receipt }
         do {
             var arrived: VoiceMessageArrival.Sent?
             if let voice = unwrittenVoice, let seconds = voice.voiceSeconds {
@@ -347,6 +357,7 @@ extension AppState {
                     sessionId, text: promptText, surface: surface,
                     voiceTurn: voiceTurn,
                     queued: queued,
+                    stopping: stopping,
                     titlePreview: PastedText.titlePreview(in: attachments), receipt: receipt
                 )
             }
@@ -541,7 +552,7 @@ extension AppState {
             if !afterResumingStoredChat, !afterReplacingLostChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendAfterResumingStoredChat(
                     text, attachments: attachments, context: submissionContext, queued: queued,
-                    optimisticRowID: userMessage.id, error: error,
+                    interrupts: interrupts, optimisticRowID: userMessage.id, error: error,
                     voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
             }
