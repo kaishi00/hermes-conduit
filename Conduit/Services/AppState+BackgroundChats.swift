@@ -838,7 +838,8 @@ extension AppState {
     /// even once the chat is no longer followed. A Bot Chat's go to its own
     /// copy (`keepBotChatCopy`), never a profile's saved chats, and the copy
     /// doesn't become the one a cold launch shows first.
-    func saveBackgroundChatCopy(_ chat: BackgroundChat) {
+    /// `keepingLongerCopy`: a longer copy it already has stays.
+    func saveBackgroundChatCopy(_ chat: BackgroundChat, keepingLongerCopy: Bool = false) {
         if chat.isBotChat {
             guard let owner = chat.botChatCopyOwner else { return }
             keepBotChatCopy(
@@ -870,7 +871,8 @@ extension AppState {
             sessions: hasItsList ? sessions : [],
             listsEveryChat: !hasItsList || savedChatListForActiveScope == nil,
             becomesLastOpened: false,
-            isWorkstream: workstreamID != nil
+            isWorkstream: workstreamID != nil,
+            keepingLongerCopy: keepingLongerCopy
         )
     }
 

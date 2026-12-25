@@ -161,7 +161,6 @@ extension AppState {
             return
         }
         let wipes = savedChatWipeCount(of: chatDashboard)
-        var savedRows = 0
         do {
             try await resumeAndFollow(
                 opening.item.sessionID,
@@ -176,7 +175,6 @@ extension AppState {
                 var shown = opening
                 shown.ids = ids
                 shown.isOpening = false
-                savedRows = self?.workBesideStandIn?.rows.count ?? 0
                 self?.workBeside = shown
             }
             // Its rows become its saved copy, which the next open draws at
@@ -185,9 +183,8 @@ extension AppState {
             // longer than what Hermes sent (a long chat's newest page)
             // stays, as Studio's Room keeps its own.
             if workBeside?.openingID == opening.openingID, let chat = workBesideChat, !chat.isRunning,
-               savedChatWipeCount(of: chatDashboard) == wipes,
-               OfflineChatCacheStore.keptRows(of: chat.rows).count >= savedRows {
-                saveBackgroundChatCopy(chat)
+               savedChatWipeCount(of: chatDashboard) == wipes {
+                saveBackgroundChatCopy(chat, keepingLongerCopy: true)
             }
         } catch {
             guard workBeside == opening else { return }

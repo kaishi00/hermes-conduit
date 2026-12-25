@@ -929,6 +929,8 @@ final class OfflineChatCacheStore {
     ///
     /// `keepingCopySavedSince`: rows read before then don't take the place
     /// of a copy saved since (a chat opened and left while they were read).
+    /// `keepingLongerCopy`: nor do rows fewer than a copy they'd replace has,
+    /// under any of its ids (a long chat's newest page, all a resume brought).
     ///
     /// Only the rows are taken on the caller; resolving, encoding and the
     /// files happen on the store's queue when it writes asynchronously.
@@ -945,6 +947,7 @@ final class OfflineChatCacheStore {
         becomesLastOpened: Bool = true,
         isWorkstream: Bool = false,
         keepingCopySavedSince asked: Date? = nil,
+        keepingLongerCopy keepsLonger: Bool = false,
         now: Date = Date()
     ) {
         let rows = Self.keptRows(of: messages)
@@ -974,6 +977,7 @@ final class OfflineChatCacheStore {
                 becomesLastOpened: becomesLastOpened,
                 isWorkstream: isWorkstream,
                 asked: asked,
+                keepsLonger: keepsLonger,
                 now: now
             )
         }
@@ -993,6 +997,7 @@ final class OfflineChatCacheStore {
         becomesLastOpened: Bool,
         isWorkstream: Bool,
         asked: Date?,
+        keepsLonger: Bool,
         now: Date
     ) {
         var snapshot = load(dashboardID: dashboardID, profile: profile)
@@ -1026,6 +1031,14 @@ final class OfflineChatCacheStore {
         // this one lists: its copy stays (issue 5285).
         let otherChats = resolutionRows + (listsEveryChat ? [] : snapshot.sessions)
         allIdentities.subtract(otherChats.lazy.map(\.id).filter { $0 != sessionID })
+        let replaces: (OfflineCachedTranscriptEntry) -> Bool = {
+            $0.sessionID == sessionID || allIdentities.contains($0.sessionID)
+        }
+        if keepsLonger, snapshot.transcripts.contains(where: { copy in
+            guard replaces(copy) else { return false }
+            let saved = loadTranscript(copy.sessionID, dashboardID: dashboardID, profile: profile)
+            return (saved?.messages.count ?? 0) > rows.count
+        }) { return }
         var entry: OfflineCachedTranscriptEntry
         if let unchanged = unchangedEntry(snapshot, sessionID: sessionID, title: title, rows: rows, now: now,
                                           dashboardID: dashboardID, profile: profile) {
@@ -1038,7 +1051,7 @@ final class OfflineChatCacheStore {
         }
         entry.isWorkstream = isWorkstream ? true : kept?.isWorkstream
         let saved = snapshot
-        snapshot.transcripts.removeAll { $0.sessionID == sessionID || allIdentities.contains($0.sessionID) }
+        snapshot.transcripts.removeAll(where: replaces)
         snapshot.transcripts.insert(entry, at: 0)
         snapshot.transcripts = boundedTranscripts(snapshot.transcripts, dashboardID: dashboardID, profile: profile)
         if !catalogRows.isEmpty {
