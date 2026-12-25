@@ -127,6 +127,8 @@ final class GuestClassicCall: ObservableObject {
                     listen(model)
                     return
                 }
+                // Asking to hang up ends the call: never a message to the bot.
+                if ClassicEndCommand.matches(words, endPhrases: VoiceSpokenCommandDefaults.endConversationPhrases) { return end() }
                 readbackCut = false
                 // Hanging up releases audio, not a typed-equivalent turn already in flight.
                 let reply = try await model.classicReply(words, marker: marker)

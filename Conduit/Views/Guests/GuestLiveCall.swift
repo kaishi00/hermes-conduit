@@ -11,6 +11,8 @@ struct GuestHeardWords {
     /// Words this soon after the last ones are the same thing being said, even when the voice cut in.
     static let sameWords: TimeInterval = 2
     private var lines: [String] = []
+    /// The last thing said whole, handed over or not.
+    private var said = ""
     private var at: TimeInterval = 0
     private var voice = ""
 
@@ -29,12 +31,15 @@ struct GuestHeardWords {
     }
 
     mutating func heard(_ text: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        let same = !lines.isEmpty && now - at <= Self.sameWords
+        let near = !said.isEmpty && now - at <= Self.sameWords
         guard !Self.isBlank(text) else {
-            if same { lines[lines.count - 1] += text }
+            if near { said += text }
+            if near, !lines.isEmpty { lines[lines.count - 1] += text }
             return
         }
-        if same, Self.isBlank(voice) || Self.goesOn(lines[lines.count - 1], with: text) {
+        let goesOn = near && (Self.isBlank(voice) || Self.goesOn(said, with: text))
+        said = goesOn ? said + text : text
+        if goesOn, !lines.isEmpty {
             lines[lines.count - 1] += text
         } else {
             let asked = voice.last { $0.isLetter || $0.isNumber || "?\u{FF1F}\u{061F}".contains($0) }.map { !$0.isLetter && !$0.isNumber } ?? false
@@ -48,12 +53,18 @@ struct GuestHeardWords {
     /// The voice spoke.
     mutating func spoke(_ text: String) { voice = String((voice + text).suffix(200)) }
 
+    /// The last thing said, all of it, asks to end the call. With the built-in end phrases: the
+    /// ones someone chose are for calls on their own Hermes.
+    var hangUp: Bool {
+        VoiceSpokenCommands.asksToEndCall(said, endPhrases: VoiceSpokenCommandDefaults.endConversationPhrases)
+    }
+
     mutating func take() -> String {
-        let said = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
+        let asked = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
         lines = []
         // Counted as the owner's Hermes counts, and never cut inside a character.
         var room = Self.maxLength
-        return String(said.prefix { character in
+        return String(asked.prefix { character in
             room -= character.unicodeScalars.count
             return room >= 0
         })
@@ -80,6 +91,8 @@ final class GuestLiveCall: ObservableObject {
         var checkIn: Duration = .seconds(15)
         var connect: Duration = .seconds(20)
         var drop: Duration = .seconds(6)
+        /// Words that ask to hang up end the call once nothing more is said for this long ("Hang up… the laundry").
+        var hangUp: Duration = .seconds(2)
     }
 
     @Published private(set) var phase: Phase = .ready
@@ -106,6 +119,7 @@ final class GuestLiveCall: ObservableObject {
     private var started = false
     private var tasks: [Task<Void, Never>] = []
     private var drop: Task<Void, Never>?
+    private var hangUp: Task<Void, Never>?
     /// Requests go one after another, so the first names the chat the next go on in.
     private var sending: Task<Void, Never>?
     private var listener: AnyCancellable?
@@ -262,6 +276,16 @@ final class GuestLiveCall: ObservableObject {
         switch GPTLiveProtocol.decode(text) {
         case .inputTranscript(let said):
             words.heard(said)
+            // The voice can't end the call, so Conduit reads a hang-up itself, whatever the voice makes of it.
+            hangUp?.cancel()
+            hangUp = nil
+            guard words.hangUp else { return }
+            let wait = times.hangUp
+            hangUp = Task { [weak self] in
+                try? await Task.sleep(for: wait)
+                guard !Task.isCancelled, let self, self.isOn(call) else { return }
+                self.end()
+            }
         case .outputTranscript(let said):
             words.spoke(said)
         case .delegation(let delegation, _):
@@ -283,9 +307,10 @@ final class GuestLiveCall: ObservableObject {
         repeat {
             try? await Task.sleep(for: times.lateWords)
             guard isOn(call), !Task.isCancelled else { return }
-        } while words.isEmpty && ContinuousClock.now < until
+            // Words that ask to hang up are never a request: the call ends, or more words make them one.
+        } while (words.isEmpty || words.hangUp) && ContinuousClock.now < until
         // With no words, the owner's Hermes tells the voice that nothing came of it.
-        guard let marker, !words.isEmpty else { return }
+        guard let marker, !words.isEmpty, !words.hangUp else { return }
         let said = words.take()
         let before = sending
         // Its own task: hanging up doesn't cancel a request already on its way.
@@ -333,6 +358,8 @@ final class GuestLiveCall: ObservableObject {
         listener = nil
         drop?.cancel()
         drop = nil
+        hangUp?.cancel()
+        hangUp = nil
         let running = tasks
         tasks = []
         peer?.onMessage = nil

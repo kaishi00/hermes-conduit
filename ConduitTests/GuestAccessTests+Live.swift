@@ -44,7 +44,7 @@ extension GuestAccessTests {
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina", live: true), chat: nil)
         let call = GuestLiveCall(makePeer: { peer }, microphone: { microphone }, audio: audio ?? VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession()),
                                  times: .init(lateWords: .milliseconds(40), noWords: .milliseconds(200), checkIn: .milliseconds(150),
-                                              connect: .milliseconds(700), drop: .milliseconds(80)))
+                                              connect: .milliseconds(700), drop: .milliseconds(80), hangUp: .milliseconds(150)))
         return LiveParts(call: call, model: model, session: session, mailbox: mailbox, peer: peer)
     }
 
@@ -230,6 +230,46 @@ extension GuestAccessTests {
         await waitUntil("the late answer is taken") { parts.session.chatOfTurn[turn] == "c_live" }
         await parts.model.tick()
         XCTAssertEqual(parts.model.chat, "c_live")
+    }
+
+    /// The voice can't end the call: a whole hang-up ends it here and is never a request, handed over or not.
+    @MainActor
+    func testLiveCallEndsOnAWholeHangUpAndNeverHandsItOver() async throws {
+        let cases: [([String], Bool)] = [(["Hang up."], true), (["Okay, hang up please."], true), (["Goodbye!"], true), (["Hang", " up"], true),
+                                         (["Don't hang up, check the weather."], false), (["Hang up the laundry reminder."], false)]
+        for (said, ends) in cases {
+            for handedOver in [true, false] {
+                let parts = try liveParts()
+                await connect(parts)
+                said.forEach(parts.heard)
+                if handedOver { parts.delegate("item_1") }
+                if ends {
+                    await waitUntil("\(said) hangs up") { parts.call.phase == .over("hung_up") }
+                    await waitUntil("the owner is told") { parts.kinds.contains("guest.live.end") }
+                } else if handedOver {
+                    await waitUntil("\(said) is a request") { parts.kinds.contains("guest.live.turn") }
+                } else {
+                    try await Task.sleep(for: .milliseconds(300))
+                }
+                XCTAssertEqual(parts.call.phase == .on, !ends, "\(said)")
+                XCTAssertEqual(parts.kinds.contains("guest.live.turn"), handedOver && !ends, "\(said)")
+                parts.call.end()
+                parts.session.stop()
+            }
+        }
+    }
+
+    func testLiveCallWaitsForTheRestOfWhatSoundsLikeAHangUp() {
+        var words = GuestHeardWords()
+        words.heard("Hang up", now: 0)
+        XCTAssertTrue(words.hangUp)
+        words.heard(" the laundry", now: 1.5)
+        XCTAssertFalse(words.hangUp)
+        XCTAssertEqual(words.take(), "Hang up the laundry")
+        words.heard("Hang", now: 10)
+        _ = words.take()  // handed over before its last word
+        words.heard(" up", now: 10.5)
+        XCTAssertTrue(words.hangUp)
     }
 
     @MainActor
