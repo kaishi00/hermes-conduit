@@ -161,7 +161,6 @@ extension AppState {
             return
         }
         let wipes = savedChatWipeCount(of: chatDashboard)
-        var savedRows = 0
         do {
             try await resumeAndFollow(
                 opening.item.sessionID,
@@ -176,23 +175,32 @@ extension AppState {
                 var shown = opening
                 shown.ids = ids
                 shown.isOpening = false
-                savedRows = self?.workBesideStandIn?.rows.count ?? 0
                 self?.workBeside = shown
             }
             // Its rows become its saved copy, which the next open draws at
             // once. A reply still running saves as it ends, as any followed
-            // chat's does, and a wipe while it resumed is not undone. One
-            // longer than what Hermes sent (a long chat's newest page)
-            // stays, as Studio's Room keeps its own.
+            // chat's does, and a wipe while it resumed is not undone.
             if workBeside?.openingID == opening.openingID, let chat = workBesideChat, !chat.isRunning,
-               savedChatWipeCount(of: chatDashboard) == wipes,
-               OfflineChatCacheStore.keptRows(of: chat.rows).count >= savedRows {
-                saveBackgroundChatCopy(chat)
+               savedChatWipeCount(of: chatDashboard) == wipes {
+                saveWorkBesideCopy(chat, listedAs: opening.item.sessionID)
             }
         } catch {
             guard workBeside == opening else { return }
             workBeside = nil
             showChatOpenFailure(AppLocalization.string("Couldn't open that chat. Try again."))
+        }
+    }
+
+    /// Saves the panel's workstream as its copy, unless the one on the phone
+    /// is longer than what Hermes sent (a long chat's newest page): that one
+    /// stays, as Studio's Room keeps its own. Asked of the store, since the
+    /// panel's own read of it can come in after Hermes answers.
+    private func saveWorkBesideCopy(_ chat: BackgroundChat, listedAs sessionID: String) {
+        let removals = offlineChatCache.removals
+        offlineChatCache.readTranscript(sessionID, dashboardID: chat.dashboardID, profile: chat.profile) { [weak self] saved in
+            guard let self, self.offlineChatCache.removals == removals, !chat.isRunning,
+                  OfflineChatCacheStore.keptRows(of: chat.rows).count >= saved?.messages.count ?? 0 else { return }
+            self.saveBackgroundChatCopy(chat)
         }
     }
 

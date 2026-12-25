@@ -128,6 +128,9 @@ extension AppState {
                 workstreamReadAhead.note(key, asOf: hasAll ? item.updatedAt : kept, now: kept)
                 guard workstreamReadAhead.isDue(item, key: key, now: Date()) else { continue }
             }
+            // Deleted while its copy was looked for: the page would leave its
+            // rows on the phone again.
+            guard offlineChatCache.removals == removals else { return }
             let askedAt = Date()
             let outcome = await persistedTranscriptOutcome(
                 sessionId: item.sessionID, profile: profile, using: bridge, readsAhead: true
