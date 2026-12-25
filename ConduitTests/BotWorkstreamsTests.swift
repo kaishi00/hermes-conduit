@@ -90,6 +90,46 @@ extension BotModeTests {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
+    /// A card that finishes is the same row under its new heading, so the
+    /// Work panel's list moves it there instead of drawing another.
+    @MainActor
+    func testACardKeepsItsRowWhenItChangesSection() throws {
+        var response = workResponse()
+        let before = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(
+            BotWorkPanel.lines(before).map(\.id),
+            ["heading:active", "card:W2", "card:W1", "card:A1", "heading:recent", "card:W3"]
+        )
+        var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+        rows[0]["status"] = "done"
+        response["work"] = rows
+        let after = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(
+            BotWorkPanel.lines(after).map(\.id),
+            ["heading:active", "card:W2", "card:A1", "heading:recent", "card:W1", "card:W3"]
+        )
+
+        // Pinned, it's still the same row.
+        rows[1]["pinned"] = true
+        response["work"] = rows
+        XCTAssertEqual(
+            BotWorkPanel.lines(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))).map(\.id),
+            ["heading:pinned", "card:W2", "heading:active", "card:A1", "heading:recent", "card:W1", "card:W3"]
+        )
+        rows[1]["pinned"] = false
+
+        // The same rows with Show all open, past the three it shows folded.
+        response["work"] = rows + (4...6).map {
+            ["ref": "W\($0)", "kind": "workstream", "status": "done", "title": "Old \($0)", "session_id": "s\($0)", "actions": []]
+        }
+        let many = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(many.recent.count, 5)
+        let folded = BotWorkPanel.lines(many).map(\.id)
+        let all = BotWorkPanel.lines(many, allRecent: true).map(\.id)
+        XCTAssertEqual(all.count, folded.count + 2)
+        XCTAssertEqual(Array(all.prefix(folded.count)), folded)
+    }
+
     func testWorkPanelReadsTheBotsWork() throws {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
         XCTAssertTrue(snapshot.isOn)
