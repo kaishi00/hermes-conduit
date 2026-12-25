@@ -11,6 +11,9 @@ struct BotWorkSettingsView: View {
     /// The Work panel's tip led here: the helper's page opens over this one,
     /// once, when both are read.
     var opensHelper = false
+    /// It opened: until then the tip stays, so a read that failed can be
+    /// tried again from it.
+    var onOpenedHelper: () -> Void = {}
 
     @EnvironmentObject private var appState: AppState
     @State private var showsHelper = false
@@ -62,14 +65,13 @@ struct BotWorkSettingsView: View {
         }
         .navigationTitle(AppLocalization.string("Work (workstreams)", table: .bots))
         .navigationDestination(isPresented: $showsHelper) {
-            if let watchSlot {
-                HelperModelPage(slot: watchSlot, settings: watchModelSettings, suggestsFor: settings?.helperUse)
-            }
+            if let watchSlot { helperPage(watchSlot) }
         }
         .onChange(of: settings?.helperUse != nil && watchSlot != nil, initial: true) { _, ready in
             guard opensHelper, ready, !openedHelper else { return }
             openedHelper = true
             showsHelper = true
+            onOpenedHelper()
         }
         // Again when the connection comes back: a page opened while the
         // app reconnects (just back in the foreground) read nothing.
@@ -182,13 +184,13 @@ struct BotWorkSettingsView: View {
                         // The same slot as Models & providers > Helper
                         // models, in this bot's profile.
                         NavigationLink {
-                            HelperModelPage(slot: watchSlot, settings: watchModelSettings, suggestsFor: settings.helperUse)
+                            helperPage(watchSlot)
                         } label: {
                             ModelChooserLinkRow(title: AppLocalization.string("Watch Model", table: .bots), value: watchSlot.value)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("bot.work.watchModel")
-                        caption(DecisionModelControls.about(.reads, automatic: settings.decision?.isAutomatic == true, botName: botName))
+                        caption(DecisionModelControls.about(.reads, automatic: false, botName: botName))
                     }
                     watchBudgetControls(settings)
                 }
@@ -252,6 +254,11 @@ struct BotWorkSettingsView: View {
         }
     }
 
+    /// The helper's page, in the words of the row that opens it.
+    private func helperPage(_ slot: HelperModelSlot) -> HelperModelPage {
+        HelperModelPage(slot: slot, settings: watchModelSettings, job: settings?.helperUse.map { HelperModelJob(use: $0, botName: botName) })
+    }
+
     /// The model that passes findings on, over this bot's own slot.
     private func decisionControls(_ decision: BotWorkSettings.DecisionModel) -> some View {
         DecisionModelControls(
@@ -259,7 +266,7 @@ struct BotWorkSettingsView: View {
             botName: botName,
             use: settings?.helperUse,
             isOn: binding(\.passesOnFindings),
-            picker: watchSlot.map { HelperModelPage(slot: $0, settings: watchModelSettings, suggestsFor: settings?.helperUse) },
+            picker: watchSlot.map(helperPage),
             save: { await appState.setDecisionModel($0, confirmed: $1, profile: profile) },
             test: { await appState.testDecisionModel(profile: profile) },
             sendsKeyInTheOpen: appState.connection.map { ConnectionURLPolicy.isReadableOnTheWay($0.baseUrl) } ?? false

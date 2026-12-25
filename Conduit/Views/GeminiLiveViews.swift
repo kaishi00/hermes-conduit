@@ -994,8 +994,8 @@ struct VoiceReplyModelSettingsSection: View {
     var pageIsChecking = false
     /// A helper model's own heading and words; nil for Voice replies.
     var helper: HelperModelSlot?
-    /// The coordination helper's: lists the models that suit it.
-    var suggestsFor: BotWorkSettings.HelperUse?
+    /// The coordination helper's: its own words, and the models that suit it.
+    var job: HelperModelJob?
     @State private var picks = VoiceReplyModelPicks()
     @State private var providers: [ProviderInfo] = []
     @State private var providersFailed = false
@@ -1010,7 +1010,7 @@ struct VoiceReplyModelSettingsSection: View {
             let shown = picks.shown(onHelperPage: helper != nil)
             if shown != .hidden {
                 ConduitSettingsSection(
-                    title: helper?.title ?? AppLocalization.string("Voice replies"),
+                    title: job?.title ?? helper?.title ?? AppLocalization.string("Voice replies"),
                     symbol: helper?.symbol ?? "waveform.circle",
                     tint: .conduitAura
                 ) {
@@ -1026,7 +1026,7 @@ struct VoiceReplyModelSettingsSection: View {
                             .scaledFont(.subheadline).foregroundStyle(.secondary)
                     }
                     if let helper {
-                        Text(verbatim: helper.caption)
+                        Text(verbatim: job?.caption ?? helper.caption)
                             .scaledFont(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1063,7 +1063,7 @@ struct VoiceReplyModelSettingsSection: View {
         let followTitle = helper?.followTitle ?? AppLocalization.string("Same as chats")
         let inherits = picks.reasoning == VoiceReplyModelPicks.inheritReasoning
         TaggedModelChooserLink(
-            pageTitle: helper?.title ?? AppLocalization.string("Voice replies"),
+            pageTitle: job?.title ?? helper?.title ?? AppLocalization.string("Voice replies"),
             defaultTitle: followTitle,
             choice: TaggedModelChoice(defaultTag: VoiceReplyModelPicks.sameAsChats, selection: picks.selection),
             catalog: ModelChooserCatalog(providers: providers, loaded: !providers.isEmpty || modelsAnswered, answered: modelsAnswered, failed: providersFailed || picks.readFailed),
@@ -1087,9 +1087,9 @@ struct VoiceReplyModelSettingsSection: View {
             ModelCatalogPlaceholder(state: .failed) { Task { await tryAgain() } }
         }
         warnings
-        if let suggestsFor {
+        if let job {
             HelperModelSuggestions(
-                providers: providers, use: suggestsFor,
+                providers: providers, use: job.use,
                 choice: TaggedModelChoice(defaultTag: VoiceReplyModelPicks.sameAsChats, selection: picks.selection),
                 disabled: pickersWait || !modelsAnswered,
                 onSelect: { picks.selection = $0 }

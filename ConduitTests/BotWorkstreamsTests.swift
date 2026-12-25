@@ -2218,7 +2218,8 @@ extension BotModeTests {
         }
         var snapshot = try XCTUnwrap(BotWorkSnapshot(response: [
             "ok": true, "policy": "lookups", "bot": "Furina",
-            "work": [row("W1", "running"), row("W2", "waiting"), row("W3", "done"), row("A1", "running", kind: "ask_in")],
+            "work": [row("W1", "running"), row("W2", "waiting"), row("W3", "done"), row("A1", "running", kind: "ask_in"),
+                     row("W4", "running").merging(["from_call": "phone"]) { $1 }],
         ], profile: "furina"))
         XCTAssertEqual(HelperModelTip.openWork(snapshot), 2)
         snapshot.isKept = true
@@ -2255,7 +2256,7 @@ extension BotModeTests {
         XCTAssertTrue(HelperModelPicks(providers, decides: false).decide.isEmpty, "a helper that writes")
         XCTAssertTrue(HelperModelPicks([provider("elsewhere", ["jev-1.16", "big"])], decides: true).isEmpty, "Conduit couldn't ask it there")
         XCTAssertTrue(["gpt-5-mini", "claude-haiku-4.5", "x/grok-5-fast"].allSatisfy(HelperModelPicks.isSmallChatModel))
-        XCTAssertFalse(["minimax-m3", "gemini-3-pro", "gpt-5-mini-tts", "gemini-3-flash-image"].contains(where: HelperModelPicks.isSmallChatModel))
+        XCTAssertFalse(["minimax-m3", "gemini-3-pro", "gpt-5-mini-tts", "gemini-3-flash-image", "openai/o4-mini-deep-research"].contains(where: HelperModelPicks.isSmallChatModel))
 
         // Signed out, hidden or unavailable: the next one.
         var go = provider("opencode-go", ["jev-1.16", "jev-1.14", "a-mini", "b-mini"])
@@ -2273,6 +2274,11 @@ extension BotModeTests {
         XCTAssertTrue(decides.hasSuffix("Automatic normally uses Furina’s main chat model."), decides)
         let reads = DecisionModelControls.about(.reads, automatic: false, botName: "Furina")
         XCTAssertFalse(reads.contains("Jev") || reads.contains("Automatic"), reads)
+        // The helper's page says the job it was opened for.
+        let page = HelperModelJob(use: .decides, botName: "Furina")
+        XCTAssertEqual(page.title, "Decision Model")
+        XCTAssertTrue(page.caption.hasPrefix("It only decides who hears about a finding."), page.caption)
+        XCTAssertEqual(HelperModelJob(use: .reads, botName: "Furina").title, "Watch Model")
     }
 
     func testDecisionModelSwitchIsTheOnlyPartThePluginIsSent() throws {

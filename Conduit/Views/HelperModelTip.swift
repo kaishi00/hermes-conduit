@@ -29,6 +29,19 @@ extension BotWorkSettings {
     }
 }
 
+/// What the helper does for one bot, as its page says it.
+struct HelperModelJob: Equatable {
+    let use: BotWorkSettings.HelperUse
+    let botName: String
+
+    /// The row's name in Edit Bot > Work.
+    var title: String {
+        use == .decides ? AppLocalization.string("Decision Model", table: .bots) : AppLocalization.string("Watch Model", table: .bots)
+    }
+
+    var caption: String { DecisionModelControls.about(use, automatic: false, botName: botName) }
+}
+
 /// The models a coordination helper is best picked from, out of the ones
 /// Hermes lists (its connected providers): models made only to decide first,
 /// where one can do the job, then small, fast chat models. By name: Hermes
@@ -54,10 +67,11 @@ struct HelperModelPicks: Equatable {
     /// Small ones that don't chat.
     private static let other: Set<String> = [
         "image", "audio", "tts", "stt", "transcribe", "realtime", "live", "embed", "embedding", "embeddings", "video", "ocr", "guard",
-        "rerank", "search",
+        "rerank", "search", "research",
     ]
 
-    /// One of each kind a provider, the bot's own provider first. `decides`:
+    /// One of each kind a provider, the bot's own provider first: its newest
+    /// decision model, and the small one Hermes lists first. `decides`:
     /// whether a model that only decides can do the job.
     init(_ providers: [ProviderInfo], decides: Bool, isHidden: (_ model: String, _ provider: ProviderInfo) -> Bool = { _, _ in false }) {
         for provider in providers.filter(\.isCurrent) + providers.filter({ !$0.isCurrent }) where !provider.isSignedOut {
@@ -89,8 +103,8 @@ struct HelperModelPicks: Equatable {
 }
 
 /// The Work panel's one-time tip on a bot's coordination helper: done for
-/// good, for every bot, once it's closed, put off, or the helper's page opens
-/// from it. Kept in the app's own settings rather than by TipKit, which has
+/// good, for every bot, once it's closed, put off, or the helper's page has
+/// opened from it. Kept in the app's own settings rather than by TipKit, which has
 /// no answer of its own to wait for: this tip needs Hermes'. It takes turns
 /// with the others in TipQueue.
 @MainActor
@@ -114,10 +128,11 @@ final class HelperModelTip {
     }
 
     /// Workstreams open in a list Hermes just gave: one shown from the
-    /// phone's copy says nothing yet.
+    /// phone's copy says nothing yet. A call's own job isn't one the Bot Chat
+    /// coordinates.
     nonisolated static func openWork(_ snapshot: BotWorkSnapshot?) -> Int {
         guard let snapshot, !snapshot.isKept else { return 0 }
-        return snapshot.items.filter { $0.kind == .workstream && $0.isActive }.count
+        return snapshot.items.filter { $0.kind == .workstream && $0.fromCall.isEmpty && $0.isActive }.count
     }
 }
 
