@@ -208,6 +208,28 @@ extension GuestAccessTests {
         XCTAssertEqual(GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1").items.map(\.id), [notes.id])
     }
 
+    /// Killed after the owner stored the files but before the message went (issue 5051): they're back on the
+    /// draft, and sending them again names what the owner holds without uploading a byte.
+    @MainActor
+    func testFilesStoredBeforeAKillComeBackAndGoWithoutUploadingAgain() async throws {
+        let root = Self.tempRoot()
+        let owner = GuestFakeUploadOwner()
+        let first = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
+        let item = try await first.stage(try Self.sampleFile(200_000), name: "menu.jpg")
+        let voice = try await first.stage(try Self.sampleFile(10, name: "voice.m4a"), name: "voice.m4a", voice: true, words: "Two of these")
+        _ = try await first.storeAll([item.id]).get()
+        owner.chunks = []
+        let relaunched = GuestUploads(owner: Self.owner, root: root, session: owner, draft: "chat:c_1")
+        XCTAssertEqual(relaunched.items.map(\.id), [item.id, voice.id])
+        XCTAssertEqual(relaunched.items.last?.words, "Two of these")
+        let refs = try await relaunched.storeAll([item.id]).get()
+        XCTAssertEqual(refs.map(\.upload), [item.id])
+        XCTAssertTrue(owner.chunks.isEmpty)
+        // Taken off the draft instead, its copy goes at once, not in a day.
+        relaunched.remove(item.id)
+        XCTAssertFalse(GuestUploads.exists(owner: Self.owner, root: root, id: item.id))
+    }
+
     @MainActor
     func testANewChatsDraftMovesWithItsID() async throws {
         let root = Self.tempRoot()
