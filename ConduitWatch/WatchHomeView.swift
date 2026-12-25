@@ -234,7 +234,7 @@ struct WatchSettingsView: View {
                     Toggle("Call on open", isOn: $call.startsOnOpen)
                         .tint(accent)
                 } footer: {
-                    Text("Opening Conduit starts a call right away. Turn this off to start each call with a tap.")
+                    Text("Opening Conduit starts a call right away. A tapped notification starts no call, unless it's a call from Hermes. Turn this off to start each call with a tap.")
                 }
             }
             Section {
