@@ -609,14 +609,21 @@ struct BotWorkCapacity: Equatable {
     /// Nil for a count that's missing or doesn't add up: a place is never
     /// called free on a guess.
     init?(_ row: [String: Any]?) {
-        guard let row, let limit = row["limit"] as? Int, let held = row["held"] as? Int, let free = row["free"] as? Int,
-              let waiting = row["waiting"] as? Int, let unclear = row["unclear"] as? Int,
-              min(limit, held, waiting, unclear) >= 0, free == max(0, limit - held),
+        guard let row, let limit = Self.count(row["limit"]), let held = Self.count(row["held"]), let free = Self.count(row["free"]),
+              let waiting = Self.count(row["waiting"]), let unclear = Self.count(row["unclear"]),
+              free == max(0, limit - held),
               waiting <= held, unclear <= held - waiting else { return nil }
         self.limit = limit
         self.held = held
         freeCount = free
         unclearCount = unclear
+    }
+
+    /// A whole number from none up, as JSON says one: never a boolean, a
+    /// fraction or text.
+    static func count(_ value: Any?) -> Int? {
+        guard let count = BotWorkSettings.WatchBudget.integer(value), count >= 0 else { return nil }
+        return count
     }
 
     /// "5 free", with any the plugin couldn't read. The limit itself stays
@@ -691,8 +698,8 @@ struct BotWorkSnapshot: Equatable {
         workingCount = ((counts["at_work"] ?? counts["working"]) as? NSNumber)?.intValue ?? 0
         capacity = BotWorkCapacity(response["capacity"] as? [String: Any])
         // Apart from the free count, which may not add up: a wait is still one.
-        let waits = (response["capacity"] as? [String: Any])?["waiting"] as? Int
-        waitingCount = !tellsWaits ? 0 : waits.flatMap { $0 >= 0 ? $0 : nil } ?? items.filter { !$0.isClosed && $0.isHeldUp }.count
+        let waits = BotWorkCapacity.count((response["capacity"] as? [String: Any])?["waiting"])
+        waitingCount = !tellsWaits ? 0 : waits ?? items.filter { !$0.isClosed && $0.isHeldUp }.count
         questionCount = max(0, (counts["questions"] as? NSNumber)?.intValue ?? 0)
         needsYouCount = ((counts["needs_you"] as? NSNumber)?.intValue ?? 0) + questionCount
         readyCount = (counts["ready"] as? NSNumber)?.intValue ?? 0
@@ -1160,7 +1167,7 @@ struct BotWorkSettings: Equatable {
         }
 
         /// A JSON integer only: never a boolean, fraction or text.
-        private static func integer(_ value: Any?) -> Int? {
+        static func integer(_ value: Any?) -> Int? {
             guard let number = value as? NSNumber, !AnyCodable.isBoolean(number) else { return nil }
             let double = number.doubleValue
             guard double.isFinite, double == double.rounded(.towardZero) else { return nil }

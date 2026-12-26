@@ -683,6 +683,16 @@ extension BotModeTests {
             XCTAssertEqual(snapshot.workingCount, 1)
             XCTAssertGreaterThan(snapshot.waitingCount, 0, "a wait is still one")
         }
+        // Whole numbers only: neither a yes nor a half is a count.
+        for odd in [true, 1.5, "1"] as [Any] {
+            var response = countedResponse()
+            var row = response["capacity"] as? [String: Any] ?? [:]
+            row["waiting"] = odd
+            response["capacity"] = row
+            let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+            XCTAssertNil(snapshot.freeText)
+            XCTAssertEqual(snapshot.waitingCount, 1, "read off its rows")
+        }
         var part = countedResponse()
         part["capacity"] = ["limit": 12, "held": 2]
         let partly = try XCTUnwrap(BotWorkSnapshot(response: part, profile: "furina"))

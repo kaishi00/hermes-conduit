@@ -234,6 +234,11 @@ struct BotsHomeListRow<Face: View, Menu: View>: View {
                     ConduitOrb(state: orb, displaySize: 12, moving: false)
                 } else if case .needsYou = status {
                     EmptyView()
+                } else if case .waiting = status, let symbol = status.symbol {
+                    // It goes on by itself: the grid pill's hourglass, not a dot.
+                    Image(systemName: symbol)
+                        .scaledFont(.caption2)
+                        .foregroundStyle(status.tint)
                 } else {
                     Circle()
                         .fill(status.tint)
