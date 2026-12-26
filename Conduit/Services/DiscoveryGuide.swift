@@ -94,8 +94,8 @@ enum WorkstreamsGuideRules {
     enum Room: Equatable {
         case shown
         /// Words are typed with nothing taking the chat's place (a Mac, a
-        /// hardware keyboard): the guide goes and its room stays, so the
-        /// messages hold still.
+        /// hardware keyboard, an iPad's floating one): the guide goes and
+        /// its room stays, so the messages hold still.
         case held
         /// The keyboard on the screen has the guide's room.
         case given
@@ -103,8 +103,13 @@ enum WorkstreamsGuideRules {
         case draft
     }
 
-    static func room(typing: Bool, holdsDraft: Bool, keepsFocusAfterSend: Bool) -> Room {
-        if typing { return keepsFocusAfterSend ? .held : .given }
+    /// The room goes as the keyboard comes, never at the tap before it: the
+    /// messages went down behind the guide, then jumped up over the keyboard.
+    /// `keyboardHasRoom` lasts until the keyboard is gone; `waited`: typing
+    /// for a moment, and no keyboard came.
+    static func room(typing: Bool, holdsDraft: Bool, keepsFocusAfterSend: Bool, keyboardHasRoom: Bool, waited: Bool) -> Room {
+        if keyboardHasRoom { return .given }
+        if typing { return keepsFocusAfterSend || waited ? .held : .shown }
         return holdsDraft ? .draft : .shown
     }
 }
@@ -129,8 +134,6 @@ final class DiscoveryGuides {
     private(set) var progress: WorkstreamsGuideProgress?
     /// Asked for from the chat's menu; each time its own.
     private(set) var asked: UUID?
-    /// It stands in the chat, its words with it.
-    @ObservationIgnored var isOpen = false
     /// Its drawing stands where the bot's own bar does.
     var showsDrawing = false
     /// The bot a session's guide leads to: its chat takes up there.
@@ -172,7 +175,6 @@ final class DiscoveryGuides {
         defaults.removeObject(forKey: Self.doneKey)
         isDone = false
         leadsTo = nil
-        isOpen = false
         showsDrawing = false
     }
 

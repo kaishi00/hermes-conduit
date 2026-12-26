@@ -69,9 +69,28 @@ struct WorkstreamsGuideDock: View {
     let mayCome: Bool
     let isBusy: Bool
     let onScreen: WorkstreamOnScreen?
-    let room: WorkstreamsGuideRules.Room
+    let isTyping: Bool
+    /// Words wait in the composer with nobody typing.
+    let holdsDraft: Bool
     /// The reader is at the chat's end.
     let isAtEnd: () -> Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The on-screen keyboard is up, or on its way.
+    @State private var keyboardIsUp = false
+    /// It came for this chat's composer, and has the guide's room until it's gone.
+    @State private var keyboardHasRoom = false
+    @State private var waited = false
+
+    /// An iPad's floating keyboard takes no room, and says nothing.
+    private static let keyboardComesWithin: Duration = .milliseconds(700)
+
+    private var room: WorkstreamsGuideRules.Room {
+        WorkstreamsGuideRules.room(
+            typing: isTyping, holdsDraft: holdsDraft, keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend(),
+            keyboardHasRoom: keyboardHasRoom, waited: waited
+        )
+    }
 
     var body: some View {
         // A stack, so what's on screen is noted while no guide is.
@@ -88,6 +107,28 @@ struct WorkstreamsGuideDock: View {
             guard let open else { return }
             DiscoveryGuides.shared.noteOpened(open.ref, of: open.profile, on: appState.activeDashboardID)
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardIsUp = true
+            giveRoom()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            keyboardIsUp = false
+            withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { keyboardHasRoom = false }
+        }
+        .onChange(of: isTyping) { _, _ in giveRoom() }
+        .task(id: isTyping) {
+            waited = false
+            guard isTyping else { return }
+            try? await Task.sleep(for: Self.keyboardComesWithin)
+            guard !Task.isCancelled else { return }
+            withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { waited = true }
+        }
+    }
+
+    /// In the same pass as the keyboard's own room: the messages go once.
+    private func giveRoom() {
+        guard keyboardIsUp, isTyping, !keyboardHasRoom, !ComposerLayout.keepsFocusAfterSend() else { return }
+        withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { keyboardHasRoom = true }
     }
 }
 
@@ -135,7 +176,9 @@ private struct WorkstreamsGuideView: View {
     private static let checksPluginEvery: Duration = .seconds(5)
 
     private var snapshot: BotWorkSnapshot? { work.snapshot(place.profile) }
-    private var animation: Animation { ConduitMotion.ease(reduceMotion: reduceMotion) }
+    /// Set where the state changes, not on this view: the chat makes its
+    /// room in the same animation, instead of jumping there.
+    private var animation: Animation { ConduitMotion.withKeyboard(reduceMotion: reduceMotion) }
 
     private var isVisible: Bool {
         guard !isTypedOver, step != nil || says != nil else { return false }
@@ -166,8 +209,6 @@ private struct WorkstreamsGuideView: View {
                     .accessibilityIdentifier("guide.workstreams")
             }
         }
-        .animation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion), value: isVisible)
-        .animation(animation, value: step)
         .onAppear(perform: takeUp)
         .onDisappear(perform: leave)
         .onChange(of: guides.asked) { _, asked in if asked != nil { openFromMenu() } }
@@ -180,7 +221,6 @@ private struct WorkstreamsGuideView: View {
             guides.showsDrawing = shows
         }
         .onChange(of: isVisible && step != nil) { _, shows in
-            guides.isOpen = shows
             TipQueue.shared.setGuideOpen(shows)
         }
         .task(id: mayOffer) { await offer() }
@@ -235,7 +275,6 @@ private struct WorkstreamsGuideView: View {
     private func leave() {
         tellQueue(false)
         TipQueue.shared.setGuideOpen(false)
-        guides.isOpen = false
         guides.showsDrawing = false
     }
 
@@ -258,6 +297,8 @@ private struct WorkstreamsGuideView: View {
 
     private func roomChanged(_ now: WorkstreamsGuideRules.Room) {
         if now == .given || now == .held { isAskedFor = false }
+        // A keyboard that came late has the room after all.
+        if now == .given { isTypedOver = false }
         // Words typed over it put it away for good; in a try they're part of it.
         guard let step, !step.isTry else { return }
         switch now {
@@ -275,11 +316,13 @@ private struct WorkstreamsGuideView: View {
 
     private func open(_ next: Step) {
         let items = snapshot?.items ?? []
-        says = nil
-        saveFailed = false
-        isTypedOver = false
-        hasPlayed = false
-        step = next
+        withAnimation(animation) {
+            says = nil
+            saveFailed = false
+            isTypedOver = false
+            hasPlayed = false
+            step = next
+        }
         guard next != .teaser, next != .place else { return }
         var kept = guides.progress(with: place.profile, on: place.dashboardID)
             ?? WorkstreamsGuideProgress(step: next, dashboardID: place.dashboardID, profile: place.profile)
@@ -296,10 +339,12 @@ private struct WorkstreamsGuideView: View {
 
     /// Out of the chat, its room too.
     private func close() {
-        step = nil
-        says = nil
-        isTypedOver = false
-        isAskedFor = false
+        withAnimation(animation) {
+            step = nil
+            says = nil
+            isTypedOver = false
+            isAskedFor = false
+        }
     }
 
     private func putAway() {
@@ -310,8 +355,10 @@ private struct WorkstreamsGuideView: View {
             kept.isActive = false
             guides.keep(kept)
         }
-        step = nil
-        says = AppLocalization.string("It’s in the chat’s ••• menu, as Discover Workstreams.", table: .bots)
+        withAnimation(animation) {
+            step = nil
+            says = AppLocalization.string("It’s in the chat’s ••• menu, as Discover Workstreams.", table: .bots)
+        }
         if let says { UIAccessibility.post(notification: .announcement, argument: says) }
     }
 

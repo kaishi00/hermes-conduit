@@ -361,8 +361,8 @@ enum ConduitMotion {
         reduceMotion ? settle : easeSpring
     }
 
-    /// Room that opens or closes as the on-screen keyboard moves, at about
-    /// its pace and with no overshoot, so the chat over both holds still.
+    /// Room that opens or closes over the composer, often as the on-screen
+    /// keyboard moves: about its pace, with no overshoot.
     static func withKeyboard(reduceMotion: Bool) -> Animation {
         reduceMotion ? settle : .spring(response: 0.36, dampingFraction: 1)
     }

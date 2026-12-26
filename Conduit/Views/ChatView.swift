@@ -450,10 +450,8 @@ struct ChatView: View {
                     mayCome: appState.workstreamsGuideMayCome,
                     isBusy: appState.chatOnScreenIsBusy,
                     onScreen: appState.workstreamOnScreenRef,
-                    room: WorkstreamsGuideRules.room(
-                        typing: composerTyping, holdsDraft: composerHoldsDraft,
-                        keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend()
-                    ),
+                    isTyping: composerTyping,
+                    holdsDraft: composerHoldsDraft,
                     isAtEnd: { [weak scroller] in scroller?.showsJumpToLatest == false }
                 )
             }
@@ -656,14 +654,13 @@ struct ChatView: View {
         // deck found no room under the crease and took itself down.
         .readsChatFoldDeck($foldDeck, laptop: $foldLaptop)
         .onPreferenceChange(V2ComposerTypingKey.self) { typing in
-            // A guide over the composer gives its room to the keyboard.
-            let motion = DiscoveryGuides.shared.isOpen
-                ? ConduitMotion.withKeyboard(reduceMotion: composerReduceMotion) : ConduitMotion.ease(reduceMotion: composerReduceMotion)
-            withAnimation(motion) {
+            withAnimation(ConduitMotion.ease(reduceMotion: composerReduceMotion)) {
                 composerTyping = typing
             }
         }
-        .onPreferenceChange(V2ComposerDraftKey.self) { holds in composerHoldsDraft = holds }
+        .onPreferenceChange(V2ComposerDraftKey.self) { holds in
+            withAnimation(ConduitMotion.withKeyboard(reduceMotion: composerReduceMotion)) { composerHoldsDraft = holds }
+        }
         .environment(\.chatTextSize, chatTextSize)
         .environment(\.markdownTablePlainCells, true)
         .environment(\.markdownJoinsProseRuns, true)
