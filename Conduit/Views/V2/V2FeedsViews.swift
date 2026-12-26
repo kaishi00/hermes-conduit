@@ -863,13 +863,15 @@ struct V2FeedReportLabel: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                if showsFeed {
-                    Text(verbatim: [report.feedName, row.source.label].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                let named: [String?] = showsFeed ? [report.feedName, row.source.label] : []
+                let origin: [String] = (named + [report.filedBy]).compactMap { $0 }.filter { !$0.isEmpty }
+                if !origin.isEmpty {
+                    Text(verbatim: origin.joined(separator: " · "))
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                let preview = FeedReport.rowPreview(report.body)
+                let preview = FeedReport.rowPreview(report.shownBody)
                 if !preview.isEmpty {
                     Text(verbatim: preview)
                         .scaledFont(.footnote)
@@ -937,13 +939,13 @@ struct V2FeedReportView: View {
                 Text(verbatim: report.title)
                     .scaledFont(.title3.weight(.semibold))
                     .textSelection(.enabled)
-                Text(verbatim: [report.feedName, row.source.label].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(verbatim: [report.feedName, row.source.label, report.filedBy].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
-                if !report.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !report.shownBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     // Only the web, as the report's links: a sender's
                     // Markdown link never opens another app's scheme.
-                    if let drawn = FeedReport.drawnBody(report.body) {
+                    if let drawn = FeedReport.drawnBody(report.shownBody) {
                         MarkdownText(source: drawn)
                             // Diagrams and formulas as their source: their pages load scripts.
                             .environment(\.markupDrawsInPlace, false)
@@ -954,7 +956,7 @@ struct V2FeedReportView: View {
                             })
                     } else {
                         // A body the parser would still draw fetching shows as written.
-                        Text(verbatim: report.body)
+                        Text(verbatim: report.shownBody)
                             .textSelection(.enabled)
                     }
                 }
@@ -1289,6 +1291,10 @@ struct V2FeedSettingsForm: View {
             } footer: {
                 Text(AppLocalization.string("A critical report notifies on Badge only too."))
             }
+            // Only where the feed's plugin can file Hermes' own reports.
+            if let hermesReports = feed.hermesReports {
+                hermesReportsSection(hermesReports)
+            }
             Section {
                 if let address {
                     copyRow(AppLocalization.string("Address"), value: address)
@@ -1410,6 +1416,17 @@ struct V2FeedSettingsForm: View {
             .accessibilityIdentifier("feed.settings.inboxDot")
         } footer: {
             Text(AppLocalization.string("Which unread reports light the dot on Inbox. The feed's own count and its notifications don't change."))
+        }
+    }
+
+    private func hermesReportsSection(_ allowed: Bool) -> some View {
+        Section {
+            Toggle(AppLocalization.string("Let Hermes file reports"),
+                   isOn: Binding(get: { allowed }, set: { save(["hermes_reports": $0]) }))
+                .disabled(saving)
+                .accessibilityIdentifier("feed.settings.hermesReports")
+        } footer: {
+            Text(AppLocalization.string("Hermes can add its own reports to this feed without asking each time, from chats and scheduled jobs. Turn this off to stop it."))
         }
     }
 

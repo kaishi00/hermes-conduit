@@ -241,6 +241,65 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(stub.requests.last?.body as? [String: String], ["inbox_dot": "warning"], "no other setting goes with it")
     }
 
+    // MARK: - Reports Hermes files itself
+
+    func testThePermissionIsReadOnlyFromAPluginThatKeepsIt() throws {
+        func read(_ extra: [String: Any]) throws -> FeedSummary {
+            try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Papers").merging(extra) { $1 }))
+        }
+        XCTAssertEqual(try read(["hermes_reports": true]).hermesReports, true)
+        XCTAssertEqual(try read(["hermes_reports": false]).hermesReports, false)
+        XCTAssertNil(try read([:]).hermesReports, "an older plugin: no switch")
+        XCTAssertNil(try read(["hermes_reports": "yes"]).hermesReports)
+    }
+
+    func testThePermissionIsSentAloneEachWay() async throws {
+        for allowed in [true, false] {
+            let stub = FeedsStub()
+            stub.answers["PATCH \(named("\(base)/f_0123456789ab"))"] = .success([
+                "feed": feed("f_0123456789ab", name: "Papers").merging(["hermes_reports": allowed, "inbox_dot": "critical"]) { $1 },
+            ])
+            let updated = try await stub.client().update("f_0123456789ab", ["hermes_reports": allowed])
+            XCTAssertEqual(updated.hermesReports, allowed)
+            XCTAssertEqual(updated.inboxDot, .critical)
+            XCTAssertEqual(stub.requests.last?.body as? [String: Bool], ["hermes_reports": allowed], "no other setting goes with it")
+        }
+    }
+
+    /// By the host's own mark, never by the text; the line it signs with for
+    /// older apps isn't shown beside this app's own words.
+    func testAReportHermesFiledSaysSoOnce() throws {
+        let signed = "- One\n- Two\n\n*Filed by Hermes*"
+        func read(_ extra: [String: Any]) throws -> FeedReport {
+            try XCTUnwrap(FeedReport(report("r_0123456789abcdef").merging(extra) { $1 }))
+        }
+        let hers = try read(["by": "hermes", "body": signed])
+        XCTAssertTrue(hers.byHermes)
+        XCTAssertNotNil(hers.filedBy)
+        XCTAssertEqual(hers.shownBody, "- One\n- Two")
+        XCTAssertEqual(FeedReport.rowPreview(hers.shownBody), "One Two")
+        XCTAssertEqual(try read(["by": "hermes", "body": "*Filed by Hermes*"]).shownBody, "")
+        XCTAssertEqual(try read(["by": "hermes", "body": "No signature"]).shownBody, "No signature")
+
+        // A script that writes the words is still a script, its text as sent.
+        for mark in [NSNull(), "someone"] as [Any] {
+            let script = try read(["by": mark, "body": signed])
+            XCTAssertFalse(script.byHermes)
+            XCTAssertNil(script.filedBy)
+            XCTAssertEqual(script.shownBody, signed)
+        }
+
+        // Ask Hermes, Copy and read aloud say it too, however long the report is.
+        let long = try read(["by": "hermes", "body": String(repeating: "x", count: 9_000) + "\n\n*Filed by Hermes*"])
+        let prompt = AppState.feedReportPrompt(long)
+        XCTAssertEqual(prompt.components(separatedBy: try XCTUnwrap(long.filedBy)).count, 2)
+        let spoken = try XCTUnwrap(FeedsVoiceTool.readout(FeedReportRow(source: FeedSource(profile: "default"), report: long), marked: true)["result"])
+        XCTAssertTrue(spoken.contains("Filed by: Hermes"))
+        XCTAssertFalse(spoken.contains("*Filed by Hermes*"))
+        let script = FeedReportRow(source: FeedSource(profile: "default"), report: try read([:]))
+        XCTAssertFalse(try XCTUnwrap(FeedsVoiceTool.readout(script, marked: true)["result"]).contains("Filed by"))
+    }
+
     // MARK: - The list
 
     func testTheListOrdersPinnedThenUnreadThenMuted() throws {

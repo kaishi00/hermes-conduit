@@ -94,6 +94,9 @@ struct FeedSummary: Identifiable, Hashable {
     /// How many of its unread reports light the Inbox dot, as the host
     /// counts them; every one from a plugin without the setting.
     let dotUnread: Int
+    /// Whether the user lets Hermes file its own reports in it; nil from a
+    /// plugin without that, whose settings leave the switch out.
+    let hermesReports: Bool?
     let latestTitle: String?
     let latestSeverity: FeedSeverity?
     let latestAt: Date?
@@ -118,6 +121,7 @@ struct FeedSummary: Identifiable, Hashable {
         criticalUnread = (raw["critical_unread"] as? NSNumber)?.intValue ?? 0
         inboxDot = (raw["inbox_dot"] as? String).flatMap(FeedInboxDot.init(rawValue:))
         dotUnread = (raw["dot_unread"] as? NSNumber)?.intValue ?? unreadCount
+        hermesReports = raw["hermes_reports"] as? Bool
         let latest = raw["latest"] as? [String: Any]
         latestTitle = latest?["title"] as? String
         latestSeverity = (latest?["severity"] as? String).flatMap(FeedSeverity.init(rawValue:))
@@ -137,6 +141,9 @@ struct FeedReport: Identifiable, Hashable {
     let severity: FeedSeverity
     let links: [FeedLink]
     var read: Bool
+    /// One Hermes filed itself, by the host's own mark (`by`), never by what
+    /// the text says.
+    let byHermes: Bool
 
     init?(_ raw: [String: Any]) {
         guard let id = raw["id"] as? String, FeedsClient.isReportID(id),
@@ -156,6 +163,25 @@ struct FeedReport: Identifiable, Hashable {
             return FeedLink(title: title, url: url)
         }
         read = raw["read"] as? Bool ?? false
+        byHermes = raw["by"] as? String == "hermes"
+    }
+
+    /// The line the host ends a report of Hermes' own with, for an app that
+    /// doesn't know `by`.
+    private static let hermesSigned = "*Filed by Hermes*"
+
+    /// The body as it's shown: without that line, since the app says who
+    /// filed it in its own words (`filedBy`).
+    var shownBody: String {
+        guard byHermes else { return body }
+        let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasSuffix(Self.hermesSigned) else { return body }
+        return String(text.dropLast(Self.hermesSigned.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "Filed by Hermes" for a report Hermes filed itself; nil for a script's.
+    var filedBy: String? {
+        byHermes ? AppLocalization.string("Filed by Hermes") : nil
     }
 
     /// A link a report may open: the web only, in its links and its body alike.
