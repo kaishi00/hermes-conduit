@@ -484,6 +484,8 @@ struct ComposerAttachmentChip: View {
     @State private var byteCount: Int64?
     @State private var pastedPreview: String?
     @State private var isShowingPastedText = false
+    /// A staged CSV or TSV file, read as a table before it's sent.
+    @State private var table: MarkdownDocument?
     /// A preview still reading its copy; cancelled when the chip goes, so
     /// a late read never opens Quick Look over another screen.
     @State private var previewTask: Task<Void, Never>?
@@ -500,11 +502,25 @@ struct ComposerAttachmentChip: View {
         return url
     }
 
-    /// Opens the staged copy in Quick Look. A copy whose path doesn't say
+    /// Opens the staged copy: a CSV or TSV file as a table, any other file in
+    /// Quick Look. A copy whose path doesn't say
     /// its type is shown from a copy under a name that does
     /// (`AttachmentTypePolicy.stagedPreviewName`); the presenter removes that
     /// copy when the preview closes.
     private func previewStagedFile(at url: URL) {
+        let tableName = AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
+        guard DelimitedTable.names(tableName) else { return openStagedFile(at: url) }
+        previewTask?.cancel()
+        previewTask = Task {
+            let read = await DelimitedDocument.read(
+                fileAt: url, name: AttachmentTypePolicy.displayName(for: attachment), filename: tableName
+            )
+            guard !Task.isCancelled else { return }
+            if let read { table = read } else { openStagedFile(at: url) }
+        }
+    }
+
+    private func openStagedFile(at url: URL) {
         guard let filename = AttachmentTypePolicy.stagedPreviewName(
             name: attachment.name, fileURL: url, mimeType: attachment.mimeType
         ) else {
@@ -586,6 +602,7 @@ struct ComposerAttachmentChip: View {
         .sheet(isPresented: $isShowingPastedText) {
             PastedTextSheet(attachment: attachment, actions: pastedText)
         }
+        .sheet(item: $table) { MarkdownDocumentSheet(document: $0) }
         .onDisappear { previewTask?.cancel() }
         .task(id: attachment.uri) {
             if let url = URL(string: attachment.uri), url.isFileURL {

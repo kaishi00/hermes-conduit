@@ -3341,9 +3341,15 @@ private struct GatewayMediaFileCard: View {
             guard !Task.isCancelled else { return .failed }
             switch await gatewayMediaFiles.file(for: path) {
             case .downloaded(let download):
+                let table = await DelimitedDocument.read(fileAt: download.file, name: displayName, filename: path)
                 guard !Task.isCancelled else {
                     MediaPreviewPresenter.removeDirectory(download.directory)
                     return .failed
+                }
+                if let table {
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                    markdown = table
+                    return .presented
                 }
                 return MediaPreviewPresenter.shared.present(downloaded: download) ? .presented : .failed
             case .tooLarge:
@@ -3354,6 +3360,11 @@ private struct GatewayMediaFileCard: View {
         }
         guard !Task.isCancelled, let gatewayMediaDataURL,
               let dataURL = await gatewayMediaDataURL(path), !Task.isCancelled else { return .failed }
+        if let table = await DelimitedDocument.read(dataURL: dataURL, name: displayName, filename: path) {
+            markdown = table
+            return .presented
+        }
+        guard !Task.isCancelled else { return .failed }
         return await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: path) ? .presented : .failed
     }
 
