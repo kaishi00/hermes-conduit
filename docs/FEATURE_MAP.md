@@ -6358,7 +6358,8 @@ second `/compress` answered, and the ring read again after a compression
 (done, phone and desktop#1200) · that line while a context engine plugin
 compacts before a reply (done, notifier#2037: LCM-X keeps Hermes' status
 back, so the plugin sends it) · that line in a kept chat's composer, the pane
-beside the chat, a chat window and the Work panel's (done, #5478) · the notifier otherwise (not needed: Hermes'
+beside the chat, a chat window, the Work panel's and Studio's Room's (done,
+#5478) · the notifier otherwise (not needed: Hermes'
 own call, status edges and breakdown carry it) · Plan limits beside the chat (done: its
 section sits under Compress Now, see that entry)
 
