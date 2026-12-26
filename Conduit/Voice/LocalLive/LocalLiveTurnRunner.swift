@@ -82,7 +82,7 @@ final class LocalLiveTurnRunner {
         let token = UUID()
         var runtimeID: String
         /// What its own send was admitted as, once Hermes says.
-        let receipt = SubmissionReceipt()
+        let receipt: SubmissionReceipt
         /// Messages Hermes withdrew from the chat's queue while its send
         /// was on its way: one may turn out to be its own.
         var withdrawn: Set<String> = []
@@ -253,7 +253,7 @@ final class LocalLiveTurnRunner {
             }
             guard generation == self.generation else { return }
             // Its events are this turn's from the send on.
-            let following = Reply(runtimeID: chat.runtimeID, profile: chat.profile)
+            let following = Reply(runtimeID: chat.runtimeID, receipt: SubmissionReceipt(), profile: chat.profile)
             reply = following
             sentToken = following.token
             let submission = try await SubmissionReceipts.$current.withValue(following.receipt) {
