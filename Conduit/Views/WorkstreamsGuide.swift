@@ -168,6 +168,8 @@ private struct WorkstreamsGuideView: View {
     @State private var toldQueue = false
     /// The try's own work, kept as last seen should one be resolved meanwhile.
     @State private var tried: [BotWorkItem] = []
+    /// A try kept from before comes up once this chat can show it.
+    @State private var resumes = false
     @State private var example: Example?
 
     private struct Example: Identifiable { let id: Int }
@@ -185,6 +187,10 @@ private struct WorkstreamsGuideView: View {
         guard !isTypedOver, step != nil || says != nil else { return false }
         return room == .shown || (room == .draft && isAskedFor)
     }
+
+    /// A visited tab stays made behind the one shown: a guide there holds
+    /// no tip and hides no bar.
+    private var isOnScreen: Bool { isVisible && shell.isTabActive }
 
     /// Its room stays under someone's words where nothing else takes it.
     private var keepsRoom: Bool { step != nil && room == .held || isTypedOver }
@@ -214,16 +220,17 @@ private struct WorkstreamsGuideView: View {
         }
         .onAppear(perform: takeUp)
         .onDisappear(perform: leave)
-        .onChange(of: guides.asked) { _, asked in if asked != nil { openFromMenu() } }
+        .onChange(of: guides.asked) { _, asked in if asked != nil, shell.isTabActive { openFromMenu() } }
+        .onChange(of: shell.isTabActive) { _, active in if active, step == nil { takeUp() } }
         .onChange(of: room) { _, now in roomChanged(now) }
-        .onChange(of: isBusy) { _, busy in if busy { close() } }
+        .onChange(of: isBusy) { _, busy in if busy { sent() } }
         .onChange(of: snapshot?.items) { _, _ in moveOn() }
         .onChange(of: isBusy || room != .shown) { _, waits in if !waits { moveOn() } }
         .onChange(of: workIsBeside) { _, beside in if beside { close() } else { takeUp() } }
-        .onChange(of: isVisible && (step == .teaser || step == .place) && !typeSize.isAccessibilitySize, initial: true) { _, shows in
+        .onChange(of: isOnScreen && (step == .teaser || step == .place) && !typeSize.isAccessibilitySize, initial: true) { _, shows in
             guides.showsDrawing = shows
         }
-        .onChange(of: isVisible && step != nil) { _, shows in
+        .onChange(of: isOnScreen && step != nil) { _, shows in
             TipQueue.shared.setGuideOpen(shows)
         }
         .task(id: mayOffer) { await offer() }
@@ -256,7 +263,7 @@ private struct WorkstreamsGuideView: View {
 
     /// Led here from a session, or a try under way in this bot's chat.
     private func takeUp() {
-        guard place.isBotChat else { return }
+        guard place.isBotChat, shell.isTabActive else { return }
         if guides.leadsTo == place.profile {
             guides.leadsTo = nil
             Task { await read() }
@@ -270,7 +277,9 @@ private struct WorkstreamsGuideView: View {
         } else if kept.step == .done {
             open(.done)
         } else {
-            // Its work may have started while another chat was on screen.
+            // Back where it was left, or further: its work may have started
+            // while another chat was on screen.
+            resumes = true
             moveOn()
         }
     }
@@ -295,7 +304,8 @@ private struct WorkstreamsGuideView: View {
         guard place.isBotChat, !isBusy, room == .shown, !workIsBeside, let items = snapshot?.items,
               let kept = guides.progress(with: place.profile, on: place.dashboardID), kept.isActive else { return }
         let next = WorkstreamsGuideRules.step(after: kept, items: items)
-        if next != kept.step { open(next) }
+        if next != kept.step || (resumes && step == nil) { open(next, resuming: next == kept.step) }
+        resumes = false
     }
 
     private func roomChanged(_ now: WorkstreamsGuideRules.Room) {
@@ -317,7 +327,8 @@ private struct WorkstreamsGuideView: View {
 
     // MARK: - Steps
 
-    private func open(_ next: Step) {
+    /// `resuming`: the try goes on as it was kept, not a new one.
+    private func open(_ next: Step, resuming: Bool = false) {
         let items = snapshot?.items ?? []
         withAnimation(animation) {
             says = nil
@@ -331,13 +342,20 @@ private struct WorkstreamsGuideView: View {
             ?? WorkstreamsGuideProgress(step: next, dashboardID: place.dashboardID, profile: place.profile)
         kept.step = next
         kept.isActive = true
-        if next == .ask {
+        if next == .ask, !resuming {
             kept.known = items.map(\.ref)
             kept.startedAt = Date()
         }
         guides.keep(kept)
         let started = WorkstreamsGuideRules.started(items, since: kept.known)
         if next == .ask || started.count >= tried.count { tried = started }
+    }
+
+    /// A message went over it, typed on a keyboard that had its room: that
+    /// puts it away for good, as words do. In a try the message is part of it.
+    private func sent() {
+        if let step, !step.isTry { guides.finish() }
+        close()
     }
 
     /// Out of the chat, its room too.
@@ -578,7 +596,7 @@ private struct WorkstreamsGuideView: View {
                AppLocalization.string("Plan a weekend at a lake for under $300.", table: .bots)]
         if again {
             title(AppLocalization.string("Now ask for something else", table: .bots))
-            if let first = tried.first, first.status != "done" {
+            if let first = tried.first, first.isWorking {
                 line(AppLocalization.string("\(name(first)) keeps going. This is still the same chat.", table: .bots))
             } else {
                 line(AppLocalization.string("This is still the same chat.", table: .bots))
@@ -608,7 +626,7 @@ private struct WorkstreamsGuideView: View {
     private var openOne: some View {
         let second = tried.last.map { name($0) } ?? ""
         title(AppLocalization.string("Open \(second) to change it", table: .bots))
-        if let first = tried.first, first.status != "done" {
+        if let first = tried.first, first.isWorking {
             line(AppLocalization.string("\(name(first)) keeps going meanwhile. Each one tells you here when it’s done.", table: .bots))
         } else {
             line(AppLocalization.string("Each one tells you here when it’s done.", table: .bots))

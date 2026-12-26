@@ -233,6 +233,47 @@ final class WorkstreamsGuideTests: XCTestCase {
         XCTAssertEqual(appState.messages.count, 4, "and nothing is sent")
     }
 
+    /// Once is once: a message sent over it, before its story ended, puts it
+    /// away for good, though the on-screen keyboard only took its room.
+    func testAMessageSentOverItPutsItAwayForGood() throws {
+        try XCTSkipIf(BotsHomeGesturesTip.hiddenForTesting, "tips are off in this run")
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat()
+        wait(20) { guides.showsDrawing }
+        XCTAssertTrue(guides.showsDrawing, "it offers itself")
+        XCTAssertFalse(guides.isDone, "its story is still going")
+        appState.messages.append(ChatMessage(id: "m5", role: .user, content: "Thanks!", timestamp: "2026-01-01T09:39:00Z"))
+        appState.turnState = .running
+        wait(10) { !guides.showsDrawing }
+        XCTAssertFalse(guides.showsDrawing)
+        appState.messages.append(ChatMessage(id: "m6", role: .assistant, content: "Any time.", timestamp: "2026-01-01T09:39:05Z"))
+        appState.turnState = .idle
+        wait(5) { guides.showsDrawing }
+        XCTAssertFalse(guides.showsDrawing, "it doesn't offer itself again")
+        XCTAssertTrue(guides.isDone)
+    }
+
+    /// A try left midway is there again in its chat, at the step it was at,
+    /// with the work it knew of before.
+    func testATryLeftMidwayComesUpAgainInItsChat() throws {
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat(work: [row("W1"), row("W2")])
+        guides.finish()
+        var kept = progress(.askAgain)
+        kept.dashboardID = appState.activeDashboardID
+        guides.keep(kept)
+        TipQueue.shared.setReady(HelperModelTip.id, true)
+        defer { TipQueue.shared.setReady(HelperModelTip.id, false) }
+        XCTAssertTrue(TipQueue.shared.shows(HelperModelTip.id))
+        appState.activeSessionId = nil
+        wait(0.5)
+        appState.activeSessionId = "herta-chat"
+        wait(10) { !TipQueue.shared.shows(HelperModelTip.id) }
+        XCTAssertFalse(TipQueue.shared.shows(HelperModelTip.id), "the guide is open, so the tips wait")
+        XCTAssertEqual(guides.progress?.step, .askAgain)
+        XCTAssertEqual(guides.progress?.known, ["W1"], "the same try, not a new one")
+    }
+
     /// Not to someone whose bot has worked, nor where workstreams are off.
     func testItStaysAwayWhereItIsntNewOrCantRun() throws {
         let guides = DiscoveryGuides.shared
