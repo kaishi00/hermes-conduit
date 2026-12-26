@@ -13036,7 +13036,7 @@ chat opens fast (done, notifier #2028) · text that describes it (none)
 **Code**
 - App: `Conduit/Services/HermesClient.swift` (MessageNormalizer.visibleContentRemovingCompaction, hasCompactionSummaryPrefix and contextEngineSummaryHeader)
 - Notifier: `notifier/pulse_hermes.py` (_not_summary and _shown, in _person_rows, chat_messages, user_row_before, user_text_after, later_messages, chain_messages and find_turn), `notifier/work_coord.py` (hermes_own, LCM_SUMMARY_HEADER), `notifier/artifacts_index.py` (_own_text for user rows and replies, HERMES_SUMMARY_HEADS, LCM_SUMMARY_HEADER)
-- What a compaction keeps is archived once: `notifier/carried_rows.py` (install, archived, carried)
+- What a compaction keeps is archived once: `notifier/carried_rows.py` (install, archived, carried); how a kept row still draws is `notifier/carried_display.py`, on the engine's answer before the commit
 - Tests: `notifier/tests/test_carried_rows.py`, `notifier/upstream/test_carried_rows.py`, `ConduitTests/MessageNormalizerTests.swift` (testCompactionPrefixHelperClassifiesFromABoundedHead, testEveryContextEngineSummaryDepthIsOmitted and the Recent Summary cases), `desktop/test/transcript.test.ts` ("a context engine's summary", "Hermes' own summary after a compaction"), `notifier/tests/test_pulse.py` (test_a_chats_summary_is_not_the_users_words, test_a_summary_folded_into_a_reply_is_not_the_bots_words, test_a_compactions_summary_is_not_the_turns_reply), `notifier/tests/test_work_coord.py`, `notifier/tests/test_artifacts.py` (test_a_context_engines_summary_names_nobodys_files, test_hermes_summary_in_a_reply_delivers_nothing, test_the_summary_header_is_one_pattern_everywhere)
 
 **Rulings**
