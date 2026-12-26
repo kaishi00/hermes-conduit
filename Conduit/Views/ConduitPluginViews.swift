@@ -262,7 +262,7 @@ struct ConduitPluginSettingsDetail: View {
         switch channel {
         case .everyVersion: return AppLocalization.string("Every new version", table: .notifications)
         case .stableOnly: return AppLocalization.string("Stable versions only", table: .notifications)
-        case .never: return AppLocalization.string("Never", table: .notifications)
+        case .never: return AppLocalization.string("Never")
         }
     }
 

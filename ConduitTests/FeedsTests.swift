@@ -169,6 +169,78 @@ final class FeedsTests: XCTestCase {
         }
     }
 
+    // MARK: - The Inbox dot
+
+    func testAFeedsInboxDotIsReadOnlyFromAPluginThatKeepsIt() throws {
+        func read(_ extra: [String: Any]) throws -> FeedSummary {
+            try XCTUnwrap(FeedSummary(feed("f_0123456789ab", name: "Backups", unread: 6, critical: 3).merging(extra) { $1 }))
+        }
+        for choice in FeedInboxDot.allCases {
+            let summary = try read(["inbox_dot": choice.rawValue, "dot_unread": 2])
+            XCTAssertEqual(summary.inboxDot, choice)
+            XCTAssertEqual(summary.dotUnread, 2)
+            XCTAssertEqual(summary.unread, 6)
+        }
+        // A plugin from before the setting: no choice to show, and every unread report lights the dot.
+        let older = try read([:])
+        XCTAssertNil(older.inboxDot)
+        XCTAssertEqual(older.dotUnread, 6)
+        // A choice only a newer plugin knows isn't shown as another one; the host's count still holds.
+        let newer = try read(["inbox_dot": "weekdays", "dot_unread": 1])
+        XCTAssertNil(newer.inboxDot)
+        XCTAssertEqual(newer.dotUnread, 1)
+    }
+
+    /// Each feed's own setting decides what the dot counts; All unread keeps
+    /// every report, and Places isn't "All caught up" over quiet ones.
+    func testTheInboxDotFollowsEachFeedsSettingAndUnreadStays() async throws {
+        let appState = AppState(defaults: makeScratchDefaults("FeedsDot"), loadSavedConnection: false)
+        let source = FeedSource(profile: "default")
+        func show(_ feeds: [[String: Any]]) async {
+            let stub = FeedsStub()
+            stub.answers["GET \(named(base))"] = .success(["feeds": feeds])
+            await appState.feedsList.reload([source], on: nil) { _ in stub.client() }
+        }
+        func dot(_ raw: [String: Any], _ choice: String, _ lit: Int) -> [String: Any] {
+            raw.merging(["inbox_dot": choice, "dot_unread": lit]) { $1 }
+        }
+        let quiet = dot(feed("f_00000000000a", name: "Backups", unread: 4), "critical", 0)
+        await show([quiet, dot(feed("f_00000000000b", name: "Muted", unread: 9, muted: true), "all", 9)])
+        XCTAssertFalse(appState.inboxHasUnread)
+        XCTAssertEqual(appState.inboxUnreadTotal, 0)
+        XCTAssertEqual(appState.feedsUnreadCount, 4)
+        XCTAssertEqual(appState.feedsList.unread, 4)
+        XCTAssertFalse(appState.isInboxCaughtUp)
+
+        // An older host's feed beside it lights the dot with every report.
+        await show([quiet, feed("f_00000000000c", name: "Server", unread: 2)])
+        XCTAssertTrue(appState.inboxHasUnread)
+        XCTAssertEqual(appState.inboxUnreadTotal, 2)
+        XCTAssertEqual(appState.feedsUnreadCount, 6)
+
+        // The host's answer to a changed setting moves the dot at once.
+        let changed = try XCTUnwrap(FeedSummary(dot(feed("f_00000000000a", name: "Backups", unread: 4), "all", 4)))
+        appState.feedsList.replace(changed, in: source, askedOn: nil)
+        XCTAssertEqual(appState.inboxUnreadTotal, 6)
+        XCTAssertEqual(appState.feedsUnreadCount, 6)
+
+        await show([feed("f_00000000000a", name: "Backups")])
+        XCTAssertFalse(appState.inboxHasUnread)
+        XCTAssertTrue(appState.isInboxCaughtUp)
+    }
+
+    func testAnInboxDotChoiceIsSentAlone() async throws {
+        let stub = FeedsStub()
+        let path = named("\(base)/f_0123456789ab")
+        stub.answers["PATCH \(path)"] = .success([
+            "feed": feed("f_0123456789ab", name: "Backups", unread: 3).merging(["inbox_dot": "warning", "dot_unread": 1]) { $1 },
+        ])
+        let updated = try await stub.client().update("f_0123456789ab", ["inbox_dot": FeedInboxDot.warning.rawValue])
+        XCTAssertEqual(updated.inboxDot, .warning)
+        XCTAssertEqual(updated.dotUnread, 1)
+        XCTAssertEqual(stub.requests.last?.body as? [String: String], ["inbox_dot": "warning"], "no other setting goes with it")
+    }
+
     // MARK: - The list
 
     func testTheListOrdersPinnedThenUnreadThenMuted() throws {

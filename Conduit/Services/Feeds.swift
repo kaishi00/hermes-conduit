@@ -47,6 +47,25 @@ enum FeedPush: String, CaseIterable, Hashable {
     }
 }
 
+/// Which of a feed's unread reports light the Inbox dot, kept with the feed
+/// on its host (plugin field `inbox_dot`), so every device follows it. It's
+/// separate from FeedPush, and changes no count but the dot's.
+enum FeedInboxDot: String, CaseIterable, Hashable {
+    case all
+    case warning
+    case critical
+    case never
+
+    var title: String {
+        switch self {
+        case .all: return AppLocalization.string("All reports")
+        case .warning: return AppLocalization.string("Warning and critical")
+        case .critical: return AppLocalization.string("Critical only")
+        case .never: return AppLocalization.string("Never")
+        }
+    }
+}
+
 struct FeedLink: Hashable {
     let title: String
     let url: URL
@@ -69,6 +88,12 @@ struct FeedSummary: Identifiable, Hashable {
     let reports: Int
     let unread: Int
     let criticalUnread: Int
+    /// nil from a plugin without the setting (or with a choice this build
+    /// doesn't know): its settings leave the choice out.
+    let inboxDot: FeedInboxDot?
+    /// How many of its unread reports light the Inbox dot, as the host
+    /// counts them; every one from a plugin without the setting.
+    let dotUnread: Int
     let latestTitle: String?
     let latestSeverity: FeedSeverity?
     let latestAt: Date?
@@ -88,8 +113,11 @@ struct FeedSummary: Identifiable, Hashable {
         keepDays = (raw["keep_days"] as? NSNumber)?.intValue ?? 30
         keepReports = (raw["keep_reports"] as? NSNumber)?.intValue ?? 5000
         reports = (raw["reports"] as? NSNumber)?.intValue ?? 0
-        unread = (raw["unread"] as? NSNumber)?.intValue ?? 0
+        let unreadCount = (raw["unread"] as? NSNumber)?.intValue ?? 0
+        unread = unreadCount
         criticalUnread = (raw["critical_unread"] as? NSNumber)?.intValue ?? 0
+        inboxDot = (raw["inbox_dot"] as? String).flatMap(FeedInboxDot.init(rawValue:))
+        dotUnread = (raw["dot_unread"] as? NSNumber)?.intValue ?? unreadCount
         let latest = raw["latest"] as? [String: Any]
         latestTitle = latest?["title"] as? String
         latestSeverity = (latest?["severity"] as? String).flatMap(FeedSeverity.init(rawValue:))
@@ -720,7 +748,7 @@ final class FeedsListModel: ObservableObject {
     /// Each store's changes made here (a mute, a rename): a read that
     /// started before one keeps the change rather than its older copy.
     private var edits: [FeedSource: Int] = [:]
-    /// AppState's unread count follows the rows.
+    /// AppState's unread and dot counts follow the rows.
     var onRowsChange: (([FeedRow]) -> Void)?
 
     var unread: Int { Self.unread(rows) }
@@ -728,6 +756,12 @@ final class FeedsListModel: ObservableObject {
     /// What All unread counts: every feed's unread but a muted one's.
     static func unread(_ rows: [FeedRow]) -> Int {
         rows.filter { !$0.feed.muted }.reduce(0) { $0 + $1.feed.unread }
+    }
+
+    /// What the Inbox dot counts: each feed's reports that light it under
+    /// its own setting, a muted feed's left out as in All unread.
+    static func dotUnread(_ rows: [FeedRow]) -> Int {
+        rows.filter { !$0.feed.muted }.reduce(0) { $0 + $1.feed.dotUnread }
     }
 
     /// The feed list's order: pinned, then the rest, then muted; within
