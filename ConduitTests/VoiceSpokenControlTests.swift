@@ -115,6 +115,58 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         XCTAssertFalse(VoiceSpokenCommands.asksToEndCall("End the call.", endPhrases: []), "An emptied end list turns ending by voice off")
     }
 
+    /// Issue 5431: the words a handoff was made on may not be all of them.
+    func testWordsThatMayStillBecomeAHangUpAreToldFromOtherWords() {
+        let phrases = ["goodbye"]
+        for open in ["Hang", "Okay, hang", "Hang up", "End the", "end this", "goodbye"] {
+            XCTAssertTrue(VoiceSpokenCommands.mayGoOnToHangUp(open, endPhrases: phrases), open)
+            XCTAssertFalse(VoiceSpokenCommands.mayGoOnToHangUp(open, endPhrases: []), open)
+        }
+        for open in ["Hang up.", "Goodbye!", "Go ahead", "You can", "Don't hang", "Hang on", "Check the weather", ""] {
+            XCTAssertFalse(VoiceSpokenCommands.mayGoOnToHangUp(open, endPhrases: phrases), open)
+        }
+        for (before, tail, ends) in [("Please don't", " hang up.", false), ("Tell Sam", " goodbye.", false), ("End the", " call.", true),
+                                     ("What's the weather?", " Goodbye.", true), ("Hang up", " the laundry.", false),
+                                     ("Check the weather", " Goodbye.", true)] {
+            XCTAssertEqual(VoiceSpokenCommands.tailEndsCall(tail, after: before, endPhrases: phrases), ends, before + tail)
+        }
+    }
+
+    /// What follows a handoff belongs to the words it took for a few
+    /// seconds, whether or not the model spoke in between.
+    func testWordsBegunSoonAfterAHandoffFinishTheOnesItTook() {
+        var words = LiveHandedOverWords()
+        XCTAssertNil(words.finish(at: 1))
+        words.took("Please don't", at: 2)
+        words.heard(at: 6)
+        words.heard(at: 20)
+        XCTAssertEqual(words.finish(at: 23), "Please don't", "counted from when they began, not when they ended")
+        XCTAssertNil(words.finish(at: 24), "once")
+        words.took("Check the weather", at: 30)
+        words.heard(at: 35.1)
+        XCTAssertNil(words.finish(at: 36))
+    }
+
+    /// The wait the iPhone's and the Watch's GPT-Live calls share.
+    func testHandoffsMadeOnAHangUpWaitForTheRestOfTheWords() {
+        let phrases = ["goodbye"]
+        var held = LiveHeldHandoffs()
+        XCTAssertFalse(held.hold(id: "a", text: "Check it", open: "Check the weather", endPhrases: phrases, at: 0))
+        XCTAssertFalse(held.hold(id: "a", text: "", open: "Hang up", endPhrases: phrases, at: 0), "no text: the turn is already closed")
+        XCTAssertFalse(held.hold(id: "a", text: "End call:", open: "Hang up", endPhrases: phrases, at: 0), "the model's own word for it")
+        XCTAssertFalse(held.hold(id: "a", text: "Laundry.", open: "Hang up", endPhrases: [], at: 0), "ending by voice is off")
+        XCTAssertFalse(held.hold(id: "a", text: "End the call", open: " ", endPhrases: phrases, at: 0))
+        XCTAssertTrue(held.isEmpty)
+
+        XCTAssertTrue(held.hold(id: "a", text: "The user is done.", open: "Hang", endPhrases: phrases, at: 10))
+        XCTAssertTrue(held.hold(id: "b", text: "", open: "Hang up the laundry", endPhrases: phrases, at: 12), "another joins, text or not")
+        XCTAssertFalse(held.isDue(at: 12.9))
+        XCTAssertTrue(held.isDue(at: 13), "from the first, however many follow")
+        XCTAssertEqual(held.take().map { $0.id }, ["a", "b"])
+        XCTAssertTrue(held.isEmpty)
+        XCTAssertFalse(held.isDue(at: 99))
+    }
+
     func testSpokenCommandMatchingHandlesConfiguredPhrasesWithCourtesies() {
         XCTAssertTrue(VoiceSpokenCommands.matchesSpokenCommand("Okay, bye.", phrases: ["okay bye"]))
         XCTAssertTrue(VoiceSpokenCommands.matchesSpokenCommand("Bye.", phrases: ["okay bye"]))

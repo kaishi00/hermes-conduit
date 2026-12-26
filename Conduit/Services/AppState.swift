@@ -4841,6 +4841,8 @@ final class AppState: ObservableObject {
     /// the shown status is from the highest one accepted, so a read answering
     /// late can't replace what a newer read or a save set.
     var hermesCallsStatusGeneration: UInt64 = 0
+    /// Numbers the checks of the Watch's voices: only the newest's answers count.
+    var watchCallVoiceChecks: UInt64 = 0
     var hermesCallsStatusAcceptedGeneration: UInt64 = 0
     /// Per dashboard and profile, the number of its last save: a read of
     /// that profile asked before it is older than what was saved. Other

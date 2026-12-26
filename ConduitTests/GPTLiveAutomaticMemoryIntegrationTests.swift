@@ -63,7 +63,7 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         }
     }
 
-    private func makeGACall(lookup: @escaping GPTLiveConversationController.AutomaticMemoryLookup)
+    private func makeGACall(endPhrases: [String] = [], lookup: @escaping GPTLiveConversationController.AutomaticMemoryLookup)
         -> (controller: GPTLiveConversationController, peer: FakeGPTLivePeer, quiet: UserQuietWait) {
         let client = FakeGPTLiveClient()
         client.answerResult = .success(GPTLiveSessionAnswer(sessionID: "ga", sdp: "v=0 answer", gaEvents: true))
@@ -75,7 +75,8 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
             makeSession: { _ in session }, availability: { try await client.availability() },
             briefing: { "[rules]" }, supervisor: supervisor,
             memoryLookup: lookup, memoryAllowed: { true }, memoryDebounceSeconds: 0,
-            requestPermission: { true }, headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+            requestPermission: { true }, endConversationPhrases: { endPhrases },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
         )
         return (controller, peer, quiet)
     }
@@ -150,6 +151,29 @@ final class GPTLiveAutomaticMemoryIntegrationTests: XCTestCase {
         quiet.releaseNext()
         try await settle { queries.count == 1 }
         XCTAssertEqual(queries, ["Am I allergic to peanuts?"])
+    }
+
+    /// Issue 5431: an API-key handoff on "Hang up" waits for the rest of it.
+    func testGAHandoffOnAHangUpWaitsForTheWholeTurn() async throws {
+        for (rest, ends) in [(" the laundry, remind me at five.", false), (".", true)] {
+            let (controller, peer, quiet) = makeGACall(endPhrases: ["goodbye"]) { _, _, _, _ in "" }
+            await controller.start()
+            defer { controller.stop(); quiet.finish() }
+            try await settle { !peer.acceptedAnswers.isEmpty }
+            peer.deliver(["type": "session.started"])
+            peer.deliver(["type": "session.input_transcript.delta", "delta": "Hang up"])
+            try await settle { quiet.pending.count == 1 }
+            peer.deliver(["type": "session.delegation.created", "delegation": ["id": "del_1", "target": "client"]])
+            await drain()
+            XCTAssertNotEqual(controller.phase, .ending, "the words may go on")
+            peer.deliver(["type": "session.input_transcript.delta", "delta": rest])
+            try await settle { quiet.pending.count == 2 }
+            quiet.releaseNext()
+            quiet.releaseNext()
+            if ends { try await settle { controller.phase == .ending } }
+            await drain()
+            XCTAssertEqual(controller.phase == .ending, ends, rest)
+        }
     }
 
     func testInterruptedGAReadBackStaysLocal() async throws {
