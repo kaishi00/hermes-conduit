@@ -6647,7 +6647,8 @@ extension HermesVoiceGatewayTimeoutTests {
             let base: [String: Any] = ["type": "started", "engine": "gpt_live", "events": "ga", "briefing_applied": true]
             let object = base.merging(extra) { $1 }
             guard case .started(let info)? = WatchAudioBridgeWire.control(try JSONSerialization.data(withJSONObject: object)) else {
-                throw XCTSkip("The started control didn't decode")
+                XCTFail("The started control didn't decode")
+                throw CancellationError()
             }
             return info
         }
