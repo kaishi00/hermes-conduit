@@ -88,13 +88,21 @@ final class GuestSession: ObservableObject {
     private var acceptedUploadIDs: Set<String> = []
     /// Bumped whenever an envelope from the owner arrives (a Shared chat may have news).
     @Published private(set) var heardAt: Date?
+    /// When a `guest.reminder` for a chat came round, so an open chat refreshes its page (stage 5).
+    @Published var reminderChatAt: [String: Date] = [:]
+    /// Goes up when the owner shares or takes back a bot: a reminders list or answer from before it is another grant's.
+    @Published private(set) var grantGeneration = 0
 
     /// Called once when the owner revokes this guest (not on Leave).
     var onRevoked: ((GuestAccess) -> Void)?
 
     private let store: GuestAccessStore
     private let mailbox: GuestMailboxing
-    private let now: () -> Date
+    let now: () -> Date
+    /// The device's current IANA zone, read at send time (stage 5).
+    let zone: () -> String
+    /// A reminder in the page being read couldn't be saved.
+    private var reminderUnsaved = false
     private let requestWait: TimeInterval
     private let removalRetryDelay: TimeInterval
     private var reader: Task<Void, Never>?
@@ -124,11 +132,13 @@ final class GuestSession: ObservableObject {
     private var stopped = false
 
     init(access: GuestAccess, store: GuestAccessStore, mailbox: GuestMailboxing, now: @escaping () -> Date = Date.init,
-         requestWait: TimeInterval = GuestSession.requestWait, removalRetryDelay: TimeInterval = 2) {
+         requestWait: TimeInterval = GuestSession.requestWait, removalRetryDelay: TimeInterval = 2,
+         zone: @escaping () -> String = { TimeZone.current.identifier }) {
         self.access = access
         self.store = store
         self.mailbox = mailbox
         self.now = now
+        self.zone = zone
         self.requestWait = requestWait
         self.removalRetryDelay = removalRetryDelay
         for open in access.openTurns {
@@ -209,6 +219,11 @@ final class GuestSession: ObservableObject {
                     // A revoke in this batch stopped the reader; don't even ack the batch.
                     guard isLive else { return }
                 }
+                if reminderUnsaved {
+                    // Nothing else holds its words: the page stays in the inbox until they can be kept.
+                    reminderUnsaved = false
+                    throw GuestRequestError(code: "unsaved")
+                }
                 if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
                 guard !Task.isCancelled, isLive else { return }
                 if page.next > access.cursor {
@@ -278,6 +293,9 @@ final class GuestSession: ObservableObject {
             chunkBuffers[req]?[i] = data
         case "guest.revoked":
             revokedNow()
+        case "guest.reminder":
+            guard isLive, !leaving else { return }
+            if !recordReminder(body) { reminderUnsaved = true }
         default:
             return
         }
@@ -347,6 +365,12 @@ final class GuestSession: ObservableObject {
         let old = Set(access.bots.map(\.id)), now = Set(bots.map(\.id))
         var shares = (access.botShares ?? [:]).filter { now.contains($0.key) }
         for id in now.subtracting(old) { shares[id] = GuestJoin.randomID(12) }
+        if now != old {
+            // A bot taken away takes its reminders along, so they aren't there if it's shared again.
+            let kept = (access.arrivedReminders ?? []).filter { now.contains($0.bot) }
+            access.arrivedReminders = kept.isEmpty ? nil : kept
+            grantGeneration += 1
+        }
         access.bots = bots
         access.botShares = shares.isEmpty ? nil : shares
         persist()
@@ -735,6 +759,7 @@ final class GuestSession: ObservableObject {
             members.append(.init("voice", .object(fields)))
         }
         members.append(.init("text", .string(sent.text)))
+        members.append(.init("zone", .string(zone())))
         if !sent.bot.isEmpty { members.append(.init("bot", .string(sent.bot))) }
         if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
         if let marker = sent.classic {
@@ -751,7 +776,7 @@ final class GuestSession: ObservableObject {
     /// A request and its answer: sent, answered within `requestWait` or sent once more with the
     /// same `req` (the owner answers a repeat from its reply cache), then `unreachable`.
     /// `lateTurn`: a send's turn, whose answer is still taken after this stops waiting.
-    private func request(_ kind: String, _ fields: [GuestJSON.Member], lateTurn: String? = nil,
+    func request(_ kind: String, _ fields: [GuestJSON.Member], lateTurn: String? = nil,
                          givenReq: String? = nil) async throws -> GuestJSON {
         if revoked { throw GuestRequestError(code: "revoked") }
         let req = givenReq ?? "q" + GuestJoin.randomID(15)

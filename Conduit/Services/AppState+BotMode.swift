@@ -462,6 +462,11 @@ extension AppState {
         turnState.isResyncing && offlineChatPresentation == nil && !showsPendingNewChat && !isRewindingTurns
     }
 
+    /// On the chat's own dashboard, for a far chat.
+    var composerFilesInterrupt: Bool {
+        onChatRuntimeValue(unreachable: false) { client?.speaksSessionAuthority == true }
+    }
+
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
         // Another chat on its way hasn't replaced the one hidden under it:
         // a message now would go to the hidden chat (issue 4354).
@@ -483,7 +488,8 @@ extension AppState {
         return turnState.composerAction(
             hasText: hasText,
             hasAttachments: hasAttachments,
-            busyInputMode: chatBusyInputMode
+            busyInputMode: chatBusyInputMode,
+            filesInterrupt: composerFilesInterrupt
         )
     }
 

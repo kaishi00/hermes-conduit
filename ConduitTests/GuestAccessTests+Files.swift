@@ -199,7 +199,8 @@ extension GuestAccessTests {
         let voice = GuestVoiceRef(upload: "20261219-fedcba9876543210fedcba9876543210", name: "voice.m4a", words: "Is this one good?")
         let sent = try await session.send(chat: "20261219_120000_abcd", bot: nil, text: "", files: files, voice: voice)
         let body = try XCTUnwrap(mailbox.sent.first?.opened.body)
-        assertSameBody(body.setting("turn", .string("turn_0000000c")), vector)
+        XCTAssertEqual(body["zone"]?.string, TimeZone.current.identifier)
+        assertSameBody(body.setting("turn", .string("turn_0000000c")).setting("zone", .null), vector.setting("zone", .null))
         XCTAssertEqual(session.sentTurns[sent.turn]?.files, files)
         XCTAssertEqual(session.sentTurns[sent.turn]?.voice, voice)
     }

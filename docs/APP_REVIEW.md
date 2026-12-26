@@ -43,6 +43,11 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   share sheet and Siri are given the bots' and owners' names only.
 - **Notifications.** Off until the guest turns them on in Settings >
   Notifications; each push is sealed for that device only.
+- **Reminders.** A guest can ask a shared bot to remind them of something. The
+  owner's plugin keeps the words and the time and sends them to that guest's
+  own devices; the guest sees, pauses and deletes them in Reminders. Leave or
+  Revoke deletes them. The app sends its time zone with a message for this,
+  and never its location.
 - **Trying it.** An invite is good for one join within 24 hours, so there's
   no standing code to put here. When a build that changes guest access goes
   to review, make an invite on `dshtest` (Bots > a bot's menu > Share with a
