@@ -145,6 +145,102 @@ final class ChatAnnouncementsTests: XCTestCase {
         appState.announceWaits()
         appState.announceWaits()
         XCTAssertEqual(said.count, 4)
+        // Another command takes the card, then the first is asked in it again.
+        appState.applyApprovalActivity(first, authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
+        XCTAssertEqual(said.count, 5)
+        appState.applyApprovalActivity(second, authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
+        XCTAssertEqual(said.count, 6)
+    }
+
+    // MARK: - Errors
+
+    func testAnErrorDrawnInTwoPlacesIsSaidOnceAndAgainOnceItComesBack() {
+        let appState = makeAppState()
+        appState.sayError("It wasn't sent.", key: "card")
+        appState.sayError("It wasn't sent.", key: "card")
+        XCTAssertEqual(said, ["It wasn't sent."])
+        appState.sayError("Hermes is offline.", key: "card")
+        XCTAssertEqual(said.count, 2, "Another error of the same card is news")
+        appState.forgetSaidError("card")
+        appState.sayError("Hermes is offline.", key: "card")
+        XCTAssertEqual(said.count, 3)
+    }
+
+    func testAnErrorNobodyHeardIsStillNews() {
+        let appState = makeAppState()
+        hears = false
+        appState.sayError("It wasn't sent.", key: "card")
+        hears = true
+        appState.sayError("It wasn't sent.", key: "card")
+        XCTAssertEqual(said.count, 1)
+    }
+
+    /// Sent again from a Duo's deck, the card leaves it with its error gone;
+    /// unfolded, it leaves with the error said and still showing.
+    func testACardThatLeavesTheDeckForgetsOnlyAnErrorThatIsGone() {
+        let appState = makeAppState()
+        var failed = approval("a5", status: .error)
+        failed.error = "It wasn't sent."
+        appState.messages = [ChatMessage(id: "card", role: .approval, content: "", timestamp: "1", approval: failed)]
+        appState.sayError("It wasn't sent.", key: "card")
+        appState.cardLeftDeck("card")
+        appState.sayError("It wasn't sent.", key: "card")
+        XCTAssertEqual(said.count, 1)
+        appState.messages[0].approval?.status = .submitting
+        appState.messages[0].approval?.error = nil
+        appState.cardLeftDeck("card")
+        appState.sayError("It wasn't sent.", key: "card")
+        XCTAssertEqual(said.count, 2)
+    }
+
+    func testAWorkstreamsRefusalIsOneErrorForThePanelAndItsBarAndTheNextIsAnother() {
+        let appState = makeAppState()
+        let work = appState.botWork
+        work.setRefusal("W1 is still running.", profile: "furina", ref: "W1")
+        let first = work.refusalKey("furina")
+        // Drawn again, it stays the one it was.
+        work.setRefusal("W1 is still running.", profile: "furina", ref: "W1")
+        XCTAssertEqual(work.refusalKey("furina"), first)
+        for shown in [work.refusal("furina"), work.refusal("furina", ref: "W1")] {
+            if let shown { appState.sayError(shown, key: work.refusalKey("furina")) }
+        }
+        XCTAssertEqual(said, ["W1 is still running."])
+        // The next press clears it, and is refused the same way.
+        work.setRefusal(nil, profile: "furina")
+        work.setRefusal("W1 is still running.", profile: "furina", ref: "W1")
+        XCTAssertNotEqual(work.refusalKey("furina"), first)
+        appState.sayError("W1 is still running.", key: work.refusalKey("furina"))
+        XCTAssertEqual(said.count, 2)
+    }
+
+    // MARK: - A guest's pictures
+
+    func testAGuestsPictureIsAButtonOnlyWhileAPressDoesSomething() {
+        let url = URL(fileURLWithPath: "/tmp/picture.jpg")
+        XCTAssertEqual(GuestPictureTile.press(.ready(url)), .open(url))
+        XCTAssertEqual(GuestPictureTile.press(.failed), .retry)
+        for outcome in [GuestDownloads.Outcome.none, .fetching(0.5), .unavailable] {
+            XCTAssertNil(GuestPictureTile.press(outcome), "\(outcome)")
+        }
+    }
+
+    func testAGuestsPictureSaysWhyItIsNotThere() {
+        let url = URL(fileURLWithPath: "/tmp/picture.jpg")
+        func state(_ outcome: GuestDownloads.Outcome, isDrawn: Bool = false, undecodable: Bool = false) -> String {
+            GuestPictureTile.spokenState(outcome, isDrawn: isDrawn, undecodable: undecodable)
+        }
+        XCTAssertEqual(state(.failed), GuestFileWords.failed)
+        XCTAssertEqual(state(.unavailable), GuestFileWords.unavailable)
+        XCTAssertEqual(state(.ready(url), undecodable: true), GuestFileWords.failed)
+        XCTAssertEqual(state(.ready(url), isDrawn: true), "")
+        XCTAssertEqual(state(.fetching(0)), state(.ready(url)), "Still loading until it's drawn")
+        XCTAssertFalse(state(.fetching(0)).isEmpty)
+        // After a press, only an outcome with no file is said.
+        XCTAssertEqual(GuestFileWords.trouble(.failed), GuestFileWords.failed)
+        XCTAssertNil(GuestFileWords.trouble(.ready(url)))
+        XCTAssertNil(GuestFileWords.trouble(.fetching(0)))
     }
 
     // MARK: - Replies
@@ -179,10 +275,10 @@ final class ChatAnnouncementsTests: XCTestCase {
 
     /// The chat folds a reply to a teammate bot; a report after a teammate
     /// answered this bot is the user's.
-    func testAReplyToATeammateIsNotToldAndAReportToTheUserIs() throws {
+    func testAReplyToATeammateIsNotToldAndAReportToTheUserIs() {
         let appState = makeAppState()
         let delivery = "Message from \u{1F916} Atlas (@atlas): Which shop?"
-        try XCTSkipIf(BotTeammateMessages.inbound(delivery) == nil, "The delivery's form changed")
+        XCTAssertNotNil(BotTeammateMessages.inbound(delivery), "This isn't a teammate's delivery any more: give it the new form")
         appState.messages = [
             ChatMessage(id: "u1", role: .user, content: delivery, timestamp: "1"),
             ChatMessage(id: "r1", role: .assistant, content: "The one on Main Street.", timestamp: "2")

@@ -512,6 +512,7 @@ struct ChatView: View {
             // out of it its own height, scrolling past the maximum.
             ScrollView {
                 ChatWaitingCard(message: message)
+                    .environment(\.isCardInDeck, true)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { deckCardHeight = $0 }
@@ -528,6 +529,7 @@ struct ChatView: View {
                     .fill(.background)
                     .opacity(foldDeck == nil ? 1 : 0)
             }
+            .onDisappear { appState.cardLeftDeck(id) }
             .id(id)
             .transition(.opacity)
         }
@@ -5115,6 +5117,7 @@ struct ClarifyCard: View {
                             ? { answer in appState.answerInComposer(expiredQuestion: question.question, answer: answer) }
                             : nil
                     )
+                    .announcesError(question.error, key: "\(message.id)|\(question.id)")
                 }
 
                 if showsForm {
@@ -5174,7 +5177,7 @@ struct ClarifyCard: View {
                         .foregroundStyle(.red)
                 }
             }
-            .announcesError(clarify.error)
+            .announcesError(clarify.error, key: message.id)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: .conduitAccent.opacity(0.08))
             .onChange(of: Set(clarify.questions.filter(\.isFreeText).map(\.id))) { previousFreeTextIDs, _ in
@@ -5396,7 +5399,6 @@ struct ClarifyQuestionRow: View {
                 }
             }
         }
-        .announcesError(question.error)
         .padding(showsTitle ? 12 : 0)
         .background {
             if showsTitle {
@@ -5973,7 +5975,7 @@ struct ApprovalCard: View {
                         .foregroundStyle(.red)
                 }
             }
-            .announcesError(approval.error.map(ApprovalDisplayText.revealingHidden))
+            .announcesError(approval.error.map(ApprovalDisplayText.revealingHidden), key: message.id)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: statusColor(for: approval.status).opacity(0.08))
             .confirmationDialog(
@@ -6242,7 +6244,7 @@ struct InputPromptCard: View {
                         .foregroundStyle(.red)
                 }
             }
-            .announcesError(prompt.error)
+            .announcesError(prompt.error, key: message.id)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: statusColor(for: prompt.status).opacity(0.08))
             .onChange(of: prompt.status) { _, status in

@@ -40,9 +40,12 @@ final class BotWorkStore: ObservableObject {
     /// What the last action on each bot's work said when it did nothing
     /// ("W3 can't continue while it's running"), for its panel to show.
     /// The last refusal per bot, with the workstream it was for.
-    struct Refusal: Equatable {
+    struct Refusal {
         let ref: String?
         let text: String
+        /// Which press it answered: the panel and a workstream's bar both
+        /// show it, and VoiceOver says it once.
+        let id = UUID()
     }
     @Published private(set) var refusals: [String: Refusal] = [:]
     /// Each bot's Resolved list as far as it was read, while its panel
@@ -183,10 +186,15 @@ final class BotWorkStore: ObservableObject {
         return refusal.text
     }
 
+    /// The refusal a bot's panel or bar shows, for `announcesError`.
+    func refusalKey(_ profile: String) -> String {
+        "refusal|\(refusals[profile]?.id.uuidString ?? "")"
+    }
+
     func setRefusal(_ text: String?, profile: String, ref: String? = nil) {
-        let refusal = text.map { Refusal(ref: ref, text: $0) }
-        guard refusals[profile] != refusal else { return }
-        refusals[profile] = refusal
+        let shown = refusals[profile]
+        guard shown?.text != text || (text != nil && shown?.ref != ref) else { return }
+        refusals[profile] = text.map { Refusal(ref: ref, text: $0) }
     }
 
     static func actingKey(profile: String, ref: String) -> String { "\(profile)\u{1F}\(ref)" }

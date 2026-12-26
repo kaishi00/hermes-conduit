@@ -82,6 +82,63 @@ class TapGestures(unittest.TestCase):
         self.assertEqual(len(taps_out_of_reach(bare + "    // .accessibilityAction { }\n")), 1)
 
 
+def hidden_buttons(source: str) -> list[int]:
+    """Lines where a view hides its parts from VoiceOver with a button, a menu
+    or a tap among them, and offers no action in their place."""
+    lines = [line.split("//")[0] for line in source.split("\n")]
+    indent = lambda text: len(text) - len(text.lstrip())
+    found = []
+    for at, line in enumerate(lines):
+        if ".accessibilityElement(children: .ignore)" not in line:
+            continue
+        depth = indent(line)
+        above, below = [], []
+        for text in reversed(lines[:at]):
+            starts = indent(text) == depth and not text.strip().startswith((".", "}", ")"))
+            if text.strip() and indent(text) < depth:
+                break
+            above.append(text)
+            # The view the modifiers are on: a Button is named by them, not hidden.
+            if text.strip() and starts:
+                above.pop()
+                break
+        for text in lines[at + 1:]:
+            if text.strip() and indent(text) < depth:
+                break
+            below.append(text)
+        chain = "\n".join(above + below)
+        if re.search(r"^\s*(Button|Menu)\b|\.onTapGesture", "\n".join(above), re.M) and not re.search(
+            r"\.accessibility(Action|Actions|AdjustableAction|Representation)\b|\.richSourceAction\(", chain
+        ):
+            found.append(at + 1)
+    return found
+
+
+class HiddenButtons(unittest.TestCase):
+    def test_no_view_hides_its_button_from_voiceover(self):
+        flagged = [
+            f"{path.relative_to(ROOT).as_posix()}:{number}"
+            for folder in SCREENS
+            for path in sorted((ROOT / folder).rglob("*.swift"))
+            for number in hidden_buttons(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(
+            flagged, [],
+            "children: .ignore hides the button inside from VoiceOver. Make the whole view the button, or add "
+            ".accessibilityAction(named:) with what it does.",
+        )
+
+    def test_a_hidden_button_is_found_and_one_offered_as_an_action_is_not(self):
+        hidden = (
+            "        ZStack {\n            Button { retry() } label: { Text(words) }\n        }\n"
+            "        .accessibilityElement(children: .ignore)\n        .accessibilityLabel(name)\n"
+        )
+        self.assertEqual(hidden_buttons(hidden), [4])
+        self.assertEqual(hidden_buttons(hidden + "        .accessibilityAction { retry() }\n"), [])
+        whole = "        Button { open() } label: {\n            Image(name)\n        }\n        .accessibilityElement(children: .ignore)\n"
+        self.assertEqual(hidden_buttons(whole), [])
+
+
 class ReviewOptions(unittest.TestCase):
     def test_a_review_picture_is_a_button_that_says_whether_it_is_picked(self):
         source = (ROOT / "Conduit/Cards/RichReviewCardViews.swift").read_text(encoding="utf-8")

@@ -428,7 +428,7 @@ struct BotWorkPanel: View {
         .animation(ConduitMotion.response, value: shownWorkstream?.item.sessionID)
         // Read on behind a workstream shown in its place too: its waiting
         // line follows the list.
-        .announcesError(work.refusal(profile), alreadyThere: true)
+        .announcesError(work.refusal(profile), key: work.refusalKey(profile), alreadyThere: true)
         .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, inChat: showsHeader, readsAhead: showsHeader)
         // The panel going (closed, the Bot Chat left) takes its workstream
         // with it: it opens on the list next time.
@@ -1746,15 +1746,18 @@ private struct BotWorkRow: View {
                 .foregroundStyle(tint)
         }
         .contextMenu {
-            Button {
-                UIPasteboard.general.string = item.branch
-                Haptics.light()
-            } label: {
+            Button { copyBranch() } label: {
                 Label(AppLocalization.string("Copy Branch", table: .bots), systemImage: "doc.on.doc")
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AppLocalization.string("Branch \(item.branch)", table: .bots))
+        .accessibilityAction(named: AppLocalization.string("Copy Branch", table: .bots)) { copyBranch() }
+    }
+
+    private func copyBranch() {
+        UIPasteboard.general.string = item.branch
+        Haptics.light()
     }
 
     /// How far its checklist is: a bar and "1 of 3".
@@ -2054,7 +2057,7 @@ struct WorkstreamBar: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, controls.isEmpty && refusal == nil ? 0 : 4)
-        .announcesError(refusal, alreadyThere: true)
+        .announcesError(refusal, key: work.refusalKey(profile), alreadyThere: true)
         .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, readsAhead: true)
         .onDisappear { work.setRefusal(nil, profile: profile) }
     }

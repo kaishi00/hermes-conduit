@@ -678,6 +678,11 @@ extension AppState {
                 messages[index].approval = replay
                 return
             }
+            // The next command took the card: the one before, asked again
+            // later, is another wait for VoiceOver.
+            if existing.requestId == nil, existing.command != activity.command || existing.description != activity.description {
+                forgetSaidWait(messages[index])
+            }
             messages[index].content = activity.description
             messages[index].approval = activity
             return
@@ -693,7 +698,7 @@ extension AppState {
             timestamp: Self.localTimestamp(),
             approval: activity
         ))
-        if !authoritative, activity.requestId == nil { noteAskedAnew(messages[messages.count - 1]) }
+        if !authoritative, activity.requestId == nil { forgetSaidWait(messages[messages.count - 1]) }
     }
 
     /// How a clarification activity reached AppState. Replay defenses for the

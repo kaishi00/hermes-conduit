@@ -8591,22 +8591,23 @@ that everything can be done with it and by keyboard.
 **Siblings:** a card that waits in the open chat (approval, question, password
 or code, connection) · a finished reply, and one that failed · a card's error ·
 the Work panel's Approve and Deny, and a refused answer · picking an option on a
-review card and in its sheet · a reply's headings · the introduction to
-workstreams · menus, sheets and moving between sections by keyboard (the
+review card and in its sheet · a reply's headings · a guest's picture, voice
+message or file that failed, tried again · the introduction to workstreams · menus, sheets and moving between sections by keyboard (the
 computer; an iPhone's and iPad's are the system's) · Settings > Chat > Read
 finished replies in full · the Needs you banner, which leaves the open chat out
 (see Hermes is waiting on you) · Read replies aloud and calls, which say the
 reply themselves · Conduit's own confirmation panel, which announces itself ·
 not needed: the Watch and CarPlay (they say what waits in a call)
 
-**Desktop app:** has it: one quiet line beside the transcript (`desktop/src/renderer/src/state/replyAnnouncer.ts`), cards that say themselves (`desktop/src/renderer/src/state/requestArrival.ts`) and buttons that keep the keyboard while an answer is sent (desktop#2580); `pnpm test:keyboard` runs on its PRs.
+**Desktop app:** has it: one quiet line beside the transcript (`desktop/src/renderer/src/state/replyAnnouncer.ts`), cards that say themselves (`desktop/src/renderer/src/state/requestArrival.ts`) and buttons that keep the keyboard while an answer is sent (desktop#2580), a guest's failed file too (`desktop/src/renderer/src/components/guest/GuestMedia.tsx`, desktop#2593); `pnpm test:keyboard` runs on its PRs.
 
 **Discovery:** None: what is said is simply heard. Read finished replies in full is a row in Settings > Chat whose own line says what it does.
 
 **Code**
-- What is said: `Conduit/Services/ChatAnnouncements.swift` (ChatAnnouncement, OpenChatAnnouncer, announceWaits, noteFinishedReply, announcesError), on the chat screen in `Conduit/Views/ChatView.swift`; a reply's end comes from `Conduit/Services/AppState+StreamingText.swift`, and a turn the gateway failed from `Conduit/Services/AppState+StreamEvents.swift` (noteFailedReply)
+- What is said: `Conduit/Services/ChatAnnouncements.swift` (ChatAnnouncement, OpenChatAnnouncer, announceWaits, noteFinishedReply, announcesError, sayError), on the chat screen in `Conduit/Views/ChatView.swift`; a reply's end comes from `Conduit/Services/AppState+StreamingText.swift`, and a turn the gateway failed from `Conduit/Services/AppState+StreamEvents.swift` (noteFailedReply)
 - Setting: `Conduit/Models/Models.swift` (ProfileDisplayPreferences.readsWholeReplies, `display.conduit_read_whole_replies`), `Conduit/Views/AuxiliaryViews.swift` (ChatSettingsDetail)
 - Review options: `Conduit/Cards/RichReviewCardViews.swift` (optionPanel, markControls, RichReviewOptionTile)
+- A guest's files: `Conduit/Views/Guests/GuestMessageMedia.swift` (GuestPictureTile.press, spokenState, GuestFileWords.sayTrouble)
 - Headings: `Conduit/Views/Components/SelectableTextView.swift` (heading), `Conduit/Views/ChatView.swift` (the cards' captions)
 - Checks: `scripts/tests/test_accessibility_source_contract.py` on every PR; `ConduitTests/ChatAnnouncementsTests.swift` and `ConduitTests/AccessibilityLabelAuditTests.swift` nightly
 
@@ -8615,6 +8616,8 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 - The whole reply is read unless Read finished replies in full is off, which says only that it's ready. The setting is the profile's, so the phone and the computer share it.
 - A wait in the open chat is said once per request, read from the chat's rows, so a card that came live, with a resume or while Conduit was away is said alike. Only while that chat is what's on screen: not under another tab, Settings beside it, a sheet or a call; it's said once the chat is back. It never moves what someone is writing.
 - A wait goes ahead of what VoiceOver is saying; a reply waits its turn. Read replies aloud and calls speak replies themselves.
+- An error is said once however many views draw it (a card in the transcript and in a Duo's deck, a refusal on the Work panel and on its workstream's bar), and again once it went and came back.
+- A picture or a row is called a button only while a press does something, and what a context menu or a button inside it offers is a VoiceOver action too.
 - What is said changes no approval: what can be answered, and what an answer does, stay as they are.
 - Voice Control's names and grid are a feature of their own.
 
@@ -8623,7 +8626,7 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 - Group rooms and a guest's chat don't announce a finished message.
 - A card's error that comes back word for word at once (a retry with no connection) isn't said again.
 
-**Checked:** 2026-12-26, #5454 (new entry, with desktop#2580).
+**Checked:** 2026-12-26, #INUM with desktop#2593 (a guest's file tried again, an error said once, Copy Branch and Copy Line; Siblings, Code, Rulings); 2026-12-26, #5454 (new entry, with desktop#2580).
 
 ## Live Activity for a running turn
 
