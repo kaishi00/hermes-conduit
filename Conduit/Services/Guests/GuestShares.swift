@@ -78,7 +78,8 @@ extension GuestApp {
     }
 
     /// The shared chat was closed. Sent, it's a chat like any other; one never sent goes, and says
-    /// so when its bot's sharing is why. One still sending its files keeps its share until it knows.
+    /// so when its bot's sharing is why. One closed while its message was going comes back if it
+    /// didn't go (a refusal, a file not taken), so its words and files are never lost unseen.
     func closeShared() {
         guard let chat = sharedChat else { return }
         sharedChat = nil
@@ -87,12 +88,17 @@ extension GuestApp {
             sharesUnderWay.insert(chat.id)
             Task { [weak self] in
                 while model.sending { try? await Task.sleep(nanoseconds: 100_000_000) }
-                self?.sharesUnderWay.remove(chat.id)
+                guard let self else { return }
+                if self.sessions[chat.owner] === model.session, model.session.isLive, model.neverSent || model.hasUnsentDraft {
+                    self.sharedChat = chat
+                    if model.sharingEnded { self.closeShared() }
+                }
+                self.sharesUnderWay.remove(chat.id)
             }
             return
         }
-        guard model.neverSent else { return }
-        if model.sharingEnded { sayShareGone() }
+        guard model.chat == nil else { return }
+        if model.neverSent, model.sharingEnded { sayShareGone() }
         model.discardDraft()
         chat.settle()
     }

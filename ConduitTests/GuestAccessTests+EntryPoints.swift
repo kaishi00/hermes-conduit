@@ -23,7 +23,7 @@ extension GuestAccessTests {
 
         /// Furina as this device has her now: the owner's bot, and this sharing of it.
         @MainActor var furina: ShareDraftGuest { ShareDraftGuest(owner: owner, bot: "furina", share: session.share(of: "furina")) }
-        var sends: [GuestJSON] { mailbox.sent.filter { $0.opened.kind == "guest.send" }.map(\.opened.body) }
+        var sends: [GuestJSON] { mailbox.bodies("guest.send") }
     }
 
     /// The guest app joined to one owner who shares Furina.
@@ -420,9 +420,9 @@ extension GuestAccessTests {
         XCTAssertEqual(new.boxWords, "Half a thought")
     }
 
-    /// Closed while its file was going, and the owner didn't take it: the share is still there to offer again.
+    /// Closed while its file was going, and the owner didn't take it: the share comes back as it was.
     @MainActor
-    func testAShareClosedWhileSendingIsKeptWhenItDoesntGo() async throws {
+    func testAShareClosedWhileSendingComesBackWhenItsFileIsRefused() async throws {
         let e = try entry(respond: { opened in
             guard opened.kind == "guest.attach" else { return [] }
             return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("upload_budget")]))]
@@ -438,8 +438,69 @@ extension GuestAccessTests {
         let sent = await send.value
         XCTAssertFalse(sent)
         try await waitUntil { e.app.sharesUnderWay.isEmpty }
-        XCTAssertEqual(e.inbox.pending().map(\.envelope.id), [draft.envelope.id])
-        XCTAssertTrue(e.sends.isEmpty)
+        XCTAssertTrue(e.app.sharedChat?.model === model)
+        XCTAssertEqual(model.uploads.items.map(\.name), ["menu.png"])
+        XCTAssertEqual(e.inbox.pending().map(\.envelope.id), [draft.envelope.id], "a quit now loses nothing either")
+        XCTAssertFalse(e.mailbox.kinds.contains("guest.send"))
+    }
+
+    /// Closed while its message was going, then refused: it comes back with its words. One the owner took stays closed.
+    @MainActor
+    func testAShareClosedWhileSendingComesBackOnlyWhenRefused() async throws {
+        for refused in [true, false] {
+            let e = try entry(respond: refused ? Self.refuses("cap_reached") : Self.answers("Hi"))
+            e.mailbox.sendDelay = 0.2
+            let draft = try share(e.furina, to: e.inbox)
+            _ = await e.app.openShared(draft, from: e.inbox) { e.inbox.remove(id: draft.envelope.id) }
+            let model = try XCTUnwrap(e.app.sharedChat).model
+            // As the composer sends: refused words are kept for the box.
+            model.boxWords = ""
+            let send = Task { @MainActor in
+                if !(await model.send("Look")) { model.keepUnsent("Look") }
+            }
+            try await waitUntil { model.sending }
+            e.app.closeShared()
+            await send.value
+            try await waitUntil { e.app.sharesUnderWay.isEmpty }
+            if refused {
+                XCTAssertTrue(e.app.sharedChat?.model === model)
+                XCTAssertEqual(model.unsent, ["Look"])
+                XCTAssertTrue(model.hasUnsentDraft, "Done asks before it goes")
+                XCTAssertEqual(model.notice, GuestChatModel.refusal("cap_reached", bot: "Furina"))
+            } else {
+                XCTAssertNil(e.app.sharedChat)
+                XCTAssertEqual(model.chat, "c_siri")
+            }
+            e.session.stop()
+        }
+    }
+
+    /// Words and files added beside a message the owner hasn't confirmed are asked about on Done, and
+    /// throwing them away leaves that message and its own file to go.
+    @MainActor
+    func testWhatIsAddedAfterAnUnconfirmedShareIsAskedAbout() async throws {
+        let e = try entry(respond: { opened in
+            guard opened.kind == "guest.attach" else { return [] }
+            return Self.ok(opened, .obj(["stored": .bool(true), "size": .int(5), "name": .string("menu.png")]))
+        })
+        let draft = try share(e.furina, to: e.inbox, files: [("menu.png", Data("hello".utf8))])
+        _ = await e.app.openShared(draft, from: e.inbox) { e.inbox.remove(id: draft.envelope.id) }
+        let model = try XCTUnwrap(e.app.sharedChat).model
+        model.boxWords = ""
+        let send = Task { @MainActor in _ = await model.send("Look") }
+        try await waitUntil { !e.session.access.openTurns.isEmpty }
+        XCTAssertFalse(model.hasUnsentDraft, "all of it is on its way")
+        XCTAssertEqual(model.takeLongPaste("a file"), .attached)
+        XCTAssertTrue(model.hasUnsentDraft)
+        model.discardDraft()
+        XCTAssertEqual(model.uploads.items.map(\.name), ["menu.png"])
+        model.boxWords = "And this"
+        XCTAssertTrue(model.hasUnsentDraft)
+        model.discardDraft()
+        XCTAssertFalse(model.hasUnsentDraft)
+        XCTAssertEqual(e.session.access.openTurns.map(\.text), ["Look"])
+        e.session.stop()
+        await send.value
     }
 
     /// Opened again after a quit cut it short: its files are there once.

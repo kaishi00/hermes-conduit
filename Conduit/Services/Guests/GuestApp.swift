@@ -65,7 +65,7 @@ final class GuestApp: ObservableObject {
     @Published var sharedChat: GuestSharedChat?
     /// Something shared that couldn't open.
     @Published var shareNotice: GuestShareNotice?
-    /// Shares closed while their files were still going: not opened again meanwhile.
+    /// Shares closed while their message was still going: they may come back, so no other opens meanwhile.
     @Published var sharesUnderWay: Set<UUID> = []
 
     /// Takes a `conduit://guest#…` or `https://hermesconduit.app/join#…` link; false for any other link. The person still taps Join.

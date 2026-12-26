@@ -180,14 +180,23 @@ final class GuestChatModel: ObservableObject {
     /// A new chat no message has gone from.
     var neverSent: Bool { chat == nil && turns.isEmpty }
 
-    /// Something waits here that was never sent.
-    var hasUnsentDraft: Bool {
-        neverSent && (!uploads.items.isEmpty || !unsent.isEmpty || !boxWords.isEmpty)
+    /// The draft's files that no message sent from here names.
+    private var unsentFiles: [String] {
+        let going = Set(sentHere(including: newChatTurn).flatMap { (sent: GuestOpenTurn) -> [String] in
+            (sent.files ?? []).map(\.upload) + (sent.voice.map { [$0.upload] } ?? [])
+        })
+        return uploads.items.map(\.id).filter { !going.contains($0) }
     }
 
-    /// Throws this draft away: its files, and its words.
+    /// Something waits in this new chat that was never sent, also beside a message the owner
+    /// hasn't confirmed.
+    var hasUnsentDraft: Bool {
+        chat == nil && (!unsentFiles.isEmpty || !unsent.isEmpty || !boxWords.isEmpty)
+    }
+
+    /// Throws away what was never sent: files, and words.
     func discardDraft() {
-        uploads.finished(uploads.items.map(\.id))
+        uploads.finished(unsentFiles)
         takeUnsent()
         boxWords = ""
     }

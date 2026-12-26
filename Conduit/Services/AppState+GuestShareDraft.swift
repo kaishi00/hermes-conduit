@@ -29,9 +29,8 @@ extension AppState {
         if letGoOfDraftThatStoppedConduit(in: inbox, key: Self.guestDraftOpeningKey) {
             guests.sayShare(Self.sharedDraftStoppedConduitMessage)
         }
-        guard guests.sharedChat == nil, let next = inbox.pending(now: now).first(where: {
-            $0.envelope.guest != nil && !guests.sharesUnderWay.contains($0.envelope.id)
-        }) else { return }
+        guard guests.sharedChat == nil, guests.sharesUnderWay.isEmpty,
+              let next = inbox.pending(now: now).first(where: { $0.envelope.guest != nil }) else { return }
         let id = next.envelope.id
         isOpeningGuestDraft = true
         noteSharedDraftOpening(id, key: Self.guestDraftOpeningKey)

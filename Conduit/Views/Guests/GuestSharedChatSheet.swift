@@ -44,7 +44,7 @@ struct GuestSharedChatSheet: View {
                 }
         }
         // Done asks before anything unsent goes. The box's words aren't published, so a swipe never closes it.
-        .interactiveDismissDisabled(model.neverSent)
+        .interactiveDismissDisabled(model.chat == nil)
         .confirmationDialog(Text(verbatim: AppLocalization.string("This hasn't been sent. Discard it?", table: .rooms)),
                             isPresented: $discarding, titleVisibility: .visible) {
             Button(AppLocalization.string("Discard"), role: .destructive) { dismiss() }
@@ -82,7 +82,7 @@ struct GuestShareHost: ViewModifier {
             .onChange(of: guestApp.sharedChat == nil) { _, closed in
                 if closed, isPrimaryWindow { appState.pickUpGuestDrafts() }
             }
-            // One closed while its files were going, that then didn't go, is offered again.
+            // One closed while its message was going: that's settled now, so the next one can open.
             .onChange(of: guestApp.sharesUnderWay) { _, _ in
                 if isPrimaryWindow { appState.pickUpGuestDrafts() }
             }
