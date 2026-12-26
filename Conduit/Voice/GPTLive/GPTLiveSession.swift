@@ -137,6 +137,9 @@ final class GPTLiveSession {
     private var userQuietTask: Task<Void, Never>?
     private let waitForUserQuiet: @MainActor () async throws -> Void
 
+    /// The call's end phrases, set before `start()`.
+    var endPhrases: [String] = []
+
     var onEvent: (@MainActor (GPTLiveProtocol.ServerEvent) -> Void)?
     /// A step for the call trace (#1611): kinds, sizes and flags only,
     /// never what the briefing, the user or the model said.
@@ -224,7 +227,7 @@ final class GPTLiveSession {
         startWaitExtended = false
         dialect = .frameless
         isLastFailureTerminal = false
-        turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
+        turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true, endPhrases: endPhrases)
         state = .connecting
         let peer = makePeer()
         self.peer = peer
@@ -569,7 +572,11 @@ final class GPTLiveSession {
             do { try await wait() } catch { return }
             guard !Task.isCancelled, let self, let current, self.peer === current else { return }
             self.userQuietTask = nil
-            if let done = self.turns.flushUserTurn() { self.process(done) }
+            guard let done = self.turns.flushUserTurn() else { return }
+            for event in [done] + self.turns.takeHeld() {
+                self.process(event)
+                guard self.peer === current else { return }
+            }
         }
     }
 

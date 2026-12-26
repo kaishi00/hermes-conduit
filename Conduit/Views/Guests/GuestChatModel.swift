@@ -170,7 +170,7 @@ final class GuestChatModel: ObservableObject {
         .init(draft: draftKey(chat), bot: bot.id, share: share)
     }
 
-    private func sentHere(including adopting: String? = nil) -> [GuestOpenTurn] {
+    private func sentHere(including adopting: [String] = []) -> [GuestOpenTurn] {
         let sent = session.sentTurns(inChat: chat, bot: bot.id, including: adopting)
         return apart && (chat == nil || chat == "new") ? sent.filter { startedHere.contains($0.turn) } : sent
     }
@@ -185,7 +185,7 @@ final class GuestChatModel: ObservableObject {
 
     /// The draft's files that no message sent from here names.
     private var unsentFiles: [String] {
-        let going = Set(sentHere(including: newChatTurn).flatMap { (sent: GuestOpenTurn) -> [String] in
+        let going = Set(sentHere(including: newChatTurns).flatMap { (sent: GuestOpenTurn) -> [String] in
             (sent.files ?? []).map(\.upload) + (sent.voice.map { [$0.upload] } ?? [])
         })
         return uploads.items.map(\.id).filter { !going.contains($0) }
@@ -255,7 +255,7 @@ final class GuestChatModel: ObservableObject {
     /// while waiting for that reply.
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
-        let rows = sentHere(including: newChatTurn)
+        let rows = sentHere(including: newChatTurns)
         let live = Set(rows.map(\.turn))
         var copies = messages.compactMap { message -> PageCopy? in
             guard isOwnUserMessage(message) else { return nil }
@@ -592,13 +592,13 @@ final class GuestChatModel: ObservableObject {
         lastRefresh = now()
         let readAt = now()
         // Turns present when this read starts: a turn sent while it is in flight waits for the next read.
-        let readTurns = Set(sentHere(including: newChatTurn).map(\.turn))
+        let readTurns = Set(sentHere(including: newChatTurns).map(\.turn))
         readCloses = closedTurns
         do {
             let page = try await session.page(chat: chat)
             guard self.chat == chat, !Task.isCancelled else { return false }
             let receivedAt = now()
-            let nowTurns = Set(sentHere(including: newChatTurn).map(\.turn))
+            let nowTurns = Set(sentHere(including: newChatTurns).map(\.turn))
             let straddledSends = nowTurns.subtracting(readTurns)
             merge(page, before: nil, seenAt: readAt, receivedAt: receivedAt, straddled: straddledSends)
             pageTurns = readTurns
@@ -1045,14 +1045,15 @@ final class GuestChatModel: ObservableObject {
 
     // MARK: - Helpers
 
-    /// A new chat's send that stopped waiting for its accept: the chat it was sent to.
-    private var newChatTurn: String?
+    /// A new chat's sends that stopped waiting for their accept: the chat they were sent to.
+    /// A call's requests all go to one chat, so whichever of them is answered names it.
+    private var newChatTurns: [String] = []
 
     /// A late accept named the new chat: this chat is that one from now on.
     private func followLateAccept() {
-        guard chat == nil || chat == "new", let turn = newChatTurn, let named = session.chatOfTurn[turn], named != "new" else { return }
+        guard chat == nil || chat == "new", let named = newChatTurns.lazy.compactMap({ self.session.chatOfTurn[$0] }).first(where: { $0 != "new" }) else { return }
         chat = named
-        newChatTurn = nil
+        newChatTurns = []
     }
 
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
@@ -1068,7 +1069,8 @@ final class GuestChatModel: ObservableObject {
         sending = true
         defer { sending = false }
         // A call can ask again before its first request's answer: refused, it leaves that one to name the chat.
-        let naming = newChatTurn
+        let naming = newChatTurns
+        let isLive = live != nil
         do {
             let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic, live: live,
                                               onTurn: { [weak self] turn in
@@ -1076,16 +1078,16 @@ final class GuestChatModel: ObservableObject {
                 self?.startedHere.insert(turn)
                 self?.onSend?()
                 // A new chat keeps drawing its turn while the accept names its chat: no blink between the two.
-                if self?.chat == nil || self?.chat == "new" { self?.newChatTurn = turn }
+                if self?.chat == nil || self?.chat == "new" { self?.newChatTurns = isLive ? naming + [turn] : [turn] }
             })
-            if sent.chat != "new" { chat = sent.chat } else { newChatTurn = sent.turn }
+            if sent.chat != "new" { chat = sent.chat } else { newChatTurns = isLive ? naming + [sent.turn] : [sent.turn] }
             return (sent.turn, sent.accepted)
         } catch let error as GuestRequestError {
-            newChatTurn = naming
+            newChatTurns = naming
             take(error)
             return nil
         } catch {
-            newChatTurn = naming
+            newChatTurns = naming
             return nil
         }
     }

@@ -287,9 +287,13 @@ final class OwnerGuestsModel: ObservableObject {
     static func callUsageLine(_ guest: OwnerGuest) -> String? {
         guard guest.callSecondsThisMonth > 0 else { return nil }
         let minutes = max(1, Int((Double(guest.callSecondsThisMonth) / 60).rounded()))
-        let cost = guest.callCostThisMonth.formatted(.currency(code: "USD").precision(.fractionLength(2)).rounded(rule: .up).locale(AppLocalization.formattingLocale))
+        let count = minutes.formatted(.number.locale(AppLocalization.formattingLocale))
+        guard let most = guest.callCostThisMonth else {
+            return String(format: AppLocalization.string("%@ min on Live calls this month", table: .rooms), count)
+        }
+        let cost = most.formatted(.currency(code: "USD").precision(.fractionLength(2)).rounded(rule: .up).locale(AppLocalization.formattingLocale))
         return String(format: AppLocalization.string("%1$@ min on Live calls this month, at most %2$@", table: .rooms),
-                      minutes.formatted(.number.locale(AppLocalization.formattingLocale)), cost)
+                      count, cost)
     }
 
     static func modeName(_ mode: GuestMode) -> String {

@@ -407,6 +407,40 @@ extension GuestAccessTests {
         XCTAssertEqual(body["call"]?.string, "call-0001")
         XCTAssertEqual(body["delegation"]?.string, "item_1")
         XCTAssertFalse(mailbox.sent.contains { ["guest.send", "guest.classic"].contains($0.opened.kind) })
+        // Its call is over, so it never runs: said as that, with nothing to retry.
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina", live: true), chat: "c_1")
+        await waitUntil("the refusal shows") {
+            model.reply("t_open") == .refused(GuestChatModel.refusal("call_ended", bot: "Furina") ?? "")
+        }
+    }
+
+    /// A call's requests go to one chat: a late answer to any of them names it.
+    @MainActor
+    func testLiveCallsFirstRequestStillNamesItsChatAfterALaterOne() async throws {
+        var asked: [RoomEnvelope.Opened] = []
+        let parts = try liveParts(onTurn: { opened in
+            asked.append(opened)
+            return []  // no answer comes in time
+        })
+        defer { parts.session.stop() }
+        let turns = { asked.compactMap { $0.body["turn"]?.string } }
+        await connect(parts)
+        parts.heard("When is dinner?")
+        parts.delegate("item_1")
+        await waitUntil("the first is asked twice, then waited for no longer") { asked.count == 2 && !parts.model.sending }
+        parts.heard("And lunch?")
+        parts.delegate("item_2")
+        await waitUntil("so is the second") { asked.count == 4 && !parts.model.sending }
+        XCTAssertNil(parts.model.chat)
+        XCTAssertEqual(Set(turns()).count, 2)
+        let first = asked[0]
+        try parts.mailbox.deliver(kind: "guest.reply", body: .obj([
+            "req": first.body["req"] ?? .null, "ok": .bool(true),
+            "data": .obj(["turn": first.body["turn"] ?? .null, "chat": .string("c_live")]),
+        ]), link: first.link)
+        await waitUntil("the late answer lands") { parts.session.chatOfTurn[turns()[0]] == "c_live" }
+        await parts.model.tick()
+        XCTAssertEqual(parts.model.chat, "c_live")
     }
 
     // MARK: - The owner's switch
@@ -436,9 +470,36 @@ extension GuestAccessTests {
         XCTAssertEqual(live.settings["furina"]?.enabled, false)
         XCTAssertNotNil(live.error)
 
+        // Neither the change nor the look after it got through: nobody knows, and it says so.
+        stub.answer = { _, _, _ in throw URLError(.notConnectedToInternet) }
+        await live.set("furina", true, client: stub.client)
+        XCTAssertEqual(live.error?.contains("We don't know"), true, live.error ?? "")
+        let shown = live.settings
+        XCTAssertFalse(shown.isEmpty)
+        await live.load(["furina"], client: stub.client)
+        XCTAssertEqual(live.settings, shown, "a host that isn't reached doesn't take the switch away")
+
         stub.answer = { _, _, _ in throw GuestsRouteStub.refusal("not_found", status: 404) }
         await live.load(["furina"], client: stub.client)
         XCTAssertTrue(live.settings.isEmpty, "an older plugin shows no switch")
+    }
+
+    /// Two looks at once (the invite sheet closing): the later one's answer stays.
+    @MainActor
+    func testOwnersLiveSwitchKeepsTheNewestRead() async throws {
+        var waiting: [CheckedContinuation<[String: Any], Never>] = []
+        let client = GuestsClient { _, _, _, _ in await withCheckedContinuation { waiting.append($0) } }
+        let live = GuestLiveSettings()
+        let answer = { (on: Bool) -> [String: Any] in ["bots": ["furina": ["enabled": on, "available": true, "reason": NSNull()]]] }
+        let older = Task { await live.load(["furina"], client: client) }
+        await waitUntil("the first look") { waiting.count == 1 }
+        let newer = Task { await live.load(["furina"], client: client) }
+        await waitUntil("the second look") { waiting.count == 2 }
+        waiting[1].resume(returning: answer(true))
+        await newer.value
+        waiting[0].resume(returning: answer(false))
+        await older.value
+        XCTAssertEqual(live.settings["furina"]?.enabled, true)
     }
 
     @MainActor
@@ -450,6 +511,11 @@ extension GuestAccessTests {
         let line = try XCTUnwrap(OwnerGuestsModel.callUsageLine(try XCTUnwrap(GuestsClient.guest(row))))
         XCTAssertTrue(line.contains("10"), line)
         XCTAssertTrue(line.contains("50"), line)
+        // A host that counts the time but not the cost: no "$0.00".
+        row["usage"] = ["month": ["turns": 3, "call_seconds": 600]]
+        let uncosted = try XCTUnwrap(OwnerGuestsModel.callUsageLine(try XCTUnwrap(GuestsClient.guest(row))))
+        XCTAssertTrue(uncosted.contains("10"), uncosted)
+        XCTAssertFalse(uncosted.contains("$"), uncosted)
     }
 }
 

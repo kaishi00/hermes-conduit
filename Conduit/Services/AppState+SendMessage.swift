@@ -317,7 +317,7 @@ extension AppState {
         let receipt = HermesClient.PromptReceipt()
         if stopping != nil {
             receipt.rowID = userMessage.id
-            authorityQueue.nextUp = receipt
+            authorityQueue.noteStoppingSend(receipt)
         }
         do {
             var arrived: VoiceMessageArrival.Sent?
@@ -527,6 +527,7 @@ extension AppState {
             return true
         } catch {
             SendTrace.shared.noteSend("Message", since: promptSentAt, error: error)
+            if !Self.isAmbiguousPromptDelivery(error) { receipt.noteNotSent() }
             // No turn of it is coming: the same words sent from another
             // client there mustn't take its line.
             if surfaceReport != nil {
@@ -1144,7 +1145,7 @@ extension AppState {
         switch row.status {
         case .queued, .unknown:
             // Its bubble goes to the dock, so the dock shows it at once.
-            if authorityQueue.nextUp?.submissionID == submissionID { authorityQueue.nextUp = nil }
+            authorityQueue.stoppingSends.first { $0.submissionID == submissionID }?.noteNotSent()
             // Waiting, or cut off: the dock shows it (a cut-off one on its
             // card, whose Resend sends the words again), never the transcript too.
             // Its turn already started (the start came during this read):

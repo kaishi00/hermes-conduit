@@ -4630,8 +4630,7 @@ final class HermesClient: ObservableObject {
                 gatewayRefusesTitlePreview = true
                 socketHolder.gatewayRefusesTitlePreview = true
                 params.removeValue(forKey: "title_preview")
-            } catch let error as RpcError where stopped != nil && sentToAuthority
-                && (error.reason == "invalid_params" || error.refusesUnknownParam("interrupt_admission_id")) {
+            } catch let error as RpcError where stopped != nil && error.refusesUnknownParam("interrupt_admission_id") {
                 // Nothing was admitted: the same send, under the same id, waits its turn.
                 stopped = nil
             } catch let error as RpcError where queued && error.refusesUnknownParam("queued") {
@@ -4755,8 +4754,11 @@ final class HermesClient: ObservableObject {
         /// Its bubble, for a start that beats this receipt.
         var rowID: String?
 
-        /// A send Hermes made itself (VoiceMessageArrival).
+        /// A send Hermes made itself (VoiceMessageArrival), or a turn's
+        /// start that beat the receipt, which still has the last word.
         func noteAdmission(_ admission: String?) { admissionID = admission }
+        /// Hermes refused it or never got it: it stops nothing.
+        func noteNotSent() { stopsTurn = false }
     }
 
     static func forgetUnansweredSubmission(_ submissionID: String, for sessionId: String) {

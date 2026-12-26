@@ -588,9 +588,15 @@ extension AppState {
 
     /// The bubble of the send that stopped a turn, as its own turn starts.
     /// Only at the first start: a repeated one would move it below its reply.
+    /// Its start can beat both its receipt and its place in the queue, but
+    /// another send's known bubble is never taken for it.
     private func stoppingSendRowID(starting admissionID: String) -> String? {
-        guard authorityQueue.isNextUp(admissionID), !shownChat.startedAdmissionIDs.contains(admissionID) else { return nil }
-        return authorityQueue.nextUp?.rowID
+        guard !shownChat.startedAdmissionIDs.contains(admissionID),
+              let send = authorityQueue.stoppingSend(starting: admissionID), let rowID = send.rowID,
+              (shownChat.ownSendRowIDs[admissionID] ?? shownChat.queuedSendRows[admissionID]?.id ?? rowID) == rowID
+        else { return nil }
+        if send.admissionID == nil { send.noteAdmission(admissionID) }
+        return rowID
     }
 
     /// The user's send that stopped a turn stayed in the chat while Hermes
@@ -657,7 +663,7 @@ extension AppState {
         let holds: (BackgroundChat) -> Bool = {
             $0.dashboardID == self.activeDashboardID
                 && ($0.state.queuedSendRows[admissionID] != nil || $0.state.ownSendRowIDs[admissionID] != nil
-                    || $0.state.authorityQueue.isNextUp(admissionID))
+                    || $0.state.authorityQueue.stoppingSend(starting: admissionID) != nil)
         }
         if !eventBelongsToActiveSession(sessionID),
            let kept = backgroundChats.first(where: { holds($0) && $0.answers(to: sessionID) })

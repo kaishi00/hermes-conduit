@@ -396,11 +396,17 @@ extension AppState {
             let receipt = HermesClient.PromptReceipt()
             if stopping != nil {
                 receipt.rowID = rowID
-                chat.state.authorityQueue.nextUp = receipt
+                chat.state.authorityQueue.noteStoppingSend(receipt)
             }
-            let outcome = try await submitKeptChatPrompt(
-                sender, target: target, words: prompt, queued: queued, stopping: stopping, receipt: receipt
-            )
+            let outcome: PromptSubmissionOutcome
+            do {
+                outcome = try await submitKeptChatPrompt(
+                    sender, target: target, words: prompt, queued: queued, stopping: stopping, receipt: receipt
+                )
+            } catch {
+                if !Self.isAmbiguousPromptDelivery(error) { receipt.noteNotSent() }
+                throw error
+            }
             // Waiting behind the running turn: its bubble moves to the
             // pane's dock once Hermes' queue lists it, as on screen. One
             // taken as a new turn can be listed too, behind a send whose

@@ -193,6 +193,8 @@ extension AppState {
             shareWatchCallVoices()
             return
         }
+        watchCallVoiceChecks += 1
+        let check = watchCallVoiceChecks
         let scope = hermesCallsKey(profile: handsFreeProfile)
         rescopeWatchCallVoices()
         guard supportsHermesCalls else {
@@ -215,6 +217,9 @@ extension AppState {
         let answers = answersApart ? await watchGPTLiveCheck(answering, profile: handsFreeProfile) : nil
         // Another server or profile by now: these say nothing about it.
         guard scope == hermesCallsKey(profile: handsFreeProfile) else { return }
+        // A newer check is out: its answers count, also when a setting was
+        // changed and changed back meanwhile.
+        guard check == watchCallVoiceChecks else { return }
         // Another billing by now: its own refresh says what GPT-Live can do.
         let sameBilling = own == watchGPTLiveBilling(profile: handsFreeProfile)
             && answering == watchGPTLiveBilling(profile: handsFreeProfile, hermesCall: true)

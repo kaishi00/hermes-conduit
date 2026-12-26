@@ -17,7 +17,10 @@ struct ArtifactRemovalStore: Equatable {
 }
 
 struct ArtifactRemovedNote: Equatable {
-    let items: [ArtifactItem]
+    /// Which profiles took it, which is what Undo puts back.
+    let taken: [ArtifactRemovalClient.Taken]
+    /// Not every profile did.
+    var isPartial = false
     let store: ArtifactRemovalStore
 }
 
@@ -97,12 +100,14 @@ struct ArtifactSelectionBar: View {
 /// After Remove from Artifacts: what happened, and the way back.
 struct ArtifactRemovedNotice: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
+    var isPartial = false
     let undo: () -> Void
     let close: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(AppLocalization.string("Removed from Artifacts. Nothing on your Hermes host was deleted.", table: .chat))
+            Text(isPartial ? AppLocalization.string("Only some profiles took this out, so it may still be listed.", table: .chat)
+                 : AppLocalization.string("Removed from Artifacts. Nothing on your Hermes host was deleted.", table: .chat))
                 .scaledFont(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(AppLocalization.string("Undo"), action: undo)
@@ -210,7 +215,7 @@ struct ArtifactDeleteSheet: View {
 
     private var title: String {
         if let left = deletion.left {
-            return left.allSatisfy { $0.file.stays != nil || $0.status == .unknown }
+            return ArtifactRemovalClient.isUnconfirmed(left)
                 ? AppLocalization.string("Couldn’t confirm the deletion", table: .chat)
                 : AppLocalization.string("Some files weren’t deleted", table: .chat)
         }
