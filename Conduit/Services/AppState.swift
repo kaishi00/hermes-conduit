@@ -2300,8 +2300,10 @@ final class AppState: ObservableObject {
         // It covers the chat: closing it reads what's on screen.
         didSet { if oldValue, !livePagesWidgetSheetOpen { clearShownChatNotifications() } }
     }
-    /// Unread feed reports across the stores the Inbox reads, for its dot.
+    /// Unread feed reports across the stores the Inbox reads.
     @Published private(set) var feedsUnreadCount = 0
+    /// Those of them that light the Inbox dot, by each feed's own setting.
+    @Published private(set) var feedsDotCount = 0
     /// The Inbox's feeds (AppState+Feeds.swift), read by its page and its
     /// background reader alike.
     lazy var feedsList: FeedsListModel = {
@@ -2309,6 +2311,8 @@ final class AppState: ObservableObject {
         model.onRowsChange = { [weak self] rows in
             let unread = FeedsListModel.unread(rows)
             if self?.feedsUnreadCount != unread { self?.feedsUnreadCount = unread }
+            let dot = FeedsListModel.dotUnread(rows)
+            if self?.feedsDotCount != dot { self?.feedsDotCount = dot }
         }
         return model
     }()

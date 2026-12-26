@@ -8,7 +8,8 @@
 //  muted last, searched once there are more than a few. A feed
 //  opens its reports, newest first, each read on its own; a report opens
 //  with its body, links, Mark as Unread and Ask Hermes. A feed's settings
-//  sheet has its name, folder, push level, how long it keeps reports, the
+//  sheet has its name, folder, which reports light the Inbox dot, push
+//  level, how long it keeps reports, the
 //  address and token its senders use, and rotate and delete.
 //
 
@@ -1270,6 +1271,10 @@ struct V2FeedSettingsForm: View {
             } footer: {
                 Text(AppLocalization.string("A muted feed sends no notifications and stays out of All unread."))
             }
+            // Only where the feed's plugin keeps the choice.
+            if let inboxDot = feed.inboxDot {
+                inboxDotSection(inboxDot)
+            }
             Section {
                 Picker(AppLocalization.string("Notifications"), selection: Binding(get: { feed.push }, set: { save(["push": $0.rawValue]) })) {
                     ForEach(FeedPush.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -1394,6 +1399,18 @@ struct V2FeedSettingsForm: View {
             }
         }
         .accessibilityHint(AppLocalization.string("Copies it"))
+    }
+
+    private func inboxDotSection(_ chosen: FeedInboxDot) -> some View {
+        Section {
+            Picker(AppLocalization.string("Inbox dot"), selection: Binding(get: { chosen }, set: { save(["inbox_dot": $0.rawValue]) })) {
+                ForEach(FeedInboxDot.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .disabled(saving)
+            .accessibilityIdentifier("feed.settings.inboxDot")
+        } footer: {
+            Text(AppLocalization.string("Which unread reports light the dot on Inbox. The feed's own count and its notifications don't change."))
+        }
     }
 
     @ViewBuilder

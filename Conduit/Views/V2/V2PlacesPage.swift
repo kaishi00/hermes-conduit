@@ -389,7 +389,7 @@ struct V2PlacesPage: View {
         case .studio: return model.films == nil ? nil : AppLocalization.string("No films yet")
         case .pulse: return model.pulseCards == nil ? nil : AppLocalization.string("All caught up")
         case .artifacts: return model.artifacts == nil ? nil : AppLocalization.string("No Artifacts Yet")
-        case .inbox: return !appState.inboxLoaded || badge(.inbox) > 0 ? nil : AppLocalization.string("All caught up")
+        case .inbox: return !appState.inboxLoaded || !appState.isInboxCaughtUp ? nil : AppLocalization.string("All caught up")
         case .pages: return pages.phase == .loaded ? AppLocalization.string("No Live Pages Yet", table: .chat) : nil
         }
     }

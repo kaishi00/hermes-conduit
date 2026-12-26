@@ -53,14 +53,19 @@ extension AppState {
     }
 
     /// The Inbox's button and tab wear a dot for unread scheduled-job runs
-    /// and unread feed reports alike.
+    /// and for the unread feed reports each feed's Inbox dot setting lets in.
     var inboxHasUnread: Bool {
-        inboxUnreadCount > 0 || feedsUnreadCount > 0
+        inboxUnreadTotal > 0
     }
 
-    /// What the button's label counts.
+    /// What the button's label counts: what lights its dot.
     var inboxUnreadTotal: Int {
-        inboxUnreadCount + feedsUnreadCount
+        inboxUnreadCount + feedsDotCount
+    }
+
+    /// Nothing unread at all, a feed's reports that don't light the dot included.
+    var isInboxCaughtUp: Bool {
+        inboxUnreadCount + feedsUnreadCount == 0
     }
 
     /// A store's feeds: the dashboard on screen's, or another combined
