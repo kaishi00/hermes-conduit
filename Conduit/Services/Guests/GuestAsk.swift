@@ -48,6 +48,9 @@ extension GuestApp {
               let bot = session.access.bots.first(where: { $0.id == guest.bot }), session.share(of: bot.id) == guest.share else {
             throw ShortcutSendError(message: GuestChatModel.refusal("stale_bot", bot: guest.bot) ?? "")
         }
+        let stillShared: @MainActor () -> Bool = {
+            session.isLive && session.access.bots.contains { $0.id == bot.id } && session.share(of: bot.id) == guest.share
+        }
         let asked = Asked()
         // Followed as it changes: an open chat can retire a finished reply before the next look.
         let watching = session.$transcripts.sink { turns in
@@ -57,6 +60,10 @@ extension GuestApp {
         // Its own task: a run iOS or the user stops never stops a send halfway, which would lose
         // track of a message the owner may already have.
         Task { @MainActor in
+            guard stillShared() else {
+                asked.refusal = "stale_bot"
+                return
+            }
             do {
                 _ = try await session.send(chat: "new", bot: bot.id, text: text, onTurn: { asked.turn = $0 })
             } catch let error as GuestRequestError {
@@ -73,6 +80,10 @@ extension GuestApp {
                     format: AppLocalization.string("Couldn't reach %@'s Hermes. Check your connection and try again.", table: .rooms),
                     session.access.ownerName))
             }
+            // Taken back while it ran: its answer, here already or not, isn't this guest's to read any more.
+            guard stillShared() else {
+                throw ShortcutSendError(message: GuestChatModel.refusal("revoked", bot: bot.name) ?? "")
+            }
             if let reply = asked.reply {
                 switch reply.state {
                 case .done:
@@ -88,10 +99,6 @@ extension GuestApp {
                 case .arriving, .checking:
                     if waitsForAnswer, reply.openPrompt != nil { return (.needsInput, bot.name) }
                 }
-            }
-            // Taken back while it ran: its answer can't be read here any more.
-            guard session.isLive, session.access.bots.contains(where: { $0.id == bot.id }), session.share(of: bot.id) == guest.share else {
-                throw ShortcutSendError(message: GuestChatModel.refusal("revoked", bot: bot.name) ?? "")
             }
             let accepted = asked.turn.map { session.acceptedTurns.contains($0) } ?? false
             if accepted, !waitsForAnswer { return (.sent, bot.name) }

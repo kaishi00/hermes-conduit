@@ -1001,6 +1001,11 @@ final class GuestSession: ObservableObject {
             resentUnknown.insert(turn)
             Task { [weak self] in
                 guard let self else { return }
+                guard open.share == self.share(of: open.bot) else {
+                    self.transcripts[turn]?.fail(code: "not_sent")
+                    self.closed(turn: turn)
+                    return
+                }
                 if let data = try? await self.sendTurn(open) {
                     self.accept(turn: turn, chat: data["chat"]?.string ?? open.chat)
                 }
