@@ -10,26 +10,35 @@ final class WorkstreamsGuideTests: XCTestCase {
     private typealias Rules = WorkstreamsGuideRules
     private var defaults: UserDefaults!
     private let suite = "workstreams-guide"
+    private var window: UIWindow?
+    /// What the chat asked its dashboard, as "GET path".
+    private(set) var asked: [String] = []
 
     override func setUp() async throws {
+        DiscoveryGuides.shared.resetForTesting()
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
     }
 
     override func tearDown() async throws {
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+        DiscoveryGuides.shared.resetForTesting()
+        TipQueue.shared.setGuideOpen(false)
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func row(_ ref: String, _ more: [String: Any] = [:]) -> [String: Any] {
+    func row(_ ref: String, _ more: [String: Any] = [:]) -> [String: Any] {
         ["ref": ref, "kind": "workstream", "status": "running", "title": ref, "session_id": "s-\(ref)"].merging(more) { $1 }
     }
 
-    private func snapshot(_ rows: [[String: Any]] = [], _ more: [String: Any] = [:]) throws -> BotWorkSnapshot {
+    func snapshot(_ rows: [[String: Any]] = [], _ more: [String: Any] = [:]) throws -> BotWorkSnapshot {
         let answer: [String: Any] = ["ok": true, "policy": "lookups", "bot": "Herta", "work": rows].merging(more) { $1 }
         return try XCTUnwrap(BotWorkSnapshot(response: answer, profile: "herta"))
     }
 
-    private func progress(_ step: WorkstreamsGuideProgress.Step, known: [String] = ["W1"]) -> WorkstreamsGuideProgress {
+    func progress(_ step: WorkstreamsGuideProgress.Step, known: [String] = ["W1"]) -> WorkstreamsGuideProgress {
         WorkstreamsGuideProgress(step: step, dashboardID: nil, profile: "herta", known: known)
     }
 
@@ -130,5 +139,92 @@ final class WorkstreamsGuideTests: XCTestCase {
         let start = Date()
         XCTAssertEqual(clock.time(at: start), 0)
         XCTAssertEqual(clock.time(at: start.addingTimeInterval(4)), 0.05, accuracy: 0.0001, "a late frame skips nothing")
+    }
+
+    // MARK: - In the real chat
+
+    /// A bot's chat at rest, on a Hermes whose bot has never run a workstream.
+    func mountChat(settings: [String: Any] = ["ok": true, "policy": "lookups"], work: [[String: Any]] = [],
+                   style: UIUserInterfaceStyle = .dark) throws -> AppState {
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        let held = HeldDashboardRequests(baseURL: "https://one.example")
+        held.bridge.loadWithoutPageForTesting = { [weak self] request in
+            let url = try XCTUnwrap(request.url)
+            self?.asked.append("\(request.httpMethod ?? "GET") \(url.path)")
+            let known = url.path == BotWorkSettingsClient.path
+            let data = known ? try JSONSerialization.data(withJSONObject: settings) : Data("{}".utf8)
+            return (data, try XCTUnwrap(HTTPURLResponse(url: url, statusCode: known ? 200 : 404, httpVersion: nil, headerFields: nil)))
+        }
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.343.0", capabilities: [BotWorkSettingsClient.capability, DashboardPath.dashboardProfilesCapability]
+        ))
+        appState.botRoster = [BotProfile(
+            name: "herta", botTitle: "Herta", displayName: "Herta", profileDescription: "", model: nil, provider: nil,
+            hasAvatar: false, isPinned: false, isHiddenByMeta: false, appearanceColor: nil,
+            canonicalSession: BotCanonicalSession(id: "herta-chat", resolvedID: nil, lastActive: 9, preview: nil), lastActive: 9
+        )]
+        appState.activeSessionId = "herta-chat"
+        appState.isConnected = true
+        appState.messages = [
+            ChatMessage(id: "m1", role: .user, content: "Where should we stay in Montréal?", timestamp: "2026-01-01T09:36:00Z"),
+            ChatMessage(id: "m2", role: .assistant, content: "Start in Old Montréal on Saturday and keep Sunday for the market. It’s ten minutes from the station on foot.", timestamp: "2026-01-01T09:37:00Z"),
+            ChatMessage(id: "m3", role: .user, content: "Perfect. Sunday morning or afternoon?", timestamp: "2026-01-01T09:38:00Z"),
+            ChatMessage(id: "m4", role: .assistant, content: "Morning. The good bread is gone by noon.", timestamp: "2026-01-01T09:38:30Z"),
+        ]
+        appState.botWork.set(try snapshot(work))
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = style
+        let host = UIHostingController(rootView: DormancyHarnessEnvironment.applying(
+            ChatView().environment(\.v2ComposerRests, true).environmentObject(appState)
+        ))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        self.window = window
+        XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) { scene.activationState == .foregroundActive })
+        return appState
+    }
+
+    func wait(_ seconds: TimeInterval, until done: () -> Bool = { false }) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end, !done() { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+    }
+
+    /// It comes up by itself in a chat at rest, asks its Hermes only whether
+    /// workstreams can run, and goes for the first words, which stay.
+    func testItComesUpInAChatAtRestAndGoesForWords() throws {
+        try XCTSkipIf(BotsHomeGesturesTip.hiddenForTesting, "tips are off in this run")
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat()
+        XCTAssertNotNil(appState.workstreamsGuidePlace)
+        wait(20) { guides.showsDrawing }
+        XCTAssertTrue(guides.showsDrawing, "it offers itself")
+        XCTAssertEqual(asked.filter { !$0.hasPrefix("GET ") }, [], "it changes nothing on the host")
+        XCTAssertEqual(appState.messages.count, 4, "it adds nothing to the chat")
+
+        appState.prefillComposer("Something of my own")
+        wait(10) { !guides.showsDrawing }
+        XCTAssertFalse(guides.showsDrawing, "words put it away")
+        XCTAssertEqual(appState.messages.count, 4, "and nothing is sent")
+    }
+
+    /// Not to someone whose bot has worked, nor where workstreams are off.
+    func testItStaysAwayWhereItIsntNewOrCantRun() throws {
+        let guides = DiscoveryGuides.shared
+        _ = try mountChat(work: [row("W1")])
+        wait(4)
+        XCTAssertFalse(guides.showsDrawing, "the bot has run one")
+        _ = try mountChat(settings: ["ok": true, "policy": "off"])
+        wait(4)
+        XCTAssertFalse(guides.showsDrawing, "they're off")
+        guides.ask()
+        wait(10) { guides.showsDrawing }
+        XCTAssertTrue(guides.showsDrawing, "asked for, it shows all the same")
     }
 }

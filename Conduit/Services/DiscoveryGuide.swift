@@ -164,6 +164,15 @@ final class DiscoveryGuides {
 
     func ask() { asked = UUID() }
 
+    /// As on a phone that has never seen a guide.
+    func resetForTesting() {
+        keep(nil)
+        defaults.removeObject(forKey: Self.doneKey)
+        isDone = false
+        leadsTo = nil
+        showsDrawing = false
+    }
+
     /// One of the bot's workstreams is on screen: going back into one the
     /// try started was the last thing to learn.
     func noteOpened(_ ref: String, of profile: String, on dashboardID: UUID?) {
