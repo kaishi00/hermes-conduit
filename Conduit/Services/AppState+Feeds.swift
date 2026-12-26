@@ -164,6 +164,18 @@ extension AppState {
         return savedDashboardRegistry.dashboards.first { $0.id == id }?.normalizedURL
     }
 
+    /// Asks each dashboard the Inbox reads that hasn't said yet whether it
+    /// keeps feeds: until it does, its feeds aren't read and Places can't
+    /// say "All caught up". One that answered isn't asked again. `here`: the
+    /// dashboard on screen too, whose own connect asks it first.
+    func askFeedHosts(here: Bool) async {
+        if here, isConnected, notifierPlugin.state == .unknown { await refreshNotifierPluginStatusOnce() }
+        for dashboard in otherCombinedArtifactDashboards {
+            guard !Task.isCancelled else { return }
+            _ = await askKeptPluginReport(dashboard.id)
+        }
+    }
+
     /// Reads every store's feeds again (the Inbox, its reader's poll, a
     /// report's push while Conduit is open, a report marked).
     func refreshFeeds() async {

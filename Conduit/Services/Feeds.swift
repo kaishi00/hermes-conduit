@@ -874,6 +874,9 @@ final class FeedsListModel: ObservableObject {
         }
         generation += 1
         let reading = generation
+        // With its rows goes the word that a store was read, at once: a wider
+        // read can take over before this one ends.
+        storesRead.formIntersection(sources)
         rows = rows.filter { sources.contains($0.source) }
         if rows.isEmpty, phase != .loaded { phase = .loading }
         var read: [FeedRow] = []
@@ -907,7 +910,7 @@ final class FeedsListModel: ObservableObject {
         listeners = heard
         // A store changed here meanwhile kept its rows from before, so this
         // read of it doesn't count.
-        storesRead = storesRead.intersection(sources).union(answered.subtracting(changed))
+        storesRead.formUnion(answered.subtracting(changed))
         if let failure, answered.isEmpty, !sources.isEmpty {
             phase = .failed(Self.describe(failure))
         } else {

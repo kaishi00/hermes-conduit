@@ -298,7 +298,14 @@ struct V2PlacesPage: View {
                 .padding(.top, 4)
                 .padding(.bottom, 24)
             }
-            .refreshable { await read() }
+            .refreshable {
+                // Beside the page's own reads: a host that's down doesn't hold the spinner.
+                Task {
+                    await appState.askFeedHosts(here: true)
+                    await appState.refreshFeeds()
+                }
+                await read()
+            }
         }
         // Pulse's every-minute read while Places shows, as on Chats and Bots, so its badge lights here
         .background(PulseFeedReader())
