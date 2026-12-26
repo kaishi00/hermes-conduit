@@ -33,7 +33,8 @@ struct GuestHomeView: View {
         .navigationDestination(item: $opened) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
-                                                    downloads: app.downloads(for: open.ownerInbox)), classic: open.classic)
+                                                    downloads: app.downloads(for: open.ownerInbox), classic: open.classic),
+                              classic: open.classic)
             }
         }
     }
