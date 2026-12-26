@@ -1472,6 +1472,7 @@ struct WorkspaceFileSheet: View {
         // The file read again: a draft without changes takes the new text,
         // and one with changes says the file moved on.
         .onChange(of: shown.path) { revealedConfig = nil }
+        .onChange(of: explorer.openFiles.map(\.path)) { _, open in tables.keep(only: open) }
         .onChange(of: explorer.viewed) { followHost() }
         .onChange(of: explorer.preview) { followHost() }
         .alert(AppLocalization.string("Replace this file?", table: .chat), isPresented: Binding(
@@ -1780,7 +1781,7 @@ struct WorkspaceFileSheet: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 16)
-                    DelimitedTableView(table: table, model: tables.model(for: table))
+                    DelimitedTableView(table: table, model: tables.model(for: table, at: shown.path))
                         .id(shown.path)
                 }
             } else {

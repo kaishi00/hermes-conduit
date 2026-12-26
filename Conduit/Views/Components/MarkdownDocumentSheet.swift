@@ -182,7 +182,7 @@ struct MarkdownDocumentSheet: View {
                 } else if formatted && !showsSource {
                     reader
                 } else if !showsSource, let table {
-                    DelimitedTableView(table: table, model: tables.model(for: table))
+                    DelimitedTableView(table: table, model: tables.model(for: table, at: path))
                 } else {
                     source
                 }

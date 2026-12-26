@@ -136,20 +136,40 @@ final class DelimitedTableTests: XCTestCase {
     func testTheFilterAndSortOutlastShowSourceAndAnEditOfTheSameFile() throws {
         let reader = DelimitedTableReader()
         let first = try XCTUnwrap(reader.table(path: "/r/a.csv", text: "Name,Cost\nA,3\nB,2"))
-        let model = reader.model(for: first)
+        let model = reader.model(for: first, at: "/r/a.csv")
         model.setQuery("b")
         model.toggleSort(1)
         // Text that isn't a table for a while.
         XCTAssertNil(reader.table(path: "/r/a.csv", text: "Name,Cost\nA"))
         let saved = try XCTUnwrap(reader.table(path: "/r/a.csv", text: "Name,Cost\nA,3\nB,2\nBee,1"))
-        let again = reader.model(for: saved)
+        let again = reader.model(for: saved, at: "/r/a.csv")
         XCTAssertEqual(ObjectIdentifier(again), ObjectIdentifier(model))
         again.show(saved)
         XCTAssertEqual(again.records, [3, 2])
-        // Another file starts fresh.
-        let other = try XCTUnwrap(reader.table(path: "/r/b.csv", text: "Name,Cost\nA,3\nB,2"))
-        XCTAssertNotEqual(ObjectIdentifier(reader.model(for: other)), ObjectIdentifier(model))
-        XCTAssertEqual(reader.model(for: other).query, "")
+    }
+
+    @MainActor
+    func testEachOpenFileKeepsItsOwnFilterUntilItsTabCloses() throws {
+        let reader = DelimitedTableReader()
+        let text = "Name,Cost\nA,3\nB,2"
+        let first = reader.model(for: try XCTUnwrap(reader.table(path: "/r/a.csv", text: text)), at: "/r/a.csv")
+        first.setQuery("b")
+        first.setHeader(false)
+        // Another table's tab starts fresh and leaves the first one's alone.
+        let second = reader.model(for: try XCTUnwrap(reader.table(path: "/r/b.csv", text: text)), at: "/r/b.csv")
+        XCTAssertEqual(second.query, "")
+        second.setQuery("a")
+        reader.keep(only: ["/r/a.csv", "/r/b.csv"])
+        let back = reader.model(for: try XCTUnwrap(reader.table(path: "/r/a.csv", text: text)), at: "/r/a.csv")
+        XCTAssertEqual(back.query, "b")
+        XCTAssertEqual(back.header, false)
+        // Closed while the other stays open, then opened again.
+        reader.keep(only: ["/r/b.csv"])
+        let reopened = reader.model(for: try XCTUnwrap(reader.table(path: "/r/a.csv", text: text)), at: "/r/a.csv")
+        XCTAssertEqual(reopened.query, "")
+        XCTAssertEqual(reopened.header, true)
+        let kept = reader.model(for: try XCTUnwrap(reader.table(path: "/r/b.csv", text: text)), at: "/r/b.csv")
+        XCTAssertEqual(kept.query, "a")
     }
 
     @MainActor

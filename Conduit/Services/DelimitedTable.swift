@@ -208,20 +208,26 @@ private struct ExactDecimal: Equatable {
 }
 
 /// The table drawn from a file's text, read once however often its view is
-/// drawn again. A file's sheet keeps one, with what the table shows, so its
-/// filter, sort and page are still there after Show Source or an edit.
+/// drawn again. A sheet keeps one, with what each open file's table shows, so
+/// the filter, sort and page are still there after Show Source, an edit or
+/// another tab.
 @MainActor
 final class DelimitedTableReader {
     private var path: String?
     private var text: String?
     private var table: DelimitedTable?
-    private var kept: DelimitedTableModel?
+    private var kept: [String: DelimitedTableModel] = [:]
 
-    func model(for table: DelimitedTable) -> DelimitedTableModel {
-        if let kept { return kept }
+    func model(for table: DelimitedTable, at path: String) -> DelimitedTableModel {
+        if let model = kept[path] { return model }
         let model = DelimitedTableModel(table)
-        kept = model
+        kept[path] = model
         return model
+    }
+
+    /// Only the files still open: one closed and opened again starts over.
+    func keep(only paths: [String]) {
+        kept = kept.filter { paths.contains($0.key) }
     }
 
     func table(path: String, text: String) -> DelimitedTable? {
@@ -229,7 +235,6 @@ final class DelimitedTableReader {
         // Swift calls two spellings of an accented letter equal; their
         // lengths tell them apart, and the limits count length.
         if self.path != path || self.text != text || self.text?.utf8.count != text.utf8.count {
-            if self.path != path { kept = nil }
             self.path = path
             self.text = text
             table = DelimitedTable(path: path, text: text)
