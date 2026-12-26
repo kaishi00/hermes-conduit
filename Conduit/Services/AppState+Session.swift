@@ -144,10 +144,12 @@ extension AppState {
     }
 
     /// The same for a kept chat (the pane, a chat window, the Work panel's),
-    /// whose messages go to `target`.
+    /// whose messages go to `target`, by its own dashboard's ids.
     func isCompressing(_ chat: BackgroundChat, target: String?) -> Bool {
-        compressingSessionIDs.union(serverCompactingSessionIDs).contains { id in
-            chat.sessionIDs.contains(id) || target.map { composerSessionIDsAreEquivalent(id, $0) } == true
+        readingKeptChatRuntime(chat) {
+            compressingSessionIDs.union(serverCompactingSessionIDs).contains { id in
+                chat.sessionIDs.contains(id) || target.map { composerSessionIDsAreEquivalent(id, $0) } == true
+            }
         }
     }
 
