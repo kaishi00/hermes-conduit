@@ -268,13 +268,22 @@ private struct ArtifactsList: View {
     @State private var removeFailed = false
     @State private var shareFailed = false
     @State private var saveFileFailed = false
-    /// Selecting artifacts to delete: the ids picked, and the batch being
-    /// confirmed (the picked rows as they were when Delete was tapped).
+    /// Lists what Remove from Artifacts took out too, to put back. For this
+    /// look only, unlike Show Missing Files.
+    @State private var showRemoved = false
+    /// Picking several, and those picked, by id.
     @State private var selecting = false
-    @State private var selectedIDs: Set<String> = []
-    @State private var confirmingDelete: [ArtifactItem]?
-    @State private var deleteFailure: String?
-    @State private var deleting = false
+    @State private var pickedIDs: Set<String> = []
+    @State private var isRemoving = false
+    @State private var removedNote: ArtifactRemovedNote?
+    @State private var deletion: ArtifactDeletion?
+    @State private var removalFailure: String?
+
+    private struct RemovalOwner: Equatable {
+        let dashboard: UUID?
+        let profile: String
+        let scope: ArtifactScope
+    }
 
     private struct OpenPage: Identifiable {
         let id = UUID()
@@ -303,7 +312,8 @@ private struct ArtifactsList: View {
     private var currentKey: ArtifactsListKey {
         ArtifactsListKey(dashboard: keyOwner.dashboard, profile: keyOwner.profile,
                          sources: shownSources(appState.artifactSources(for: scope)), filter: effectiveFilter,
-                         query: query.trimmingCharacters(in: .whitespacesAndNewlines), showMissing: showMissing)
+                         query: query.trimmingCharacters(in: .whitespacesAndNewlines), showMissing: showMissing,
+                         showRemoved: showRemoved && offersRemove)
     }
 
     /// The plugin the feed is read through: a far chat's own dashboard's.
@@ -338,52 +348,6 @@ private struct ArtifactsList: View {
     /// Whether the feed's host is the one on screen's, whose status this
     /// list may ask for again.
     private var hostIsOnScreen: Bool { appState.artifactsHostIsOnScreen(scope) }
-
-    /// The rows on screen now, the ones Select All and Delete gather.
-    private var visibleItems: [ArtifactItem] {
-        if savedOnly, hostIsOnScreen { return savedItems }
-        return items
-    }
-
-    private var deleteTitle: String {
-        let count = confirmingDelete?.count ?? 0
-        return count == 1 ? AppLocalization.string("Delete this artifact?") : AppLocalization.string("Delete these artifacts?")
-    }
-
-    private var deleteMessage: String {
-        let batch = confirmingDelete ?? []
-        let names = batch.prefix(3).map(\.name).joined(separator: ", ")
-        let more = batch.count > 3 ? " …" : ""
-        let tail = names.isEmpty ? "." : ": \(names)\(more)."
-        return AppLocalization.string("This permanently deletes the selected artifact") + tail
-    }
-
-    /// Whether this list's host deletes artifacts (`artifact-delete`):
-    /// this dashboard's rows through its own plugin, another dashboard's
-    /// through its runtime's, a far chat's through its dashboard's.
-    private var supportsDelete: Bool {
-        switch scope {
-        case .chat(_, let far?):
-            return far.dashboardID == appState.activeDashboardID
-                ? appState.supportsArtifactDelete
-                : (appState.runtime(for: far.dashboardID)?.notifierPlugin.reports(ArtifactsClient.deleteCapability) ?? false)
-        case .bot(_, let far?):
-            return far == nil
-                ? appState.supportsArtifactDelete
-                : (appState.runtime(for: far!)?.notifierPlugin.reports(ArtifactsClient.deleteCapability) ?? false)
-        default:
-            return appState.supportsArtifactDelete
-        }
-    }
-
-    /// Whether an item can be deleted here: a file still on its host
-    /// (its kept copy goes with its pin), or a saved link (its pin goes).
-    /// A missing file with no copy and no pin has nothing to delete.
-    private func canDelete(_ item: ArtifactItem) -> Bool {
-        guard supportsDelete else { return false }
-        if item.path != nil { return item.exists || item.keptPath != nil || savedIDs.contains(item.id) }
-        return savedIDs.contains(item.id)
-    }
 
     /// The dashboards whose artifacts the list can show, the one on screen
     /// first (nil), when All reaches other combined dashboards too.
@@ -440,8 +404,29 @@ private struct ArtifactsList: View {
 
     var body: some View {
         list
+        .safeAreaInset(edge: .bottom, spacing: 0) { removalBar }
         .modifier(ArtifactsListChrome(inPanel: inPanel, query: $query, showMissing: Binding(get: { showMissing }, set: { showMissing = $0 }),
-                                      offersMissing: hostServes))
+                                      offersMissing: hostServes,
+                                      showRemoved: offersRemove && showsFeed ? $showRemoved : nil,
+                                      select: (offersRemove || offersDelete) && showsFeed ? { startSelecting(nil) } : nil))
+        .sheet(item: $deletion) { deletion in
+            ArtifactDeleteSheet(deletion: deletion, savedWithoutCopy: { file in
+                savedItem(file.item).map { $0.keptPath == nil } ?? false
+            }, delete: { Task { await deleteChecked() } }, close: { self.deletion = nil })
+        }
+        .alert(
+            Text(verbatim: removalFailure ?? ""),
+            isPresented: Binding(get: { removalFailure != nil }, set: { if !$0 { removalFailure = nil } })
+        ) {
+            Button("OK", role: .cancel) { removalFailure = nil }
+        }
+        // Another dashboard's or profile's list: nothing picked, asked or
+        // undone on the one before carries over.
+        .onChange(of: RemovalOwner(dashboard: appState.activeDashboardID, profile: keyOwner.profile, scope: scope)) { _, _ in
+            stopSelecting()
+            removedNote = nil
+            deletion = nil
+        }
         // Before the first frame, so nothing comes or goes when Hermes answers.
         .onAppear { showKept(currentKey) }
         // Places' preview pushed the page for one artifact: it opens as a
@@ -526,51 +511,6 @@ private struct ArtifactsList: View {
         .alert(Text("Couldn't save the file. Try again."), isPresented: $saveFileFailed) {
             Button("OK", role: .cancel) {}
         }
-        .alert(deleteTitle, isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } })) {
-            Button("Delete", role: .destructive) {
-                let batch = confirmingDelete ?? []
-                confirmingDelete = nil
-                Task { await deleteArtifacts(batch) }
-            }
-            Button("Cancel", role: .cancel) { confirmingDelete = nil }
-        } message: {
-            Text(verbatim: deleteMessage)
-        }
-        .alert(Text("Couldn't Delete"), isPresented: Binding(get: { deleteFailure != nil }, set: { if !$0 { deleteFailure = nil } })) {
-            Button("OK", role: .cancel) { deleteFailure = nil }
-        } message: {
-            Text(verbatim: deleteFailure ?? "")
-        }
-        .toolbar {
-            if supportsDelete, !(pagesOnly && offersPages) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(selecting ? Text("Done") : Text("Select")) {
-                        if selecting {
-                            selecting = false
-                            selectedIDs = []
-                        } else {
-                            selecting = true
-                        }
-                    }
-                }
-                if selecting {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Select All") {
-                            selectedIDs = Set(visibleItems.filter { canDelete($0) }.map(\.id))
-                        }
-                        .disabled(visibleItems.filter { canDelete($0) }.isEmpty)
-                    }
-                    ToolbarItem(placement: .bottomBar) {
-                        Button(role: .destructive) {
-                            confirmingDelete = visibleItems.filter { selectedIDs.contains($0.id) && canDelete($0) }
-                        } label: {
-                            Label(selectedIDs.isEmpty ? Text("Delete") : Text("Delete (\(selectedIDs.count))"), systemImage: "trash")
-                        }
-                        .disabled(selectedIDs.isEmpty || deleting)
-                    }
-                }
-            }
-        }
     }
 
     private var list: some View {
@@ -648,20 +588,15 @@ private struct ArtifactsList: View {
                     }
                 }
                 if inPanel, hostServes {
-                    Button {
-                        Haptics.selection()
-                        showMissing.toggle()
-                    } label: {
-                        Label("Show Missing Files", systemImage: showMissing ? "checkmark.circle.fill" : "circle")
-                            .scaledFont(.subheadline.weight(.semibold))
-                            .foregroundStyle(showMissing ? Color.conduitAccent : Color.primary.opacity(0.75))
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 36)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
-                            .contentShape(Capsule())
+                    toggleChip(Text("Show Missing Files"), isOn: showMissing) { showMissing.toggle() }
+                    if showsFeed, offersRemove {
+                        toggleChip(Text(AppLocalization.string("Show Removed", table: .chat)), isOn: showRemoved) { showRemoved.toggle() }
                     }
-                    .buttonStyle(PressableButtonStyle())
-                    .accessibilityAddTraits(showMissing ? .isSelected : [])
+                    if showsFeed, offersRemove || offersDelete {
+                        chip(Text(AppLocalization.string("Select", table: .chat)), isOn: selecting) {
+                            if selecting { stopSelecting() } else { startSelecting(nil) }
+                        }
+                    }
                 }
             }
             .padding(.vertical, 4)
@@ -671,6 +606,23 @@ private struct ArtifactsList: View {
         }
         .mask(chipFade)
         .dynamicTypeSize(...DynamicTypeSize.pinnedChromeCap)
+    }
+
+    private func toggleChip(_ title: Text, isOn: Bool, toggle: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            toggle()
+        } label: {
+            Label { title } icon: { Image(systemName: isOn ? "checkmark.circle.fill" : "circle") }
+                .scaledFont(.subheadline.weight(.semibold))
+                .foregroundStyle(isOn ? Color.conduitAccent : Color.primary.opacity(0.75))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// The width the row's trailing edge fades over: the chip clipped there
@@ -939,11 +891,7 @@ private struct ArtifactsList: View {
 
     private func tile(_ item: ArtifactItem) -> some View {
         Button {
-            if selecting {
-                toggleSelected(item)
-            } else {
-                open(item)
-            }
+            tap(item)
         } label: {
             ArtifactThumbnail(item: item, resolver: resolver(for: item),
                               dashboard: item.dashboardID ?? appState.activeDashboardID,
@@ -958,7 +906,14 @@ private struct ArtifactsList: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08))
                 }
-                .opacity(item.canOpen ? 1 : 0.45)
+                .opacity(item.canOpen && !item.isRemoved ? 1 : 0.45)
+                .overlay(alignment: .bottomTrailing) {
+                    if isPicking {
+                        pickMark(item)
+                            .background(.black.opacity(0.35), in: Circle())
+                            .padding(6)
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     if savedIDs.contains(item.id) {
                         Image(systemName: "bookmark.fill")
@@ -986,26 +941,18 @@ private struct ArtifactsList: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .overlay(alignment: .topTrailing) {
-                    if selecting, canDelete(item) {
-                        Image(systemName: selectedIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
-                            .scaledFont(.body.weight(.semibold))
-                            .foregroundStyle(selectedIDs.contains(item.id) ? Color.conduitAccent : Color.white)
-                            .shadow(color: .black.opacity(0.5), radius: 2)
-                            .padding(6)
-                            .accessibilityHidden(true)
-                    }
-                }
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressableButtonStyle())
-        .contextMenu { menu(item) }
+        .disabled(isPicking && !canPick(item))
+        .contextMenu { if !isPicking { menu(item) } }
         .accessibilityLabel(Text(verbatim: accessibilityName(item)))
+        .accessibilityAddTraits(isPicking && pickedIDs.contains(item.id) ? .isSelected : [])
     }
 
     @ViewBuilder
     private func row(_ item: ArtifactItem) -> some View {
-        if item.kind == .audio, let path = item.openPath {
+        if item.kind == .audio, !isPicking, let path = item.openPath {
             let owner = keyOwner
             ArtifactAudioRow(
                 item: item,
@@ -1020,19 +967,10 @@ private struct ArtifactsList: View {
             .contextMenu { menu(item) }
         } else {
             Button {
-                if selecting {
-                    toggleSelected(item)
-                } else {
-                    open(item)
-                }
+                tap(item)
             } label: {
                 HStack(spacing: 12) {
-                    if selecting, canDelete(item) {
-                        Image(systemName: selectedIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
-                            .scaledFont(.body.weight(.semibold))
-                            .foregroundStyle(selectedIDs.contains(item.id) ? Color.conduitAccent : Color.secondary)
-                            .accessibilityHidden(true)
-                    }
+                    if isPicking { pickMark(item) }
                     if ArtifactPreviewPolicy.isPDF(item.openPath ?? item.path ?? item.name) {
                         ArtifactPDFThumbnail(item: item, resolver: resolver(for: item),
                                              dashboard: item.dashboardID ?? appState.activeDashboardID,
@@ -1077,12 +1015,14 @@ private struct ArtifactsList: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08))
                 }
-                .opacity(item.canOpen ? 1 : 0.55)
+                .opacity(item.canOpen && !item.isRemoved ? 1 : 0.55)
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(PressableButtonStyle())
-            .contextMenu { menu(item) }
+            .disabled(isPicking && !canPick(item))
+            .contextMenu { if !isPicking { menu(item) } }
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isPicking && pickedIDs.contains(item.id) ? .isSelected : [])
         }
     }
 
@@ -1136,19 +1076,6 @@ private struct ArtifactsList: View {
                 }
             }
         }
-        if canDelete(item) {
-            Button(role: .destructive) {
-                confirmingDelete = [item]
-            } label: {
-                Label("Delete", systemImage: "trash")
-            }
-            Button {
-                selecting = true
-                selectedIDs.insert(item.id)
-            } label: {
-                Label("Select…", systemImage: "checkmark.circle")
-            }
-        }
         if let url = item.url {
             // Not a ShareLink: inside a context menu on iPad its popover
             // has nothing left to anchor to and never shows (issue 2701).
@@ -1171,20 +1098,224 @@ private struct ArtifactsList: View {
                 Label("Copy Path", systemImage: "doc.on.doc")
             }
         }
-    }
-
-    /// Toggles an artifact in the selection, while selecting.
-    private func toggleSelected(_ item: ArtifactItem) {
-        guard canDelete(item) else { return }
-        if selectedIDs.contains(item.id) {
-            selectedIDs.remove(item.id)
-        } else {
-            selectedIDs.insert(item.id)
+        if canRemove(item) || canPutBack(item) || canDelete(item) {
+            Divider()
+            if canPutBack(item) {
+                Button {
+                    Task { await changeRemoved(.restore, [item], in: removalStore) }
+                } label: {
+                    Label(AppLocalization.string("Put Back", table: .chat), systemImage: "arrow.uturn.backward")
+                }
+            }
+            if canRemove(item) {
+                Button {
+                    Task { await changeRemoved(.remove, [item], in: removalStore) }
+                } label: {
+                    Label(AppLocalization.string("Remove from Artifacts", table: .chat), systemImage: "eye.slash")
+                }
+            }
+            if canPick(item), showsFeed {
+                Button {
+                    startSelecting(item)
+                } label: {
+                    Label(AppLocalization.string("Select", table: .chat), systemImage: "checkmark.circle")
+                }
+            }
+            if canDelete(item) {
+                Button(role: .destructive) {
+                    Task { await askToDelete([item]) }
+                } label: {
+                    Label(AppLocalization.string("Delete from Host…", table: .chat), systemImage: "trash")
+                }
+            }
         }
     }
 
-    private func detail(_ item: ArtifactItem) -> String {        var parts = [Self.kindLabel(item.kind)]
+    // MARK: - Remove from Artifacts and Delete from Host
+
+    /// The feed itself is showing, not Saved (which has Remove from Saved;
+    /// its rows still offer Delete from Host one by one) nor Live Pages.
+    private var showsFeed: Bool { !(savedOnly && hostIsOnScreen) && !(pagesOnly && offersPages) }
+    private var offersRemove: Bool { hostIsOnScreen && appState.supportsArtifactRemove }
+    private var offersDelete: Bool { hostIsOnScreen && appState.supportsArtifactDelete }
+    private var isPicking: Bool { selecting && showsFeed && (offersRemove || offersDelete) }
+
+    /// Another dashboard's rows are that dashboard's to change, as with Save.
+    private func canRemove(_ item: ArtifactItem) -> Bool {
+        offersRemove && showsFeed && item.dashboardID == nil && !item.isRemoved && !item.hostID.isEmpty
+    }
+    private func canPutBack(_ item: ArtifactItem) -> Bool {
+        offersRemove && showsFeed && item.dashboardID == nil && item.isRemoved
+    }
+    private func canDelete(_ item: ArtifactItem) -> Bool {
+        offersDelete && item.dashboardID == nil && item.path != nil && item.exists
+    }
+    private func canPick(_ item: ArtifactItem) -> Bool { canRemove(item) || canDelete(item) }
+
+    /// What a bulk step acts on: the rows picked that the list shows now. A
+    /// chip, a search or a reload that took one off the screen leaves it out.
+    private var pickable: [ArtifactItem] {
+        isPicking && loadedKey == currentKey ? items.filter(canPick) : []
+    }
+
+    /// Where a removal goes: every profile this list reads here.
+    private var removalStore: ArtifactRemovalStore {
+        ArtifactRemovalStore(dashboard: appState.activeDashboardID, profiles: ownSources.map(\.profile))
+    }
+
+    private func pickMark(_ item: ArtifactItem) -> some View {
+        let isPicked = pickedIDs.contains(item.id)
+        return Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+            .scaledFont(.title3)
+            .foregroundStyle(isPicked ? Color.conduitAccent : Color.secondary)
+            .opacity(canPick(item) ? 1 : 0.3)
+            .accessibilityHidden(true)
+    }
+
+    private func tap(_ item: ArtifactItem) {
+        guard isPicking else { return open(item) }
+        guard canPick(item) else { return }
+        Haptics.selection()
+        if pickedIDs.remove(item.id) == nil { pickedIDs.insert(item.id) }
+    }
+
+    private func startSelecting(_ item: ArtifactItem?) {
+        removedNote = nil
+        pickedIDs = item.map { [$0.id] } ?? []
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { selecting = true }
+    }
+
+    private func stopSelecting() {
+        pickedIDs = []
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { selecting = false }
+    }
+
+    @ViewBuilder
+    private var removalBar: some View {
+        if isPicking {
+            let pickable = pickable
+            let chosen = pickable.filter { pickedIDs.contains($0.id) }
+            let removable = chosen.filter(canRemove)
+            let allChosen = !pickable.isEmpty && chosen.count == pickable.count
+            ArtifactSelectionBar(
+                offersRemove: offersRemove, offersDelete: offersDelete,
+                removable: removable.count, deletable: chosen.filter(canDelete).count,
+                allChosen: allChosen, isBusy: isRemoving || deletion != nil,
+                toggleAll: { pickedIDs = allChosen ? [] : Set(pickable.map(\.id)) },
+                remove: { Task { await changeRemoved(.remove, removable, in: removalStore) } },
+                delete: { Task { await askToDelete(chosen) } },
+                done: { stopSelecting() }
+            )
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        } else if let note = removedNote, showsFeed {
+            ArtifactRemovedNotice(
+                undo: { Task { await changeRemoved(.restore, note.items, in: note.store) } },
+                close: { withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { removedNote = nil } }
+            )
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private func changeRemoved(_ action: ArtifactRemovalClient.Action, _ targets: [ArtifactItem], in store: ArtifactRemovalStore) async {
+        guard !isRemoving, !targets.isEmpty, store.dashboard == appState.activeDashboardID else { return }
+        isRemoving = true
+        defer { isRemoving = false }
+        removedNote = nil
+        let owner = keyOwner
+        var failed = false
+        do {
+            try await appState.artifactRemovalClient(on: store.dashboard).change(action, targets, profiles: store.profiles)
+        } catch {
+            failed = true
+        }
+        // Another list shows by now, which reads its own.
+        guard appState.activeDashboardID == store.dashboard, keyOwner == owner else { return }
+        if failed {
+            Haptics.error()
+            removalFailure = action == .remove ? AppLocalization.string("Couldn’t remove from Artifacts", table: .chat)
+                : AppLocalization.string("Couldn’t put back in Artifacts", table: .chat)
+        } else {
+            Haptics.success()
+        }
+        // What other lists kept may hold a row that's out now, or lack one
+        // that's back.
+        ArtifactsShownFeeds.forgetAll()
+        if action == .remove, !failed {
+            await dropKept(targets)
+            withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                feed?.noteRemoved(Set(targets.map(\.id)), showRemoved: currentKey.showRemoved)
+                selecting = false
+                pickedIDs = []
+                removedNote = ArtifactRemovedNote(items: targets, store: store)
+            }
+            // A read asked before the removal still lists them.
+            if isLoading { await reload() }
+        } else {
+            // Put back, or taken by some of its profiles only: what Hermes
+            // lists now is what counts.
+            await reload()
+        }
+    }
+
+    private func dropKept(_ gone: [ArtifactItem]) async {
+        let hostIDs = Set(gone.map(\.hostID))
+        for source in ownSources {
+            await ArtifactsClient.dropKept(hostIDs, from: source, in: appState.screenAnswers(profile: source.profile))
+        }
+    }
+
+    private func askToDelete(_ targets: [ArtifactItem]) async {
+        guard deletion == nil, !targets.isEmpty else { return }
+        let asked = ArtifactDeletion(dashboard: appState.activeDashboardID)
+        let own = appState.activeProfile
+        deletion = asked
+        do {
+            let files = try await appState.artifactRemovalClient(on: asked.dashboard)
+                .check(targets) { $0.otherProfile ?? own }
+            guard deletion?.id == asked.id else { return }
+            deletion?.files = files
+        } catch {
+            guard deletion?.id == asked.id else { return }
+            deletion = nil
+            Haptics.error()
+            removalFailure = AppLocalization.string("Couldn’t check these files on the host. Nothing was deleted.", table: .chat)
+        }
+    }
+
+    private func deleteChecked() async {
+        guard let agreed = deletion, let files = agreed.files, !agreed.isDeleting, agreed.left == nil else { return }
+        deletion?.isDeleting = true
+        let owner = keyOwner
+        let outcomes = await appState.artifactRemovalClient(on: agreed.dashboard).delete(files)
+        guard appState.activeDashboardID == agreed.dashboard, keyOwner == owner else { return }
+        let gone = outcomes.filter(\.status.isGone).map(\.file.item)
+        let left = outcomes.filter { !$0.status.isGone }
+        if left.isEmpty { Haptics.success() } else { Haptics.error() }
+        ArtifactsShownFeeds.forgetAll()
+        await dropKept(gone)
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+            feed?.noteDeleted(Set(gone.map(\.id)), showMissing: showMissing)
+            // What stayed stays picked, to look at or try again.
+            pickedIDs = Set(left.map(\.file.item.id))
+            if left.isEmpty { selecting = false }
+        }
+        if deletion?.id == agreed.id {
+            if left.isEmpty {
+                deletion = nil
+            } else {
+                deletion?.isDeleting = false
+                deletion?.left = left
+            }
+        }
+        if isLoading { await reload() }
+        // The originals are gone; the copies Saved keeps open in their place.
+        await reloadSaved()
+    }
+
+    private func detail(_ item: ArtifactItem) -> String {
+        var parts = [Self.kindLabel(item.kind)]
         if item.source == .attached { parts.append(AppLocalization.string("You sent", table: .chat)) }
+        if item.isRemoved { parts.append(AppLocalization.string("Removed from Artifacts", table: .chat)) }
         if !item.exists {
             parts.append(AppLocalization.string("No longer on the host", table: .chat))
             if item.keptPath != nil { parts.append(AppLocalization.string("Kept copy", table: .chat)) }
@@ -1218,6 +1349,7 @@ private struct ArtifactsList: View {
     private func accessibilityName(_ item: ArtifactItem) -> String {
         [item.name, item.note ?? "", Self.kindLabel(item.kind),
          savedIDs.contains(item.id) ? AppLocalization.string("Saved") : "",
+         item.isRemoved ? AppLocalization.string("Removed from Artifacts", table: .chat) : "",
          item.exists ? "" : AppLocalization.string("No longer on the host", table: .chat),
          item.exists || item.keptPath == nil ? "" : AppLocalization.string("Kept copy", table: .chat),
          chatIsOpen ? "" : chatName(item) ?? ""]
@@ -1603,7 +1735,7 @@ private struct ArtifactsList: View {
             do {
                 pages.append(try await appState.artifactsClient(for: source).page(
                     source, filter: key.filter, query: key.query, showMissing: key.showMissing,
-                    keptIn: answers(for: source)
+                    showRemoved: key.showRemoved, keptIn: answers(for: source)
                 ))
             } catch is CancellationError {
                 return
@@ -1768,8 +1900,6 @@ private struct ArtifactsList: View {
         }
     }
 
-    /// Unsets the Saved pin for `item`, removing its kept copy on the
-    /// host (used after a file delete fails partway, and for links).
     private func unsave(_ item: ArtifactItem) async {
         let profile = item.otherProfile ?? appState.activeProfile
         let dashboard = appState.activeDashboardID
@@ -1788,46 +1918,6 @@ private struct ArtifactsList: View {
             removeFailed = true
             saveFailure = UserFacingError.message(for: error)
         }
-    }
-
-    /// Deletes every artifact in `batch` from its host (the file itself,
-    /// with its saved copy and pin), then reads the list and Saved again.
-    /// One that fails stays picked, with the host's reason shown.
-    private func deleteArtifacts(_ batch: [ArtifactItem]) async {
-        guard !deleting else { return }
-        deleting = true
-        defer { deleting = false }
-        let dashboard = appState.activeDashboardID
-        var failed: [String] = []
-        for item in batch {
-            if Task.isCancelled { break }
-            let profile = item.otherProfile ?? appState.activeProfile
-            do {
-                if item.path != nil {
-                    try await appState.artifactsDeleteClient(for: item).delete(item, profile: profile)
-                } else {
-                    // A saved link: nothing on the host but its pin.
-                    try await appState.artifactPinsClient.remove(item, profile: profile)
-                }
-            } catch is CancellationError {
-                break
-            } catch {
-                failed.append(item.name)
-                if appState.activeDashboardID != dashboard { return }
-                Haptics.error()
-                deleteFailure = UserFacingError.message(for: error)
-                continue
-            }
-            guard appState.activeDashboardID == dashboard else { return }
-            Haptics.success()
-            selectedIDs.remove(item.id)
-        }
-        guard appState.activeDashboardID == dashboard else { return }
-        selecting = false
-        selectedIDs = []
-        if !failed.isEmpty { deleteFailure = deleteFailure ?? AppLocalization.string("Couldn't delete") }
-        await reload()
-        await reloadSaved()
     }
 
     /// A save or removal the host took, applied to every store of
@@ -1861,7 +1951,7 @@ private struct ArtifactsList: View {
             let source = key.sources[cursor.source]
             let result = try await appState.artifactsClient(for: source).page(
                 source, filter: key.filter, query: key.query,
-                showMissing: key.showMissing, before: cursor.before
+                showMissing: key.showMissing, showRemoved: key.showRemoved, before: cursor.before
             )
             guard ticket == generation else { return }
             feed?.append(result, at: cursor)
@@ -1887,6 +1977,7 @@ struct ArtifactsListKey: Equatable {
     let filter: ArtifactFilter
     let query: String
     var showMissing = true
+    var showRemoved = false
 
     /// Whether rows read for `loaded` may stay up, dimmed, while this key's
     /// rows load: another filter or search, not another server.
@@ -2617,6 +2708,10 @@ private struct ArtifactsListChrome: ViewModifier {
     @Binding var query: String
     @Binding var showMissing: Bool
     let offersMissing: Bool
+    /// Nil where the host doesn't remove artifacts from the lists, or the
+    /// feed isn't what shows.
+    var showRemoved: Binding<Bool>?
+    var select: (() -> Void)?
 
     func body(content: Content) -> some View {
         if inPanel {
@@ -2628,7 +2723,15 @@ private struct ArtifactsListChrome: ViewModifier {
                     if offersMissing {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
+                                if let select {
+                                    Button(action: select) {
+                                        Label(AppLocalization.string("Select", table: .chat), systemImage: "checkmark.circle")
+                                    }
+                                }
                                 Toggle("Show Missing Files", isOn: $showMissing)
+                                if let showRemoved {
+                                    Toggle(AppLocalization.string("Show Removed", table: .chat), isOn: showRemoved)
+                                }
                             } label: {
                                 Label("More", systemImage: "ellipsis.circle")
                             }

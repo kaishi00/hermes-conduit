@@ -30,7 +30,7 @@ struct ArtifactItem: Identifiable, Equatable, Hashable {
     let url: URL?
     let host: String?
     /// False when the host no longer has the file.
-    let exists: Bool
+    fileprivate(set) var exists: Bool
     let size: Int64?
     let sessionID: String
     let sessionTitle: String
@@ -57,6 +57,12 @@ struct ArtifactItem: Identifiable, Equatable, Hashable {
     /// Its files are read there, and it can't be saved or shown in a chat
     /// here.
     var dashboardID: UUID?
+    /// Taken out of the lists with Remove from Artifacts, and listed because
+    /// Show Removed is on.
+    fileprivate(set) var isRemoved = false
+    /// What the host knows it by: its path, else its address as the host
+    /// spelled it.
+    let hostID: String
 
     /// The file to open: the original while the host has it, else the
     /// copy kept when it was saved.
@@ -99,6 +105,8 @@ struct ArtifactItem: Identifiable, Equatable, Hashable {
         self.name = name.isEmpty ? (path.map { ($0 as NSString).lastPathComponent } ?? url?.host() ?? "") : name
         self.path = path
         self.url = url
+        self.hostID = path ?? raw["url"] as? String ?? ""
+        self.isRemoved = raw["removed"] as? Bool ?? false
         self.host = raw["host"] as? String
         // A link has no file to miss.
         self.exists = source == .link || raw["exists"] as? Bool ?? true
@@ -316,6 +324,30 @@ struct ArtifactFeed: Equatable {
         cursors[cursor.source] = page.nextBefore
     }
 
+    /// After Remove from Artifacts, before the list is read again: gone, or
+    /// marked in a list that shows what was removed.
+    mutating func noteRemoved(_ ids: Set<String>, showRemoved: Bool) {
+        change(ids, keeping: showRemoved) { $0.isRemoved = true }
+    }
+
+    /// After Delete from Host: gone, or missing in a list that shows
+    /// missing files.
+    mutating func noteDeleted(_ ids: Set<String>, showMissing: Bool) {
+        change(ids, keeping: showMissing) { $0.exists = false }
+    }
+
+    private mutating func change(_ ids: Set<String>, keeping: Bool, _ change: (inout ArtifactItem) -> Void) {
+        for index in read.indices {
+            read[index] = read[index].compactMap { row in
+                guard ids.contains(row.id) else { return row }
+                guard keeping else { return nil }
+                var row = row
+                change(&row)
+                return row
+            }
+        }
+    }
+
     /// Rows older than this wait: a store still paging may hold newer ones.
     private var horizon: Date? {
         var horizon: Date?
@@ -351,8 +383,6 @@ struct ArtifactFeed: Equatable {
 
 final class ArtifactsClient {
     static let capability = "artifacts"
-    /// The host deletes an artifact's file itself (`DELETE /artifacts`).
-    static let deleteCapability = "artifact-delete"
     /// The host lists videos and audio on their own (`videos` and `audios`
     /// groups), rather than only inside Images and Files.
     static let videoAudioCapability = "artifact-video-audio"
@@ -362,6 +392,7 @@ final class ArtifactsClient {
     static let showMissingKey = "artifacts.showMissing"
 
     typealias Request = @MainActor (_ path: String) async throws -> [String: Any]
+
     enum Failure: Error {
         case malformed
     }
@@ -376,10 +407,12 @@ final class ArtifactsClient {
     /// as Hermes gave it, so the list opens on it next time (#1533).
     @MainActor
     func page(_ source: ArtifactSource, filter: ArtifactFilter = .all, query: String = "",
-              showMissing: Bool = true, before: Int? = nil, keptIn answers: KeptAnswers? = nil) async throws -> ArtifactPage {
+              showMissing: Bool = true, showRemoved: Bool = false, before: Int? = nil,
+              keptIn answers: KeptAnswers? = nil) async throws -> ArtifactPage {
         let path = Self.requestPath(profile: source.profile, sessionIDs: source.sessionIDs, filter: filter, query: query,
-                                    showMissing: showMissing, before: before)
-        guard before == nil, let answers,
+                                    showMissing: showMissing, showRemoved: showRemoved, before: before)
+        // What was removed shows for a look, never as the list opens.
+        guard before == nil, !showRemoved, let answers,
               let route = Self.keptRoute(source, filter: filter, query: query, showMissing: showMissing) else {
             return try Self.parse(await request(path), showMissing: showMissing)
         }
@@ -421,6 +454,21 @@ final class ArtifactsClient {
         return answer
     }
 
+    /// Takes rows out of what a store's list opens on next time, or they'd
+    /// show until Hermes answers.
+    @MainActor
+    static func dropKept(_ hostIDs: Set<String>, from source: ArtifactSource, in answers: KeptAnswers) async {
+        for showMissing in [true, false] {
+            guard let route = keptRoute(source, filter: .all, query: "", showMissing: showMissing),
+                  var answer = answers.kept(route), let rows = answer["items"] as? [[String: Any]] else { continue }
+            let left = rows.filter { !hostIDs.contains($0["path"] as? String ?? $0["url"] as? String ?? "") }
+            guard left.count < rows.count else { continue }
+            answer["items"] = left
+            let changed = answer
+            _ = try? await answers.keep(route, true) { changed }
+        }
+    }
+
     @MainActor
     func page(profile: String, sessionIDs: [String] = [], filter: ArtifactFilter = .all, query: String = "",
               showMissing: Bool = true, before: Int? = nil) async throws -> ArtifactPage {
@@ -433,7 +481,7 @@ final class ArtifactsClient {
     /// `sessionIDs` names one chat by every id it's known by; empty reads
     /// every chat in the profile.
     static func requestPath(profile: String, sessionIDs: [String], filter: ArtifactFilter, query: String,
-                            showMissing: Bool = true, before: Int?) -> String {
+                            showMissing: Bool = true, showRemoved: Bool = false, before: Int?) -> String {
         var parameters = ["limit=\(pageSize)"]
         for id in sessionIDs.sorted() {
             if let encoded = DashboardPath.encodedQueryComponent(id) { parameters.append("session_id=\(encoded)") }
@@ -446,6 +494,7 @@ final class ArtifactsClient {
         // The host leaves them out (plugin 0.51.8+), so a history of
         // deleted files doesn't leave pages mostly empty.
         if !showMissing { parameters.append("missing=hide") }
+        if showRemoved { parameters.append("removed=show") }
         if let before { parameters.append("before=\(before)") }
         return DashboardPath.withExplicitProfile("\(path)?\(parameters.joined(separator: "&"))", profile: profile)
     }
@@ -458,22 +507,6 @@ final class ArtifactsClient {
         let items = rows.compactMap { ArtifactItem($0) }.filter { showMissing || $0.exists }
         // Each artifact once, so list identity holds whatever the host sends.
         return ArtifactPage(items: merged([], with: items), nextBefore: response["next_before"] as? Int)
-    }
-
-    /// The route deleting `item`'s file: its path in `profile`, nil for a
-    /// link (nothing on the host to delete; its pin goes with Remove from
-    /// Saved).
-    static func deleteRoute(_ item: ArtifactItem, profile: String) -> String? {
-        guard let path = item.path,
-              let encoded = DashboardPath.encodedQueryComponent(path) else { return nil }
-        return DashboardPath.withExplicitProfile("\(self.path)?id=\(encoded)", profile: profile)
-    }
-
-    @MainActor
-    func delete(_ item: ArtifactItem, profile: String) async throws {
-        guard let route = Self.deleteRoute(item, profile: profile) else { throw Failure.malformed }
-        let answer = try await request(route)
-        guard answer["ok"] as? Bool == true else { throw Failure.malformed }
     }
 
     /// `older` appended to `items`, each artifact once (its newest mention
