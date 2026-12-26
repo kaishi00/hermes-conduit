@@ -724,6 +724,18 @@ struct SessionResumeResult {
     /// requests, so there no list means none. Nil on the session authority,
     /// whose `prompts` say it (`openClarifyRequestIDs`), and while unknown.
     var standaloneOpenRequestIDs: Set<String>? = nil
+
+    /// The same answer over other rows (Hermes' stored ones, or those on
+    /// screen), with everything else it said kept.
+    func carrying(_ rows: [ChatMessage]) -> SessionResumeResult {
+        SessionResumeResult(
+            sessionId: sessionId,
+            storedSessionId: storedSessionId,
+            messages: rows,
+            snapshot: snapshot,
+            standaloneOpenRequestIDs: standaloneOpenRequestIDs
+        )
+    }
 }
 
 /// Typed result of `session.compress` — the dedicated manual-compression RPC

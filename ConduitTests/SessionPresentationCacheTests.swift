@@ -2948,6 +2948,8 @@ final class SessionPresentationCacheTests: XCTestCase {
         // itself, and for no other card (desktop#2568).
         cache.save([card("srq-answered", .pending), card("srq-open", .pending), card("srq-sending", .submitting), card("req-kept", .pending), card(relayID, .pending)],
                    profile: profile, sessionIDs: [sessionId])
+        // This process is still sending it, so a resume leaves it alone.
+        appState.liveClarifySubmissions["srq-sending"] = 1
         let unknown = SessionResumeResult(sessionId: sessionId, messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
         appState.applyChatResume(unknown)
         XCTAssertTrue(appState.messages.contains { $0.clarify?.requestId == "srq-answered" }, "nothing said which are open")
@@ -2959,6 +2961,89 @@ final class SessionPresentationCacheTests: XCTestCase {
         let left = cache.storedPendingDecisionKeys(profile: profile, sessionIDs: [sessionId])
         XCTAssertFalse(left.contains("clarify:srq-answered"))
         XCTAssertTrue(left.isSuperset(of: ["clarify:srq-open", "clarify:srq-sending", "clarify:req-kept", "clarify:\(relayID)"]))
+    }
+
+    /// The same through the chat's whole open: its compact resume brings no
+    /// rows, so they come from Hermes' stored ones, and what the resume says
+    /// is still open has to come along (desktop#2568).
+    func testOpeningAChatWithStoredRowsLetsGoOfAQuestionAnsweredElsewhere() async {
+        for open in [nil, ["srq-open"]] as [Set<String>?] {
+            let suiteName = "conduit.tests.session-presentation-standalone-open-\(UUID().uuidString)"
+            guard let defaults = UserDefaults(suiteName: suiteName) else {
+                XCTFail("Could not create isolated UserDefaults suite")
+                return
+            }
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            let chat = SessionSummary(
+                id: "stored-a", alternateIds: [], title: "Paint", model: "Hermes", updatedLabel: "now",
+                profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil
+            )
+            let cache = SessionPresentationCache(defaults: defaults)
+            let appState = AppState(
+                defaults: defaults,
+                loadSavedConnection: false,
+                clearSessionPresentationCache: { cache.clear() },
+                chatResumeLifecycleOperations: ChatResumeLifecycleOperations(
+                    loadCatalog: { _, _ in [chat] },
+                    openSession: { _, _, _ in
+                        SessionResumeResult(
+                            sessionId: "stored-a",
+                            storedSessionId: "stored-a",
+                            messages: [],
+                            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)]),
+                            standaloneOpenRequestIDs: open
+                        )
+                    },
+                    persistedTranscript: { _, _, _ in .payload([
+                        "session_id": "stored-a",
+                        "messages": [["id": "101", "role": "assistant", "content": "Done.", "timestamp": "2"]],
+                        "pagination": ["limit": 120, "offset": 0, "order": "latest", "returned": 1]
+                    ]) },
+                    refreshContext: { _, _ in }
+                ),
+                sessionPresentationCache: cache
+            )
+            appState.client = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "default"
+            )
+            let cards = ["srq-answered", "srq-open"].map { id in
+                let clarify = ClarifyActivity(
+                    requestId: id,
+                    question: "Which color for \(id)?",
+                    choices: [ClarifyChoice(label: "Red", value: "red")],
+                    status: .pending
+                )
+                return ChatMessage(id: "clarify-\(id)", role: .clarify, content: clarify.displayQuestion, timestamp: "3", clarify: clarify)
+            }
+            cache.save(cards, profile: appState.activeProfile, sessionIDs: ["stored-a"])
+            appState.sessions = [chat]
+            appState.activeSessionId = "stored-a"
+
+            await appState.syncSession()
+
+            XCTAssertTrue(appState.messages.contains { $0.content == "Done." }, "the stored rows show")
+            XCTAssertEqual(Set(appState.messages.compactMap(\.clarify?.requestId)),
+                           open == nil ? ["srq-answered", "srq-open"] : ["srq-open"])
+        }
+    }
+
+    /// A live turn's rows, and any others shown in the resume's place, keep
+    /// what it said is open.
+    func testAResumeOverOtherRowsKeepsWhatItSaidIsOpen() {
+        let row = ChatMessage(id: "0", role: .user, content: "Hi", timestamp: "1")
+        let resume = SessionResumeResult(
+            sessionId: "runtime-a",
+            storedSessionId: "stored-a",
+            messages: [row],
+            snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)]),
+            standaloneOpenRequestIDs: ["srq-open"]
+        )
+        let live = AppState.keepingStoredRowIDs(resume, from: [row.withID("100.0")])
+        XCTAssertEqual(live.messages.map(\.id), ["100.0"])
+        XCTAssertEqual(live.standaloneOpenRequestIDs, ["srq-open"])
+        XCTAssertEqual(live.storedSessionId, "stored-a")
+        XCTAssertEqual(resume.carrying([]).standaloneOpenRequestIDs, ["srq-open"])
     }
 
     /// The session authority's resume carries no `pending_approval`: an

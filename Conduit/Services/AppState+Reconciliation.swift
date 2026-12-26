@@ -2147,12 +2147,7 @@ extension AppState {
             // ones on screen stand for the chat, and the next read (a send,
             // a return to the app) brings them up to date.
             if keepsRowsOnScreen {
-                result = SessionResumeResult(
-                    sessionId: result.sessionId,
-                    storedSessionId: result.storedSessionId,
-                    messages: messages,
-                    snapshot: result.snapshot
-                )
+                result = result.carrying(messages)
             }
 
             // Admission gate: validate what the resume response claims about
@@ -2449,12 +2444,7 @@ extension AppState {
                     ontoBackfilled: previousTranscriptMessages,
                     window: priorWindowForGraft
                 )
-                presentationResult = SessionResumeResult(
-                    sessionId: result.sessionId,
-                    storedSessionId: result.storedSessionId,
-                    messages: grafted.messages,
-                    snapshot: result.snapshot
-                )
+                presentationResult = result.carrying(grafted.messages)
                 graftedBackfilledPrefix = grafted.grafted
             } else if let transcript, rowsSource == .resumeKeepingStoredIDs {
                 // A live turn's rows come from the resume; the ones Hermes
@@ -4763,12 +4753,7 @@ extension AppState {
         from stored: [ChatMessage]
     ) -> SessionResumeResult {
         guard !stored.isEmpty else { return result }
-        return SessionResumeResult(
-            sessionId: result.sessionId,
-            storedSessionId: result.storedSessionId,
-            messages: keepingRowIDs(from: stored, in: result.messages, durableIDs: []),
-            snapshot: result.snapshot
-        )
+        return result.carrying(keepingRowIDs(from: stored, in: result.messages, durableIDs: []))
     }
 
     /// Where a reconcile's rows come from.
