@@ -814,6 +814,276 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(socket.sentTexts.count, 3)
     }
 
+    // MARK: - A message with files into a running turn
+
+    private static let photo = Attachment(
+        id: "photo", name: "photo.jpg", uri: "file:///tmp/photo.jpg", mimeType: "image/jpeg", kind: .image)
+    private static let runningRow: [String: Any] = [
+        "admission_id": "adm-run", "input_id": "in-run", "text": "first", "status": "started", "sequence": 1
+    ]
+
+    /// Sends a photo into a running turn: `resume` answers the read of the
+    /// turn (nil when none may be made), and the first `prompt.submit` comes back.
+    private func sendPhotoMidTurn(
+        setting: BusyInputMode, choice: BusyInputMode? = nil, resume: [String: Any]?
+    ) async throws -> (app: AppState, client: HermesClient, socket: ClarifyFakeSocket, submit: [String: Any], send: Task<Bool, Never>) {
+        var operations = ChatResumeLifecycleOperations()
+        operations.uploadAttachment = { _, _, _ in nil }
+        let app = makeQueueAppState(operations: operations).appState
+        let socket = ClarifyFakeSocket()
+        let client = try await installAuthorityClient(app, socket: socket, transport: ClarifyFakeTransport())
+        app.activeSessionId = "sess-q"
+        app.sessions = [Self.session("sess-q")]
+        app.turnState = .running
+        app.busyInputMode = setting
+        var sent = ClarifyGate()
+        socket.onSend = { sent.signal() }
+        let send = Task { @MainActor in
+            await app.submitComposer(text: "see this", attachments: [Self.photo], busyMode: choice)
+        }
+        try await sent.wait("the send's first request")
+        var frame = try requestFrame(socket, at: 0)
+        if let resume {
+            XCTAssertEqual(frame["method"] as? String, "session.resume", "the turn is named before anything goes up")
+            sent = ClarifyGate()
+            try deliverResult(on: socket, to: frame, result: resume)
+            try await sent.wait("the prompt.submit")
+            frame = try requestFrame(socket, at: 1)
+        }
+        XCTAssertEqual(frame["method"] as? String, "prompt.submit")
+        return (app, client, socket, frame, send)
+    }
+
+    private static func running(
+        _ rows: [[String: Any]], prompts: [[String: Any]] = [], asked: [[String: Any]] = []
+    ) -> [String: Any] {
+        ["session_id": "sess-q", "running": true, "pending": rows, "prompts": prompts, "open_requests": asked]
+    }
+    private static let stoppedTurn = QueuedPrompt(admissionID: "adm-run", inputID: "in-run", text: "first", status: .started, sequence: 1)
+
+    /// Interrupt, by the setting or for this one message: Hermes is told
+    /// which turn to stop. The message stays in the chat while that turn
+    /// ends, then sits below what it had said.
+    func testAPhotoWithInterruptStopsTheRunningTurnAndGoesNext() async throws {
+        for (setting, choice) in [(BusyInputMode.interrupt, BusyInputMode?.none), (.queue, .interrupt)] {
+            let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+                setting: setting, choice: choice, resume: Self.running([Self.runningRow]))
+            defer { client.disconnect() }
+            let params = try XCTUnwrap(submit["params"] as? [String: Any])
+            XCTAssertEqual(params["interrupt_admission_id"] as? String, "adm-run")
+            XCTAssertNil(params["queued"], "Hermes takes one or the other")
+
+            // The queue push beats the receipt, as Hermes sends them.
+            let next = QueuedPrompt(admissionID: "adm-2", inputID: try XCTUnwrap(params["submission_id"] as? String),
+                                    text: "see this", status: .queued, sequence: 3)
+            let older = QueuedPrompt(admissionID: "adm-1", inputID: "in-1", text: "older", status: .queued, sequence: 2)
+            app.applyAuthorityQueue(SessionRuntimeSnapshot(object: ["running": .bool(true)]), rows: [Self.stoppedTurn, older, next], for: "sess-q")
+            try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+            let went = await send.value
+            XCTAssertTrue(went)
+            XCTAssertEqual(app.messages.map(\.content), ["see this"], "not in the dock")
+            XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-1"], "one that really waits still shows")
+            XCTAssertEqual(socket.sentTexts.count, 2, "one read and one send: no separate stop")
+
+            app.messages.append(ChatMessage(id: "cut", role: .assistant, content: "Partial", timestamp: "2"))
+            // The stopped turn has ended and the next hasn't started yet.
+            app.applyAuthorityQueue(SessionRuntimeSnapshot(object: ["running": .bool(false)]), rows: [older, next], for: "sess-q")
+            app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+            XCTAssertEqual(app.messages.map(\.content), ["Partial", "see this"])
+            app.messages.append(ChatMessage(id: "answer", role: .assistant, content: "Answer", timestamp: "3"))
+            app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+            XCTAssertEqual(app.messages.map(\.content), ["Partial", "see this", "Answer"], "a repeated start moves nothing")
+        }
+    }
+
+    /// A stop that takes longer than the grace shows the message waiting,
+    /// and never makes the turn still running read as ended.
+    func testAStopThatTakesLongKeepsTheRunningTurnRunning() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        let params = try XCTUnwrap(submit["params"] as? [String: Any])
+        let next = QueuedPrompt(admissionID: "adm-2", inputID: try XCTUnwrap(params["submission_id"] as? String),
+                                text: "see this", status: .queued, sequence: 2)
+        try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+        _ = await send.value
+        app.applyAuthorityQueue(SessionRuntimeSnapshot(object: ["running": .bool(true)]), rows: [Self.stoppedTurn, next], for: "sess-q")
+        XCTAssertTrue(app.authorityQueue.queued.isEmpty)
+        for _ in 0..<60 where app.authorityQueue.queued.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+        XCTAssertTrue(app.messages.isEmpty, "shown once: in the dock")
+        XCTAssertTrue(app.turnState.isRunning)
+    }
+
+    /// Queue and Steer, or Queue chosen for one message, wait as before,
+    /// with nothing read first.
+    func testAPhotoWithQueueOrSteerWaitsItsTurn() async throws {
+        for (setting, choice) in [(BusyInputMode.queue, BusyInputMode?.none), (.steer, nil), (.interrupt, .queue)] {
+            let (app, client, socket, submit, send) = try await sendPhotoMidTurn(setting: setting, choice: choice, resume: nil)
+            defer { client.disconnect() }
+            let params = try XCTUnwrap(submit["params"] as? [String: Any])
+            XCTAssertEqual(params["queued"] as? Bool, true)
+            XCTAssertNil(params["interrupt_admission_id"])
+            try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+            _ = await send.value
+            app.applyAuthorityQueue(
+                SessionRuntimeSnapshot(object: ["running": .bool(true)]),
+                rows: [QueuedPrompt(admissionID: "adm-2", inputID: "x", text: "see this", status: .queued, sequence: 2)], for: "sess-q")
+            XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+        }
+    }
+
+    /// Nothing to stop, or nothing that should be: the photo is queued. The
+    /// send comes right after the read, so an open password request the read
+    /// lists is left for the user, never answered.
+    func testAPhotoWithInterruptWaitsWhereNoTurnMayBeStopped() async throws {
+        var steering = Self.runningRow
+        steering["steering"] = true
+        for resume in [
+            Self.running([Self.runningRow], prompts: [["kind": "approval", "prompt_id": "p"]]),
+            Self.running([Self.runningRow], asked: [
+                ["id": "srq-1", "method": "sudo", "params": ["session_id": "sess-q", "command": "true"]]
+            ]),
+            Self.running([steering]),
+            Self.running([]),
+            ["session_id": "sess-q", "running": false, "pending": [[String: Any]]()]
+        ] {
+            let (_, client, socket, submit, send) = try await sendPhotoMidTurn(setting: .interrupt, resume: resume)
+            defer { client.disconnect() }
+            let params = try XCTUnwrap(submit["params"] as? [String: Any])
+            XCTAssertEqual(params["queued"] as? Bool, true)
+            XCTAssertNil(params["interrupt_admission_id"])
+            try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+            _ = await send.value
+        }
+    }
+
+    /// A Hermes from before the key admitted nothing: the same send goes
+    /// once more, under the same id, as Queue.
+    func testAHermesThatCantStopATurnForAPhotoQueuesTheSameSend() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        let again = ClarifyGate()
+        socket.onSend = { again.signal() }
+        let refusal: [String: Any] = [
+            "jsonrpc": "2.0", "id": try XCTUnwrap(submit["id"] as? Int),
+            "error": ["code": 4001, "message": "invalid_params",
+                      "data": ["reason": "invalid_params", "fields": ["interrupt_admission_id"]]]
+        ]
+        socket.deliver(String(decoding: try JSONSerialization.data(withJSONObject: refusal), as: UTF8.self))
+        try await again.wait("the same send as Queue")
+        let second = try requestFrame(socket, at: 2)
+        let first = try XCTUnwrap(submit["params"] as? [String: Any])
+        let params = try XCTUnwrap(second["params"] as? [String: Any])
+        XCTAssertEqual(params["submission_id"] as? String, first["submission_id"] as? String)
+        XCTAssertEqual(params["queued"] as? Bool, true)
+        XCTAssertNil(params["interrupt_admission_id"])
+        try deliverResult(on: socket, to: second, result: ["admission_id": "adm-2", "status": "queued"])
+        let went = await send.value
+        XCTAssertTrue(went)
+        XCTAssertEqual(socket.sentTexts.count, 3)
+        app.applyAuthorityQueue(
+            SessionRuntimeSnapshot(object: ["running": .bool(true)]),
+            rows: [QueuedPrompt(admissionID: "adm-2", inputID: try XCTUnwrap(params["submission_id"] as? String),
+                                text: "see this", status: .queued, sequence: 2)], for: "sess-q")
+        XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-2"], "it waits, so the dock says so")
+    }
+
+    /// Its turn can start before its receipt comes: the message still goes
+    /// below what the stopped turn had said, once.
+    func testAPhotoWhoseTurnStartsBeforeItsReceiptGoesBelowTheStoppedReply() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        let params = try XCTUnwrap(submit["params"] as? [String: Any])
+        let next = QueuedPrompt(admissionID: "adm-2", inputID: try XCTUnwrap(params["submission_id"] as? String),
+                                text: "see this", status: .queued, sequence: 2)
+        app.applyAuthorityQueue(SessionRuntimeSnapshot(object: ["running": .bool(true)]), rows: [Self.stoppedTurn, next], for: "sess-q")
+        app.messages.append(ChatMessage(id: "cut", role: .assistant, content: "Partial", timestamp: "2"))
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+        XCTAssertEqual(app.messages.map(\.content), ["Partial", "see this"])
+        try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+        _ = await send.value
+        XCTAssertEqual(app.messages.map(\.content), ["Partial", "see this"])
+    }
+
+    /// A message read back while it waited stays waiting when the photo
+    /// goes ahead of it: only its own start moves it.
+    func testAPhotoGoingAheadLeavesAnOlderStoredMessageWaiting() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        var older = ChatMessage(id: "older", role: .user, content: "older", timestamp: "1")
+        older.isQueuedPrompt = true
+        app.messages.insert(older, at: 0)
+        try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+        _ = await send.value
+        app.messages.append(ChatMessage(id: "cut", role: .assistant, content: "Partial", timestamp: "2"))
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+        XCTAssertEqual(app.messages.map(\.content), ["older", "Partial", "see this"])
+        XCTAssertEqual(app.messages.first?.queuedTurnStarted, false)
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+        XCTAssertEqual(app.messages.map(\.content), ["Partial", "see this", "older"])
+    }
+
+    /// A Stop that holds the queue ends the turn with the photo waiting:
+    /// the dock shows it and the chat reads as idle.
+    func testAPhotoHeldByAStopShowsWaitingAndTheChatReadsIdle() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        let params = try XCTUnwrap(submit["params"] as? [String: Any])
+        try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+        _ = await send.value
+        app.handleStreamEvent(.sessionInfo(sessionId: "sess-q", snapshot: SessionRuntimeSnapshot(object: [
+            "running": .bool(false), "queue_held": .bool(true),
+            "pending": .array([.object([
+                "admission_id": .string("adm-2"), "input_id": .string(try XCTUnwrap(params["submission_id"] as? String)),
+                "text": .string("see this"), "status": .string("queued"), "sequence": .number(2)
+            ])])
+        ])))
+        XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+        XCTAssertFalse(app.turnState.isRunning)
+    }
+
+    /// A chat beside the open one follows Interrupt too, by its own turn,
+    /// and waits while Hermes compresses that chat.
+    func testAKeptChatsPhotoStopsItsOwnTurnUnlessHermesCompressesIt() async throws {
+        for compresses in [false, true] {
+            var operations = ChatResumeLifecycleOperations()
+            operations.uploadAttachment = { _, _, _ in nil }
+            let app = makeQueueAppState(operations: operations).appState
+            let socket = ClarifyFakeSocket()
+            let client = try await installAuthorityClient(app, socket: socket, transport: ClarifyFakeTransport())
+            defer { client.disconnect() }
+            let kept = try makeKeptChat(app, client: client)
+            if compresses { app.serverCompactingSessionIDs.insert("a") }
+            let before = socket.sentTexts.count
+            var sent = ClarifyGate()
+            socket.onSend = { sent.signal() }
+            let send = Task { @MainActor in
+                await app.sendInKeptChat(kept, text: "see this", attachments: [Self.photo], busyMode: .interrupt)
+            }
+            try await sent.wait("the kept chat's first request")
+            var frame = try requestFrame(socket, at: before)
+            if !compresses {
+                XCTAssertEqual(frame["method"] as? String, "session.resume")
+                sent = ClarifyGate()
+                try deliverResult(on: socket, to: frame, result: ["session_id": "a", "running": true, "pending": [Self.runningRow]])
+                try await sent.wait("the kept chat's prompt.submit")
+                frame = try requestFrame(socket, at: before + 1)
+            }
+            XCTAssertEqual(frame["method"] as? String, "prompt.submit")
+            let params = try XCTUnwrap(frame["params"] as? [String: Any])
+            XCTAssertEqual(params["interrupt_admission_id"] as? String, compresses ? nil : "adm-run")
+            XCTAssertEqual(params["queued"] as? Bool, compresses ? true : nil)
+            app.client = nil
+            client.disconnect()
+            _ = await send.value
+        }
+    }
+
     private static func batchSnapshot(_ rows: [(String, String, Int?)], automated: Set<String> = []) -> SessionRuntimeSnapshot {
         SessionRuntimeSnapshot(object: [
             "running": .bool(true),

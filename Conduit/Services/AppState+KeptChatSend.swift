@@ -83,6 +83,13 @@ extension AppState {
         return keptFarChatSettings(for: FarChatOwner(dashboardID: chat.dashboardID, profile: chat.profile)).busyMode
     }
 
+    /// Whether `chat`'s Hermes lets a message with files stop its reply.
+    func keptChatFilesInterrupt(_ chat: BackgroundChat) -> Bool {
+        let sender = chat.dashboardID == dashboardIDOnScreen
+            ? runtimeOnScreen.client : keptDashboardRuntimes[chat.dashboardID]?.client
+        return sender?.speaksSessionAuthority == true
+    }
+
     /// What AppState's publishes change of whether the box takes a message;
     /// the box reads the turn (Send or Stop) from its chat's own notice,
     /// which moves as the turn starts and ends without publishing AppState.
@@ -190,7 +197,7 @@ extension AppState {
             // is now: its turn may have started or ended since the send.
             if !attachments.isEmpty { chat.state.keptSendStagesFilesMidTurn = chat.isRunning }
             // Into its running turn: by the busy mode, as the composer's;
-            // files go only as Queue (#1146), as there.
+            // files go as Queue (#1146), or with Interrupt stop it, as there.
             if chat.isRunning {
                 // A Hermes that refuses Queue takes no files mid-turn: they
                 // never go up, as on screen (files staged as files have no
@@ -199,9 +206,10 @@ extension AppState {
                     chat.state.composerNotice = HermesClient.QueueUnsupportedError.attachmentsMessage
                     return false
                 }
+                let mode = busyMode ?? keptChatBusyInputMode(chat)
                 return await sendIntoKeptChatTurn(
                     chat, words: words, attachments: attachments, target: target, client: self.client ?? client,
-                    mode: attachments.isEmpty ? busyMode ?? keptChatBusyInputMode(chat) : .queue, back: wordsBack
+                    mode: attachments.isEmpty ? mode : .queue, filesInterrupt: mode == .interrupt, back: wordsBack
                 )
             }
             // A reply still settling from the last turn is no word of this one.
@@ -324,9 +332,11 @@ extension AppState {
     /// Shown at once, a steer as a steer row, and off again if it didn't
     /// go, unless Hermes' echo shows it took it. False when it didn't go:
     /// the box keeps the words, or the chat's draft if its pane went.
+    /// `filesInterrupt`: files, which go as Queue, stop the turn and go
+    /// next where Hermes can, as `sendMessage`'s `interrupts` does.
     private func sendIntoKeptChatTurn(
         _ chat: BackgroundChat, words: String, attachments: [Attachment] = [], target: String, client sender: HermesClient,
-        mode: BusyInputMode, back wordsBack: KeptChatWordsBack?
+        mode: BusyInputMode, filesInterrupt: Bool = false, back wordsBack: KeptChatWordsBack?
     ) async -> Bool {
         noteKeptChatProfile(chat, for: target, on: sender)
         let rowID = appendKeptChatRow(chat, words, attachments: attachments, steer: mode == .steer)
@@ -359,7 +369,16 @@ extension AppState {
                 // redirect stops, then sends).
                 act(on: chat) { settleKeptChatReplyIntoRows(announcesCompletion: true) }
             }
+            var stopping: String?
             if !attachments.isEmpty {
+                // Named before the upload: a turn that begins during it runs on.
+                let compacts = compressingSessionIDs.union(serverCompactingSessionIDs).contains { id in
+                    chat.sessionIDs.contains(id) || composerSessionIDsAreEquivalent(id, target)
+                }
+                if queued, filesInterrupt, !compacts,
+                   !attachments.contains(where: { $0.voiceSeconds != nil || VoiceMessage.isVoiceMessageFile($0.name) }) {
+                    stopping = await sender.interruptibleAdmission(target, profile: keptChatRunsIn(chat))
+                }
                 let staged = try await stageAttachments(attachments, client: sender, sessionId: target) { true }
                 stagedImagePaths = staged.stagedImagePaths
                 prompt = Self.promptText(outbound, fileReferences: staged.fileReferences)
@@ -375,7 +394,13 @@ extension AppState {
             elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             turnRevisionAtSend = chat.state.turnLifecycleEvidence.revision
             let receipt = HermesClient.PromptReceipt()
-            let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued, receipt: receipt)
+            if stopping != nil {
+                receipt.rowID = rowID
+                chat.state.authorityQueue.nextUp = receipt
+            }
+            let outcome = try await submitKeptChatPrompt(
+                sender, target: target, words: prompt, queued: queued, stopping: stopping, receipt: receipt
+            )
             // Waiting behind the running turn: its bubble moves to the
             // pane's dock once Hermes' queue lists it, as on screen. One
             // taken as a new turn can be listed too, behind a send whose
@@ -501,14 +526,15 @@ extension AppState {
     }
 
     private func submitKeptChatPrompt(
-        _ sender: HermesClient, target: String, words: String, queued: Bool, receipt: HermesClient.PromptReceipt
+        _ sender: HermesClient, target: String, words: String, queued: Bool, stopping: String? = nil,
+        receipt: HermesClient.PromptReceipt
     ) async throws -> PromptSubmissionOutcome {
         if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
             return try await sendQueuedPrompt(sender, target, words)
         } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
             return try await sendPrompt(sender, target, words)
         } else {
-            return try await sender.sendPrompt(target, text: words, queued: queued, receipt: receipt)
+            return try await sender.sendPrompt(target, text: words, queued: queued, stopping: stopping, receipt: receipt)
         }
     }
 
