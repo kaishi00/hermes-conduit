@@ -37,23 +37,28 @@ extension AppState {
     func ensureFarPluginReports() async -> Bool {
         var waiting = false
         for id in otherCombinedDashboardsBots.map(\.dashboardID) {
-            guard let kept = keptDashboardRuntimes[id], kept.runtime.notifierPlugin.state == .unknown else { continue }
-            do {
-                let response = try await readKeptPluginReport(kept.bridge, of: id)
-                guard keptDashboardRuntimes[id]?.bridge === kept.bridge else { continue }
-                keepPluginReport(response, of: kept, for: id)
-            } catch {
-                guard keptDashboardRuntimes[id]?.bridge === kept.bridge else { continue }
-                let state = NotifierPluginStatus.state(from: error)
-                if state == .unknown {
-                    waiting = true
-                } else if kept.runtime.notifierPlugin.state != state {
-                    kept.runtime.notifierPlugin.state = state
-                    objectWillChange.send()
-                }
-            }
+            if await askKeptPluginReport(id) { waiting = true }
         }
         return waiting
+    }
+
+    /// Asks one kept dashboard's plugin report, unless it answered before: true while it can still answer.
+    func askKeptPluginReport(_ id: UUID) async -> Bool {
+        guard let kept = keptDashboardRuntimes[id], kept.runtime.notifierPlugin.state == .unknown else { return false }
+        do {
+            let response = try await readKeptPluginReport(kept.bridge, of: id)
+            guard keptDashboardRuntimes[id]?.bridge === kept.bridge else { return false }
+            keepPluginReport(response, of: kept, for: id)
+        } catch {
+            guard keptDashboardRuntimes[id]?.bridge === kept.bridge else { return false }
+            let state = NotifierPluginStatus.state(from: error)
+            guard state != .unknown else { return true }
+            if kept.runtime.notifierPlugin.state != state {
+                kept.runtime.notifierPlugin.state = state
+                objectWillChange.send()
+            }
+        }
+        return false
     }
 
     // MARK: - What its menu offers (its own dashboard, not the one on screen)

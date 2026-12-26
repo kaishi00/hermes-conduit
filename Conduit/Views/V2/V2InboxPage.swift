@@ -51,6 +51,7 @@ struct HermesInboxReader: View {
                 if !appState.isHermesInboxUnsupported {
                     await appState.refreshHermesInbox()
                 }
+                await appState.askFeedHosts(here: false)
                 await appState.refreshFeeds()
                 while !Task.isCancelled {
                     // Older gateways without `change_events` poll every 60 s;
@@ -64,6 +65,7 @@ struct HermesInboxReader: View {
                     if !appState.isHermesInboxUnsupported {
                         await appState.refreshHermesInbox()
                     }
+                    await appState.askFeedHosts(here: true)
                     // Feeds push no change events: their push, or this, reads them.
                     await appState.refreshFeeds()
                 }

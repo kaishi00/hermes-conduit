@@ -380,7 +380,8 @@ struct FeedsClient {
         return feed
     }
 
-    /// Changes the named fields (name, group, pinned, muted, push, keep_days, keep_reports).
+    /// Changes the named fields (name, group, pinned, muted, push, inbox_dot,
+    /// hermes_reports, keep_days, keep_reports).
     @MainActor
     func update(_ id: String, _ changes: [String: Any]) async throws -> FeedSummary {
         let answer = try await send(route(id), "PATCH", changes)
@@ -776,6 +777,11 @@ final class FeedsListModel: ObservableObject {
         didSet { onRowsChange?(rows) }
     }
     @Published private(set) var listeners: [FeedSource: FeedListener] = [:]
+    /// The stores whose feeds were read here at least once, one whose last
+    /// read failed since included: no rows from any other means nothing.
+    private(set) var storesRead: Set<FeedSource> = [] {
+        didSet { onStoresRead?(storesRead) }
+    }
     @Published private(set) var phase: Phase = .idle
     /// The dashboard the rows were read on: a store's key names only its
     /// profile, so another dashboard's rows never carry over.
@@ -786,6 +792,8 @@ final class FeedsListModel: ObservableObject {
     private var edits: [FeedSource: Int] = [:]
     /// AppState's unread and dot counts follow the rows.
     var onRowsChange: (([FeedRow]) -> Void)?
+    /// AppState's `feedStoresRead` follows it.
+    var onStoresRead: ((Set<FeedSource>) -> Void)?
 
     var unread: Int { Self.unread(rows) }
 
@@ -866,12 +874,15 @@ final class FeedsListModel: ObservableObject {
         }
         generation += 1
         let reading = generation
+        // With its rows goes the word that a store was read, at once: a wider
+        // read can take over before this one ends.
+        storesRead.formIntersection(sources)
         rows = rows.filter { sources.contains($0.source) }
         if rows.isEmpty, phase != .loaded { phase = .loading }
         var read: [FeedRow] = []
         var heard: [FeedSource: FeedListener] = [:]
         var failure: Error?
-        var answered = 0
+        var answered: Set<FeedSource> = []
         var stamps: [FeedSource: Int] = [:]
         for source in sources {
             stamps[source] = edits[source, default: 0]
@@ -880,7 +891,7 @@ final class FeedsListModel: ObservableObject {
                 guard reading == generation else { return }
                 read += listing.feeds.map { FeedRow(source: source, feed: $0) }
                 heard[source] = listing.listener
-                answered += 1
+                answered.insert(source)
             } catch {
                 guard reading == generation, !(error is CancellationError) else { return }
                 failure = failure ?? error
@@ -897,7 +908,10 @@ final class FeedsListModel: ObservableObject {
         for source in changed { heard[source] = listeners[source] }
         rows = Self.ordered(read)
         listeners = heard
-        if let failure, answered == 0, !sources.isEmpty {
+        // A store changed here meanwhile kept its rows from before, so this
+        // read of it doesn't count.
+        storesRead.formUnion(answered.subtracting(changed))
+        if let failure, answered.isEmpty, !sources.isEmpty {
             phase = .failed(Self.describe(failure))
         } else {
             phase = .loaded
@@ -968,6 +982,7 @@ final class FeedsListModel: ObservableObject {
         dashboard = nil
         rows = []
         listeners = [:]
+        storesRead = []
         phase = .idle
     }
 

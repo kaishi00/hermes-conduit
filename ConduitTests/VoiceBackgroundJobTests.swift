@@ -2135,6 +2135,37 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(fake.cancelled, [])
     }
 
+    /// Taken back before its receipt names it, a request ends once it does,
+    /// a continued job's and the call chat's alike. The chat's running turn
+    /// is another's, so no cancel goes there. Another message's notice held
+    /// the same way ends nothing.
+    func testARequestWithdrawnBeforeItsReceiptEndsWithoutStoppingTheChat() async {
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        for (withdrawn, ends) in [("adm-call", true), ("adm-update", false)] {
+            for inCallChat in [false, true] {
+                let (supervisor, fake) = makeThreadSupervisor()
+                fake.admitsOnSubmit = "adm-call"
+                let notice: @MainActor () async -> Void = { [weak supervisor] in
+                    supervisor?.observe(.queuedMessageWithdrawn(sessionId: "rt-chat", admissionID: withdrawn))
+                    XCTAssertTrue(supervisor?.jobs.first?.status.isActive == true, "nothing says yet whose it is")
+                }
+                if inCallChat {
+                    fake.duringThreadSubmit = notice
+                    _ = supervisor.startThreadTurn(request: "check the build")
+                } else {
+                    fake.duringSubmit = notice
+                    _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+                }
+                let expected: VoiceBackgroundJob.Status = ends ? .cancelled : .running
+                guard await waitFor({ supervisor.jobs.first?.status == expected }) else { return }
+                guard await waitFor({ supervisor.jobs.first?.submitInFlight == false }) else { return }
+                try? await Task.sleep(for: .milliseconds(30))
+                XCTAssertEqual(supervisor.jobs.first?.status, expected)
+                XCTAssertEqual(fake.cancelled, [], "a cancel would stop another's turn")
+            }
+        }
+    }
+
     /// Issue 4338: a completion held for the receipt that turns out the
     /// job's own ends it; a server that names no admission, or a receipt
     /// that names none (the chat's last one kept), reads as before.

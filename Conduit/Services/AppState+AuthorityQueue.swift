@@ -37,20 +37,21 @@ extension AppState {
         return queued == sessionID || knownSessionIDs(for: queued).contains(sessionID)
     }
 
-    /// After `AuthorityQueueStore.startingGrace`, `state`'s starting rows,
-    /// if no newer push came, wait after all.
+    /// After `AuthorityQueueStore.startingGrace`, `state`'s rows still
+    /// starting since this push or an earlier one wait after all.
     func scheduleStartingGrace(for state: ChatState) {
         let store = state.authorityQueue
         let generation = store.applyGeneration
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: AuthorityQueueStore.startingGrace)
-            // A newer push, or a start or withdrawal that took its row (started, drop), decides instead.
+            // A push that starts it no longer, or a start or withdrawal that took it (started, drop), decides instead.
             guard let self, store.startingGraceLapsed(generation: generation) else { return }
-            // They wait after all: as that snapshot said, nothing runs.
+            // They wait after all: as the snapshot said, nothing runs, once
+            // no other row is about to start.
             self.inChat(state) {
                 self.adoptOwnQueuedSends(store.rows)
                 // A turn being stopped for one of them still runs.
-                if self.turnState.isRunning, !store.startsBehindTurn {
+                if self.turnState.isRunning, !store.startsBehindTurn, store.starting.isEmpty {
                     // As a turn's end does (no turn ran, so this is usually nothing).
                     self.settleReasoningSegmentIntoTranscript()
                     self.resetReasoningSegment()

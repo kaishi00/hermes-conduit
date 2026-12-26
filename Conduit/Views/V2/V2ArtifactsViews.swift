@@ -1211,7 +1211,8 @@ private struct ArtifactsList: View {
             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         } else if let note = removedNote, showsFeed {
             ArtifactRemovedNotice(
-                undo: { Task { await changeRemoved(.restore, note.items, in: note.store) } },
+                isPartial: note.isPartial,
+                undo: { Task { await undoRemoval(note) } },
                 close: { withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { removedNote = nil } }
             )
             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -1225,22 +1226,27 @@ private struct ArtifactsList: View {
         removedNote = nil
         let owner = removalOwner
         let sources = ownSources
-        var failed = false
-        do {
-            try await appState.artifactRemovalClient(on: store.dashboard).change(action, targets, profiles: store.profiles)
-        } catch {
-            failed = true
-        }
+        let change = await appState.artifactRemovalClient(on: store.dashboard).change(action, targets, profiles: store.profiles)
+        let failed = change.failure != nil
         guard appState.activeDashboardID == store.dashboard else { return }
         // What other lists kept may hold a row that's out now, or lack one
         // that's back.
         ArtifactsShownFeeds.forgetAll()
-        // Also when only some profiles took it: what stayed comes back as
-        // Hermes answers.
-        if action == .remove { await dropKept(targets, from: sources) }
+        if action == .remove, !change.taken.isEmpty {
+            await appState.changeKeptArtifacts(.removed, of: Set(change.taken.flatMap(\.ids)),
+                                               profiles: Set(change.taken.map(\.profile)), shownIn: sources)
+        }
         // Another list shows by now, which reads its own.
         guard removalOwner == owner else { return }
-        if failed {
+        if failed, action == .remove, !change.taken.isEmpty {
+            // Taken by some of its profiles only: said, with an Undo for
+            // those.
+            Haptics.error()
+            withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                selecting = false
+                removedNote = ArtifactRemovedNote(taken: change.taken, isPartial: true, store: store)
+            }
+        } else if failed {
             Haptics.error()
             removalFailure = action == .remove ? AppLocalization.string("Couldn’t remove from Artifacts", table: .chat)
                 : AppLocalization.string("Couldn’t put back in Artifacts", table: .chat)
@@ -1252,7 +1258,7 @@ private struct ArtifactsList: View {
                 feed?.noteRemoved(Set(targets.map(\.id)), showRemoved: currentKey.showRemoved)
                 selecting = false
                 pickedIDs = []
-                removedNote = ArtifactRemovedNote(items: targets, store: store)
+                removedNote = ArtifactRemovedNote(taken: change.taken, store: store)
             }
             await readAgainIfReading()
         } else {
@@ -1262,18 +1268,28 @@ private struct ArtifactsList: View {
         }
     }
 
+    private func undoRemoval(_ note: ArtifactRemovedNote) async {
+        guard !isRemoving, note.store.dashboard == appState.activeDashboardID else { return }
+        isRemoving = true
+        defer { isRemoving = false }
+        removedNote = nil
+        let owner = removalOwner
+        let change = await appState.artifactRemovalClient(on: note.store.dashboard).undo(note.taken)
+        guard appState.activeDashboardID == note.store.dashboard else { return }
+        ArtifactsShownFeeds.forgetAll()
+        guard removalOwner == owner else { return }
+        if change.failure == nil {
+            Haptics.success()
+        } else {
+            Haptics.error()
+            removalFailure = AppLocalization.string("Couldn’t put back in Artifacts", table: .chat)
+        }
+        await reload()
+    }
+
     /// A page asked before a removal or a delete still lists what's gone.
     private func readAgainIfReading() async {
         if isLoading || loadingBefore != nil { await reload() }
-    }
-
-    /// From what this list opens on next time, and its profiles' whole lists.
-    private func dropKept(_ gone: [ArtifactItem], from sources: [ArtifactSource]) async {
-        let hostIDs = Set(gone.map(\.hostID))
-        let whole = Set(sources.map(\.profile)).map { ArtifactSource(profile: $0, sessionIDs: []) }
-        for source in sources + whole {
-            await ArtifactsClient.dropKept(hostIDs, from: source, in: appState.screenAnswers(profile: source.profile))
-        }
     }
 
     /// Everything saved in the profiles this list reads, asked of the host
@@ -1317,20 +1333,20 @@ private struct ArtifactsList: View {
         let sources = ownSources
         let outcomes = await appState.artifactRemovalClient(on: agreed.dashboard).delete(files)
         guard appState.activeDashboardID == agreed.dashboard else { return }
-        let gone = outcomes.filter(\.status.isGone).map(\.file.item)
-        var left = outcomes.filter { !$0.status.isGone }
-        // With what the check already kept back, so the sheet names all that
-        // stayed.
-        if !left.isEmpty {
-            left += files.compactMap { file in file.stays.map { ArtifactRemovalClient.Outcome(file: file, status: $0) } }
-        }
+        let went = outcomes.filter(\.status.isGone).map(\.file)
+        let gone = went.map(\.item)
+        let left = ArtifactRemovalClient.left(outcomes, of: files)
         ArtifactsShownFeeds.forgetAll()
-        await dropKept(gone, from: sources)
+        await appState.changeKeptArtifacts(.deleted, of: Set(gone.map(\.hostID)), profiles: Set(sources.map(\.profile)),
+                                           shownIn: sources)
         guard removalOwner == owner else { return }
         if left.isEmpty { Haptics.success() } else { Haptics.error() }
         let goneIDs = Set(gone.map(\.id))
         // The copies Saved keeps open in the originals' place from here on,
-        // also when reading Saved again fails.
+        // also when reading Saved again fails; a read of it asked before the
+        // delete still points at them, so it's let go.
+        savedGeneration &+= 1
+        let elsewhere = went.contains { feed?.lists($0.item.id, outside: $0.profile) == true }
         for profile in Set(sources.map(\.profile)) {
             changeSavedRows(profile: profile) { rows in rows = rows.map { goneIDs.contains($0.id) ? $0.goneFromHost : $0 } }
         }
@@ -1348,7 +1364,8 @@ private struct ArtifactsList: View {
                 deletion?.left = left
             }
         }
-        await readAgainIfReading()
+        // Another profile's machine may still have a file at the same path.
+        if elsewhere { await reload() } else { await readAgainIfReading() }
         await reloadSaved()
     }
 
@@ -1775,7 +1792,8 @@ private struct ArtifactsList: View {
             do {
                 pages.append(try await appState.artifactsClient(for: source).page(
                     source, filter: key.filter, query: key.query, showMissing: key.showMissing,
-                    showRemoved: key.showRemoved, keptIn: answers(for: source)
+                    // Another dashboard's removed ones are put back there.
+                    showRemoved: key.showRemoved && source.dashboardID == nil, keptIn: answers(for: source)
                 ))
             } catch is CancellationError {
                 return
@@ -1991,7 +2009,7 @@ private struct ArtifactsList: View {
             let source = key.sources[cursor.source]
             let result = try await appState.artifactsClient(for: source).page(
                 source, filter: key.filter, query: key.query,
-                showMissing: key.showMissing, showRemoved: key.showRemoved, before: cursor.before
+                showMissing: key.showMissing, showRemoved: key.showRemoved && source.dashboardID == nil, before: cursor.before
             )
             guard ticket == generation else { return }
             feed?.append(result, at: cursor)
