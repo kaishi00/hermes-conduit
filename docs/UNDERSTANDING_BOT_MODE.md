@@ -83,7 +83,7 @@ What else wakes it depends on [the new way of working](#the-new-way-of-working-b
 | --- | --- | --- |
 | **A workstream finishes** | The result is normally put in the Bot Chat without a turn | Takes a turn |
 | **A workstream has a question for you** | It asks in its own chat and notifies you | Takes a turn |
-| **A finding may matter to another workstream** | On Automatic, it goes to that workstream. The Bot Chat takes a turn only if the two seem to conflict | On Ask Me First or Automatic, a helper model that spots it wakes the Bot Chat |
+| **A finding may matter to another workstream** | On Automatic, it can be passed to that workstream. The Bot Chat takes a turn only if the helper model sees a conflict between the two | On Ask Me First or Automatic, a helper model that spots it wakes the Bot Chat |
 
 Checklist steps don't wake it. Findings nobody flagged are quiet notes: they're added to its next turn, whenever that is.
 
@@ -116,8 +116,8 @@ These are in **Edit Bot > Work**:
 | **Running at Once** | 4 by default, from 1 to 12 |
 | **Workstream Model** | Runs workstreams on a cheaper model than the Bot Chat |
 | **Between Workstreams** | *Off* stops the helper model. With the new way of working, so does *Ask Me First* |
-| **Let a Model Pass On Findings** | With the new way of working and Automatic: turns the helper model off while workstreams can still tell each other things themselves |
-| **Watch Model** or **Decision Model** | The helper model. It only judges findings and never does the work, so a small one is enough. What it reads goes to that model's provider |
+| **Let a Model Pass On Findings** | With the new way of working and Automatic. *On* (the default): the helper model picks who hears about a finding. *Off*: workstreams only tell each other things themselves |
+| **Watch Model** or **Decision Model** | The helper model. It only judges findings and never does the work, so a small one is enough. With none picked, Hermes chooses, normally the bot's own model. What it reads goes to that model's provider |
 | **Watch Budget** | Limits the helper's reads and the wakeups it causes per hour: 30 and 12 by default. Not shown while Coordination is Off, or with an older plugin. It isn't a cap on total spending |
 
 ## When not to use a workstream
