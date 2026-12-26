@@ -1734,6 +1734,7 @@ struct ComposerBar: View {
         HStack(spacing: 8) {
             ProgressView()
                 .controlSize(.small)
+                .accessibilityHidden(true)
             Text(AppLocalization.string("Compressing…", table: .chat))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
@@ -1742,6 +1743,7 @@ struct ComposerBar: View {
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, 2)
+        .accessibilityElement(children: .combine)
     }
 
     /// A sent message checking Hermes before it shows (#1401): the field

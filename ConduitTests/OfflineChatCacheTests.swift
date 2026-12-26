@@ -6528,6 +6528,30 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(composer.composerNotice)
     }
 
+    /// A compaction before a reply shows in the pane whose chat waits on it,
+    /// not in the chat on screen, and goes as the reply comes.
+    @MainActor
+    func testAKeptChatsComposerSaysItCompresses() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        state.connection = connection
+        state.client = HermesClient(connection: connection, profile: "default")
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.setActiveSessionState(id: "a")
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let composer = KeptComposerChat(try XCTUnwrap(state.besideChat), appState: state)
+        XCTAssertFalse(composer.isCompressingActiveSession)
+
+        state.handleStreamEvent(.statusUpdate(sessionId: "a", kind: .compacting, text: nil))
+        XCTAssertTrue(composer.isCompressingActiveSession)
+        XCTAssertFalse(state.isCompressingActiveSession)
+
+        state.handleStreamEvent(.messageDelta(sessionId: "a", text: "Hi"))
+        XCTAssertFalse(composer.isCompressingActiveSession)
+    }
+
     /// Issue 3991: a send whose answer was lost but whose row Hermes' echo
     /// kept, that went as a new turn after the running one ended, runs as an
     /// accepted one does.

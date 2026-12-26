@@ -372,9 +372,7 @@ extension AppState {
             var stopping: String?
             if !attachments.isEmpty {
                 // Named before the upload: a turn that begins during it runs on.
-                let compacts = compressingSessionIDs.union(serverCompactingSessionIDs).contains { id in
-                    chat.sessionIDs.contains(id) || composerSessionIDsAreEquivalent(id, target)
-                }
+                let compacts = isCompressing(chat, target: target)
                 if queued, filesInterrupt, !compacts,
                    !attachments.contains(where: { $0.voiceSeconds != nil || VoiceMessage.isVoiceMessageFile($0.name) }) {
                     stopping = await sender.interruptibleAdmission(target, profile: keptChatRunsIn(chat))
