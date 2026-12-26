@@ -22,6 +22,8 @@ struct CodeWorkspace: Hashable {
     }
 
     static func shortcutPrefix(_ dashboard: UUID) -> String { "code.shortcuts.v1.\(dashboard.uuidString)." }
+    /// Between a folder's key and the account it's for.
+    static let ownerMark = ".owner."
 
     var shortcutKey: String {
         Self.shortcutPrefix(dashboard) + [baseURL, profile, folder].map(CodeShortcuts.digest).joined(separator: ".")
@@ -152,6 +154,22 @@ struct CodeShell: Decodable, Equatable, Identifiable {
     func matches(_ workspace: CodeWorkspace) -> Bool {
         !id.isEmpty && root.utf8.elementsEqual(workspace.folder.utf8)
     }
+
+    /// The same shell in the same folder, whatever its name is now.
+    func isSame(as other: CodeShell) -> Bool {
+        !id.isEmpty && id == other.id && root.utf8.elementsEqual(other.root.utf8)
+    }
+}
+
+extension CodeWorkspace {
+    /// The rows of the host's answer for this folder that are its shells. The
+    /// host names a folder by its real path, which isn't the path asked for
+    /// when that goes through a link or ends in a slash. So the one folder it
+    /// answers with is this one; of several, only the exact path is.
+    func shells(_ rows: [CodeShell]) -> [CodeShell] {
+        let oneFolder = Set(rows.map { Data($0.root.utf8) }).count == 1
+        return rows.filter { $0.matches(self) || (oneFolder && !$0.id.isEmpty && $0.root.hasPrefix("/")) }
+    }
 }
 
 struct CodeFrame: Decodable {
@@ -171,11 +189,11 @@ struct CodeCursor {
 
     mutating func reconnect() { ready = false }
 
-    mutating func consume(_ frame: CodeFrame, shell: CodeShell, workspace: CodeWorkspace) throws -> Data? {
+    mutating func consume(_ frame: CodeFrame, shell: CodeShell) throws -> Data? {
         guard !exited, frame.end >= 0 else { throw CodeFailure.invalid }
         switch frame.type {
         case "hello":
-            guard !ready, let row = frame.terminal, row.id == shell.id, row.matches(workspace),
+            guard !ready, let row = frame.terminal, row.isSame(as: shell),
                   let start = frame.start, start >= 0, start <= frame.end, frame.end >= end
             else { throw CodeFailure.invalid }
             ready = true
@@ -236,14 +254,63 @@ enum CodeSignIn {
 /// digests, never a name, token or password.
 struct CodeAccounts {
     let defaults: UserDefaults
+    var directory = URL.applicationSupportDirectory
 
+    private static let unnamed = "sign-in."
     private func key(_ dashboard: UUID) -> String { "code.account.v1." + dashboard.uuidString }
+    /// Unnamed accounts a later sign-in left behind. Nobody can be told to be
+    /// one of them again, so `signInConnected` deletes what they saved.
+    private func leftKey(_ dashboard: UUID) -> String { "code.account.left.v1." + dashboard.uuidString }
+    private func left(_ dashboard: UUID) -> [String] { defaults.stringArray(forKey: leftKey(dashboard)) ?? [] }
+    private func setLeft(_ accounts: [String], _ dashboard: UUID) {
+        if accounts.isEmpty { defaults.removeObject(forKey: leftKey(dashboard)) }
+        else { defaults.set(accounts, forKey: leftKey(dashboard)) }
+    }
 
     subscript(dashboard: UUID) -> String? { defaults.string(forKey: key(dashboard)) }
 
     /// Someone is signing in, maybe as another account: `connected` names the
     /// account again, and one it can't name starts empty.
-    func signInStarted(_ dashboard: UUID) { defaults.removeObject(forKey: key(dashboard)) }
+    func signInStarted(_ dashboard: UUID) { change(dashboard, to: nil) }
+
+    /// The sign-in failed and the one before it is back, `account` with it.
+    func signInFailed(_ dashboard: UUID, backTo account: String?) { change(dashboard, to: account) }
+
+    private func change(_ dashboard: UUID, to account: String?) {
+        let current = self[dashboard]
+        guard current != account else { return }
+        var left = left(dashboard).filter { $0 != account }
+        if let current, current.hasPrefix(Self.unnamed), !left.contains(current) { left.append(current) }
+        // Before the account itself, so a stop in between forgets neither.
+        setLeft(left, dashboard)
+        if let account { defaults.set(account, forKey: key(dashboard)) }
+        else { defaults.removeObject(forKey: key(dashboard)) }
+    }
+
+    /// A connection opened, so no earlier sign-in comes back. Only accounts
+    /// that had no name go: a named one finds its shortcuts again. What can't
+    /// be deleted now is tried again on the next connection.
+    func signInConnected(_ dashboard: UUID) {
+        let left = left(dashboard)
+        guard !left.isEmpty else { return }
+        setLeft(left.filter { $0 != self[dashboard] && !erase($0, of: dashboard) }, dashboard)
+    }
+
+    private func erase(_ account: String, of dashboard: UUID) -> Bool {
+        let owner = CodeWorkspace.ownerMark + CodeShortcuts.digest(account)
+        let keys = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(CodeWorkspace.shortcutPrefix(dashboard)) }
+        // A file's name can't be read back, so try each folder known here.
+        let folders = Set(keys.compactMap { key in key.range(of: CodeWorkspace.ownerMark).map { String(key[..<$0.lowerBound]) } })
+        do {
+            for folder in folders {
+                try CodeCommandStore(dashboard: dashboard, scope: folder + owner, directory: directory).delete()
+            }
+        } catch { return false }
+        for key in keys where folders.contains(where: { key == $0 + owner || key.hasPrefix($0 + owner + ".") }) {
+            defaults.removeObject(forKey: key)
+        }
+        return true
+    }
 
     /// `provider` and `user` come from the native grant in use, and
     /// `passwordUser` from a password Hermes just accepted. With neither (a
@@ -263,7 +330,7 @@ struct CodeAccounts {
         } else if provider == nil, let passwordUser = present(passwordUser) {
             account = named("password", [passwordUser])
         } else if self[dashboard] == nil {
-            account = "sign-in." + UUID().uuidString
+            account = Self.unnamed + UUID().uuidString
         } else {
             return
         }
@@ -272,7 +339,8 @@ struct CodeAccounts {
 
     /// The dashboard was removed: nothing of Code's stays on this device.
     func forget(_ dashboard: UUID) {
-        signInStarted(dashboard)
+        defaults.removeObject(forKey: key(dashboard))
+        setLeft([], dashboard)
         let saved = CodeWorkspace.shortcutPrefix(dashboard)
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(saved) {
             defaults.removeObject(forKey: key)
@@ -284,8 +352,14 @@ struct CodeAccounts {
 protocol CodeHost: AnyObject {
     var workspace: CodeWorkspace { get }
     var shortcutAccount: String? { get }
+    /// Whether that account is still the dashboard's. An answer that comes
+    /// after another sign-in saves nothing for the one before it.
+    var ownsShortcuts: Bool { get }
+    /// Notes the folders with saved commands, so an account's can be found.
+    var shortcutDefaults: UserDefaults? { get }
     var current: Bool { get }
     var connectionIdentity: ObjectIdentifier? { get }
+    /// Every row the host answers for the folder: `CodeWorkspace.shells` picks.
     func list() async throws -> [CodeShell]
     func create() async throws -> CodeShell
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell
@@ -298,19 +372,34 @@ protocol CodeHost: AnyObject {
 @MainActor
 extension CodeHost {
     var shortcutAccount: String? { nil }
+    var ownsShortcuts: Bool { true }
+    var shortcutDefaults: UserDefaults? { nil }
     var shortcutScope: String {
-        workspace.shortcutKey + (shortcutAccount.map { ".owner." + CodeShortcuts.digest($0) } ?? "")
+        workspace.shortcutKey + (shortcutAccount.map { CodeWorkspace.ownerMark + CodeShortcuts.digest($0) } ?? "")
+    }
+    private func noteCommands(_ saved: Bool) {
+        let key = shortcutScope + ".commands"
+        if !saved { shortcutDefaults?.removeObject(forKey: key) }
+        else if shortcutDefaults?.bool(forKey: key) == false { shortcutDefaults?.set(true, forKey: key) }
     }
     private var commandStore: CodeCommandStore {
         CodeCommandStore(dashboard: workspace.dashboard, scope: shortcutScope)
     }
 
     /// Read without a connection too, so a command can still be copied.
-    func readCommands() throws -> [CodeCommand] { try commandStore.read() }
+    func readCommands() throws -> [CodeCommand] {
+        let commands = try commandStore.read()
+        // Build 316 saved commands without noting them.
+        if !commands.isEmpty, ownsShortcuts { noteCommands(true) }
+        return commands
+    }
 
     func saveCommands(_ commands: [CodeCommand]) throws {
         guard current else { throw CodeFailure.changed }
+        // Noted first, so no file is ever saved without its note.
+        if !commands.isEmpty { noteCommands(true) }
         try commandStore.save(commands)
+        if commands.isEmpty { noteCommands(false) }
     }
     var endGate: CodeEndGate? { nil }
     var connectionIdentity: ObjectIdentifier? { nil }
@@ -395,9 +484,13 @@ struct CodeCommandStore {
         } catch CocoaError.fileReadNoSuchFile { return [] }
     }
 
+    func delete() throws {
+        do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+    }
+
     func save(_ commands: [CodeCommand]) throws {
         guard commands.allSatisfy(\.valid) else { throw CodeFailure.invalid }
-        if commands.isEmpty { try FileManager.default.removeItem(at: file); return }
+        if commands.isEmpty { return try delete() }
         var directory = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()

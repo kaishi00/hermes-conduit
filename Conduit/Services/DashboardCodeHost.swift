@@ -24,6 +24,19 @@ extension AppState {
                                profile: profile, account: CodeAccounts(defaults: defaults)[id])
     }
 
+    /// This dashboard is connected: an earlier unnamed sign-in's shortcuts go,
+    /// unless this one can still be rolled back to it.
+    func codeSignInConnected(_ id: UUID) {
+        guard !codeSignInsOnTrial.contains(id) else { return }
+        CodeAccounts(defaults: defaults).signInConnected(id)
+    }
+
+    /// A native sign-in is past its last rollback, `connected` or not.
+    func endCodeSignInTrial(_ id: UUID, connected: Bool) {
+        codeSignInsOnTrial.remove(id)
+        if connected { codeSignInConnected(id) }
+    }
+
     /// Notes whose Code page this connection shows. Every connection passes
     /// here, so one taken up again keeps the account its sign-in named.
     func noteCodeAccount(dashboardID id: UUID, signIn: CodeSignIn?, takenUp: Bool) {
@@ -134,6 +147,11 @@ final class DashboardCodeHost: CodeHost {
         return codeBridge(app, dashboard: workspace.dashboard, baseURL: workspace.baseURL)
     }
     var current: Bool { bridge != nil }
+    var ownsShortcuts: Bool {
+        guard let app else { return false }
+        return CodeAccounts(defaults: app.defaults)[workspace.dashboard] == shortcutAccount
+    }
+    var shortcutDefaults: UserDefaults? { app?.defaults }
     var endGate: CodeEndGate? { app?.codeEndGate }
     var connectionIdentity: ObjectIdentifier? { bridge.map(ObjectIdentifier.init) }
 
@@ -143,28 +161,27 @@ final class DashboardCodeHost: CodeHost {
 
     func list() async throws -> [CodeShell] {
         let listing: DashboardCodeListing = try await request(workspace.listPath())
-        return try listing.running.filter { $0.matches(workspace) }
+        _ = try listing.running
+        return listing.terminals
     }
 
     func create() async throws -> CodeShell {
         guard resumeScope == nil else { throw CodeFailure.invalid }
         struct Created: Decodable { let terminal: CodeShell }
         let created: Created = try await request(workspace.createPath, method: "POST", body: ["root": workspace.folder])
-        guard created.terminal.matches(workspace) else { throw CodeFailure.invalid }
         return created.terminal
     }
 
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell {
         struct Renamed: Decodable { let terminal: CodeShell }
-        guard shell.matches(workspace), let name = CodeShell.validTitle(title) else { throw CodeFailure.invalid }
+        guard let name = CodeShell.validTitle(title) else { throw CodeFailure.invalid }
         let result: Renamed = try await request(workspace.renamePath, method: "POST",
                                                 body: ["id": shell.id, "title": name])
-        guard result.terminal.id == shell.id, result.terminal.matches(workspace) else { throw CodeFailure.invalid }
+        guard result.terminal.isSame(as: shell) else { throw CodeFailure.invalid }
         return result.terminal
     }
 
     func end(_ shell: CodeShell) async throws {
-        guard shell.matches(workspace) else { throw CodeFailure.invalid }
         guard let owner = bridge else { throw CodeFailure.changed }
         do {
             // An accepted DELETE is not retried. If the dashboard accepted it

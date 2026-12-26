@@ -647,6 +647,73 @@ final class ConnectionRepairTests: XCTestCase {
         XCTAssertEqual(Set([first, afterPassword, grant, afterGrant]).count, 4)
     }
 
+    /// Commands saved under a browser sign-in that names nobody go with the
+    /// next sign-in, but not with one that fails and gives that session back.
+    func testRepairDeletesAnUnnamedSignInsCommandsOnlyOnceItConnects() async throws {
+        final class Host {
+            var refuses = false
+            var dropsWhileSyncing = false
+            weak var app: AppState?
+        }
+        let host = Host()
+        let harness = makeHarness(lifecycleOperations: activationFakes(connectClient: { _ in
+            if host.refuses { throw RepairControlledError.activationFailed }
+        }, loadCatalog: { _, _ in
+            if host.dropsWhileSyncing { host.app?.isConnected = false }
+            return [self.session("stored-a")]
+        }))
+        let app = harness.appState
+        host.app = app
+        app.connection = HermesConnection(baseUrl: ConnectionRepairTests.failedURL, ticket: "stale-ticket")
+        let configuration = ConnectionSetupResult(serverURL: ConnectionRepairTests.failedURL, username: "", password: "")
+        let browser = ConnectionRepairHandoff.browserSignIn(
+            ticket: "browser-ticket", baseURL: ConnectionRepairTests.failedURL, configuration: configuration)
+        func account() throws -> String { try XCTUnwrap(app.codeResumeOwner?.account) }
+        func save() throws -> SavedCodeFixture {
+            let saved = try SavedCodeFixture(try XCTUnwrap(app.activeDashboardID), account: account(), defaults: harness.defaults)
+            let files = saved.store.file.deletingLastPathComponent()
+            addTeardownBlock { try? FileManager.default.removeItem(at: files) }
+            return saved
+        }
+        let password = await app.performConnectionRepair(.native(candidate(ticket: "one", revision: 4, generation: 2)))
+        XCTAssertEqual(password, .activated)
+        let named = try save()
+        let first = await app.performConnectionRepair(browser)
+        XCTAssertEqual(first, .activated)
+        let unnamed = try save()
+        let before = try account()
+
+        // A native sign-in that can't connect is rolled back.
+        host.refuses = true
+        let tokens = oauthTokens("bob")
+        let failed = await app.performConnectionRepair(.nativeOAuth(
+            result: NativeOAuthLoginResult(tokens: tokens, ticket: "oauth", previousTokens: nil),
+            baseURL: ConnectionRepairTests.failedURL, configuration: configuration))
+        guard case .failed = failed else { return XCTFail("expected a failed activation, got \(failed)") }
+        app.showLogin = false
+        XCTAssertEqual(try account(), before, "The session before it is back, with its own shortcuts")
+        host.refuses = false
+        host.dropsWhileSyncing = true
+        let dropped = await app.performConnectionRepair(.nativeOAuth(
+            result: NativeOAuthLoginResult(tokens: tokens, ticket: "oauth", previousTokens: nil),
+            baseURL: ConnectionRepairTests.failedURL, configuration: configuration))
+        guard case .failed = dropped else { return XCTFail("expected a dropped activation, got \(dropped)") }
+        app.showLogin = false
+        XCTAssertEqual(try account(), before)
+        XCTAssertTrue(unnamed.kept, "Connecting for a moment deletes nothing: the sign-in was rolled back")
+        host.dropsWhileSyncing = false
+        await app.connect(with: HermesConnection(baseUrl: ConnectionRepairTests.failedURL, ticket: "again"))
+        XCTAssertTrue(app.isConnected)
+        XCTAssertEqual(try account(), before)
+        XCTAssertTrue(unnamed.kept)
+
+        let second = await app.performConnectionRepair(browser)
+        XCTAssertEqual(second, .activated)
+        XCTAssertNotEqual(try account(), before)
+        XCTAssertTrue(unnamed.gone)
+        XCTAssertTrue(named.kept, "The password account finds its own again")
+    }
+
     func testRepairToAnotherSavedDashboardsAddressConnectsAndWritesNothing() async {
         let connectCount = RepairConnectCount()
         let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in
