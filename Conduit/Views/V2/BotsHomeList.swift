@@ -234,6 +234,11 @@ struct BotsHomeListRow<Face: View, Menu: View>: View {
                     ConduitOrb(state: orb, displaySize: 12, moving: false)
                 } else if case .needsYou = status {
                     EmptyView()
+                } else if status.symbol == "hourglass" {
+                    // It waits, on a job or on another bot: the grid pill's hourglass, not a dot.
+                    Image(systemName: "hourglass")
+                        .scaledFont(.caption2)
+                        .foregroundStyle(status.tint)
                 } else {
                     Circle()
                         .fill(status.tint)

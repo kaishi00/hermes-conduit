@@ -1137,7 +1137,7 @@ extension PetPose {
     /// waits, as the chat's working line poses them.
     init(_ status: BotPortraitStatus) {
         switch status {
-        case .needsYou, .waitingOn: self = .waiting
+        case .needsYou, .waitingOn, .waiting: self = .waiting
         case .replying(let step) where ConduitOrb.waitsOnPerson(step): self = .waiting
         case .replying(let step) where step?.phase == .thinking: self = .review
         case .working, .agents, .helping, .replying, .inRooms: self = .run
@@ -1154,6 +1154,9 @@ enum BotPortraitStatus: Equatable {
     /// Answering another bot's ask (an open ask_in), by that bot's name.
     case helping(String)
     case working(Int)
+    /// Workstreams that only wait on their own jobs, none at work (Eric,
+    /// 2026-12-26: a wait never reads as working).
+    case waiting(Int)
     /// Background agents the Bot Chat itself started, still running: its
     /// workstreams are off, or it does the work itself (app issue 2206).
     case agents(Int)
@@ -1197,6 +1200,7 @@ enum BotPortraitStatus: Equatable {
         if !rooms.isEmpty { return quiet }
         if chats.working > 0 { return .replying(chats.step) }
         guard let snapshot = work else { return quiet }
+        if snapshot.waitingCount > 0 { return .waiting(snapshot.waitingCount) }
         if let ask = snapshot.items.first(where: {
             $0.kind == .askOut && !$0.isClosed && $0.status == "waiting" && !$0.otherBot.isEmpty
         }) {
@@ -1225,6 +1229,7 @@ enum BotPortraitStatus: Equatable {
         case .needsYou(let count): return AppLocalization.string("\(count) needs you", table: .bots)
         case .helping(let name): return AppLocalization.string("Helping \(name)", table: .bots)
         case .working(let count): return AppLocalization.string("\(count) working", table: .bots)
+        case .waiting(let count): return AppLocalization.string("\(count) waiting", table: .bots)
         case .agents(let count): return AppLocalization.string("\(count) agents running", table: .bots)
         case .inRooms(let rooms) where rooms.count == 1: return AppLocalization.string("In \(rooms[0])")
         case .inRooms(let rooms): return AppLocalization.string("In \(rooms.count) rooms", table: .bots)
@@ -1243,7 +1248,7 @@ enum BotPortraitStatus: Equatable {
         // buttons (docs/design/animation-libraries.md, Eric 2026-11-29).
         case .working, .replying: return .blue
         case .helping, .agents, .inRooms: return .conduitAccent
-        case .waitingOn, .idle: return .secondary
+        case .waitingOn, .waiting, .idle: return .secondary
         }
     }
 
@@ -1267,7 +1272,7 @@ enum BotPortraitStatus: Equatable {
         case .helping: return "arrowshape.turn.up.left.fill"
         case .agents: return "person.2.fill"
         case .inRooms: return "bubble.left.and.bubble.right.fill"
-        case .waitingOn: return "hourglass"
+        case .waitingOn, .waiting: return "hourglass"
         case .replying(let step) where ConduitOrb.waitsOnPerson(step): return "ellipsis.bubble.fill"
         case .working, .replying, .idle: return nil
         }
@@ -2659,7 +2664,12 @@ struct BotPortraitMotion: ViewModifier {
         }
     }
     private var isNeedsYou: Bool { if case .needsYou = status { return true } else { return false } }
-    private var isWaiting: Bool { if case .waitingOn = status { return true } else { return false } }
+    private var isWaiting: Bool {
+        switch status {
+        case .waitingOn, .waiting: return true
+        default: return false
+        }
+    }
 
     /// The working comet's turn. It runs as one repeating rotation, which
     /// SwiftUI animates without building the portrait again each frame: a

@@ -55,7 +55,7 @@ private struct BotWorkRefresh: ViewModifier {
                 let snapshot = work.snapshot(profile)
                 // Off: nothing to watch until the chat opens again.
                 if snapshot?.isOn == false { return }
-                let busy = (snapshot?.workingCount ?? 0) > 0 || (snapshot?.items.contains { $0.status == "starting" } ?? false)
+                let busy = snapshot?.goesOn ?? false
                 try? await Task.sleep(nanoseconds: busy ? Self.busyInterval : Self.idleInterval)
             }
         }
@@ -648,15 +648,31 @@ struct BotWorkPanel: View {
             if let snapshot = held ?? work.snapshot(profile) {
                 // A question alone is something that needs them, and processes still run with no
                 // workstream (a Bot Chat can start one itself): never "No work yet" above either.
-                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 {
+                // Nor does a bot with nothing going hide how many it could start.
+                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 || snapshot.freeText != nil {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             countChip(AppLocalization.string("Needs you"), snapshot.needsYouCount, tint: .orange)
                             countChip(AppLocalization.string("Working"), snapshot.workingCount, tint: .blue)
+                            // Those that go on by themselves (Eric, 2026-12-26: never counted as working).
+                            if snapshot.tellsWaits {
+                                countChip(AppLocalization.string("Waiting", table: .bots), snapshot.waitingCount, tint: .secondary)
+                            }
                             countChip(AppLocalization.string("Ready"), snapshot.readyCount, tint: .green)
                             // Processes the bot's chats left running (issue 4125): only while some run.
                             if snapshot.backgroundCount > 0 {
                                 countChip(AppLocalization.string("Background"), snapshot.backgroundCount, tint: .purple)
+                            }
+                            // How many more it could start, by the count its plugin starts one by. Not work: no fill.
+                            if let free = snapshot.freeText {
+                                Text(verbatim: free)
+                                    .scaledFont(.caption.weight(.bold))
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
+                                    .accessibilityIdentifier("bot.work.free")
                             }
                         }
                     }
