@@ -145,6 +145,32 @@ extension GatewayRestartTests {
         XCTAssertEqual(now.items.map(\.path), ["/w/b"])
     }
 
+    /// Taking out the rows of a store that still pages leaves the other
+    /// stores' rows listed, and paging goes on from where it was.
+    func testARemovalFromAStoreStillPagingHidesNoOtherRows() throws {
+        func row(_ path: String, _ second: Double) throws -> ArtifactItem {
+            try removalItem(path, ["timestamp": 1_760_000_000.0 + second])
+        }
+        let sources = [ArtifactSource(profile: "default", sessionIDs: []), ArtifactSource(profile: "atlas", sessionIDs: [])]
+        let paging = [try row("/w/new", 9), try row("/w/old", 5)]
+        let whole = [try row("/x/a", 8), try row("/x/b", 6), try row("/x/c", 1)]
+        let feed = ArtifactFeed(sources: sources, pages: [ArtifactPage(items: paging, nextBefore: 40),
+                                                         ArtifactPage(items: whole, nextBefore: nil)])
+        XCTAssertEqual(feed.items.map(\.path), ["/w/new", "/x/a", "/x/b", "/w/old"])
+        for gone in [["/w/old"], ["/w/new", "/w/old"]] {
+            var now = feed
+            now.noteRemoved(Set(gone), showRemoved: false)
+            XCTAssertEqual(now.items.map(\.path), feed.items.map(\.path).filter { !gone.contains($0 ?? "") })
+            var deleted = feed
+            deleted.noteDeleted(Set(gone), showMissing: false)
+            XCTAssertEqual(deleted.items, now.items)
+            let cursor = try XCTUnwrap(now.nextCursor)
+            XCTAssertEqual(cursor, feed.nextCursor)
+            now.append(ArtifactPage(items: [try row("/w/older", 0)], nextBefore: nil), at: cursor)
+            XCTAssertEqual(now.items.suffix(2).map(\.path), ["/x/c", "/w/older"])
+        }
+    }
+
     /// What the list opens on next time loses a removed row too, and a list
     /// showing what was removed is never what it opens on.
     func testARemovedArtifactLeavesTheKeptList() async throws {

@@ -267,6 +267,10 @@ struct ArtifactFeed: Equatable {
     let sources: [ArtifactSource]
     private var read: [[ArtifactItem]]
     private var cursors: [Int?]
+    /// How far back each store was read, by its oldest row; nil with none
+    /// read yet. Kept apart from the rows: one removed or deleted since was
+    /// still read, and the list's cutoff stays where reading got to.
+    private var reach: [Date?]
 
     /// `pages` are the sources' first pages, in order; nil for one that
     /// couldn't be read, which then adds nothing.
@@ -276,6 +280,7 @@ struct ArtifactFeed: Equatable {
             (index < pages.count ? pages[index]?.items : nil).map { Self.tagged($0, from: sources[index]) } ?? []
         }
         cursors = sources.indices.map { index in index < pages.count ? pages[index]?.nextBefore : nil }
+        reach = read.map { $0.map(\.date).min() }
     }
 
     /// The rows to show, newest first, each artifact once.
@@ -308,7 +313,7 @@ struct ArtifactFeed: Equatable {
         for index in sources.indices {
             guard let before = cursors[index] else { continue }
             // A store with nothing read yet is read before anything else.
-            guard let oldest = read[index].map(\.date).min() else { return Cursor(source: index, before: before) }
+            guard let oldest = reach[index] else { return Cursor(source: index, before: before) }
             if bestOldest.map({ oldest > $0 }) ?? true {
                 best = Cursor(source: index, before: before)
                 bestOldest = oldest
@@ -322,6 +327,7 @@ struct ArtifactFeed: Equatable {
         guard sources.indices.contains(cursor.source), cursors[cursor.source] == cursor.before else { return }
         read[cursor.source] += Self.tagged(page.items, from: sources[cursor.source])
         cursors[cursor.source] = page.nextBefore
+        reach[cursor.source] = (page.items.map(\.date) + [reach[cursor.source]].compactMap { $0 }).min()
     }
 
     /// After Remove from Artifacts, before the list is read again: gone, or
@@ -352,7 +358,7 @@ struct ArtifactFeed: Equatable {
     private var horizon: Date? {
         var horizon: Date?
         for index in sources.indices where cursors[index] != nil {
-            guard let oldest = read[index].map(\.date).min() else { return .distantFuture }
+            guard let oldest = reach[index] else { return .distantFuture }
             horizon = max(horizon ?? oldest, oldest)
         }
         return horizon
