@@ -144,17 +144,20 @@ final class WorkstreamsGuideTests: XCTestCase {
     // MARK: - In the real chat
 
     /// A bot's chat at rest, on a Hermes whose bot has never run a workstream.
-    func mountChat(settings: [String: Any] = ["ok": true, "policy": "lookups"], work: [[String: Any]] = [],
+    func mountChat(policy: String = "lookups", work: [[String: Any]] = [],
                    style: UIUserInterfaceStyle = .dark) throws -> AppState {
         let appState = AppState(defaults: defaults, loadSavedConnection: false)
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
         appState.connection = connection
+        // The composer asks for the app's own theme, whatever its window's.
+        appState.themePreference = style == .light ? .light : .dark
         appState.client = HermesClient(connection: connection, profile: "default")
         let held = HeldDashboardRequests(baseURL: "https://one.example")
         held.bridge.loadWithoutPageForTesting = { [weak self] request in
             let url = try XCTUnwrap(request.url)
             self?.asked.append("\(request.httpMethod ?? "GET") \(url.path)")
             let known = url.path == BotWorkSettingsClient.path
+            let settings: [String: Any] = ["ok": true, "policy": policy, "max_running": 4]
             let data = known ? try JSONSerialization.data(withJSONObject: settings) : Data("{}".utf8)
             return (data, try XCTUnwrap(HTTPURLResponse(url: url, statusCode: known ? 200 : 404, httpVersion: nil, headerFields: nil)))
         }
@@ -220,8 +223,11 @@ final class WorkstreamsGuideTests: XCTestCase {
         _ = try mountChat(work: [row("W1")])
         wait(4)
         XCTAssertFalse(guides.showsDrawing, "the bot has run one")
-        _ = try mountChat(settings: ["ok": true, "policy": "off"])
-        wait(4)
+        asked = []
+        _ = try mountChat(policy: "off")
+        wait(20) { asked.contains("GET \(BotWorkSettingsClient.path)") }
+        XCTAssertTrue(asked.contains("GET \(BotWorkSettingsClient.path)"), "it asks first")
+        wait(2)
         XCTAssertFalse(guides.showsDrawing, "they're off")
         guides.ask()
         wait(10) { guides.showsDrawing }
