@@ -298,7 +298,14 @@ struct V2PlacesPage: View {
                 .padding(.top, 4)
                 .padding(.bottom, 24)
             }
-            .refreshable { await read() }
+            .refreshable {
+                // Beside the page's own reads: a host that's down doesn't hold the spinner.
+                Task {
+                    await appState.askFeedHosts(here: true)
+                    await appState.refreshFeeds()
+                }
+                await read()
+            }
         }
         // Pulse's every-minute read while Places shows, as on Chats and Bots, so its badge lights here
         .background(PulseFeedReader())
@@ -389,7 +396,7 @@ struct V2PlacesPage: View {
         case .studio: return model.films == nil ? nil : AppLocalization.string("No films yet")
         case .pulse: return model.pulseCards == nil ? nil : AppLocalization.string("All caught up")
         case .artifacts: return model.artifacts == nil ? nil : AppLocalization.string("No Artifacts Yet")
-        case .inbox: return !appState.inboxLoaded || !appState.isInboxCaughtUp ? nil : AppLocalization.string("All caught up")
+        case .inbox: return appState.showsInboxCaughtUp ? AppLocalization.string("All caught up") : nil
         case .pages: return pages.phase == .loaded ? AppLocalization.string("No Live Pages Yet", table: .chat) : nil
         }
     }

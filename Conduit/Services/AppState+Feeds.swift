@@ -68,6 +68,23 @@ extension AppState {
         inboxUnreadCount + feedsUnreadCount == 0
     }
 
+    /// Whether every store of the Inbox's feeds has been read, so a count of
+    /// none means none: not while a dashboard hasn't said yet whether it
+    /// keeps feeds, nor while a store's first read is out or failed. A
+    /// dashboard without feeds has none to wait for.
+    var inboxFeedsAreKnown: Bool {
+        guard notifierPlugin.state != .unknown,
+              !otherCombinedArtifactDashboards.contains(where: { runtime(for: $0.id)?.notifierPlugin.state == .unknown })
+        else { return false }
+        return feedStoresRead.isSuperset(of: feedSources)
+    }
+
+    /// Places' "All caught up": the scheduled jobs and every feed were read,
+    /// and none of them has anything unread.
+    var showsInboxCaughtUp: Bool {
+        inboxLoaded && inboxFeedsAreKnown && isInboxCaughtUp
+    }
+
     /// A store's feeds: the dashboard on screen's, or another combined
     /// dashboard's through its kept connection, while it has one.
     func feedsClient(for source: FeedSource) -> FeedsClient {
@@ -145,6 +162,18 @@ extension AppState {
     func feedDashboardURL(for source: FeedSource) -> String? {
         let id = source.dashboardID ?? activeDashboardID
         return savedDashboardRegistry.dashboards.first { $0.id == id }?.normalizedURL
+    }
+
+    /// Asks each dashboard the Inbox reads that hasn't said yet whether it
+    /// keeps feeds: until it does, its feeds aren't read and Places can't
+    /// say "All caught up". One that answered isn't asked again. `here`: the
+    /// dashboard on screen too, whose own connect asks it first.
+    func askFeedHosts(here: Bool) async {
+        if here, isConnected, notifierPlugin.state == .unknown { await refreshNotifierPluginStatusOnce() }
+        for dashboard in otherCombinedArtifactDashboards {
+            guard !Task.isCancelled else { return }
+            _ = await askKeptPluginReport(dashboard.id)
+        }
     }
 
     /// Reads every store's feeds again (the Inbox, its reader's poll, a
