@@ -1235,7 +1235,9 @@ private struct ArtifactsList: View {
         // What other lists kept may hold a row that's out now, or lack one
         // that's back.
         ArtifactsShownFeeds.forgetAll()
-        if action == .remove, !failed { await dropKept(targets, from: sources) }
+        // Also when only some profiles took it: what stayed comes back as
+        // Hermes answers.
+        if action == .remove { await dropKept(targets, from: sources) }
         // Another list shows by now, which reads its own.
         guard removalOwner == owner else { return }
         if failed {
