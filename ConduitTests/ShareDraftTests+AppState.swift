@@ -636,4 +636,103 @@ extension ShareDraftTests {
             UserDefaults.standard.integer(forKey: AttachmentSizeLimit.preferenceKey)
         ))
     }
+
+    // MARK: - For a shared bot (guest access)
+
+    /// A guest app with no owner left: whatever a draft names is gone.
+    @MainActor
+    private func emptyGuestApp() -> GuestApp {
+        GuestApp(store: GuestAccessStore(read: { .empty }, write: { _ in true }, clear: { true }, defaults: makeScratchDefaults("ShareDraftTests")))
+    }
+
+    private func shareWithGuestBot(createdAt: Date = Date()) throws -> ShareDraftEnvelope {
+        let envelope = ShareDraftEnvelope(createdAt: createdAt, workspace: nil, target: .newChat, text: "For Furina", attachments: [],
+                                          guest: ShareDraftGuest(owner: "inbox-eric", bot: "furina"))
+        try inbox.commit(envelope, from: try inbox.beginStaging())
+        return envelope
+    }
+
+    /// Its bot is gone: the draft is dropped and said so, never opened on the only dashboard.
+    @MainActor
+    func testADraftForASharedBotNeverOpensOnADashboard() async throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        _ = try shareWithGuestBot()
+        let guests = emptyGuestApp()
+        appState.pickUpGuestDrafts(guests: guests)
+        guard await waitUntil({ self.inbox.pending().isEmpty && !appState.isOpeningGuestDraft }, "the draft was not dropped") else { return }
+        XCTAssertNotNil(guests.shareNotice)
+        XCTAssertNil(guests.sharedChat)
+        XCTAssertNil(appState.sharedDraftLaunch)
+        XCTAssertNil(appState.sharedDraftChoice)
+        XCTAssertTrue(appState.composerRestoreRequests.isEmpty)
+        XCTAssertNil(appState.pendingComposerSend)
+        XCTAssertNil(appState.defaults.dictionary(forKey: AppState.guestDraftOpeningKey))
+    }
+
+    /// Behind a dashboard's sign-in or Face ID the draft waits, whole.
+    @MainActor
+    func testADraftForASharedBotWaitsBehindALockedDashboard() throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        let envelope = try shareWithGuestBot()
+        appState.showLogin = true
+        let guests = emptyGuestApp()
+        appState.pickUpGuestDrafts(guests: guests)
+        XCTAssertFalse(appState.isOpeningGuestDraft)
+        XCTAssertNil(guests.shareNotice)
+        XCTAssertEqual(inbox.pending().map(\.envelope.id), [envelope.id])
+    }
+
+    /// One that stopped Conduit in an earlier run is let go with a notice, not opened at every launch.
+    @MainActor
+    func testAGuestDraftAnEarlierRunWasOpeningIsLetGo() throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        let envelope = try shareWithGuestBot()
+        appState.defaults.set(["draft": envelope.id.uuidString, "run": UUID().uuidString], forKey: AppState.guestDraftOpeningKey)
+        let guests = emptyGuestApp()
+        appState.pickUpGuestDrafts(guests: guests)
+        XCTAssertTrue(inbox.pending().isEmpty)
+        XCTAssertEqual(guests.shareNotice?.message, AppState.sharedDraftStoppedConduitMessage)
+        XCTAssertFalse(appState.isOpeningGuestDraft)
+    }
+
+    /// A shared bot's draft names no dashboard, chat or action of one's own Hermes.
+    @MainActor
+    func testAGuestEnvelopeNamesOnlyItsBot() throws {
+        let guest = ShareDraftGuest(owner: "inbox-eric", bot: "furina")
+        let at = Date(timeIntervalSince1970: 1_792_000_000)
+        func envelope(workspace: WidgetWorkspaceID? = nil, action: ShareDraftAction = .chat, guest: ShareDraftGuest) -> ShareDraftEnvelope {
+            ShareDraftEnvelope(createdAt: at, workspace: workspace, target: .newChat, text: "Hi", attachments: [], action: action, guest: guest)
+        }
+        let good = envelope(guest: guest)
+        XCTAssertEqual(try ShareDraftEnvelope.decoded(from: ShareDraftEnvelope.encoded(good)), good)
+        XCTAssertFalse(envelope(workspace: WidgetWorkspaceID(dashboardID: home.id, profile: "default"), guest: guest).isValid)
+        XCTAssertFalse(envelope(action: .remember, guest: guest).isValid)
+        XCTAssertFalse(envelope(guest: ShareDraftGuest(owner: "", bot: "furina")).isValid)
+        let shared = envelope(guest: ShareDraftGuest(owner: "inbox-eric", bot: "furina", share: "s1"))
+        XCTAssertEqual(try ShareDraftEnvelope.decoded(from: ShareDraftEnvelope.encoded(shared)).guest?.share, "s1")
+    }
+
+    /// The last dashboard leaving, or a first one, reaches the sheet at once, not at the next return to Conduit.
+    @MainActor
+    func testTheShareSheetFollowsTheLastDashboardLeaving() throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        let defaults = try XCTUnwrap(appState.shareDraftSettingsDefaultsOverride)
+        let one = appState.savedDashboardRegistry
+        var none = one
+        none.dashboards = []
+        none.activeDashboardID = nil
+        appState.savedDashboardRegistry = none
+        XCTAssertFalse(ShareDraftSettings.hasDashboard(from: defaults))
+        appState.savedDashboardRegistry = one
+        XCTAssertTrue(ShareDraftSettings.hasDashboard(from: defaults))
+    }
+
+    @MainActor
+    func testTheShareSheetIsToldWhetherThereIsADashboard() throws {
+        let defaults = makeScratchDefaults("ShareDraftTests")
+        XCTAssertTrue(ShareDraftSettings.hasDashboard(from: defaults), "until the app has said")
+        ShareDraftSettings.publishApp(hasDashboard: false, language: "fr", to: defaults)
+        XCTAssertFalse(ShareDraftSettings.hasDashboard(from: defaults))
+        XCTAssertEqual(ShareDraftSettings.appLanguage(from: defaults), "fr")
+    }
 }

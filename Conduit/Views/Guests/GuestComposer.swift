@@ -395,8 +395,7 @@ struct GuestComposer: View {
             let ext = source.pathExtension.isEmpty ? "jpg" : source.pathExtension
             let type = UTType(filenameExtension: ext) ?? item.supportedContentTypes.first
             // A picture the owner can't hand the model as one goes as JPEG; HEIC goes as it is (a file reference).
-            let kept = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]
-            if type?.conforms(to: .image) == true, !kept.contains(ext.lowercased()) {
+            if type?.conforms(to: .image) == true, !GuestFilesProtocol.pictureExtensions.contains(ext.lowercased()) {
                 let jpeg = source.deletingPathExtension().appendingPathExtension("jpg")
                 defer { try? FileManager.default.removeItem(at: jpeg) }
                 if AttachmentStaging.writeJPEG(from: source, to: jpeg) {

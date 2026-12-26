@@ -68,6 +68,8 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
 
     var kinds: [String] { lock.withLock { sent.map(\.opened.kind) } }
 
+    func bodies(_ kind: String) -> [GuestJSON] { lock.withLock { sent.filter { $0.opened.kind == kind }.map(\.opened.body) } }
+
     func register(keys: GuestKeys) async throws {
         lock.withLock { registered.append(keys.inbox) }
     }

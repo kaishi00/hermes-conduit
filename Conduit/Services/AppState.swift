@@ -379,6 +379,8 @@ final class AppState: ObservableObject {
             if oldValue.dashboards != savedDashboardRegistry.dashboards {
                 PlainHTTPApprovals.shared.revokeOrigins(leftBy: oldValue.dashboards, keeping: savedDashboardRegistry.dashboards)
             }
+            // The share sheet offers one's own Hermes only while there is one.
+            if oldValue.dashboards.isEmpty != savedDashboardRegistry.dashboards.isEmpty { publishShareDraftSettings() }
             if oldValue.activeDashboardID != savedDashboardRegistry.activeDashboardID {
                 clearNeedsYouWidget()
                 // A switch makes the chat on screen this dashboard's until
@@ -725,6 +727,8 @@ final class AppState: ObservableObject {
     /// Drafts the user put off choosing a dashboard for: not asked about
     /// again until Conduit next comes to the front.
     var postponedSharedDraftIDs: Set<UUID> = []
+    /// A draft for a shared bot is on its way into its chat (AppState+GuestShareDraft).
+    var isOpeningGuestDraft = false
     /// This run, for the mark a shared draft carries while it opens: a mark
     /// from another run means that run stopped before the draft reached the
     /// composer (issue 4482).

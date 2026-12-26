@@ -182,6 +182,16 @@ struct ConduitVoiceShortcuts: AppShortcutsProvider {
             shortTitle: "Ask Hermes",
             systemImageName: "paperplane.fill"
         )
+        // A bot someone shares with this device ("Ask Furina in Conduit").
+        AppShortcut(
+            intent: AskSharedBotIntent(),
+            phrases: [
+                "Ask \(\.$bot) in \(.applicationName)",
+                "Message \(\.$bot) in \(.applicationName)"
+            ],
+            shortTitle: "Ask a Shared Bot",
+            systemImageName: "person.2.wave.2"
+        )
         // Opens on a new chat with the keyboard up: the Action Button's
         // "just let me type" (issue 2860).
         AppShortcut(

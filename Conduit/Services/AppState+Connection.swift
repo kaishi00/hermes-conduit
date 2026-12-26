@@ -293,7 +293,7 @@ extension AppState {
             endLaunchDashboardChoice()
             return false
         }
-        if let inbox = shareDraftInbox, !inbox.pending().isEmpty {
+        if let inbox = shareDraftInbox, inbox.pending().contains(where: { $0.envelope.guest == nil }) {
             releaseLaunchDashboardChoice(for: "a shared draft")
             return true
         }
