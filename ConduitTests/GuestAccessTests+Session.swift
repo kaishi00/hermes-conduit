@@ -1376,7 +1376,7 @@ extension GuestAccessTests {
         defer { session.stop() }
         let sent = try await session.send(chat: "new", bot: "furina", text: "Hi")
         XCTAssertEqual(session.chatOfTurn[sent.turn], "c_9")
-        XCTAssertEqual(session.sentTurns(inChat: nil, bot: "furina", including: sent.turn).map(\.turn), [sent.turn])
+        XCTAssertEqual(session.sentTurns(inChat: nil, bot: "furina", including: [sent.turn]).map(\.turn), [sent.turn])
         _ = mailbox
     }
 
