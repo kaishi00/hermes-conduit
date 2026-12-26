@@ -596,9 +596,10 @@ jobs:
             echo "No earlier rounds: the review reads the whole PR." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       # The feature map's entries the PR's paths point at, by the
-      # checkout's map and script (main's, never the PR's own): their Must preserve lines and the start of their rulings, at
-      # most 5 KB, after the prompt. The excerpt holds the map's text only,
-      # nothing the PR's author wrote. A failure here leaves it out, and the
+      # checkout's map, guides and script (main's, never the PR's own): their
+      # Must preserve and Discovery lines and the start of their rulings, at
+      # most 5 KB, after the prompt. The excerpt holds the map's and the
+      # guides' text only, nothing the PR's author wrote. A failure here leaves it out, and the
       # review runs as before.
       - name: Pick the likely affected features
         id: features
@@ -947,6 +948,21 @@ jobs:
               needed without a reason that holds, or a change makes the
               entry's Desktop app line wrong without updating it, that is a
               minor finding.
+            - Discovery: a PR that adds something people can do, or changes how
+              they start it, says in its Discovery section None and why, or
+              Hint, Showcase or Guided and the guide that covers it
+              (docs/guides/<id>.json, with the benefit, where people meet it,
+              what it needs, the setup and the first success). Each of these
+              is a minor finding: such a PR with no answer; None for
+              something people won't come across, or can't use before setting
+              it up; a guide that calls available what the code doesn't have.
+              An introduction that itself does wrong (repeats steps already
+              done, changes a setting or spends money without asking, puts
+              its demo in the chat's history) is judged by the severities
+              above. Name what's missing and the lightest level that would
+              do. Fixes, refactors, internal work, CI, docs and a feature
+              whose guide still holds need nothing: never ask one of those
+              for a guide or a tutorial.
 
             If you find no issues, say so explicitly. Don't summarize what you did
             or describe your process. Output only the review.

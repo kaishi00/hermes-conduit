@@ -298,6 +298,17 @@ class CheckFeatureMapTests(unittest.TestCase):
         added = ENTRY.replace("**Desktop app:** has it, `desktop/src/renderer/src/components/NeedsYou.tsx`.\n\n", "")
         self.assertEqual(check.unchecked_edits(added, ENTRY, 1201), [])
 
+    def test_the_discovery_line_after_it_is_left_out_too(self):
+        """scripts/check-guides.py checks it. Linking a guide doesn't touch
+        the Checked line, and it's no reason for the Desktop app line."""
+        found = ENTRY.replace("**Code**", "**Discovery:** Hint `docs/guides/arrange-bots.json`\n\n**Code**")
+        self.assertEqual(check.shape_problems(found), [])
+        self.assertEqual(check.unchecked_edits(ENTRY, found, 1201), [])
+        self.assertEqual(check.unchecked_edits(found, ENTRY, 1201), [])
+        self.assertIn(("docs/guides/arrange-bots.json"), [path for _, path in check.paths(found)])
+        gap = found.replace("has it, `desktop/src/renderer/src/components/NeedsYou.tsx`.", "gap")
+        self.assertEqual(len(check.shape_problems(gap)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

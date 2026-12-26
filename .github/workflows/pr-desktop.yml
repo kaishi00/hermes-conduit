@@ -27,8 +27,10 @@ jobs:
         with:
           sparse-checkout: |
             docs/FEATURE_MAP.md
+            docs/guides
             scripts/affected-features.py
             scripts/check-feature-map.py
+            scripts/check-guides.py
             scripts/check-pr-desktop.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -51,3 +53,12 @@ jobs:
             --jq '.[] | .filename, (.previous_filename // empty)') \
             && env -u GH_TOKEN python3 scripts/affected-features.py <<<"$files" \
             || echo "Couldn't list them. Nothing depends on it."
+      # Another hint: whether the Discovery section says how people find a new
+      # feature. A fix needs none, and it never fails the job.
+      - name: Look at the Discovery section
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 -I scripts/check-guides.py --pr-section

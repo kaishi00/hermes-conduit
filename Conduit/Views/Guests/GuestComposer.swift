@@ -7,6 +7,8 @@
 //  (Photos, Camera, File), the staged files with a remove each, and the mic,
 //  held to record a voice message. A paste too long for a guest's message
 //  goes as a text file there, and is left out with a notice elsewhere.
+//  A refused message's words go back in the box, or wait above it when the
+//  next message was begun meanwhile.
 //
 
 import PhotosUI
@@ -32,6 +34,9 @@ struct GuestComposer: View {
     /// Dropped words still loading: Send waits for them too, so they go with this message.
     @State private var loadingDrops = 0
     @State private var isFocused = false
+    /// What this chat's box held when it was closed is taken once, as it opens.
+    @State private var openedOnce = false
+    @State private var fieldRef = ReturnKeyFieldRef()
 
     init(model: GuestChatModel, draft: Binding<String>) {
         self.model = model
@@ -48,6 +53,7 @@ struct GuestComposer: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            if !model.unsent.isEmpty { notSent(model.unsent) }
             if model.takesFiles, !uploads.items.isEmpty { staged }
             HStack(alignment: .bottom, spacing: 10) {
                 if model.takesFiles { plus }
@@ -69,6 +75,17 @@ struct GuestComposer: View {
             }
         }
         .tint(.conduitAccent)
+        .animation(.easeOut(duration: 0.2), value: model.unsent)
+        .onAppear {
+            guard !openedOnce else { return }
+            openedOnce = true
+            if draft.isEmpty { draft = model.boxWords }
+            takeRefusedWords()
+        }
+        .onChange(of: draft) { _, words in model.boxWords = words }
+        .onChange(of: model.unsent.count) { before, now in
+            if now > before { takeRefusedWords() }
+        }
         // A recording this chat left unsent goes with it, so the shared microphone is free again.
         .onDisappear { if ownsTake, recorder.phase != .idle { recorder.cancel() } }
         .padding(.horizontal, 12)
@@ -128,7 +145,8 @@ struct GuestComposer: View {
                 return true
             },
             onLongTextPaste: { text, fitsField in fitsField ? .field : model.takeLongPaste(text) },
-            onDropLoading: { loading in loadingDrops += loading ? 1 : -1 }
+            onDropLoading: { loading in loadingDrops += loading ? 1 : -1 },
+            fieldRef: fieldRef
         )
         .background(alignment: .topLeading) {
             if draft.isEmpty {
@@ -152,10 +170,57 @@ struct GuestComposer: View {
     private func sendDraft() {
         let text = draft
         draft = ""
+        // Now, not with the next redraw: a chat closed at once must not open with words it sent.
+        model.boxWords = ""
         Task {
-            // Refused (busy, too long, a file the owner didn't take, unreachable): the words go back in the box.
-            if !(await model.send(text)), draft.isEmpty { draft = text }
+            // Refused (busy, too long, a file the owner didn't take, unreachable): the words come back.
+            if !(await model.send(text)) { model.keepUnsent(text) }
         }
+    }
+
+    /// Refused words go back in an empty box. One with the next message begun is left alone, its
+    /// words, cursor and half-typed characters too: the refused ones wait above it.
+    private func takeRefusedWords() {
+        guard draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let text = model.takeUnsent(newest: true) else { return }
+        draft = text
+        model.boxWords = text
+    }
+
+    private func putBack() {
+        guard let text = model.takeUnsent() else { return }
+        draft = GuestSession.joined(fieldRef.settledText() ?? draft, text)
+        isFocused = true
+    }
+
+    /// Words that didn't go, waiting while the box holds newer ones: one row, however many were
+    /// refused. Nothing here is ever sent by itself.
+    private func notSent(_ words: [String]) -> some View {
+        // Long ones are only shown by their start.
+        let start = String(words.map { $0.prefix(200) }.joined(separator: "\n").prefix(200))
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: AppLocalization.string("Not sent", table: .rooms))
+                    .scaledFont(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(verbatim: start).scaledFont(.caption).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button(AppLocalization.string("Put back")) { putBack() }
+                .scaledFont(.caption.weight(.semibold))
+                .accessibilityIdentifier("guest.unsent.putBack")
+            Button {
+                model.takeUnsent()
+            } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: String(format: AppLocalization.string("Remove %@"), start)))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .transition(.opacity)
     }
 
     private var send: some View {
@@ -261,6 +326,18 @@ struct GuestComposer: View {
         takeSession != nil && (ownsTake || recorder.sessionID == nil)
     }
 
+    /// The longest a recording waits for its words, or for a drop still loading.
+    private static let settleSeconds = 30.0
+
+    /// Waits while something is `busy`, up to `seconds`.
+    private static func wait(upTo seconds: Double, while busy: () -> Bool) async {
+        var ticks = Int(seconds * 50)
+        while busy(), ticks > 0 {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            ticks -= 1
+        }
+    }
+
     private func finishRecording() async {
         // The take this hold asked for may not have begun yet: let its start run first.
         guard takeSession != nil else { return }
@@ -268,11 +345,7 @@ struct GuestComposer: View {
         guard ownsTake else { return }
         // Let go while the microphone was still coming up: wait for it (up to 3 s), so the
         // recording it starts is stopped here and never outlasts the hold.
-        var waited = 0
-        while recorder.phase == .starting, waited < 150 {
-            try? await Task.sleep(nanoseconds: 20_000_000)
-            waited += 1
-        }
+        await Self.wait(upTo: 3) { recorder.phase == .starting }
         // Each wait gives other chats a turn: the take is checked again before it's touched.
         guard ownsTake else { return }
         if recorder.phase == .starting {
@@ -281,11 +354,7 @@ struct GuestComposer: View {
         }
         // Stopped already (a call, Siri, the length limit) and its words still settling: wait for
         // them (up to 30 s), so the take is sent as it lands rather than left on the recorder.
-        waited = 0
-        while recorder.phase == .finishing, waited < 1500 {
-            try? await Task.sleep(nanoseconds: 20_000_000)
-            waited += 1
-        }
+        await Self.wait(upTo: Self.settleSeconds) { recorder.phase == .finishing }
         // Still settling past that: the take stays kept. The next hold starts nothing (the recorder
         // isn't idle), and letting go comes back here, which sends it once it's `.recorded`.
         if recorder.phase == .finishing { return }
@@ -305,12 +374,9 @@ struct GuestComposer: View {
         // The staged copy is the message now; the recorder's own goes, and so does this chat's claim on it.
         recorder.finishSending()
         takeSession = nil
-        // Words dropped while it recorded and still loading go with it: wait for them (up to 30 s).
-        waited = 0
-        while loadingDrops > 0, waited < 1500 {
-            try? await Task.sleep(nanoseconds: 20_000_000)
-            waited += 1
-        }
+        // A drop still loading may become a file, which goes with it: wait for that (up to 30 s).
+        // Dropped words short enough for the box stay there, for the next message.
+        await Self.wait(upTo: Self.settleSeconds) { loadingDrops > 0 }
         // Taken off the draft while it waited: there's no message left to send.
         guard uploads.items.contains(where: { $0.id == item.id }) else { return }
         let others = uploads.items.filter { !$0.voice }.map(\.id)

@@ -38,7 +38,8 @@ struct GuestHeardWords {
             return
         }
         let goesOn = near && (Self.isBlank(voice) || Self.goesOn(said, with: text))
-        said = goesOn ? said + text : text
+        // However long the voice talked over them: "Don't… hang up" isn't a hang-up.
+        said = goesOn || (!said.isEmpty && Self.goesOn(said, with: text)) ? said + text : text
         if goesOn, !lines.isEmpty {
             lines[lines.count - 1] += text
         } else {

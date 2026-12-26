@@ -1,0 +1,38 @@
+{
+  "title": "Connect to your Hermes",
+  "level": "guided",
+  "feature": "Connection setup guide",
+  "benefit": "Reach your own Hermes from the phone, at home or away, without knowing networking.",
+  "discover": "Need help connecting? on the sign-in screen, and Repair when a saved connection fails.",
+  "needs": [
+    "Hermes on a computer or server you run"
+  ],
+  "ready": "It starts from what the sign-in form holds, and a repair starts at the step the failure points to.",
+  "setup": [
+    "Check that the dashboard is running",
+    "Choose how the phone reaches it: the same network, Tailscale or your own address",
+    "Enter the address and sign-in",
+    "Run the connection test",
+    "Use the settings it found, then tap Continue on the sign-in screen (a repair reconnects from the assistant)"
+  ],
+  "resume": "Open it again from the sign-in screen. Its answers last only while it is open.",
+  "success": "Conduit is signed in to that Hermes and shows its chats.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "code": [
+        "Conduit/Services/ConnectionSetupFlow.swift#struct ConnectionSetupFlow",
+        "Conduit/Views/Login/LoginScreens.swift#ConnectionSetupView(",
+        "ConduitTests/ConnectionSetupFlowTests.swift#testFreshFirstRunReachesTheConnectionTestWithEmptyCredentials"
+      ],
+      "strings": [
+        "Need help connecting?",
+        "Is your Hermes dashboard running?"
+      ]
+    },
+    "desktop": {
+      "status": "not applicable",
+      "note": "The phone’s guide. The desktop’s README covers its own connection."
+    }
+  }
+}

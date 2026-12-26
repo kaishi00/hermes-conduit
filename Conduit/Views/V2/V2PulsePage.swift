@@ -2006,7 +2006,7 @@ struct V2PulsePage: View {
                 Haptics.selection()
                 dismiss(card, false)
             } label: {
-                Text(AppLocalization.string("Put back", table: .pulse))
+                Text(AppLocalization.string("Put back"))
                     .scaledFont(.footnote.weight(.medium))
             }
             .buttonStyle(.borderless)

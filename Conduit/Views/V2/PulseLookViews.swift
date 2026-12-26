@@ -584,7 +584,7 @@ struct PulseBriefParts: View {
                 }
             } else {
                 Button { mark(line, nil) } label: {
-                    Label(line.mark == .rest ? AppLocalization.string("Put back", table: .pulse)
+                    Label(line.mark == .rest ? AppLocalization.string("Put back")
                           : AppLocalization.string("Undo"), systemImage: "arrow.uturn.backward")
                 }
             }
@@ -598,7 +598,7 @@ struct PulseBriefParts: View {
                 Button(AppLocalization.string("Done")) { mark(line, .done(byUser: true)) }
                 Button(AppLocalization.string("Not now")) { mark(line, .rest) }
             } else if !waiting, undoable {
-                Button(line.mark == .rest ? AppLocalization.string("Put back", table: .pulse)
+                Button(line.mark == .rest ? AppLocalization.string("Put back")
                        : AppLocalization.string("Undo")) { mark(line, nil) }
             }
         }

@@ -41,7 +41,7 @@ extension GuestAccessTests {
         })
         session.start()
         let peer = FakeGPTLivePeer()
-        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina", live: true), chat: nil)
+        let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina", live: true), chat: nil, classic: true)
         let call = GuestLiveCall(makePeer: { peer }, microphone: { microphone }, audio: audio ?? VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession()),
                                  times: .init(lateWords: .milliseconds(40), noWords: .milliseconds(200), checkIn: .milliseconds(150),
                                               connect: .milliseconds(700), drop: .milliseconds(80), hangUp: .milliseconds(150)))
@@ -270,6 +270,31 @@ extension GuestAccessTests {
         _ = words.take()  // handed over before its last word
         words.heard(" up", now: 10.5)
         XCTAssertTrue(words.hangUp)
+        words.heard("Don't", now: 20)
+        words.spoke("Shall I read it all out?")
+        words.heard(" hang up", now: 24)  // talked over, however long
+        XCTAssertFalse(words.hangUp)
+    }
+
+    /// What a call asks names its own chat: what waits in the bot's new chat stays there.
+    @MainActor
+    func testLiveCallLeavesTheNewChatsDraftAlone() async throws {
+        let parts = try liveParts()
+        defer { parts.session.stop() }
+        let new = { GuestChatModel(session: parts.session, bot: parts.model.bot, chat: nil) }
+        let before = new()
+        before.keepUnsent("First message")
+        before.boxWords = "Next one"
+        await connect(parts)
+        parts.heard("When is dinner?")
+        parts.delegate("item_1")
+        await waitUntil("the call has its chat") { parts.model.chat == "c_live" }
+        XCTAssertTrue(parts.model.unsent.isEmpty)
+        XCTAssertEqual(parts.model.boxWords, "")
+        let after = new()
+        XCTAssertEqual(after.unsent, ["First message"])
+        XCTAssertEqual(after.boxWords, "Next one")
+        parts.call.end()
     }
 
     @MainActor

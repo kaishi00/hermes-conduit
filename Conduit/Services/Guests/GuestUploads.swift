@@ -99,17 +99,28 @@ final class GuestUploads: ObservableObject {
         /// A voice message, and its words: a send tried again sends it as one.
         var voice: Bool?
         var words: String?
+        /// The bot it was picked for, and which sharing of it (`GuestSession.share(of:)`): it's only
+        /// ever shown under that one.
+        var bot: String?
+        var share: String?
     }
 
     /// The draft these files belong to; nil keeps them only while this object lives.
     private(set) var draft: String?
+    /// The bot that draft is for, and which sharing of it.
+    let bot: String?
+    private let share: String?
+    /// That sharing ended: nothing more is kept here, a copy still being made included.
+    private var dropped = false
 
-    init(owner: String, root: URL = GuestUploads.defaultRoot, session: GuestUploading, draft: String? = nil,
+    init(owner: String, root: URL = GuestUploads.defaultRoot, session: GuestUploading, draft: String? = nil, bot: String? = nil, share: String? = nil,
          now: @escaping () -> Date = Date.init, onDraftChange: ((String, String) -> Void)? = nil) {
         self.owner = owner
         self.root = root
         self.session = session
         self.draft = draft
+        self.bot = bot
+        self.share = share
         self.now = now
         self.onDraftChange = onDraftChange
         // An accepted or closed turn's copies are gone: never reload them as staged.
@@ -123,7 +134,7 @@ final class GuestUploads: ObservableObject {
             }
         }
         if let draft {
-            items = Self.saved(in: ownerFolder, draft: draft, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL),
+            items = Self.saved(in: ownerFolder, draft: draft, share: share, since: now().addingTimeInterval(-GuestFilesProtocol.uploadTTL),
                                excluding: finished)
         }
     }
@@ -134,7 +145,7 @@ final class GuestUploads: ObservableObject {
     }
 
     /// The files a quit or a closed chat left in this draft, oldest first.
-    private static func saved(in ownerFolder: URL, draft: String, since cutoff: Date, excluding: Set<String> = []) -> [GuestUploadItem] {
+    private static func saved(in ownerFolder: URL, draft: String, share: String?, since cutoff: Date, excluding: Set<String> = []) -> [GuestUploadItem] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         let folders = (try? FileManager.default.contentsOfDirectory(at: ownerFolder, includingPropertiesForKeys: nil)) ?? []
@@ -144,7 +155,7 @@ final class GuestUploads: ObservableObject {
             guard GuestFilesProtocol.isUploadID(upload), !excluding.contains(upload),
                   let raw = try? Data(contentsOf: dir.appendingPathComponent("state.json")),
                   let state = try? decoder.decode(SavedState.self, from: raw),
-                  state.draft == draft, state.at >= cutoff, FileManager.default.fileExists(atPath: file.path) else { return nil }
+                  state.draft == draft, state.share == share, state.at >= cutoff, FileManager.default.fileExists(atPath: file.path) else { return nil }
             return (state.at, GuestUploadItem(id: upload, name: state.name, size: state.size,
                                               kind: GuestFilesProtocol.kind(ofName: state.name), url: file, state: .staged,
                                               voice: state.voice == true, words: state.words))
@@ -177,7 +188,7 @@ final class GuestUploads: ObservableObject {
             return (data.count, try Self.keep(data, in: dir))
         }.value
         // Left or revoked while it copied: the owner's folder stays gone.
-        guard session?.isLive == true else {
+        guard session?.isLive == true, !dropped else {
             try? FileManager.default.removeItem(at: dir)
             throw CancellationError()
         }
@@ -194,7 +205,7 @@ final class GuestUploads: ObservableObject {
     /// The limits are a picked file's: 16 MB each, ten a send.
     @discardableResult
     func stagePaste(_ text: String) throws -> GuestUploadItem {
-        guard session?.isLive == true else { throw CancellationError() }
+        guard session?.isLive == true, !dropped else { throw CancellationError() }
         guard items.count < GuestFilesProtocol.maxFilesPerSend else { throw GuestUploadError.tooMany }
         let data = Data(text.utf8)
         let at = now()
@@ -223,7 +234,7 @@ final class GuestUploads: ObservableObject {
         let dir = folder(upload)
         // The draft may have moved (a new chat got its id) while it copied: save where it belongs now.
         let state = SavedState(name: name, size: size, sha256: digest, at: at, sent: nil, draft: draft,
-                               voice: voice ? true : nil, words: voice ? words : nil)
+                               voice: voice ? true : nil, words: voice ? words : nil, bot: bot, share: share)
         do {
             try write(state, to: upload)
         } catch {
@@ -297,6 +308,25 @@ final class GuestUploads: ObservableObject {
         let folder = root.appendingPathComponent(owner, isDirectory: true)
         for id in ids where GuestFilesProtocol.isUploadID(id) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(id, isDirectory: true))
+        }
+    }
+
+    /// Its bot isn't shared any more.
+    func drop() {
+        dropped = true
+        finished(items.map(\.id))
+    }
+
+    /// The owner stopped sharing some bots: what was picked for them is deleted. A copy from before
+    /// bots were noted stays until the sweep, shown to no later sharing.
+    nonisolated static func dropBots(except kept: Set<String>, owner: String, root: URL) {
+        struct Picked: Decodable { let bot: String? }
+        let folder = root.appendingPathComponent(owner, isDirectory: true)
+        let dirs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for dir in dirs {
+            guard let raw = try? Data(contentsOf: dir.appendingPathComponent("state.json")),
+                  let bot = (try? JSONDecoder().decode(Picked.self, from: raw))?.bot, !kept.contains(bot) else { continue }
+            try? FileManager.default.removeItem(at: dir)
         }
     }
 

@@ -63,7 +63,12 @@ final class GuestChatModel: ObservableObject {
     /// The owner's files and bot pictures, shared with the owner's other chats.
     let downloads: GuestDownloads?
     @Published private(set) var chat: String? {
-        didSet { uploads.move(to: GuestUploads.draftKey(chat: chat, bot: bot.id)) }
+        didSet {
+            guard oldValue != chat, oldValue != nil || classic || session.newChatHolders[place(nil)] == holder else { return }
+            uploads.move(to: draftKey(chat))
+            session.moveWords(from: place(oldValue), to: place(chat))
+            if oldValue == nil, !classic { session.newChatHolders[place(nil)] = nil }
+        }
     }
     /// Others can post here (the owner or another guest started it).
     let isShared: Bool
@@ -123,16 +128,54 @@ final class GuestChatModel: ObservableObject {
     private var watching: AnyCancellable?
 
     init(session: GuestSession, bot: GuestBot, chat: String?, isShared: Bool = false, downloads: GuestDownloads? = nil,
-         uploadsRoot: URL = GuestUploads.defaultRoot, now: @escaping () -> Date = Date.init) {
+         classic: Bool = false, uploadsRoot: URL = GuestUploads.defaultRoot, now: @escaping () -> Date = Date.init) {
         self.session = session
         self.bot = bot
         self.downloads = downloads
-        self.uploads = session.uploads(root: uploadsRoot, draft: GuestUploads.draftKey(chat: chat, bot: bot.id), now: now)
+        let newDraft = classic ? "call:" + UUID().uuidString : GuestUploads.draftKey(chat: nil, bot: bot.id)
+        self.newDraft = newDraft
+        self.classic = classic
+        self.share = session.share(of: bot.id)
+        self.wasShared = session.access.bots.contains { $0.id == bot.id }
+        self.uploads = session.uploads(root: uploadsRoot, draft: chat == nil ? newDraft : GuestUploads.draftKey(chat: chat, bot: bot.id),
+                                       bot: bot.id, now: now)
         self.chat = chat
         self.isShared = isShared
         self.now = now
+        if chat == nil, !classic { session.newChatHolders[place(nil)] = holder }
         watching = session.objectWillChange.merge(with: uploads.objectWillChange).sink { [weak self] _ in self?.objectWillChange.send() }
     }
+
+    /// A new chat's draft until it has its id. A call has one of its own: its first words name its
+    /// chat, and must not take along what waits in the bot's new chat.
+    private let newDraft: String
+    private let classic: Bool
+    private let holder = UUID()
+    private let share: String?
+    private let wasShared: Bool
+
+    private func draftKey(_ chat: String?) -> String {
+        chat == nil ? newDraft : GuestUploads.draftKey(chat: chat, bot: bot.id)
+    }
+
+    private func place(_ chat: String?) -> GuestSession.DraftPlace {
+        .init(draft: draftKey(chat), bot: bot.id, share: share)
+    }
+
+    /// This chat's words that were refused and aren't back in the box, oldest first.
+    var unsent: [String] { session.unsent[place(chat)] ?? [] }
+
+    /// The box's words, for when this chat is opened again.
+    var boxWords: String {
+        get { session.boxWords[place(chat)] ?? "" }
+        set { session.boxWords[place(chat)] = newValue.isEmpty ? nil : newValue }
+    }
+
+    /// The owner refused a send, or it couldn't go: its words wait for the box to take them.
+    func keepUnsent(_ text: String) { session.keepUnsent(text, at: place(chat)) }
+
+    @discardableResult
+    func takeUnsent(newest: Bool = false) -> String? { session.takeUnsent(at: place(chat), newest: newest) }
 
     /// The +, the mic and file pastes: only for an owner whose plugin takes files.
     var takesFiles: Bool { session.access.takesFiles }
@@ -574,6 +617,8 @@ final class GuestChatModel: ObservableObject {
 
     func tick() async {
         followLateAccept()
+        // The owner stopped sharing this bot (or did, and shared it again): this chat closes, as on the desktop.
+        if !closed, wasShared, !session.access.bots.contains(where: { $0.id == bot.id }) || session.share(of: bot.id) != share { closed = true }
         if !closed, session.refusedTurns.contains(where: { session.isRefusedTurn($0, inChat: chat, bot: bot.id) }) { closed = true }
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
         if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) || awaitingRetries.values.contains(where: { $0 > 0 }) {

@@ -206,6 +206,10 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     /// Consumed assistant reply rows, by bot and chat, so one stored answer can never retire a
     /// second kept reply after a relaunch.
     var usedReplyRows: [String: [String: String]]? = nil
+    /// Which sharing of a bot this is: an id made at the join and each time the owner shares one that
+    /// wasn't on the list; none on a record from before this. What waits in a chat's box belongs to
+    /// one sharing.
+    var botShares: [String: String]? = nil
 
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }

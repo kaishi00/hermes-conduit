@@ -59,12 +59,35 @@ broke, that a test or a review showed working. Check your change against it.
 It's optional, and grows one case at a time: add a line when a review finds
 one, with what shows it, and keep it to a few.
 
+## How people find a feature
+
+A feature nobody finds, or can't set up, isn't finished. A PR that adds
+something people can do says in its Discovery section how they meet it:
+
+- **None** and why: a fix, a refactor, something internal, or a change to what
+  people already have. Most PRs are this.
+- **Hint**: a gesture, a shortcut or a small control.
+- **Showcase**: something worth seeing before trying.
+- **Guided**: something that needs setup or learning. It checks what is
+  already set up, skips those steps, and can be left and come back to.
+
+Hint, Showcase and Guided name a guide in [docs/guides/](docs/guides/README.md):
+the benefit, where people meet it, what it needs, the setup and the first
+success. Use one that exists before adding one, and link it on the entry's
+**Discovery** line in the map, between Desktop app and Code. That line is left
+out of the Checked rule, as the Desktop app line is. A guide says for each app
+whether it's available or only planned, and CI checks what it calls available:
+the code, the tip, the screen, the texts in every language and the pictures.
+Never change a setting, spend money or write to a chat's history to show a
+feature. The section itself is never a gate, and a fix needs no tutorial.
+
 ## Checks
 
 CI runs these on Linux in seconds (docs/CI.md has the rest of CI). To run
 them before pushing:
 
     python3 scripts/check-feature-map.py --repo-root .
+    python3 scripts/check-guides.py --repo-root .
     python3 scripts/check-l10n-coverage.py --repo-root .
     python3 scripts/plan-tests.py validate --repo-root . --baseline scripts/test-timings.json
     CONDUIT_CI_SKIP_BASH_WRAPPER_TESTS=1 python3 -m unittest discover -s scripts/tests -p 'test_*.py'

@@ -1,0 +1,30 @@
+{
+  "title": "Live calls with a shared bot",
+  "level": "hint",
+  "feature": "Guest access",
+  "benefit": "Talk with a bot someone shared with you, and hear it answer as you speak.",
+  "discover": "The owner: a switch for each bot while sharing it and in Settings > Multiplayer > Guests, with the price and what's missing. The guest: Live call beside Call, on each bot whose owner turned it on.",
+  "needs": [
+    "An OpenAI API key on the owner's Hermes",
+    "The owner's Live calls switch on for the bot",
+    "The microphone allowed on the guest's device"
+  ],
+  "success": "The guest asks something aloud, the bot does it in the chat, and the voice reads the answer.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "code": [
+        "Conduit/Views/Guests/GuestHomeView.swift#guest.live",
+        "Conduit/Views/Guests/GuestLiveSettings.swift#struct GuestLiveRows",
+        "ConduitTests/GuestAccessTests+Live.swift"
+      ],
+      "strings": [
+        "Live call with %@"
+      ]
+    },
+    "desktop": {
+      "status": "planned",
+      "note": "Built in desktop#2563."
+    }
+  }
+}
