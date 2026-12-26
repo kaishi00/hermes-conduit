@@ -78,6 +78,22 @@ final class ShareDraftTests: XCTestCase {
         XCTAssertThrowsError(try ShareDraftEnvelope.decoded(from: JSONSerialization.data(withJSONObject: object)))
     }
 
+    /// A Conduit from before shared bots reads version 1 and ignores `guest`: it would open the draft on the
+    /// person's own dashboard, so one for a shared bot is another version. A dashboard's still reads there.
+    func testAnOlderConduitRefusesASharedBotsDraftAndReadsADashboards() throws {
+        let guest = ShareDraftEnvelope(createdAt: Date(timeIntervalSince1970: 1_792_000_000), workspace: nil, target: .newChat,
+                                       text: "For Furina", attachments: [], guest: ShareDraftGuest(owner: "inbox-eric", bot: "furina", share: "s1"))
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: ShareDraftEnvelope.encoded(guest)) as? [String: Any])
+        XCTAssertNotEqual(object["schemaVersion"] as? Int, 1)
+        let own = try XCTUnwrap(JSONSerialization.jsonObject(with: ShareDraftEnvelope.encoded(envelope())) as? [String: Any])
+        XCTAssertEqual(own["schemaVersion"] as? Int, 1)
+        // Build 316 wrote a shared bot's as version 1: it still opens, for that bot.
+        object["schemaVersion"] = 1
+        XCTAssertEqual(try ShareDraftEnvelope.decoded(from: JSONSerialization.data(withJSONObject: object)), guest)
+        object["schemaVersion"] = 3
+        XCTAssertThrowsError(try ShareDraftEnvelope.decoded(from: JSONSerialization.data(withJSONObject: object)))
+    }
+
     func testEnvelopeRulesHoldOnDecode() throws {
         // A chat target needs a workspace, and a dashboard chat its profile.
         XCTAssertFalse(envelope(workspace: .some(nil), target: .conversation(reference())).isValid)

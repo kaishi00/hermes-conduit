@@ -727,6 +727,20 @@ extension ShareDraftTests {
         XCTAssertTrue(ShareDraftSettings.hasDashboard(from: defaults))
     }
 
+    /// Changed with another app beside Conduit: the next share sheet is in it, without leaving Conduit first.
+    @MainActor
+    func testTheShareSheetFollowsTheAppLanguage() throws {
+        let appState = try makeAppState(active: home, dashboards: [home])
+        let defaults = try XCTUnwrap(appState.shareDraftSettingsDefaultsOverride)
+        let chosen = UserDefaults.standard.string(forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(chosen, forKey: AppLanguageStore.defaultsKey) }
+        for language in ["fr", "de"] {
+            UserDefaults.standard.set(language, forKey: AppLanguageStore.defaultsKey)
+            appState.appLanguageDidChange()
+            XCTAssertEqual(ShareDraftSettings.appLanguage(from: defaults), language)
+        }
+    }
+
     @MainActor
     func testTheShareSheetIsToldWhetherThereIsADashboard() throws {
         let defaults = makeScratchDefaults("ShareDraftTests")
