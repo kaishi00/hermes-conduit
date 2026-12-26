@@ -398,6 +398,75 @@ extension GuestAccessTests {
         XCTAssertEqual(now, .opened)
     }
 
+    /// The owner takes Furina back and keeps sharing Mei: what waited for Furina goes at once and says so, Mei's stays.
+    @MainActor
+    func testAShareWaitingForABotTakenBackGoesWithoutBeingOpened() async throws {
+        let e = try entry()
+        await shareAgain(e)
+        try share(e.furina, to: e.inbox)
+        let mei = try share(ShareDraftGuest(owner: e.owner, bot: "mei", share: e.session.share(of: "mei")), to: e.inbox)
+        e.app.refresh()
+        XCTAssertEqual(e.inbox.pending().count, 2)
+        XCTAssertNil(e.app.shareNotice)
+        e.mailbox.respond = { Self.roster($0, ["mei"]) }
+        await e.session.refreshBots()
+        try await waitUntil { e.inbox.pending().count == 1 }
+        XCTAssertEqual(e.inbox.pending().map(\.envelope.id), [mei.envelope.id])
+        XCTAssertEqual(e.app.shareNotice?.message, GuestChatModel.refusal("stale_bot", bot: ""))
+    }
+
+    /// A photo that finishes loading after Discard isn't kept, and one loading in a share that stays is.
+    @MainActor
+    func testAFileThatArrivesAfterDiscardIsNotKept() async throws {
+        let e = try entry()
+        let draft = try share(e.furina, to: e.inbox)
+        _ = await e.app.openShared(draft, from: e.inbox) { e.inbox.remove(id: draft.envelope.id) }
+        let model = try XCTUnwrap(e.app.sharedChat).model
+        let kept = await model.stage(try Self.sampleFile(10), name: "first.png")
+        XCTAssertNotNil(kept)
+        let loading = try Self.sampleFile(10)
+        e.app.closeShared()
+        let late = await model.stage(loading, name: "late.png")
+        XCTAssertNil(late)
+        XCTAssertEqual(model.takeLongPaste("a file"), .refused)
+        XCTAssertTrue(model.uploads.items.isEmpty)
+        XCTAssertEqual(uploadsKept(e), [])
+    }
+
+    /// A saved shortcut keeps the name of a bot taken back, while its owner still shares another; Leave forgets it.
+    @MainActor
+    func testASavedShortcutKeepsTheNameOfABotTakenBack() async throws {
+        let e = try entry()
+        await shareAgain(e)
+        e.app.refresh()
+        let id = e.owner + "|furina"
+        e.mailbox.respond = { Self.roster($0, ["mei"]) }
+        await e.session.refreshBots()
+        try await waitUntil { GuestShareTargets.read(from: e.defaults).map(\.botName) == ["Mei"] }
+        let gone = SharedBotCatalog.entity(id: id, in: SharedBotCatalog.entities(GuestShareTargets.read(from: e.defaults)),
+                                           names: GuestShareTargets.names(from: e.defaults))
+        XCTAssertEqual(gone?.name, "Furina")
+        XCTAssertNil(gone?.ownerName, "it still says she isn't shared")
+        XCTAssertEqual(gone?.guest.bot, "furina")
+        try e.mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        try await waitUntil { GuestShareTargets.names(from: e.defaults).isEmpty }
+    }
+
+    /// Emoji count twice in the box and once in a message: words that fit a message aren't lost with an owner who
+    /// takes no files. Longer ones than a message still are, and it says so.
+    @MainActor
+    func testSharedEmojiThatFitAMessageAreKeptWithoutFiles() async throws {
+        for (count, keeps) in [(GuestSession.maxText / 2 + 1, true), (GuestSession.maxText + 1, false)] {
+            let e = try entry(features: nil)
+            let emoji = String(repeating: "🍰", count: count)
+            _ = await e.app.openShared(try share(e.furina, to: e.inbox, text: emoji), from: e.inbox)
+            let model = try XCTUnwrap(e.app.sharedChat).model
+            XCTAssertEqual(model.boxWords, keeps ? emoji : "")
+            XCTAssertEqual(model.notice == AppLocalization.string("Shared from another app. Review it, then send it."), keeps)
+            e.session.stop()
+        }
+    }
+
     /// A share has a draft of its own: not the bot's new chat's, nor a message Siri sent that isn't confirmed.
     @MainActor
     func testASharedDraftKeepsApartFromTheBotsNewChat() async throws {

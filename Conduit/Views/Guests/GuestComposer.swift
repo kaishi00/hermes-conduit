@@ -379,11 +379,8 @@ struct GuestComposer: View {
         await Self.wait(upTo: Self.settleSeconds) { loadingDrops > 0 }
         // Taken off the draft while it waited: there's no message left to send.
         guard uploads.items.contains(where: { $0.id == item.id }) else { return }
-        let others = uploads.items.filter { !$0.voice }.map(\.id)
-        if !(await model.send(text: "", uploads: others, voice: (id: item.id, name: item.name, words: words))) {
-            // Kept on the draft to send again by hand.
-            return
-        }
+        // Refused, it's kept on the draft to send again by hand.
+        await model.sendRecording(item)
     }
 
     private func stagePhotos(_ picked: [PhotosPickerItem]) async {

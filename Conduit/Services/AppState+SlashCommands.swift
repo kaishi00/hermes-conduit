@@ -293,7 +293,9 @@ extension AppState {
     /// change. Built-in descriptions/categories localize per call; the
     /// server catalog is a stored protocol payload (descriptions are server
     /// data and stay raw), so only the merge is re-run — no refetch.
+    /// The share sheet, which can be open beside Conduit, hears of it too.
     func appLanguageDidChange() {
+        publishShareDraftSettings()
         slashCommandsByOwner = slashCatalogPayloads.mapValues { Self.normalizedSlashCatalog($0) }
         if let payload = lastSlashCatalogPayload {
             slashCommands = Self.normalizedSlashCatalog(payload)

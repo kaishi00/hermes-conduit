@@ -59,6 +59,18 @@ struct WorkstreamReadAhead {
         reads.removeAll()
     }
 
+    /// Whether the copy noted for `key` may have made room for newer chats'
+    /// since (`OfflineChatCacheStore` keeps the last ones, by count and
+    /// size), so its file is worth looking for. No sooner than `interval`
+    /// after its read: big copies pushing each other out aren't read in turns.
+    func mayHaveMadeRoom(_ key: String, now: Date) -> Bool {
+        guard let read = reads[key], read.hasRows else { return false }
+        return now.timeIntervalSince(read.at) >= Self.interval
+    }
+
+    /// Its copy is gone: it's read again like one never read.
+    mutating func forget(_ key: String) { reads[key] = nil }
+
     mutating func note(_ key: String, asOf: Date, now: Date, hasRows: Bool = true) {
         reads[key] = Read(asOf: asOf, at: now, hasRows: hasRows)
     }
@@ -102,6 +114,10 @@ extension AppState {
         workstreamReadAhead.forgetReads(unless: offlineChatCache.removals)
         for item in BotWorkBarList.items(work.items).prefix(WorkstreamReadAhead.count) {
             let key = "\(scope)|\(item.sessionID)"
+            if workstreamReadAhead.mayHaveMadeRoom(key, now: Date()),
+               !offlineChatCache.hasTranscript(item.sessionID, dashboardID: dashboardID, profile: profile) {
+                workstreamReadAhead.forget(key)
+            }
             guard workstreamReadAhead.isDue(item, key: key, now: Date()) else { continue }
             await waitForChatOnScreenToSettle()
             let conditions = deviceConditions()

@@ -100,6 +100,7 @@ final class GuestApp: ObservableObject {
     private let shareDefaults: UserDefaults?
     private let shareInbox: ShareDraftInbox?
     private var publishedTargets: [SharedBotListing]?
+    private var publishedOwners: Set<String>?
     private var watching: AnyCancellable?
     @Published private var finishing: Set<String> = []
     /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
@@ -208,10 +209,25 @@ final class GuestApp: ObservableObject {
                 SharedBotListing(guest: ShareDraftGuest(owner: access.ownerInbox, bot: $0.id, share: access.botShares?[$0.id]), ownerName: access.ownerName, botName: $0.name)
             }
         }
-        guard targets != publishedTargets else { return }
+        let owners = Set(store.joined.map(\.ownerInbox))
+        guard targets != publishedTargets || owners != publishedOwners else { return }
         publishedTargets = targets
-        GuestShareTargets.publish(targets, to: shareDefaults)
+        publishedOwners = owners
+        GuestShareTargets.publish(targets, owners: owners, to: shareDefaults)
         SiriProfileShortcuts.refresh()
+        dropSharesOfEndedSharings()
+    }
+
+    /// Shares waiting for a bot its owner took back go now, not when they're opened, and say so. The one
+    /// that's open, or closed while it was going, does that itself. An owner left or gone is `forgetFiles`'.
+    private func dropSharesOfEndedSharings() {
+        let handled = sharesUnderWay.union(sharedChat.map { [$0.id] } ?? [])
+        let joined = Dictionary(store.joined.map { ($0.ownerInbox, $0) }, uniquingKeysWith: { first, _ in first })
+        let dropped = dropShares(except: handled) { guest in
+            guard let access = joined[guest.owner] else { return false }
+            return !access.bots.contains { $0.id == guest.bot } || access.botShares?[guest.bot] != guest.share
+        }
+        if dropped { sayShareGone() }
     }
 
     /// The final reservation isn't a failure until the in-flight attempt returns.
@@ -312,13 +328,15 @@ final class GuestApp: ObservableObject {
     }
 
     /// Shares waiting for these bots go, and their "Draft ready" notifications.
-    private func dropShares(for gone: (ShareDraftGuest) -> Bool) {
-        guard let shareInbox else { return }
-        let ids = shareInbox.pending().filter { $0.envelope.guest.map(gone) ?? false }.map(\.envelope.id)
-        guard !ids.isEmpty else { return }
+    @discardableResult
+    private func dropShares(except kept: Set<UUID> = [], for gone: (ShareDraftGuest) -> Bool) -> Bool {
+        guard let shareInbox else { return false }
+        let ids = shareInbox.pending().filter { $0.envelope.guest.map(gone) ?? false }.map(\.envelope.id).filter { !kept.contains($0) }
+        guard !ids.isEmpty else { return false }
         ids.forEach(shareInbox.remove(id:))
         UNUserNotificationCenter.current().removeDeliveredNotifications(
             withIdentifiers: ids.map { ShareDraftInbox.notificationIdentifierPrefix + $0.uuidString })
+        return true
     }
 
     private func forgetFiles(owner inbox: String, pushKid: String?) {
