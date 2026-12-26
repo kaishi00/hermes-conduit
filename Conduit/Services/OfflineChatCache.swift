@@ -1652,6 +1652,39 @@ final class OfflineChatCacheStore {
         }
     }
 
+    /// Changes the scope's kept answers: `change` gives a route's new
+    /// answer, or nil to leave it. For what shows in many screens' answers
+    /// at once (an artifact, in the page's list and in each chat's own).
+    /// Returns once it's done, so a screen opened after it reads them
+    /// changed. When each was kept stays, as the answers written last are
+    /// the ones the scope keeps.
+    func changeAnswers(
+        dashboardID: UUID, profile: String, _ change: @escaping (_ route: String, _ answer: [String: Any]) -> [String: Any]?
+    ) async {
+        let stem = Self.scopeFileStem(dashboardID: dashboardID, profile: profile)
+        let prefixes = [Self.keptAnswerInfix, Self.lastOpenedAnswerInfix].map { stem + $0 }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            perform { [self] in
+                defer { done.resume() }
+                let files = (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+                for file in files where prefixes.contains(where: { file.lastPathComponent.hasPrefix($0) }) {
+                    // Named as `keptAnswerFileURL` names it, so memory has it.
+                    let url = directory.appendingPathComponent(file.lastPathComponent)
+                    guard let read = Self.readKeptAnswer(at: url), let changed = change(read.route, read.answer) else { continue }
+                    let written = try? fileManager.attributesOfItem(atPath: url.path)[.modificationDate]
+                    // Memory first: a screen reading the file meanwhile takes memory's.
+                    memoryLock.withLock { keepAnswerLocked(changed, at: url, bytes: read.bytes) }
+                    guard let bytes = writeKeptAnswer(changed, route: read.route, to: url) else {
+                        memoryLock.withLock { forgetAnswerLocked(url) }
+                        continue
+                    }
+                    if let written { try? fileManager.setAttributes([.modificationDate: written], ofItemAtPath: url.path) }
+                    memoryLock.withLock { if keptAnswers[url] != nil { keptAnswerBytes[url] = bytes } }
+                }
+            }
+        }
+    }
+
     /// Drops the answer kept for one route: what it was about is gone.
     func removeAnswer(_ route: String, dashboardID: UUID, profile: String) {
         let url = keptAnswerFileURL(route, dashboardID: dashboardID, profile: profile)
