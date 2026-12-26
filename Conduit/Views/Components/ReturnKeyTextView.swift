@@ -141,6 +141,21 @@ class ReturnKeyTextView: UITextView {
         revealsCaretOnLayout = false
     }
 
+    /// Whether the text is taller than the field may be, as last measured.
+    private var scrollsWanted = false
+
+    /// Taken up after the layout that measured it, the latest answer winning.
+    func setScrolls(_ wanted: Bool) {
+        scrollsWanted = wanted
+        guard isScrollEnabled != wanted else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isScrollEnabled != self.scrollsWanted else { return }
+            // The key that began the line past the last: its cursor stays in view.
+            if self.scrollsWanted, self.isFirstResponder { self.revealsCaretOnLayout = true }
+            self.isScrollEnabled = self.scrollsWanted
+        }
+    }
+
     override var isScrollEnabled: Bool {
         // A field that only now grew past its cap scrolls from here.
         didSet { if revealsCaretOnLayout, isScrollEnabled, !oldValue { setNeedsLayout() } }
@@ -835,6 +850,19 @@ class ReturnKeyTextView: UITextView {
     }
 }
 
+/// The field behind a `ReturnKeyTextEditor`, for a button that adds to its words.
+@MainActor
+final class ReturnKeyFieldRef {
+    weak var view: ReturnKeyTextView?
+
+    /// The field's words, a half-typed one (Japanese, Chinese) taken as it
+    /// stands first: words set while one is open would replace what it becomes.
+    func settledText() -> String? {
+        view?.unmarkText()
+        return view?.text
+    }
+}
+
 /// A plain multi-line field with the Return shortcut, for the composers
 /// that had SwiftUI's TextField or TextEditor, which give no way to tell a
 /// hardware Return from the on-screen one and none to check a paste's
@@ -865,11 +893,13 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var onDropLoading: ((Bool) -> Void)? = nil
     /// The suggestion list over the field, while one shows.
     var suggestionKeys: ComposerSuggestionKeys? = nil
+    var fieldRef: ReturnKeyFieldRef? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> ReturnKeyTextView {
         let view = ReturnKeyTextView()
+        fieldRef?.view = view
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.textColor = .label
@@ -933,15 +963,39 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         guard let font = uiView.font else { return nil }
         let width = proposal.width ?? uiView.bounds.width
         let insets = uiView.textContainerInset.top + uiView.textContainerInset.bottom
-        // Not laid out yet: one line.
-        guard width > 0 else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
-        let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        // Not laid out yet, or a stack asking how wide the field could get:
+        // one line. A paragraph is one line at no width limit, however long,
+        // which says nothing of the field on screen: it used to stop
+        // scrolling there, the cursor out of sight (issue 5402).
+        guard width > 0, width.isFinite else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
         let cap = ceil(font.lineHeight * CGFloat(maxLines) + insets)
-        let scrolls = fitting > cap
-        if uiView.isScrollEnabled != scrolls {
-            DispatchQueue.main.async { uiView.isScrollEnabled = scrolls }
-        }
+        // Asked on every key: a long text's height is only measured whole
+        // when its start leaves room (issue 5402).
+        let fitting = Self.startOverfills(cap, uiView, width: width, font: font)
+            ? .greatestFiniteMagnitude
+            : uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        uiView.setScrolls(fitting > cap)
         return CGSize(width: width, height: min(ceil(fitting), cap))
+    }
+
+    /// How much of a long text `startOverfills` measures, in UTF-16 units.
+    static let measuredStart = 2_000
+
+    /// Whether a long text's first `measuredStart` units are already taller
+    /// than `cap`, so the field scrolls whatever comes after them. A line to
+    /// spare, since this measures the words and not the field.
+    static func startOverfills(_ cap: CGFloat, _ view: UITextView, width: CGFloat, font: UIFont) -> Bool {
+        let held = view.textStorage.mutableString
+        let room = width - view.textContainerInset.left - view.textContainerInset.right
+        guard held.length > measuredStart, room > 0 else { return false }
+        let start = held.substring(with: held.rangeOfComposedCharacterSequences(for: NSRange(location: 0, length: measuredStart)))
+        let height = (start as NSString).boundingRect(
+            with: CGSize(width: room, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil
+        ).height
+        return height + view.textContainerInset.top + view.textContainerInset.bottom > cap + font.lineHeight
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
