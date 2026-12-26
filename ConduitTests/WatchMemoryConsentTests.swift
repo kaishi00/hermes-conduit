@@ -45,6 +45,32 @@ final class WatchMemoryConsentTests: XCTestCase {
         XCTAssertNil(memory.register())
     }
 
+    /// A Watch app from before Nous credits can't say a call is on them.
+    func testAWatchThatCannotNameItsBillingNeverCallsOnNousCredits() async throws {
+        let (app, held) = fixture(.gptLive)
+        defer { held.shutdown() }
+        held.bridge.loadWithoutPageForTesting = { request in
+            let response: [String: Any] = ["ok": true, "available": true, "auth": "subscription",
+                                           "nous": ["auth": "nous", "available": true]]
+            return (try JSONSerialization.data(withJSONObject: response),
+                    HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        app.setGPTLiveBilling(.nous)
+        defer { app.setGPTLiveBilling(.subscription) }
+        do {
+            _ = try await app.prepareWatchBridgeCall(profile: "work")
+            XCTFail("An older Watch must not start on Nous credits")
+        } catch {
+            XCTAssertEqual((error as? WatchDirectPrepareError)?.reason, WatchVoiceStartFailure.versionMismatch)
+        }
+        let plan = try await app.prepareWatchBridgeCall(showsBilling: true, profile: "work")
+        XCTAssertEqual(plan.billing, .nous)
+        // A ring this iPhone no longer knows is still Hermes' call, which
+        // Nous credits weren't allowed for: any Watch may answer it.
+        let answered = try await app.prepareWatchBridgeCall(isAnswer: true, profile: "work")
+        XCTAssertEqual(answered.billing, .subscription)
+    }
+
     // Exercise the phone's real prepare functions. Only the dashboard is fake.
     // The Watch reuses the packed setup on every socket, including a rejoin.
     private func replay(_ mode: LiveVoiceModeName, duringSetup: Bool) async throws {
