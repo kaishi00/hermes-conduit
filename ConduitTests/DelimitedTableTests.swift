@@ -71,6 +71,8 @@ final class DelimitedTableTests: XCTestCase {
         XCTAssertEqual(table.matching("A.*", in: all), [1, 3])
         XCTAssertEqual(table.matching("", in: all), [1, 2, 3, 4])
         XCTAssertEqual(table.matching("zzz", in: all), [])
+        let accents = try XCTUnwrap(DelimitedTable(path: "x.csv", text: "a\u{301},x\nb,y"))
+        XCTAssertEqual(accents.matching("A", in: [0, 1]), [0])
     }
 
     @MainActor
@@ -116,12 +118,50 @@ final class DelimitedTableTests: XCTestCase {
     }
 
     @MainActor
+    func testTheHeaderSwitchStaysAsLeftWhileTheFileHasOneRow() throws {
+        let model = DelimitedTableModel(try XCTUnwrap(DelimitedTable(path: "x.csv", text: "a,b\nc,d")))
+        model.setHeader(false)
+        model.show(try XCTUnwrap(DelimitedTable(path: "x.csv", text: "a,b")))
+        model.show(try XCTUnwrap(DelimitedTable(path: "x.csv", text: "a,b\nc,d")))
+        XCTAssertEqual(model.header, false)
+        XCTAssertEqual(model.records, [0, 1])
+        // Left alone, it comes on with the second row.
+        let grown = DelimitedTableModel(try XCTUnwrap(DelimitedTable(path: "x.csv", text: "a,b")))
+        XCTAssertEqual(grown.header, false)
+        grown.show(try XCTUnwrap(DelimitedTable(path: "x.csv", text: "a,b\nc,d")))
+        XCTAssertEqual(grown.header, true)
+    }
+
+    @MainActor
+    func testTheFilterAndSortOutlastShowSourceAndAnEditOfTheSameFile() throws {
+        let reader = DelimitedTableReader()
+        let first = try XCTUnwrap(reader.table(path: "/r/a.csv", text: "Name,Cost\nA,3\nB,2"))
+        let model = reader.model(for: first)
+        model.setQuery("b")
+        model.toggleSort(1)
+        // Text that isn't a table for a while.
+        XCTAssertNil(reader.table(path: "/r/a.csv", text: "Name,Cost\nA"))
+        let saved = try XCTUnwrap(reader.table(path: "/r/a.csv", text: "Name,Cost\nA,3\nB,2\nBee,1"))
+        let again = reader.model(for: saved)
+        XCTAssertEqual(ObjectIdentifier(again), ObjectIdentifier(model))
+        again.show(saved)
+        XCTAssertEqual(again.records, [3, 2])
+        // Another file starts fresh.
+        let other = try XCTUnwrap(reader.table(path: "/r/b.csv", text: "Name,Cost\nA,3\nB,2"))
+        XCTAssertNotEqual(ObjectIdentifier(reader.model(for: other)), ObjectIdentifier(model))
+        XCTAssertEqual(reader.model(for: other).query, "")
+    }
+
+    @MainActor
     func testTheTextIsReadOnceForManyDraws() throws {
         let reader = DelimitedTableReader()
         let first = try XCTUnwrap(reader.table(path: "/r/a.csv", text: "a,b\n1,2"))
         XCTAssertEqual(reader.table(path: "/r/a.csv", text: "a,b\n1,2"), first)
         XCTAssertNotEqual(reader.table(path: "/r/a.csv", text: "a,b\n1,3"), first)
         XCTAssertNil(reader.table(path: "/r/a.txt", text: "a,b\n1,2"))
+        // The same letters spelled longer, now past a cell's limit.
+        XCTAssertEqual(reader.table(path: "/r/a.csv", text: "a," + String(repeating: "\u{E9}", count: 10_000))?.columns, 2)
+        XCTAssertNil(reader.table(path: "/r/a.csv", text: "a," + String(repeating: "e\u{301}", count: 10_000)))
     }
 
     func testAFileWithNoEditorOpensAsATableOnlyWhenAllOfItIsOne() async throws {
@@ -135,6 +175,9 @@ final class DelimitedTableTests: XCTestCase {
         XCTAssertEqual(read?.text, text)
         XCTAssertEqual(read?.name, "Costs")
         XCTAssertNil(read?.editor)
+        // The sheet hides an environment file's text, so Quick Look keeps it.
+        let environment = await DelimitedDocument.read(fileAt: file, name: ".env.csv", filename: ".env.csv")
+        XCTAssertNil(environment)
         let otherType = await DelimitedDocument.read(fileAt: file, name: "Costs", filename: "costs.txt")
         XCTAssertNil(otherType)
         try Data("a,b\nuneven".utf8).write(to: file)

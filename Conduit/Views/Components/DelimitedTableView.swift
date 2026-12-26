@@ -11,18 +11,14 @@ import SwiftUI
 
 struct DelimitedTableView: View {
     let table: DelimitedTable
-
-    @StateObject private var model: DelimitedTableModel
+    /// Kept by the sheet (`DelimitedTableReader`), which takes this view away
+    /// while it shows the source or the editor.
+    @ObservedObject var model: DelimitedTableModel
     @FocusState private var filtering: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.columnText) private var columnText
     /// One monospaced caption character, growing with Dynamic Type.
     @ScaledMetric(relativeTo: .caption) private var character: CGFloat = 7.4
-
-    init(table: DelimitedTable) {
-        self.table = table
-        _model = StateObject(wrappedValue: DelimitedTableModel(table))
-    }
 
     /// A change of rows fades in, unless Reduce Motion is on.
     private var motion: Animation? { reduceMotion ? nil : .easeOut(duration: 0.16) }
@@ -48,7 +44,7 @@ struct DelimitedTableView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: table) { _, next in model.show(next) }
+        .onChange(of: table, initial: true) { _, next in model.show(next) }
         .accessibilityIdentifier("delimited.table")
     }
 
@@ -237,7 +233,8 @@ struct DelimitedTableView: View {
 
 /// A CSV or TSV file that has no editor behind it (a sent or staged file, or
 /// one Conduit can only read), opened as the same table in place of Quick
-/// Look. Nil, so that Quick Look opens it as before, unless all of it is one.
+/// Look. Nil, so that Quick Look opens it as before, unless all of it is one,
+/// and for an environment file's name, which the sheet would hide.
 enum DelimitedDocument {
     static func read(fileAt file: URL, name: String, filename: String) async -> MarkdownDocument? {
         await document(name: name, filename: filename) {
@@ -255,7 +252,7 @@ enum DelimitedDocument {
 
     private static func document(name: String, filename: String,
                                  text: @escaping @Sendable () -> String?) async -> MarkdownDocument? {
-        guard DelimitedTable.names(filename) else { return nil }
+        guard DelimitedTable.names(filename), !WorkspaceDocumentPolicy.isEnvironmentFile(filename) else { return nil }
         let table = await Task.detached(priority: .userInitiated) {
             text().flatMap { DelimitedTable(path: filename, text: $0) == nil ? nil : $0 }
         }.value

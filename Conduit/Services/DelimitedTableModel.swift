@@ -23,6 +23,9 @@ final class DelimitedTableModel: ObservableObject {
     private var order: [Int]
 
     @Published private(set) var header: Bool
+    /// The header switch as the person left it. A file of one row shows that
+    /// row whatever it says.
+    private var wantsHeader = true
     @Published private(set) var query = ""
     @Published private(set) var sort: DelimitedTable.Sort?
     /// The rows the filter leaves, by their place in the file.
@@ -50,7 +53,8 @@ final class DelimitedTableModel: ObservableObject {
     }
 
     func setHeader(_ on: Bool) {
-        header = on
+        wantsHeader = on
+        header = on && table.rows.count > 1
         reorder()
         page = 0
     }
@@ -82,15 +86,15 @@ final class DelimitedTableModel: ObservableObject {
     func show(_ next: DelimitedTable) {
         guard next != table else { return }
         let sameColumns = next.columns == table.columns
-        let hadOneRow = table.rows.count < 2
         table = next
         widths = Self.widths(of: next)
-        if !sameColumns || hadOneRow || next.rows.count < 2 { header = next.rows.count > 1 }
         if !sameColumns {
+            wantsHeader = true
             query = ""
             sort = nil
             page = 0
         }
+        header = wantsHeader && next.rows.count > 1
         reorder()
         go(to: page)
     }

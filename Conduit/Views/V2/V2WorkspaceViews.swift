@@ -1780,7 +1780,7 @@ struct WorkspaceFileSheet: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 16)
-                    DelimitedTableView(table: table)
+                    DelimitedTableView(table: table, model: tables.model(for: table))
                         .id(shown.path)
                 }
             } else {

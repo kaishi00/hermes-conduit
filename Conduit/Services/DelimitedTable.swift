@@ -142,10 +142,12 @@ struct DelimitedTable: Equatable, Sendable {
     }
 
     /// Those of `records` with `query` in any cell, as typed but for case.
+    /// Compared as bytes, as the desktop does: Swift takes a letter and an
+    /// accent written after it for one character, so `a` would miss it.
     func matching(_ query: String, in records: [Int]) -> [Int] {
         let needle = query.lowercased()
         guard !needle.isEmpty else { return records }
-        return records.filter { rows[$0].contains { $0.lowercased().contains(needle) } }
+        return records.filter { rows[$0].contains { $0.lowercased().utf8.contains(needle.utf8) } }
     }
 }
 
@@ -206,16 +208,28 @@ private struct ExactDecimal: Equatable {
 }
 
 /// The table drawn from a file's text, read once however often its view is
-/// drawn again.
+/// drawn again. A file's sheet keeps one, with what the table shows, so its
+/// filter, sort and page are still there after Show Source or an edit.
 @MainActor
 final class DelimitedTableReader {
     private var path: String?
     private var text: String?
     private var table: DelimitedTable?
+    private var kept: DelimitedTableModel?
+
+    func model(for table: DelimitedTable) -> DelimitedTableModel {
+        if let kept { return kept }
+        let model = DelimitedTableModel(table)
+        kept = model
+        return model
+    }
 
     func table(path: String, text: String) -> DelimitedTable? {
         guard DelimitedTable.names(path) else { return nil }
-        if self.path != path || self.text != text {
+        // Swift calls two spellings of an accented letter equal; their
+        // lengths tell them apart, and the limits count length.
+        if self.path != path || self.text != text || self.text?.utf8.count != text.utf8.count {
+            if self.path != path { kept = nil }
             self.path = path
             self.text = text
             table = DelimitedTable(path: path, text: text)
