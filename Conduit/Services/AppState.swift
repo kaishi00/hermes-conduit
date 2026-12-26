@@ -5429,9 +5429,6 @@ final class AppState: ObservableObject {
     /// repair begins (either entry) and once one connects, so a later
     /// repair never inherits them.
     var repairRegisteredDashboardIDs: Set<UUID> = []
-    /// Dashboards whose native sign-in can still be rolled back: what the
-    /// account before it saved in Code stays until it can't.
-    var codeSignInsOnTrial: Set<UUID> = []
 
     // MARK: - Saved dashboards (#148) (AppState+Dashboards.swift, AppState+SignIn.swift)
 

@@ -1701,10 +1701,11 @@ extension CodeTerminalTests {
         XCTAssertTrue(link.shells([shell("a", "relative")]).isEmpty)
         XCTAssertTrue(link.shells([shell("", "/data/project")]).isEmpty)
 
-        // The socket of a listed shell answers for another folder.
+        // The socket of a listed shell answers for another folder. An ended
+        // shell elsewhere says nothing about where the running ones are.
         let host = ScratchHost()
         host.workspace = link
-        host.rows = [shell("a", "/data/project")]
+        host.rows = [shell("a", "/data/project"), CodeShell(id: "z", root: "/third", title: "z", exited: true)]
         host.helloRoot = "/third"
         let page = CodeSession(host: host)
         page.activate(true)
@@ -1810,7 +1811,7 @@ extension CodeTerminalTests {
         return (defaults, directory)
     }
 
-    func testWhatAnUnnamedSignInSavedGoesOnceTheNextOneConnects() throws {
+    func testWhatAnUnnamedSignInSavedGoesOnceTheNextOneWorks() throws {
         let (defaults, directory) = try scratch()
         let accounts = CodeAccounts(defaults: defaults, directory: directory)
         let id = UUID(), other = UUID()
@@ -1830,14 +1831,17 @@ extension CodeTerminalTests {
 
         // A reconnect and a relaunch are no sign-in.
         accounts.connected(id)
-        CodeAccounts(defaults: defaults, directory: directory).signInConnected(id)
+        CodeAccounts(defaults: defaults, directory: directory).connected(id)
+        XCTAssertTrue(browser.allSatisfy(\.kept))
+        // Neither does the account signed in now ever go.
+        accounts.signInSucceeded(id)
         XCTAssertTrue(browser.allSatisfy(\.kept))
 
         accounts.signInStarted(id)
         accounts.connected(id)
-        XCTAssertTrue(browser.allSatisfy(\.kept), "Nothing goes before the new sign-in has connected")
+        XCTAssertTrue(browser.allSatisfy(\.kept), "Nothing goes before the new sign-in has worked")
         let current = try save(id)
-        CodeAccounts(defaults: defaults, directory: directory).signInConnected(id)
+        CodeAccounts(defaults: defaults, directory: directory).signInSucceeded(id)
         XCTAssertTrue(browser.allSatisfy(\.gone))
         XCTAssertTrue(current.kept)
         XCTAssertTrue(alice.kept, "A named account finds its own again")
@@ -1845,7 +1849,7 @@ extension CodeTerminalTests {
 
         accounts.signInStarted(id)
         accounts.connected(id, passwordUser: "alice")
-        accounts.signInConnected(id)
+        accounts.signInSucceeded(id)
         XCTAssertTrue(current.gone)
         XCTAssertTrue(alice.kept)
         XCTAssertEqual(alice.scope, try save(id).scope)
@@ -1866,12 +1870,12 @@ extension CodeTerminalTests {
         accounts.signInFailed(id, backTo: before)
         XCTAssertEqual(accounts[id], before)
         accounts.connected(id)
-        accounts.signInConnected(id)
+        accounts.signInSucceeded(id)
         XCTAssertTrue(browser.kept)
         // The next one that works still clears it.
         accounts.signInStarted(id)
         accounts.connected(id, provider: "oauth", user: "bob")
-        accounts.signInConnected(id)
+        accounts.signInSucceeded(id)
         XCTAssertTrue(browser.gone)
     }
 
@@ -1912,8 +1916,8 @@ extension CodeTerminalTests {
         try host.saveCommands([CodeCommand(name: "List", text: "tmux ls")])
         XCTAssertTrue(defaults.bool(forKey: note))
         defaults.removeObject(forKey: note)
-        XCTAssertEqual(try host.readCommands().count, 1)
-        XCTAssertTrue(defaults.bool(forKey: note), "A file build 316 left is noted when it's read")
+        _ = CodeSession(host: host, defaults: defaults)
+        XCTAssertTrue(defaults.bool(forKey: note), "A file build 316 left is noted once its folder opens")
         try host.saveCommands([])
         XCTAssertNil(defaults.object(forKey: note))
         try host.saveCommands([])

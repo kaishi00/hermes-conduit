@@ -631,7 +631,6 @@ extension AppState {
             followOwedPostConnectBootstrapPurpose(continuationPurpose, for: client)
             isConnected = true
             isConnecting = false
-            codeSignInConnected(adoptedDashboardID)
             // A kept dashboard's lists as it left them, until the sync below
             // reads them anew.
             if let keptLists { showKeptLists(of: keptLists) }
@@ -898,9 +897,6 @@ extension AppState {
                 return .failed(.unexpectedServerResponse)
             }
             let codeAccount = CodeAccounts(defaults: defaults)[dashboardID]
-            codeSignInsOnTrial.insert(dashboardID)
-            var signedIn = false
-            defer { endCodeSignInTrial(dashboardID, connected: signedIn) }
             let storedTokens = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
             let previousTokens = storedTokens == result.tokens ? result.previousTokens : storedTokens
             KeychainHelper.saveNativeOAuthTokens(result.tokens, dashboardID: dashboardID)
@@ -932,12 +928,12 @@ extension AppState {
                     outcome = .activated
                 }
             }
-            signedIn = outcome == .activated
         }
         guard outcome == .activated else { return outcome }
         // Connected: what this repair registered is a dashboard of its own
         // now, and a later repair starts without it.
         repairRegisteredDashboardIDs = []
+        codeSignInSucceeded(at: handoff.baseURL)
         persistActivatedRepair(handoff, failedTarget: failedTarget, failedTargetCredentials: failedTargetCredentials)
         return outcome
     }
@@ -980,9 +976,6 @@ extension AppState {
             return false
         }
         let codeAccount = CodeAccounts(defaults: defaults)[dashboardID]
-        codeSignInsOnTrial.insert(dashboardID)
-        var signedIn = false
-        defer { endCodeSignInTrial(dashboardID, connected: signedIn) }
         prepareInteractiveSignIn(dashboardID: dashboardID)
         let storedTokens = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID)
         let previousTokens = storedTokens == result.tokens ? result.previousTokens : storedTokens
@@ -1002,12 +995,10 @@ extension AppState {
                 baseURL: baseURL
             )
             guard candidateConnected else { return false }
-            signedIn = true
             clearSavedPassword(dashboardID: dashboardID)
             clearDashboardCookiesIncludingLegacy(dashboardID)
             return true
         }
-        signedIn = true
         clearSavedPassword(dashboardID: dashboardID)
         clearDashboardCookiesIncludingLegacy(dashboardID)
         return true
@@ -1049,13 +1040,16 @@ extension AppState {
             }
         }
         cancelScheduledReconnect()
+        let restored: Bool
         if let tokens {
-            NativeOAuthSession.restoreSupersededGrant(tokens, dashboardID: dashboardID)
+            restored = NativeOAuthSession.restoreSupersededGrant(tokens, dashboardID: dashboardID)
         } else {
             KeychainHelper.clearNativeOAuthTokens(dashboardID: dashboardID)
+            restored = KeychainHelper.loadNativeOAuthTokens(dashboardID: dashboardID) == nil
         }
-        // The sign-in before is back, and Code's shortcuts with it.
-        CodeAccounts(defaults: defaults).signInFailed(dashboardID, backTo: codeAccount)
+        // The sign-in before is back, and Code's shortcuts with it. If the
+        // Keychain kept the failed one's grant, they stay out of its reach.
+        if restored { CodeAccounts(defaults: defaults).signInFailed(dashboardID, backTo: codeAccount) }
         let activeURLDashboardID = (connection?.baseUrl).flatMap {
             resolveDashboardID(forURL: $0, registerIfMissing: false)
         }
@@ -1093,9 +1087,9 @@ extension AppState {
         with conn: HermesConnection, codeSignIn: CodeSignIn? = nil
     ) async -> ConnectionRepairActivationOutcome {
         // A repair is a new sign-in, maybe another account's.
-        if let id = resolveDashboardID(forURL: conn.baseUrl, registerIfMissing: false) {
-            CodeAccounts(defaults: defaults).signInStarted(id)
-        }
+        let codeDashboardID = resolveDashboardID(forURL: conn.baseUrl, registerIfMissing: false)
+        let codeAccount = codeDashboardID.flatMap { CodeAccounts(defaults: defaults)[$0] }
+        if let codeDashboardID { CodeAccounts(defaults: defaults).signInStarted(codeDashboardID) }
         // connect() remembers the URL it attempts by design; a FAILED
         // activation must not move the remembered dashboard (the saved
         // connection and credentials are untouched by the failure path
@@ -1110,6 +1104,12 @@ extension AppState {
         )
         guard isConnected else {
             if let rememberedURL { defaults.set(rememberedURL, forKey: dashboardURLKey) }
+            // A native grant from before is still what this dashboard connects
+            // with, so its account is too. (A native repair restores its own.)
+            if codeSignIn != nil, let codeDashboardID,
+               KeychainHelper.loadNativeOAuthTokens(dashboardID: codeDashboardID) != nil {
+                CodeAccounts(defaults: defaults).signInFailed(codeDashboardID, backTo: codeAccount)
+            }
             // connect() armed an automatic retry in its failure path; the
             // explicit repair owns recovery, so the loop stays stopped until
             // the user tests and reconnects again.
@@ -1837,7 +1837,6 @@ extension AppState {
                   let activeClient = self.client, activeClient === client else { return }
             isConnected = true
             isConnecting = false
-            if let renewalDashboardID { codeSignInConnected(renewalDashboardID) }
             // A fresh healthy session never inherits an older banner error —
             // including the typed classification Repair Connection seeds
             // from: a successful reconnect makes any previous failure stale,

@@ -35,7 +35,7 @@ Open **Code** or tap **Switch terminal** to see the terminal picker. Choose **Re
 
 ## Which shortcuts survive sign-in?
 
-Saved commands, tabs and pins belong to this dashboard, profile, folder and signed-in account. They stay through a reconnect, a relaunch, Repair and a switch to another dashboard and back. Signing in again with the same username and password, or the same browser account when Hermes names it, finds them again. Another account never sees them. Some sign-ins don’t say whose they are, such as a plain browser session or a deployment token. Those keep their shortcuts until the next sign-in connects. It starts empty, and the earlier ones are deleted from this device. A sign-in that fails and is undone deletes nothing. Removing the dashboard deletes its shortcuts from this device.
+Saved commands, tabs and pins belong to this dashboard, profile, folder and signed-in account. They stay through a reconnect, a relaunch, Repair and a switch to another dashboard and back. Signing in again with the same username and password, or the same browser account when Hermes names it, finds them again. Another account never sees them. Some sign-ins don’t say whose they are, such as a plain browser session or a deployment token. Those keep their shortcuts until the next sign-in. It starts empty, and once it has worked the earlier ones are deleted from this device. A sign-in that fails deletes nothing. Commands saved with build 316 in a folder you haven’t opened in Code since can stay on the device until you remove the dashboard. Removing the dashboard deletes its shortcuts from this device.
 
 ## Save a command
 

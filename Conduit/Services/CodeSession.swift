@@ -110,6 +110,7 @@ final class CodeSession: ObservableObject {
         let key = host.shortcutScope
         shortcutKey = key
         shortcuts = Self.saved(key, in: defaults)
+        host.noteSavedCommands()
         if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
     }
 
@@ -399,6 +400,7 @@ final class CodeSession: ObservableObject {
                 if create {
                     let row = try await host.create()
                     guard self?.generation == visit else { return }
+                    // The host made it for this folder, under whatever path it names.
                     guard host.current, host.workspace.shells([row]) == [row], !row.exited else { throw CodeFailure.invalid }
                     self?.select(row)
                     // A failed socket open must not lose a successful creation.
@@ -407,9 +409,9 @@ final class CodeSession: ObservableObject {
                 guard let shell = self?.selected else {
                     let listed = try await host.list()
                     guard let self, self.generation == visit else { return }
+                    let running = listed.filter { !$0.exited }
                     // A resumed shell's folder came from the host, so it's exact.
-                    let rows = (self.folderPage ? host.workspace.shells(listed) : listed.filter { $0.matches(host.workspace) })
-                        .filter { !$0.exited }
+                    let rows = self.folderPage ? host.workspace.shells(running) : running.filter { $0.matches(host.workspace) }
                     guard host.current else { throw CodeFailure.changed }
                     self.shortcuts.reconcile(rows)
                     self.shells = rows

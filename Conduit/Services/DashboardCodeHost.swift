@@ -24,17 +24,13 @@ extension AppState {
                                profile: profile, account: CodeAccounts(defaults: defaults)[id])
     }
 
-    /// This dashboard is connected: an earlier unnamed sign-in's shortcuts go,
-    /// unless this one can still be rolled back to it.
-    func codeSignInConnected(_ id: UUID) {
-        guard !codeSignInsOnTrial.contains(id) else { return }
-        CodeAccounts(defaults: defaults).signInConnected(id)
-    }
-
-    /// A native sign-in is past its last rollback, `connected` or not.
-    func endCodeSignInTrial(_ id: UUID, connected: Bool) {
-        codeSignInsOnTrial.remove(id)
-        if connected { codeSignInConnected(id) }
+    /// A sign-in the person made here worked, so none before it comes back.
+    /// Never said by a connection alone: one that opens can still drop and be
+    /// rolled back, and one after a relaunch may be of a sign-in never finished.
+    func codeSignInSucceeded(at baseURL: String) {
+        guard isConnected, let id = resolveDashboardID(forURL: baseURL, registerIfMissing: false),
+              id == activeDashboardID else { return }
+        CodeAccounts(defaults: defaults).signInSucceeded(id)
     }
 
     /// Notes whose Code page this connection shows. Every connection passes
@@ -161,8 +157,7 @@ final class DashboardCodeHost: CodeHost {
 
     func list() async throws -> [CodeShell] {
         let listing: DashboardCodeListing = try await request(workspace.listPath())
-        _ = try listing.running
-        return listing.terminals
+        return try listing.running
     }
 
     func create() async throws -> CodeShell {

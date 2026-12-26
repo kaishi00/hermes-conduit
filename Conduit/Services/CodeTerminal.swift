@@ -259,7 +259,7 @@ struct CodeAccounts {
     private static let unnamed = "sign-in."
     private func key(_ dashboard: UUID) -> String { "code.account.v1." + dashboard.uuidString }
     /// Unnamed accounts a later sign-in left behind. Nobody can be told to be
-    /// one of them again, so `signInConnected` deletes what they saved.
+    /// one of them again, so `signInSucceeded` deletes what they saved.
     private func leftKey(_ dashboard: UUID) -> String { "code.account.left.v1." + dashboard.uuidString }
     private func left(_ dashboard: UUID) -> [String] { defaults.stringArray(forKey: leftKey(dashboard)) ?? [] }
     private func setLeft(_ accounts: [String], _ dashboard: UUID) {
@@ -287,13 +287,15 @@ struct CodeAccounts {
         else { defaults.removeObject(forKey: key(dashboard)) }
     }
 
-    /// A connection opened, so no earlier sign-in comes back. Only accounts
-    /// that had no name go: a named one finds its shortcuts again. What can't
-    /// be deleted now is tried again on the next connection.
-    func signInConnected(_ dashboard: UUID) {
-        let left = left(dashboard)
-        guard !left.isEmpty else { return }
-        setLeft(left.filter { $0 != self[dashboard] && !erase($0, of: dashboard) }, dashboard)
+    /// A new sign-in worked for good, so no earlier one comes back. Only
+    /// accounts that had no name go: a named one finds its shortcuts again.
+    /// What can't be deleted now is tried again after the next sign-in.
+    func signInSucceeded(_ dashboard: UUID) {
+        var kept: [String] = []
+        for account in left(dashboard) where account != self[dashboard] {
+            if !erase(account, of: dashboard) { kept.append(account) }
+        }
+        setLeft(kept, dashboard)
     }
 
     private func erase(_ account: String, of dashboard: UUID) -> Bool {
@@ -359,7 +361,7 @@ protocol CodeHost: AnyObject {
     var shortcutDefaults: UserDefaults? { get }
     var current: Bool { get }
     var connectionIdentity: ObjectIdentifier? { get }
-    /// Every row the host answers for the folder: `CodeWorkspace.shells` picks.
+    /// The rows the host answers for the folder: `CodeWorkspace.shells` picks.
     func list() async throws -> [CodeShell]
     func create() async throws -> CodeShell
     func rename(_ shell: CodeShell, title: String) async throws -> CodeShell
@@ -387,11 +389,11 @@ extension CodeHost {
     }
 
     /// Read without a connection too, so a command can still be copied.
-    func readCommands() throws -> [CodeCommand] {
-        let commands = try commandStore.read()
-        // Build 316 saved commands without noting them.
-        if !commands.isEmpty, ownsShortcuts { noteCommands(true) }
-        return commands
+    func readCommands() throws -> [CodeCommand] { try commandStore.read() }
+
+    /// Build 316 saved commands without noting them: opening the folder does.
+    func noteSavedCommands() {
+        if ownsShortcuts, FileManager.default.fileExists(atPath: commandStore.file.path) { noteCommands(true) }
     }
 
     func saveCommands(_ commands: [CodeCommand]) throws {

@@ -649,7 +649,7 @@ final class ConnectionRepairTests: XCTestCase {
 
     /// Commands saved under a browser sign-in that names nobody go with the
     /// next sign-in, but not with one that fails and gives that session back.
-    func testRepairDeletesAnUnnamedSignInsCommandsOnlyOnceItConnects() async throws {
+    func testRepairDeletesAnUnnamedSignInsCommandsOnlyOnceItWorks() async throws {
         final class Host {
             var refuses = false
             var dropsWhileSyncing = false
@@ -707,11 +707,67 @@ final class ConnectionRepairTests: XCTestCase {
         XCTAssertEqual(try account(), before)
         XCTAssertTrue(unnamed.kept)
 
+        // A browser's or a password's sign-in that drops while syncing deletes
+        // nothing either, and nor does the connection after it.
+        for handoff in [browser, .native(candidate(ticket: "two", revision: 5, generation: 3))] {
+            host.dropsWhileSyncing = true
+            let dropped = await app.performConnectionRepair(handoff)
+            guard case .failed = dropped else { return XCTFail("expected a dropped activation, got \(dropped)") }
+            host.dropsWhileSyncing = false
+            app.showLogin = false
+            await app.connect(with: HermesConnection(baseUrl: ConnectionRepairTests.failedURL, ticket: "later"))
+            XCTAssertTrue(app.isConnected)
+            XCTAssertNotEqual(try account(), before, "Its cookies are the new sign-in's")
+            XCTAssertTrue(unnamed.kept)
+        }
+
         let second = await app.performConnectionRepair(browser)
         XCTAssertEqual(second, .activated)
         XCTAssertNotEqual(try account(), before)
         XCTAssertTrue(unnamed.gone)
         XCTAssertTrue(named.kept, "The password account finds its own again")
+    }
+
+    /// A failed browser repair leaves a native grant in use, so the account
+    /// that grant had keeps its shortcuts, named or not.
+    func testAFailedBrowserRepairKeepsTheStoredGrantsCodeAccount() async throws {
+        let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in
+            throw RepairControlledError.activationFailed
+        }))
+        let app = harness.appState
+        let url = ConnectionRepairTests.failedURL
+        let id = try XCTUnwrap(app.resolveDashboardID(forURL: url, registerIfMissing: true))
+        app.connection = HermesConnection(baseUrl: url, ticket: "stale-ticket")
+        KeychainHelper.saveNativeOAuthTokens(oauthTokens("one"), dashboardID: id)
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: id) }
+        let accounts = CodeAccounts(defaults: harness.defaults)
+        accounts.connected(id)
+        let account = try XCTUnwrap(accounts[id])
+        let outcome = await app.performConnectionRepair(.browserSignIn(
+            ticket: "browser-ticket", baseURL: url,
+            configuration: ConnectionSetupResult(serverURL: url, username: "", password: "")))
+        guard case .failed = outcome else { return XCTFail("expected a failed activation, got \(outcome)") }
+        XCTAssertEqual(accounts[id], account)
+    }
+
+    /// Signing in again from the login screen clears an unnamed sign-in's
+    /// commands once it has worked.
+    func testABrowserSignInFromTheLoginScreenDeletesTheUnnamedOneBeforeIt() async throws {
+        let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in }))
+        let app = harness.appState
+        let url = ConnectionRepairTests.failedURL
+        let flow = LoginFlowModel()
+        flow.attach(app)
+        await flow.browserDeliveredTicket("one", baseURL: url)
+        let id = try XCTUnwrap(app.activeDashboardID)
+        let accounts = CodeAccounts(defaults: harness.defaults)
+        let first = try SavedCodeFixture(id, account: try XCTUnwrap(accounts[id]), defaults: harness.defaults)
+        let files = first.store.file.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: files) }
+        await flow.browserDeliveredTicket("two", baseURL: url)
+        XCTAssertTrue(app.isConnected)
+        XCTAssertTrue(first.gone)
+        XCTAssertNotNil(accounts[id])
     }
 
     func testRepairToAnotherSavedDashboardsAddressConnectsAndWritesNothing() async {
