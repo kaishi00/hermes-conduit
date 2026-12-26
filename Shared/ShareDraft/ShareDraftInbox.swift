@@ -276,10 +276,15 @@ struct ShareDraftInbox {
 }
 
 /// What the app tells the share sheet, through the App Group's defaults:
-/// only the composer's attachment limit, so a share is capped the way the
-/// composer would cap the same file.
+/// the composer's attachment limit, so a share is capped the way the
+/// composer would cap the same file, and whether there's a dashboard to
+/// share to and the App Language, which a device that only uses shared bots
+/// has no widget snapshot to read from (GuestShareTargets).
 enum ShareDraftSettings {
     static let composerLimitKey = "share.composerAttachmentLimitMB"
+
+    static let hasDashboardKey = "share.hasDashboard"
+    static let appLanguageKey = "share.appLanguage"
 
     static var groupDefaults: UserDefaults? { UserDefaults(suiteName: ShareDraftInbox.appGroup) }
 
@@ -291,5 +296,19 @@ enum ShareDraftSettings {
     static func composerLimit(from defaults: UserDefaults? = groupDefaults) -> Int? {
         guard let value = defaults?.integer(forKey: composerLimitKey), value > 0 else { return nil }
         return value
+    }
+
+    static func publishApp(hasDashboard: Bool, language: String?, to defaults: UserDefaults? = groupDefaults) {
+        defaults?.set(hasDashboard, forKey: hasDashboardKey)
+        defaults?.set(language, forKey: appLanguageKey)
+    }
+
+    /// True until the app has said there's none.
+    static func hasDashboard(from defaults: UserDefaults? = groupDefaults) -> Bool {
+        defaults?.object(forKey: hasDashboardKey) as? Bool ?? true
+    }
+
+    static func appLanguage(from defaults: UserDefaults? = groupDefaults) -> String? {
+        defaults?.string(forKey: appLanguageKey)
     }
 }

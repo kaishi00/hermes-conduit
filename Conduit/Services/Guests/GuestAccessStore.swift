@@ -139,6 +139,8 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     var classic: String? = nil
     /// A resend stays that Live call's, so it never runs after it.
     var live: GuestLiveTurn? = nil
+    /// Which sharing of its bot it was sent under (`GuestAccess.botShares`): never sent again under a later one.
+    var share: String? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,

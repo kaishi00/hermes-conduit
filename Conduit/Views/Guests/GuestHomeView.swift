@@ -85,6 +85,8 @@ struct GuestOwnerSection: View {
     @State private var chats: [GuestChatRow] = []
     @State private var failed: String?
     @State private var openedNew = false
+    /// Counts the list's reads: an older one landing late never replaces a newer one's.
+    @State private var reads = 0
 
     /// The picked bot while the owner still shares it, else their first.
     private var chosen: GuestBot? {
@@ -166,7 +168,7 @@ struct GuestOwnerSection: View {
             }
         } header: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: String(format: AppLocalization.string("Shared by %@", table: .rooms), session.access.ownerName))
+                Text(verbatim: String(format: AppLocalization.string("Shared by %@"), session.access.ownerName))
                     .scaledFont(.headline)
                 if let chosen {
                     Text(verbatim: String(format: AppLocalization.string("Chats with %@", table: .rooms), chosen.name))
@@ -182,6 +184,11 @@ struct GuestOwnerSection: View {
             // Another bot's chats: the last one's go at once, not when the new list lands.
             chats = []
             failed = nil
+        }
+        // A chat started away from this list (Siri, the share sheet) is on it now.
+        .onChange(of: session.acceptedTurns.count) { _, _ in
+            // Under an open chat it's read once that closes.
+            if opened.wrappedValue == nil { Task { await load() } } else { openedNew = true }
         }
         .onChange(of: opened.wrappedValue == nil) { _, closed in
             // Back from this section's new chat: it's on the list now.
@@ -217,14 +224,16 @@ struct GuestOwnerSection: View {
 
     private func load() async {
         guard let chosen else { return }
+        reads += 1
+        let read = reads
         do {
             let rows = try await session.chats(bot: chosen.id)
             // A list that lands after another bot was picked is that bot's no longer.
-            guard self.chosen?.id == chosen.id else { return }
+            guard self.chosen?.id == chosen.id, read == reads else { return }
             chats = rows
             failed = nil
         } catch let error as GuestRequestError {
-            guard self.chosen?.id == chosen.id else { return }
+            guard self.chosen?.id == chosen.id, read == reads else { return }
             failed = GuestChatModel.refusal(error.code, bot: chosen.name) ?? String(
                 format: AppLocalization.string("Couldn't reach %@'s Hermes. Check your connection and try again.", table: .rooms),
                 session.access.ownerName)

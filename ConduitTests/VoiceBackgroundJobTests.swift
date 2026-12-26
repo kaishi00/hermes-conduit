@@ -2119,6 +2119,22 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(supervisor.jobs.first?.result, "The logs are clean.")
     }
 
+    /// A request that waited in its chat's queue and was taken back there
+    /// ends, with nothing stopped in the chat; another message withdrawn,
+    /// a background update say, ends no request.
+    func testAContinuedJobEndsWhenItsOwnWaitingMessageIsWithdrawn() async {
+        let (supervisor, fake) = makeThreadSupervisor()
+        let chat = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        fake.admitsOnSubmit = "adm-call"
+        _ = await supervisor.continueJob(instructions: "and the logs", in: chat)
+        guard await waitFor({ supervisor.jobs.first?.status == .running }) else { return }
+        supervisor.observe(.queuedMessageWithdrawn(sessionId: "rt-chat", admissionID: "adm-update"))
+        XCTAssertEqual(supervisor.jobs.first?.status, .running)
+        supervisor.observe(.queuedMessageWithdrawn(sessionId: "rt-chat", admissionID: "adm-call"))
+        XCTAssertEqual(supervisor.jobs.first?.status, .cancelled)
+        XCTAssertEqual(fake.cancelled, [])
+    }
+
     /// Issue 4338: a completion held for the receipt that turns out the
     /// job's own ends it; a server that names no admission, or a receipt
     /// that names none (the chat's last one kept), reads as before.

@@ -10,8 +10,36 @@ enum StreamEventParser {
         return TurnFailure.parse(obj["payload"]?.objectValue)
     }
 
+    /// Hermes' notice that a message waiting in a chat's queue won't run
+    /// (`SessionAuthority._settle_cancelled`): one the user took back or
+    /// edited, one put into the running reply, or a background update a
+    /// newer one replaced. It comes as a `message.complete` with no text and
+    /// no `status`, while another turn may be running in the chat, so it is
+    /// no turn's end: a turn's own always says its `status`. The queue's
+    /// rows come with `session.info`.
+    static func isWithdrawnFromQueue(_ event: [String: AnyCodable]?) -> Bool {
+        guard event?["type"]?.stringValue == "message.complete",
+              let payload = event?["payload"]?.objectValue,
+              let outcome = payload["outcome"]?.stringValue else { return false }
+        return (outcome == "cancelled" || outcome == "steered")
+            && payload["status"]?.stringValue == nil
+            && ["text", "content", "rendered"].allSatisfy { (payload[$0]?.stringValue ?? "").isEmpty }
+    }
+
+    /// That notice for whoever waits on the message's own answer (a call's
+    /// request): none is coming. One put into the running reply is answered
+    /// there, by the turn's own end.
+    private static func withdrawn(_ event: [String: AnyCodable]) -> StreamEvent? {
+        let payload = event["payload"]?.objectValue
+        guard payload?["outcome"]?.stringValue == "cancelled",
+              let sessionId = event["session_id"]?.stringValue, !sessionId.isEmpty,
+              let admissionID = payload?["admission_id"]?.stringValue, !admissionID.isEmpty else { return nil }
+        return .queuedMessageWithdrawn(sessionId: sessionId, admissionID: admissionID)
+    }
+
     static func parse(params: AnyCodable) -> StreamEvent? {
         guard let obj = params.objectValue else { return nil }
+        if isWithdrawnFromQueue(obj) { return withdrawn(obj) }
         let type = obj["type"]?.stringValue ?? ""
         let sessionId = obj["session_id"]?.stringValue ?? ""
         let payload = obj["payload"]?.objectValue

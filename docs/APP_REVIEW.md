@@ -45,6 +45,11 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   on a server. Conduit's copies of files a guest picked expire after a day
   and are deleted the next time the app starts (the originals in Photos or
   Files are never touched), and everything is deleted on Leave or Revoke.
+- **Siri and the share sheet.** "Ask <bot> in Conduit" and the Ask a Shared
+  Bot shortcut send the words to that shared bot in a new chat, as typing
+  them does; approvals are still answered in the app. A photo, link or text
+  shared to a bot waits in Conduit for the guest to read over and send. The
+  share sheet and Siri are given the bots' and owners' names only.
 - **Notifications.** Off until the guest turns them on in Settings >
   Notifications; each push is sealed for that device only.
 - **Reminders.** A guest can ask a shared bot to remind them of something. The
