@@ -11,7 +11,7 @@ extension AppState {
     /// moves from its rows to the dock once the queue lists it.
     func readKeptChatQueue(_ chat: BackgroundChat, client sender: HermesClient, target: String) async {
         guard sender.speaksSessionAuthority,
-              let rows = try? await sender.queuedPrompts(target, profile: chat.profile) else { return }
+              let rows = try? await sender.queuedPrompts(target, profile: keptChatRunsIn(chat)) else { return }
         applyKeptChatQueue(chat, rows: rows, target: target)
     }
 
@@ -21,6 +21,7 @@ extension AppState {
             // Applied first: a starting push's exemption ends with this read.
             authorityQueue.apply(rows, for: target)
             adoptOwnQueuedSends(rows)
+            if !authorityQueue.starting.isEmpty { scheduleStartingGrace(for: shownChat) }
         }
         besideChatLive.moved(chat)
     }
@@ -191,10 +192,8 @@ extension AppState {
                 store.notice = AppLocalization.string("Hermes isn't connected. Try again once it is.")
                 return false
             }
-            // A sibling profile's chat: its queue verbs name its profile.
-            if !profilesMatch(client.profile ?? "default", chat.profile) {
-                client.noteSessionProfile(chat.profile, for: [sessionID])
-            }
+            // Its queue verbs name the profile it runs in.
+            noteKeptChatProfile(chat, for: sessionID, on: client)
             if clearsNotice { store.notice = nil }
             store.setWorking(row.admissionID, true)
             defer { store.setWorking(row.admissionID, false) }

@@ -446,7 +446,7 @@ extension MarkdownLargeDocumentTests {
     // scope, and HTML start tags apply the parser's implied closes before
     // they go in. The 15 samples are desktop's; the phone keeps its script
     // placement before a template's plaintext and outside a template's body end.
-    func testHTMLPreview_ClosesTemplateContentAndImpliedHTMLAncestors() {
+    func testHTMLPreview_ClosesTemplateContentAndImpliedHTMLAncestors() throws {
         let tail = "<html><head></head><body>x</body></html>"
         let samples = [
             // `</template>` closes the SVG and integration points opened inside its content, so the head after it is found.
@@ -480,8 +480,8 @@ extension MarkdownLargeDocumentTests {
         for sample in samples {
             let document = "<!doctype html>" + sample + tail
             let scan = HTMLTagScan(document)
-            let expectedHead = document.range(of: "<html><head>", options: .backwards)!.upperBound
-            let expectedBody = document.range(of: "</body>", options: .backwards)!.lowerBound
+            let expectedHead = try XCTUnwrap(document.range(of: "<html><head>", options: .backwards)).upperBound
+            let expectedBody = try XCTUnwrap(document.range(of: "</body>", options: .backwards)).lowerBound
             XCTAssertEqual(scan.head, expectedHead, "the prelude follows the real <head>: \(sample)")
             XCTAssertEqual(scan.bodyClose, expectedBody, "the height script goes before the real body end: \(sample)")
             let page = HTMLPreviewPage.framed(document, theme: HTMLPreviewTheme(light: true), presentation: .inline)
@@ -511,10 +511,10 @@ extension MarkdownLargeDocumentTests {
     // #5133 with desktop#2292: the implied list walk stops at a special
     // <search>, so its <dd> stays open like the parser's and the fake <head>
     // in the CDATA is a real tag the scanner finds.
-    func testHTMLPreview_ImpliedListWalkStopsAtASpecialSearch() {
+    func testHTMLPreview_ImpliedListWalkStopsAtASpecialSearch() throws {
         let sample = "<svg><foreignObject><dd><search><dd></dd><![CDATA[y > </foreignObject></svg><head>]]></dd></foreignObject></svg>"
         let html = "<!doctype html>\(sample)<html><head></head><body>x</body></html>"
-        let firstHead = html.range(of: "<head>")!
+        let firstHead = try XCTUnwrap(html.range(of: "<head>"))
         XCTAssertEqual(HTMLTagScan(html).head, firstHead.upperBound)
     }
 
@@ -542,6 +542,43 @@ extension MarkdownLargeDocumentTests {
                 XCTAssertEqual(HTMLTagScan(sample).head, sample.endIndex, "prefix: \(prefix) count: \(count)")
             }
         }
+    }
+
+    // #5174: an SVG or MathML `</template>`, or a `</body>` in a template's
+    // SVG, leaves the HTML template open, so what follows is still inert. The
+    // same samples as desktop's `test/pageTheme.test.ts`.
+    func testHTMLPreview_ForeignTemplateCloseKeepsTheHTMLTemplateOpen() throws {
+        let fake = "<![CDATA[y > </template><html><head>]]>"
+        let samples = [
+            "<template><svg><template></template></svg><head></template>",
+            "<template><svg><template></template>\(fake)</svg></template>",
+            "<template><svg><template><g></template></svg><head></template>",
+            "<template><svg><template><foreignObject></template>\(fake)</svg></template>",
+            "<template><math><template></template>\(fake)</math></template>",
+            "<template><svg></body>\(fake)</svg></template>",
+            "<template><svg><template><foreignObject><div></template>",
+            "<template><svg><template/></template>",
+            "<template><svg></p><script>var s = \"</template><head>\";</script></template>",
+        ]
+        for sample in samples {
+            let page = "<!doctype html>\(sample)<html><head></head><body>x</body></html>"
+            let head = try XCTUnwrap(page.range(of: "<html><head>", options: .backwards)).upperBound
+            XCTAssertEqual(HTMLTagScan(page).head, head, sample)
+        }
+        // The issue's page: its `</body>` is inside the template, not the
+        // place for the page's scripts.
+        let inert = "<template><svg><template></template></svg></body></template><plaintext>x"
+        XCTAssertNil(HTMLTagScan(inert).bodyClose)
+    }
+
+    // A `</template>` an open <div> keeps from closing the SVG's own
+    // <template> leaves the stack as it is: a run of them must not search it
+    // every time.
+    func testHTMLPreview_IgnoredForeignTemplateClosesStayBounded() {
+        let count = 40000
+        let page = "<svg><template><foreignObject><div>" + String(repeating: "<svg>", count: count) +
+            String(repeating: "</template>", count: count)
+        XCTAssertNil(HTMLTagScan(page + "<head>").head)
     }
 
     // #5174 with desktop#2292: without a doctype a table leaves an open <p>

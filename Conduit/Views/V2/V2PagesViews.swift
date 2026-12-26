@@ -66,6 +66,100 @@ struct V2PagesPage: View {
         }
     }
 }
+private struct LivePageTile: View {
+    let id: String
+    let title: String
+    let summary: String
+    let detail: String
+    let compact: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let seed = id.utf16.reduce(UInt32(0)) { ($0 &* 31) &+ UInt32($1) }
+        let tint = [Color.teal, .orange, .purple, .blue, .green][Int(seed % 5)]
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let large = typeSize.isAccessibilitySize
+        VStack(spacing: 0) {
+            if !compact {
+                // The cover uses only the id. Opening a page is what loads its HTML.
+                Canvas { context, size in
+                    context.scaleBy(x: size.width / 320, y: size.height / 104)
+                    if seed % 3 == 0 {
+                        for i in 0..<5 {
+                            let circle = CGRect(x: 30 + 41 * CGFloat(i), y: -18, width: 140, height: 140)
+                            context.fill(Path(ellipseIn: circle), with: .color(tint.opacity(0.21)))
+                        }
+                        context.fill(Path(ellipseIn: CGRect(x: 72, y: 24, width: 56, height: 56)), with: .color(.white.opacity(0.8)))
+                        return
+                    }
+                    if seed % 3 == 1 {
+                        for i in 0..<14 {
+                            let y = CGFloat(i) * 6
+                            var wave = Path()
+                            wave.move(to: CGPoint(x: -5, y: 15 + y))
+                            wave.addQuadCurve(to: CGPoint(x: 154, y: 9 + y), control: CGPoint(x: 68, y: y - 42))
+                            wave.addQuadCurve(to: CGPoint(x: 330, y: y - 4), control: CGPoint(x: 240, y: 60 + y))
+                            context.stroke(wave, with: .color(tint.opacity(0.65)), lineWidth: 1)
+                        }
+                        return
+                    }
+                    let sun = CGRect(x: 41 + CGFloat(seed % 185), y: 20, width: 48, height: 48)
+                    context.fill(Path(ellipseIn: sun), with: .color(.white.opacity(0.8)))
+                    func ridge(_ start: CGFloat, _ control: CGPoint, _ middle: CGPoint, _ end: CGFloat) -> Path {
+                        var path = Path()
+                        path.move(to: CGPoint(x: 0, y: start))
+                        path.addQuadCurve(to: middle, control: control)
+                        path.addQuadCurve(to: CGPoint(x: 320, y: end),
+                                          control: CGPoint(x: 2 * middle.x - control.x, y: 2 * middle.y - control.y))
+                        path.addLine(to: CGPoint(x: 320, y: 104))
+                        path.addLine(to: CGPoint(x: 0, y: 104))
+                        path.closeSubpath()
+                        return path
+                    }
+                    context.fill(ridge(78, .init(x: 52, y: 24), .init(x: 138, y: 65), 27), with: .color(tint.opacity(0.24)))
+                    context.fill(ridge(54, .init(x: 92, y: 115), .init(x: 192, y: 65), 74), with: .color(tint.opacity(0.42)))
+                    context.fill(ridge(102, .init(x: 74, y: 53), .init(x: 171, y: 83), 67), with: .color(tint.opacity(0.67)))
+                }
+                .frame(height: 104)
+                .background(tint.opacity(0.18))
+                .accessibilityHidden(true)
+            }
+            HStack(spacing: 12) {
+                if compact && !large {
+                    Image(systemName: "doc.text")
+                        .scaledFont(.title3)
+                        .foregroundStyle(tint)
+                        .frame(width: 40, height: 44)
+                        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: compact ? 4 : 6) {
+                    Text(verbatim: title)
+                        .scaledFont(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(large ? nil : 2)
+                    if !summary.isEmpty {
+                        Text(verbatim: summary)
+                            .scaledFont(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(large ? nil : (compact ? 1 : 2))
+                    }
+                    Text(verbatim: detail)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, compact ? 0 : 6)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(compact ? 12 : 16)
+        }
+        .background(Color.primary.opacity(0.04))
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.1)) }
+        .contentShape(shape)
+    }
+}
 
 /// The rows, or what stands in for them: the update notice, the loader, a
 /// failure with Try Again, the empty list. Read once it shows and whenever
@@ -81,6 +175,9 @@ struct PagesListContent: View {
     /// its overview.
     var sources: [PageSource]? = nil
 
+    @EnvironmentObject private var updates: V2ShownUpdates
+    private var compact: Bool { updates.compactPages }
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var open: PageRow?
     @State private var deleting: PageRow?
     @State private var deleteFailed = false
@@ -122,7 +219,7 @@ struct PagesListContent: View {
                 model.reset()
             }
             .sheet(item: $open) { row in
-                PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
+                appState.pageViewer(row)
             }
             .confirmationDialog(
                 Text(AppLocalization.string("Delete this page?", table: .chat)),
@@ -179,9 +276,23 @@ struct PagesListContent: View {
                 symbol: "macwindow.badge.plus"
             )
         } else {
-            LazyVStack(spacing: 8) {
-                ForEach(shown) { row in
-                    self.row(row)
+            let columns = compact || typeSize.isAccessibilitySize
+                ? [GridItem(.flexible())]
+                : [GridItem(.adaptive(minimum: 254), spacing: 14, alignment: .top)]
+            VStack(alignment: .trailing, spacing: 12) {
+                Picker(selection: $updates.compactPages) {
+                    Label(AppLocalization.string("Gallery view"), systemImage: "square.grid.2x2").tag(false)
+                    Label(AppLocalization.string("List view"), systemImage: "list.bullet").tag(true)
+                } label: {
+                    Text(AppLocalization.string("Live Pages"))
+                }
+                .labelStyle(.iconOnly)
+                .pickerStyle(.segmented)
+                .frame(width: 108)
+                LazyVGrid(columns: columns, spacing: compact ? 8 : 14) {
+                    ForEach(shown) { row in
+                        self.row(row)
+                    }
                 }
             }
             .padding(.top, 10)
@@ -202,39 +313,8 @@ struct PagesListContent: View {
         return Button {
             open = row
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "macwindow")
-                    .scaledFont(.title3)
-                    .foregroundStyle(Color.conduitAccent)
-                    .frame(width: 40, height: 40)
-                    .background(Color.conduitAccent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: page.title)
-                        .scaledFont(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if !page.description.isEmpty {
-                        Text(verbatim: page.description)
-                            .scaledFont(.subheadline)
-                            .foregroundStyle(Color.primary.opacity(0.8))
-                            .lineLimit(2)
-                    }
-                    Text(verbatim: Self.detail(row))
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(minHeight: 60)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            LivePageTile(id: page.id, title: page.title, summary: page.description,
+                         detail: Self.detail(row), compact: compact)
         }
         .buttonStyle(PressableButtonStyle())
         .contextMenu {
@@ -267,190 +347,70 @@ struct PagesListContent: View {
     }
 }
 
-/// A Live Page full screen: interactive, with its storage, a menu of its
-/// versions (an older one opens read-only), Share (the HTML file) and
-/// Reload. From the list or from a reply's card.
-struct PageViewerSheet: View {
-    @ObservedObject var appLanguage = AppLanguageStore.shared
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .body) private var slideControlFontSize: CGFloat = 16
-
+/// The page a viewer shows: its versions, the HTML of the one showing and why a read of it failed.
+@MainActor
+final class PageViewerModel: ObservableObject {
     let id: String
     let client: PagesClient
-    @State private var title: String
-    @State private var meta: PageMeta?
+    @Published private(set) var title: String
+    @Published private(set) var meta: PageMeta?
     /// The version showing; nil is the current one.
-    @State private var version: Int?
+    @Published private(set) var version: Int?
     /// The version is the one a reply named: shown as it was, read-only
     /// even when it's the current one, as the reply's card shows it. Picking
     /// a version in the menu ends that.
-    @State private var named: Bool
-    @State private var html: String?
-    @State private var failure: String?
+    @Published private(set) var named: Bool
+    @Published private(set) var html: String?
+    /// The card itself, for a page that is one (KeptCards); `html` is nil then.
+    @Published private(set) var card: KeptCard?
+    /// Its live values couldn't be asked again: they show as they last were.
+    @Published private(set) var valuesFailed = false
+    @Published private(set) var failure: String?
+    /// The host no longer has the page, or this version of it.
+    @Published private(set) var isGone = false
     /// Counts reloads, so Reload draws the page afresh even when its HTML
     /// is the same.
-    @State private var reloads = 0
-    @State private var storages = PageStorageCache()
-    @State private var shareFailed = false
-    @State private var presentation: PresentationDeck?
+    @Published private(set) var reloads = 0
+    private let storages = PageStorageCache()
     /// Counts loads, so only the newest one's answer is shown: another
     /// version picked, or Reload tapped again, while one is read.
-    @State private var loads = 0
-    /// From a reply's card: the app whose Live Pages the viewer's All Live
-    /// Pages lists, pushed in this sheet. Nil from the list itself.
-    private var listsAll: AppState?
+    private var loads = 0
+    /// The load whose card's values are being asked again.
+    private var refreshing: Int?
 
-    init(summary: PageSummary, client: PagesClient) {
-        id = summary.id
+    init(id: String, client: PagesClient, title: String, version: Int? = nil, html: String? = nil) {
+        self.id = id
         self.client = client
-        _title = State(initialValue: summary.title)
-        _named = State(initialValue: false)
-    }
-
-    /// From a reply's card: the page it drew, at the version it named.
-    init(page: HostedPage, title: String, html: String, listsAll: AppState? = nil) {
-        id = page.id
-        client = page.client
-        self.listsAll = listsAll
-        _title = State(initialValue: title)
-        _version = State(initialValue: page.version)
-        _named = State(initialValue: page.version != nil)
-        _html = State(initialValue: html)
+        self.title = title
+        self.version = version
+        named = version != nil
+        self.html = html
     }
 
     /// An older version than the current one only reads its data, and so
     /// does the version a reply named.
-    private var isOlder: Bool {
+    var isOlder: Bool {
         if named { return true }
         guard let version, let current = meta?.summary.current else { return version != nil }
         return version < current
     }
 
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let html {
-                    HTMLPreviewWebView(
-                        html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: colorScheme == .light),
-                                                     presentation: .fullScreen, storage: true),
-                        interactive: true,
-                        // WebKit kept ending the page: close rather than stay blank.
-                        onFailed: { dismiss() },
-                        storage: storages.storage(for: id, client: client, readOnly: isOlder, dashboard: nil)
-                    )
-                    .id("\(version ?? 0)|\(reloads)|\(isOlder)")
-                    .ignoresSafeArea(edges: .bottom)
-                } else if let failure {
-                    ContentUnavailableView {
-                        Label(AppLocalization.string("Live Page", table: .chat), systemImage: "macwindow")
-                    } description: {
-                        Text(verbatim: failure)
-                    } actions: {
-                        Button("Try Again") { Task { await load() } }
-                    }
-                } else {
-                    ProgressView()
-                }
-            }
-            .navigationTitle(Text(verbatim: title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if let listsAll, listsAll.offersPages {
-                        NavigationLink {
-                            PagesBrowser(appState: listsAll)
-                        } label: {
-                            Label(AppLocalization.string("All Live Pages", table: .chat), systemImage: "square.stack")
-                        }
-                    }
-                    if let html, LivePresentation.recognizes(html) {
-                        Button { preparePresentation(html) } label: {
-                            Label("Present slides", systemImage: "play.rectangle")
-                        }
-                        .accessibilityIdentifier("livePages.presentSlides")
-                    }
-                    versionMenu
-                    Button {
-                        share()
-                    } label: {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(html == nil)
-                    Button {
-                        Task { await load(reloading: true) }
-                    } label: {
-                        Label(AppLocalization.string("Reload", table: .chat), systemImage: "arrow.clockwise")
-                    }
-                }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if html != nil, let failure {
-                    VStack(spacing: 4) {
-                        Text(AppLocalization.string("Couldn't reload this page. Showing the previous copy.", table: .chat))
-                            .scaledFont(.subheadline.weight(.semibold))
-                        Text(verbatim: failure).scaledFont(.caption)
-                        Button("Try Again") { Task { await load(reloading: true) } }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(8)
-                    .background(.bar)
-                }
-                if isOlder, let version {
-                    Text(AppLocalization.string("Version \(String(version)), read-only", table: .chat))
-                        .scaledFont(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                        .background(.bar)
-                }
-            }
-        }
-        .fullScreenCover(item: $presentation) { deck in
-            PresentedLivePage(deck: deck)
-        }
-        .task { await load(reloading: html != nil) }
-        .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
-            Button("OK", role: .cancel) {}
-        }
+    /// Why a reload failed while the copy from before it still shows.
+    var reloadFailure: String? { isDrawn ? failure : nil }
+
+    /// Whether there's a page or a card to show.
+    var isDrawn: Bool { html != nil || card != nil }
+
+    var hasStaleValues: Bool { valuesFailed || card?.problems.isEmpty == false }
+
+    var storage: PageStorage {
+        storages.storage(for: id, client: client, readOnly: isOlder, dashboard: nil)
     }
 
-    private var versionMenu: some View {
-        Menu {
-            Picker(selection: Binding(
-                // Nothing is checked while a reply's version shows, so picking
-                // that same version counts as a pick and ends the read-only view.
-                get: { named ? 0 : version ?? meta?.summary.current ?? 0 },
-                set: { picked in
-                    named = false
-                    version = picked == meta?.summary.current ? nil : picked
-                    Task { await load() }
-                }
-            )) {
-                ForEach(meta?.versions ?? []) { entry in
-                    Text(Self.versionTitle(entry, current: meta?.summary.current)).tag(entry.number)
-                }
-            } label: {
-                Text("Version")
-            }
-        } label: {
-            Label("Version", systemImage: "clock.arrow.circlepath")
-        }
-        // One version is nothing to pick from, unless a reply named it: picking it ends the read-only view.
-        .disabled((meta?.versions.count ?? 0) < (named ? 1 : 2))
-    }
-
-    static func versionTitle(_ version: PageVersion, current: Int?) -> String {
-        var parts = [AppLocalization.string("Version \(String(version.number))", table: .chat)]
-        if version.number == current { parts.append(AppLocalization.string("Current")) }
-        if let date = version.createdAt {
-            parts.append(date.formatted(.dateTime.month(.abbreviated).day().hour().minute()
-                .locale(AppLocalization.formattingLocale)))
-        }
-        return parts.joined(separator: " · ")
+    /// A version picked in the menu; `load` reads it.
+    func show(_ picked: Int) {
+        named = false
+        version = picked == meta?.summary.current ? nil : picked
     }
 
     /// Whether the viewer draws a page this size: up to what a card or a written page draws.
@@ -459,11 +419,16 @@ struct PageViewerSheet: View {
     }
 
     /// The page's versions and the HTML of the one showing. `reloading`
-    /// reads both again over a page already drawn.
-
-    private func load(reloading: Bool = false) async {
+    /// reads both again over a page already drawn, which stays when that fails.
+    /// A card's live values are asked again after it, unless they're younger
+    /// than `maxAge` seconds (a few minutes as it opens, now on Reload).
+    func load(reloading: Bool = false, maxAge: TimeInterval? = nil) async {
         failure = nil
-        if !reloading { html = nil }
+        isGone = false
+        if !reloading {
+            html = nil
+            card = nil
+        }
         let wanted = version
         loads += 1
         let load = loads
@@ -472,6 +437,18 @@ struct PageViewerSheet: View {
             // A later load reads the page itself: this one's answer, the
             // versions and title included, may be the older of the two.
             guard load == loads else { return }
+            if read.summary.isCard {
+                let kept = try await client.card(id, version: wanted)
+                guard load == loads else { return }
+                meta = read
+                title = read.summary.title
+                html = nil
+                card = kept
+                valuesFailed = false
+                if reloading { reloads += 1 }
+                if kept.isLive { await refreshValues(maxAge: maxAge ?? (reloading ? 0 : PagesClient.cardFreshFor)) }
+                return
+            }
             let page = try await client.html(id, version: wanted)
             guard load == loads else { return }
             // Past what a card draws, the viewer doesn't draw it either: it's framed again on
@@ -491,12 +468,211 @@ struct PageViewerSheet: View {
         } catch PagesClient.Failure.gone {
             guard load == loads else { return }
             html = nil
+            card = nil
+            isGone = true
             failure = AppLocalization.string("Page no longer on the host", table: .chat)
         } catch is CancellationError {
         } catch {
             guard load == loads, !Task.isCancelled else { return }
             failure = PagesListModel.describe(error)
         }
+    }
+
+    /// Asks the current card's live values again, unless they're younger than
+    /// `maxAge` seconds. An older version stays as it was.
+    func refreshValues(maxAge: TimeInterval) async {
+        let load = loads
+        guard card?.isLive == true, version == nil, refreshing != load else { return }
+        refreshing = load
+        defer { if refreshing == load { refreshing = nil } }
+        do {
+            let kept = try await client.refresh(id, maxAge: maxAge)
+            guard load == loads else { return }
+            card = kept
+            valuesFailed = false
+        } catch is CancellationError {
+        } catch {
+            guard load == loads, !Task.isCancelled else { return }
+            valuesFailed = true
+        }
+    }
+}
+
+extension AppState {
+    /// A listed page's viewer, which reads a kept card's pictures on the host that keeps the page.
+    func pageViewer(_ row: PageRow) -> some View {
+        PageViewerSheet(summary: row.page, client: pagesClient(for: row.source))
+            .environment(\.gatewayMediaFiles, gatewayMediaResolver(forDashboard: row.source.dashboardID, profile: row.source.profile))
+    }
+}
+
+/// A Live Page full screen: interactive, with its storage, a menu of its
+/// versions (an older one opens read-only), Share (the HTML file) and
+/// Reload. From the list or from a reply's card.
+struct PageViewerSheet: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var slideControlFontSize: CGFloat = 16
+
+    @StateObject private var model: PageViewerModel
+    @State private var shareFailed = false
+    @State private var presentation: PresentationDeck?
+    /// From a reply's card: the app whose Live Pages the viewer's All Live
+    /// Pages lists, pushed in this sheet. Nil from the list itself.
+    private var listsAll: AppState?
+
+    init(summary: PageSummary, client: PagesClient) {
+        _model = StateObject(wrappedValue: PageViewerModel(id: summary.id, client: client, title: summary.title))
+    }
+
+    /// From a reply's card: the page it drew, at the version it named.
+    init(page: HostedPage, title: String, html: String, listsAll: AppState? = nil) {
+        self.listsAll = listsAll
+        _model = StateObject(wrappedValue: PageViewerModel(
+            id: page.id, client: page.client, title: title, version: page.version, html: html))
+    }
+
+    /// From a reply's card page: the same page, with a card of its own.
+    init(kept: PageViewerModel, listsAll: AppState? = nil) {
+        self.listsAll = listsAll
+        _model = StateObject(wrappedValue: PageViewerModel(
+            id: kept.id, client: kept.client, title: kept.title, version: kept.named ? kept.version : nil))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                if let html = model.html {
+                    HTMLPreviewWebView(
+                        html: HTMLPreviewPage.framed(html, theme: HTMLPreviewTheme(light: colorScheme == .light),
+                                                     presentation: .fullScreen, storage: true),
+                        interactive: true,
+                        // WebKit kept ending the page: close rather than stay blank.
+                        onFailed: { dismiss() },
+                        storage: model.storage
+                    )
+                    .id("\(model.version ?? 0)|\(model.reloads)|\(model.isOlder)")
+                    .ignoresSafeArea(edges: .bottom)
+                } else if model.card != nil {
+                    ScrollView {
+                        KeptCardView(model: model)
+                            .padding(16)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                } else if let failure = model.failure {
+                    ContentUnavailableView {
+                        Label(AppLocalization.string("Live Page", table: .chat), systemImage: "macwindow")
+                    } description: {
+                        Text(verbatim: failure)
+                    } actions: {
+                        Button("Try Again") { Task { await model.load() } }
+                    }
+                } else {
+                    ProgressView()
+                }
+            }
+            // A wide page can fill the phone turned sideways (issue 5184). On
+            // the page, not the stack: All Live Pages pushed over it is a
+            // list, which stays in portrait.
+            .turnsWithPhone()
+            .navigationTitle(Text(verbatim: model.title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if let listsAll, listsAll.offersPages {
+                        NavigationLink {
+                            PagesBrowser(appState: listsAll)
+                        } label: {
+                            Label(AppLocalization.string("All Live Pages", table: .chat), systemImage: "square.stack")
+                        }
+                    }
+                    if let html = model.html, LivePresentation.recognizes(html) {
+                        Button { preparePresentation(html) } label: {
+                            Label("Present slides", systemImage: "play.rectangle")
+                        }
+                        .accessibilityIdentifier("livePages.presentSlides")
+                    }
+                    versionMenu
+                    Button {
+                        share()
+                    } label: {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(model.html == nil)
+                    Button {
+                        Task { await model.load(reloading: true) }
+                    } label: {
+                        Label(AppLocalization.string("Reload", table: .chat), systemImage: "arrow.clockwise")
+                    }
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let failure = model.reloadFailure {
+                    VStack(spacing: 4) {
+                        Text(AppLocalization.string("Couldn't reload this page. Showing the previous copy.", table: .chat))
+                            .scaledFont(.subheadline.weight(.semibold))
+                        Text(verbatim: failure).scaledFont(.caption)
+                        Button("Try Again") { Task { await model.load(reloading: true) } }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(8)
+                    .background(.bar)
+                }
+                if model.isOlder, let version = model.version {
+                    Text(AppLocalization.string("Version \(String(version)), read-only", table: .chat))
+                        .scaledFont(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(.bar)
+                }
+            }
+        }
+        .fullScreenCover(item: $presentation) { deck in
+            PresentedLivePage(deck: deck)
+        }
+        .task { await model.load(reloading: model.isDrawn) }
+        .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private var versionMenu: some View {
+        Menu {
+            Picker(selection: Binding(
+                // Nothing is checked while a reply's version shows, so picking
+                // that same version counts as a pick and ends the read-only view.
+                get: { model.named ? 0 : model.version ?? model.meta?.summary.current ?? 0 },
+                set: { picked in
+                    model.show(picked)
+                    Task { await model.load() }
+                }
+            )) {
+                ForEach(model.meta?.versions ?? []) { entry in
+                    Text(Self.versionTitle(entry, current: model.meta?.summary.current)).tag(entry.number)
+                }
+            } label: {
+                Text("Version")
+            }
+        } label: {
+            Label("Version", systemImage: "clock.arrow.circlepath")
+        }
+        // One version is nothing to pick from, unless a reply named it: picking it ends the read-only view.
+        .disabled((model.meta?.versions.count ?? 0) < (model.named ? 1 : 2))
+    }
+
+    static func versionTitle(_ version: PageVersion, current: Int?) -> String {
+        var parts = [AppLocalization.string("Version \(String(version.number))", table: .chat)]
+        if version.number == current { parts.append(AppLocalization.string("Current")) }
+        if let date = version.createdAt {
+            parts.append(date.formatted(.dateTime.month(.abbreviated).day().hour().minute()
+                .locale(AppLocalization.formattingLocale)))
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func preparePresentation(_ html: String) {
@@ -511,13 +687,13 @@ struct PageViewerSheet: View {
                 controlFontSize: Double(slideControlFontSize)
             )
         )
-        presentation = PresentationDeck(title: title, framedHTML: framedHTML)
+        presentation = PresentationDeck(title: model.title, framedHTML: framedHTML)
     }
 
     /// The page's HTML as a file, for the share sheet.
     private func share() {
-        guard let html else { return }
-        let name = title.replacingOccurrences(of: "/", with: "-") + ".html"
+        guard let html = model.html else { return }
+        let name = model.title.replacingOccurrences(of: "/", with: "-") + ".html"
         guard let staged = MediaPreviewPresenter.stage(text: html, filename: name),
               MediaPreviewPresenter.shared.presentShare(stagedFile: staged.file, in: staged.directory) else {
             shareFailed = true
@@ -556,6 +732,8 @@ private struct PresentedLivePage: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
         }
+        // Slides are wide (issue 5184).
+        .turnsWithPhone()
     }
 }
 
@@ -570,7 +748,9 @@ struct PagesBrowser: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                PagesListContent(appState: appState, model: model, query: query)
+                V2LiveUpdates(appState: appState) {
+                    PagesListContent(appState: appState, model: model, query: query)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
@@ -662,7 +842,9 @@ private struct BotPagesBrowser: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                PagesListContent(appState: appState, model: model, query: "", sources: [source])
+                V2LiveUpdates(appState: appState) {
+                    PagesListContent(appState: appState, model: model, query: "", sources: [source])
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)

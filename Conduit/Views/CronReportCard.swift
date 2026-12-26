@@ -207,6 +207,7 @@ struct CronReportCard: View {
                                     { path in await resolver.dataURL(for: path) }
                                 }
                             )
+                                .environment(\.chatQuoteSourceID, disclosureID)
                                 .scaledFont(.subheadline)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         } else if !report.report.isEmpty {
@@ -334,5 +335,89 @@ struct ConduitHandoffCard: View {
         .frame(maxWidth: 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("handoff.note")
+    }
+}
+
+/// A finished workstream's result in its Bot Chat (`WorkResultNote`): which
+/// one, and what it found. A long one starts folded. Not a button: its links
+/// open.
+struct WorkResultCard: View {
+    let ref: String
+    let text: String
+    let timestamp: String
+    let gatewayResolver: GatewayMediaDataURLResolver?
+    /// The row's key in `disclosure`, so a rebuilt row stays open.
+    let disclosureID: String
+    @Environment(\.chatRowDisclosure) private var disclosure
+    /// Redraws the time when the App Language changes, past the row's gate.
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tapped: Bool?
+
+    /// Desktop folds at the same length (`RESULT_FOLDS_AT`).
+    static let foldsAt = 1500
+    private var long: Bool { text.count > Self.foldsAt }
+    private var expanded: Bool {
+        !long || (tapped ?? disclosure?.isExpanded(disclosureID, default: false) ?? false)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle")
+                    .scaledFont(.caption.weight(.bold))
+                    .foregroundStyle(Color.secondary)
+                    .accessibilityHidden(true)
+                Text(AppLocalization.string("\(ref) finished"))
+                    .scaledFont(.caption.weight(.bold))
+                    .foregroundStyle(Color.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if long {
+                    Button {
+                        Haptics.selection()
+                        let opens = !expanded
+                        // Tells the scroller first, as every row that opens does.
+                        disclosure?.willToggle(disclosureID, to: opens)
+                        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { tapped = opens }
+                    } label: {
+                        Text(expanded ? AppLocalization.string("Show less") : AppLocalization.string("Show all"))
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if expanded {
+                MarkdownText(
+                    source: text,
+                    gatewayMediaDataURL: gatewayResolver.map { resolver in
+                        { path in await resolver.dataURL(for: path) }
+                    }
+                )
+                    .scaledFont(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(BotWorkLook.rendered(text))
+                    .scaledFont(.subheadline)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let time = MessageTimestampFormatter.displayString(for: timestamp) {
+                Text(time)
+                    .scaledFont(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.secondary.opacity(0.08))
+        )
+        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("work.result")
     }
 }

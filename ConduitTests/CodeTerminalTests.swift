@@ -48,7 +48,6 @@ private final class ScratchSocket: CodeSocket {
 private final class ScratchHost: CodeHost {
     let workspace = folder
     var shortcutAccount: String?
-    var temporaryVisit: CodeVisit?
     var current = true
     var connectionIdentity: ObjectIdentifier?
     var creations = 0
@@ -200,7 +199,9 @@ final class CodeTerminalTests: XCTestCase {
         app.activeProfile = "different"
         XCTAssertNotEqual(app.codeResumeOwner, scope)
         app.activeProfile = folder.profile
-        app.savedDashboardRegistry.dashboards[0].username = "two"
+        // Another account signs in to the same dashboard.
+        app.prepareInteractiveSignIn(dashboardID: saved.id)
+        CodeAccounts(defaults: defaults).connected(saved.id, passwordUser: "two")
         XCTAssertNotEqual(app.codeResumeOwner, scope)
         app.showLogin = true
         XCTAssertNil(app.codeResumeOwner)
@@ -1383,8 +1384,8 @@ extension CodeTerminalTests {
         await settle { foreign.phase == .choosing }
         XCTAssertFalse(foreign.pinned(row))
         XCTAssertTrue(foreign.recentShells.isEmpty)
-        XCTAssertNotEqual(CodeCommandStore(scope: host.shortcutScope).file,
-                          CodeCommandStore(scope: other.shortcutScope).file)
+        XCTAssertNotEqual(CodeCommandStore(dashboard: folder.dashboard, scope: host.shortcutScope).file,
+                          CodeCommandStore(dashboard: folder.dashboard, scope: other.shortcutScope).file)
         XCTAssertEqual(host.creations, 0)
         chat.activate(false)
         foreign.activate(false)
@@ -1415,6 +1416,15 @@ extension CodeTerminalTests {
         try store.save([])
         XCTAssertTrue(try store.read().isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.file.path))
+        // Removing the dashboard takes its commands, and only its own.
+        try store.save([custom])
+        let elsewhere = try XCTUnwrap(CodeWorkspace(dashboard: UUID(), baseURL: "https://example.invalid",
+                                                    profile: "one", folder: "/café"))
+        let kept = CodeCommandStore(workspace: elsewhere, directory: directory)
+        try kept.save([custom])
+        CodeCommandStore.forget(rowDashboard, in: directory)
+        XCTAssertTrue(try store.read().isEmpty)
+        XCTAssertEqual(try kept.read(), [custom])
     }
 
     @MainActor
@@ -1570,52 +1580,62 @@ extension CodeTerminalTests {
 }
 
 extension CodeTerminalTests {
+    /// A reconnect names no account, so it keeps the one last signed in. A
+    /// sign-in names its own, or starts empty when it can't be named.
     @MainActor
-    func testCodeOwnersIsolateGrantsAndUnverifiedVisits() async throws {
-        let visit = CodeVisit(passwordUser: "alice")
-        func owner(_ provider: String?, _ user: String?, _ agent: String? = nil) -> String {
-            visit.owner(provider: provider, user: user, agent: agent, loginHint: "same")
-        }
-        let oauth = owner("oauth", "alice")
-        XCTAssertNotEqual(oauth, owner("oauth", "bob"))
-        XCTAssertNotEqual(oauth, owner("another", "alice"))
-        XCTAssertNotEqual(oauth, owner("oauth", "alice", "agent"))
-        XCTAssertEqual(oauth, CodeVisit().owner(provider: "oauth", user: "alice", agent: nil, loginHint: nil))
-        let password = owner(nil, nil)
-        XCTAssertNotEqual(password, oauth)
-        XCTAssertEqual(password, CodeVisit(passwordUser: "alice").owner(provider: nil, user: nil, agent: nil, loginHint: nil))
-        XCTAssertNotEqual(password, CodeVisit(passwordUser: "bob").owner(provider: nil, user: nil, agent: nil, loginHint: nil))
-        XCTAssertTrue(owner("oauth", "").hasPrefix("visit."))
-        XCTAssertTrue(owner("session-token", nil).hasPrefix("visit."))
-        let anonymous = CodeVisit()
-        let account = anonymous.owner(provider: nil, user: nil, agent: nil, loginHint: "alice")
-        XCTAssertNotEqual(account, password)
-        XCTAssertNotEqual(account, CodeVisit().owner(provider: nil, user: nil, agent: nil, loginHint: "alice"))
-        let suite = "CodeVisit." + UUID().uuidString
+    func testCodeAccountChangesOnlyWithASignIn() async throws {
+        let suite = "CodeAccounts." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        let accounts = CodeAccounts(defaults: defaults)
+        let id = UUID()
+        func signIn(provider: String? = nil, user: String? = nil, agent: String? = nil, password: String? = nil) throws -> String {
+            accounts.signInStarted(id)
+            XCTAssertNil(accounts[id])
+            accounts.connected(id, provider: provider, user: user, agent: agent, passwordUser: password)
+            let account = try XCTUnwrap(accounts[id])
+            // Neither a relaunch nor a reconnect changes it.
+            CodeAccounts(defaults: defaults).connected(id)
+            XCTAssertEqual(accounts[id], account)
+            return account
+        }
+        let alice = try signIn(password: "alice")
+        XCTAssertFalse(alice.contains("alice"), "Only a digest is kept")
+        let named = try [alice, signIn(password: "bob"), signIn(provider: "oauth", user: "alice"),
+                         signIn(provider: "oauth", user: "bob"), signIn(provider: "another", user: "alice"),
+                         signIn(provider: "oauth", user: "alice", agent: "agent")]
+        XCTAssertEqual(Set(named).count, named.count)
+        XCTAssertEqual(try signIn(password: "alice"), alice, "Signing in again finds the same shortcuts")
+        // A browser session, a deployment token and a blank name can't be told
+        // apart from another account's, so each sign-in starts empty.
+        let unnamed = try [signIn(), signIn(), signIn(provider: "session-token"), signIn(provider: "oauth", user: " "),
+                           signIn(password: " ")]
+        XCTAssertEqual(Set(unnamed + named).count, unnamed.count + named.count)
+
+        let other = UUID()
+        accounts.connected(other, passwordUser: "alice")
+        defaults.set(["tab"], forKey: CodeWorkspace.shortcutPrefix(id) + "saved.openTabs")
+        defaults.set(["tab"], forKey: CodeWorkspace.shortcutPrefix(other) + "saved.openTabs")
+        accounts.forget(id)
+        XCTAssertNil(accounts[id])
+        XCTAssertNil(defaults.stringArray(forKey: CodeWorkspace.shortcutPrefix(id) + "saved.openTabs"))
+        XCTAssertNotNil(accounts[other])
+        XCTAssertNotNil(defaults.stringArray(forKey: CodeWorkspace.shortcutPrefix(other) + "saved.openTabs"))
+    }
+
+    /// Saved commands can still be read, and so copied, without a connection.
+    @MainActor
+    func testSavedCommandsAreReadableOfflineAndNeverWrittenWithoutAConnection() throws {
         let host = ScratchHost()
-        host.shortcutAccount = account
-        host.temporaryVisit = anonymous
-        let session = CodeSession(host: host, defaults: defaults)
-        session.activate(true)
-        await settle { session.phase == .choosing }
-        session.choose(row)
-        await settle { session.phase == .live }
-        session.togglePin(row)
-        session.activate(false)
-        XCTAssertTrue(CodeSession(host: host, defaults: defaults).pinned(row))
-        XCTAssertNil(defaults.data(forKey: host.shortcutScope))
-        XCTAssertNil(defaults.stringArray(forKey: host.shortcutScope + ".openTabs"))
+        host.shortcutAccount = UUID().uuidString
+        defer { try? FileManager.default.removeItem(at: CodeCommandStore(dashboard: folder.dashboard, scope: host.shortcutScope).file) }
         let command = CodeCommand(name: "List", text: "tmux ls")
         try host.saveCommands([command])
-        XCTAssertEqual(try host.readCommands(), [command])
         host.current = false
-        XCTAssertThrowsError(try host.readCommands())
+        XCTAssertEqual(try host.readCommands(), [command])
         XCTAssertThrowsError(try host.saveCommands([]))
-        host.current = true
-        host.temporaryVisit = CodeVisit()
+        XCTAssertEqual(try host.readCommands(), [command])
+        host.shortcutAccount = UUID().uuidString
         XCTAssertTrue(try host.readCommands().isEmpty)
-        XCTAssertFalse(CodeSession(host: host, defaults: defaults).pinned(row))
     }
 }

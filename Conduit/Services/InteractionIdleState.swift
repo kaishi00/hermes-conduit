@@ -166,8 +166,12 @@ final class InteractionIdleState: ObservableObject {
 /// Installs `InteractionIdleTouchRecognizer` on the window it lands in, so
 /// every touch anywhere in the app counts. Draws nothing and takes no touches.
 struct InteractionIdleTouchProbe: UIViewRepresentable {
+    /// Whether it lands in the main window, not a chat's own (WindowInUse).
+    var inMainWindow = false
+
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
+        view.inMainWindow = inMainWindow
         view.isUserInteractionEnabled = false
         return view
     }
@@ -175,8 +179,11 @@ struct InteractionIdleTouchProbe: UIViewRepresentable {
     func updateUIView(_ view: ProbeView, context: Context) {}
 
     final class ProbeView: UIView {
+        var inMainWindow = false
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            if inMainWindow, let window { WindowInUse.noteMain(window) }
             guard let window,
                   !(window.gestureRecognizers ?? []).contains(where: { $0 is InteractionIdleTouchRecognizer })
             else { return }
@@ -219,6 +226,7 @@ final class InteractionIdleTouchRecognizer: UIGestureRecognizer, UIGestureRecogn
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesBegan(touches, with: event)
+        WindowInUse.noteTouch(in: view as? UIWindow)
         note()
     }
 

@@ -148,8 +148,10 @@ enum GuestJoin {
                     access.sendToken = token
                     if let owner = opened.body["owner"]?.string, !owner.isEmpty { access.ownerName = owner }
                     if let bots = opened.body["bots"]?.array {
-                        access.bots = bots.compactMap(GuestBot.init(json:))
+                        access.bots = GuestBot.usable(bots)
                     }
+                    // A new sign-in is new sharing: nothing an earlier one with this owner left behind is shown.
+                    access.botShares = Dictionary(uniqueKeysWithValues: access.bots.map { ($0.id, randomID(12)) })
                     access.featureList = opened.body["features"]?.array?.compactMap(\.string)
                     access.pendingJoin = nil
                 } else if opened.kind == "guest.reply", opened.body["ok"]?.bool == false {

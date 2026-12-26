@@ -451,25 +451,41 @@ struct V2ScheduledList: View {
         await appState.refreshScheduledContent()
     }
 
-    /// New job and From a blueprint, over the list (or in its empty state).
+    /// New job and From a blueprint, over the list (or in its empty state):
+    /// side by side, or one under the other where a language's names are too
+    /// long for that (issue 5186).
     private var createButtons: some View {
-        HStack(spacing: 10) {
-            Button {
-                Haptics.light()
-                editorTarget = .create
-            } label: {
-                Label(AppLocalization.string("New job", table: .tasks), systemImage: "plus")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                newJobButton
+                blueprintButton
             }
-            .buttonStyle(.settingsPrimary)
-            Button {
-                Haptics.light()
-                showingBlueprints = true
-            } label: {
-                Label(AppLocalization.string("From a blueprint", table: .tasks), systemImage: "square.grid.2x2")
+            VStack(alignment: .leading, spacing: 2) {
+                newJobButton
+                blueprintButton
             }
-            .buttonStyle(.settings)
         }
         .disabled(appState.dashboardTicketBridge == nil)
+    }
+
+    private var newJobButton: some View {
+        Button {
+            Haptics.light()
+            editorTarget = .create
+        } label: {
+            Label(AppLocalization.string("New job", table: .tasks), systemImage: "plus")
+        }
+        .buttonStyle(.settingsPrimary)
+    }
+
+    private var blueprintButton: some View {
+        Button {
+            Haptics.light()
+            showingBlueprints = true
+        } label: {
+            Label(AppLocalization.string("From a blueprint", table: .tasks), systemImage: "square.grid.2x2")
+        }
+        .buttonStyle(.settings)
     }
 
     /// Runs are kept out of the All list in Chats, so a job running every

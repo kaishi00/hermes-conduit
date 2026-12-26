@@ -573,12 +573,17 @@ extension AppState {
             .flatMap { durable in ownIDs.map { $0.contains(durable) ? durable : nil } ?? durable }
         // What the caller passed, less any id another listed row owns or
         // carries too, so a borrowed or shared id never reaches this copy.
+        let sessionIDs = ids.union(ownIDs ?? []).union([indexed].compactMap { $0 }).subtracting(others)
+        // The profile it was opened in, as the chat on screen's
+        // (`chatOnScreenRunsIn`), read while its ids are its own.
+        let opened = ([oldID] + sessionIDs.sorted()).lazy.compactMap { self.client?.sessionProfile(for: $0) }.first
         let chat = BackgroundChat(
-            sessionIDs: ids.union(ownIDs ?? []).union([indexed].compactMap { $0 }).subtracting(others),
+            sessionIDs: sessionIDs,
             durableSessionID: isBotChat ? nil : listed.map { $0.storedSessionId ?? $0.id },
             title: activeSessionTitle,
             dashboardID: dashboardID,
             profile: activeProfile,
+            runsIn: opened ?? botChatStoreProfile(forSessionID: oldID) ?? (isBotChat ? nil : activeProfile),
             isBotChat: isBotChat,
             botChatCopyOwner: isBotChat
                 ? ChatResumeStore.rpcProfileName(botChatCopyOwner(openAs: oldID))
@@ -833,7 +838,8 @@ extension AppState {
     /// even once the chat is no longer followed. A Bot Chat's go to its own
     /// copy (`keepBotChatCopy`), never a profile's saved chats, and the copy
     /// doesn't become the one a cold launch shows first.
-    private func saveBackgroundChatCopy(_ chat: BackgroundChat) {
+    /// `keepingLongerCopy`: a longer copy it already has stays.
+    func saveBackgroundChatCopy(_ chat: BackgroundChat, keepingLongerCopy: Bool = false) {
         if chat.isBotChat {
             guard let owner = chat.botChatCopyOwner else { return }
             keepBotChatCopy(
@@ -846,18 +852,27 @@ extension AppState {
             )
             return
         }
-        guard let durableSessionID = chat.durableSessionID else { return }
+        // A workstream's goes by the id the plugin lists it under, which its
+        // next open asks for, whatever id Hermes resumed it as.
+        let work = chat.dashboardID == dashboardIDOnScreen ? screenBotWork : workStore(for: chat.dashboardID)
+        let workstreamID = chat.sessionIDs.filter(work.workstreamSessionIDs.contains).min()
+        guard let savedID = workstreamID ?? chat.durableSessionID else { return }
+        // The list in scope is another one's when the chat was left by a
+        // profile switch, or is another dashboard's (one id can name a
+        // profile on each): the copy then keeps its scope's own list.
+        let hasItsList = chat.dashboardID == activeDashboardID && chat.profile == activeProfile
         offlineChatCache.record(
             dashboardID: chat.dashboardID,
             profile: chat.profile,
-            sessionID: durableSessionID,
+            sessionID: savedID,
             identities: chat.sessionIDs,
             title: chat.title,
             messages: chat.rows,
-            // The list on screen is another scope's when the chat was left
-            // by a profile switch: the copy then keeps its scope's own list.
-            sessions: chat.profile == activeProfile ? sessions : [],
-            becomesLastOpened: false
+            sessions: hasItsList ? sessions : [],
+            listsEveryChat: !hasItsList || savedChatListForActiveScope == nil,
+            becomesLastOpened: false,
+            isWorkstream: workstreamID != nil,
+            keepingLongerCopy: keepingLongerCopy
         )
     }
 

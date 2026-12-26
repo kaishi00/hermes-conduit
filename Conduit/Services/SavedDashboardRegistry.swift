@@ -92,6 +92,54 @@ struct SavedDashboardRegistry: Codable, Equatable {
     var schemaVersion: Int
     var activeDashboardID: UUID?
     var dashboards: [SavedDashboard]
+    // In the same Keychain write as removal, never in preferences. An empty
+    // registry with a removal is not a locked upgrade waiting for a password.
+    struct LegacyRemoval: Codable, Equatable {
+        let address: String
+        var otherOwners: Set<UUID>
+    }
+    var removedLegacyAddresses: [LegacyRemoval]?
+
+    // A fresh registration cannot turn a vetoed legacy source into its own.
+    // An original dashboard on the other scheme (including one restored
+    // from set-aside storage) can still claim its own records.
+    func removedLegacyOwner(of address: String) -> Bool {
+        guard let removedLegacyAddresses else { return false }
+        let url = (try? ConnectionURLPolicy.normalizedBaseURL(address))
+            ?? address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let owner = dashboardID(atNormalizedURL: url)
+        return removedLegacyAddresses.contains { removal in
+            if removal.address == url || SavedDashboardAddress.isSameListener(removal.address, url) { return true }
+            guard SavedDashboardAddress.differsOnlyByScheme(removal.address, url) else { return false }
+            if let owner { return !removal.otherOwners.contains(owner) }
+            // A recorded owner may have moved. Preserve the original record
+            // without authorizing adoption or forwarding it across origins.
+            return removal.otherOwners.isDisjoint(with: dashboards.map(\.id))
+        }
+    }
+
+    mutating func rememberLegacyRemoval(_ url: String) {
+        var removals = removedLegacyAddresses ?? []
+        guard !removals.contains(where: { SavedDashboardAddress.isSameListener($0.address, url) || $0.address == url }) else { return }
+        let owners = dashboards.filter { SavedDashboardAddress.differsOnlyByScheme($0.normalizedURL, url) }
+        removals.append(LegacyRemoval(address: url, otherOwners: Set(owners.map(\.id))))
+        removedLegacyAddresses = removals
+    }
+
+    mutating func retainLegacyRemovals(from stored: SavedDashboardRegistry?) {
+        guard let saved = stored?.removedLegacyAddresses else { return }
+        var removals = removedLegacyAddresses ?? []
+        for item in saved {
+            // Merge aliases, not two opposite-scheme removals: the latter
+            // revoke distinct owners and neither may grant the other access.
+            if let i = removals.firstIndex(where: { $0.address == item.address || SavedDashboardAddress.isSameListener($0.address, item.address) }) {
+                removals[i].otherOwners.formUnion(item.otherOwners)
+            } else {
+                removals.append(item)
+            }
+        }
+        removedLegacyAddresses = removals
+    }
 
     init(activeDashboardID: UUID? = nil, dashboards: [SavedDashboard] = []) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -230,7 +278,8 @@ enum SavedDashboardLabel {
         return Set(marks).count == marks.count ? marks : names.indices.map { String($0 + 1) }
     }
 
-    private static func unique(_ base: String, among existingLabels: [String]) -> String {
+    /// `base`, or "base 2", "base 3"… when another dashboard has it.
+    static func unique(_ base: String, among existingLabels: [String]) -> String {
         guard existingLabels.contains(base) else { return base }
         var candidate = base
         var counter = 2
@@ -322,7 +371,8 @@ enum SavedDashboardRegistryStore {
     static func decode(_ data: Data) -> Stored {
         guard let lossy = try? JSONDecoder().decode(LossyRegistry.self, from: data),
               lossy.schemaVersion <= SavedDashboardRegistry.currentSchemaVersion else { return .unreadable(data) }
-        let registry = SavedDashboardRegistry(activeDashboardID: lossy.activeDashboardID, dashboards: lossy.dashboards)
+        var registry = SavedDashboardRegistry(activeDashboardID: lossy.activeDashboardID, dashboards: lossy.dashboards)
+        registry.removedLegacyAddresses = lossy.removedLegacyAddresses
         guard !lossy.unreadableIndices.isEmpty else { return .registry(registry) }
         return .partly(registry, rest: rest(of: data, keeping: lossy.unreadableIndices) ?? data)
     }
@@ -338,15 +388,37 @@ enum SavedDashboardRegistryStore {
     }
 
     /// Whether something set aside may hold a dashboard a build could
-    /// restore: a record that isn't JSON at all holds none (issue 4710).
+    /// restore: a record that isn't JSON at all holds none (issue 4710), and
+    /// neither does a bare null, number, string or a list of those (issue
+    /// 5208). Any object counts, whatever its keys: a later build's list.
     static var mayRestoreSetAside: Bool {
-        setAsideRecords().contains { (try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed])) != nil }
+        guard let records = readableSetAside() else { return true }
+        return mayRestoreSetAside(records)
+    }
+
+    static func mayRestoreSetAside(_ records: [Data]) -> Bool {
+        records.contains { record in
+            (try? JSONSerialization.jsonObject(with: record, options: [.fragmentsAllowed])).map(holdsObject) ?? false
+        }
+    }
+
+    private static func holdsObject(_ value: Any) -> Bool {
+        if value is [String: Any] { return true }
+        return (value as? [Any])?.contains(where: holdsObject) ?? false
     }
 
     /// What earlier launches set aside, each a record (or part of one) a
-    /// build couldn't read.
+    /// build couldn't read. An uncertain read also looks empty here. Use
+    /// readableSetAside() before any adoption, retirement or replacement.
     static func setAsideRecords() -> [Data] {
-        guard let data = KeychainHelper.loadSetAsideDashboardRegistryData() else { return [] }
+        readableSetAside() ?? []
+    }
+
+    /// nil means ownership and removal history are both uncertain.
+    static func readableSetAside() -> [Data]? {
+        guard let data = KeychainHelper.loadSetAsideDashboardRegistryData() else {
+            return KeychainHelper.setAsideDashboardRegistryIsAbsent ? [] : nil
+        }
         return (try? JSONDecoder().decode([Data].self, from: data)) ?? [data]
     }
 
@@ -354,7 +426,7 @@ enum SavedDashboardRegistryStore {
     /// whatever an earlier launch set aside. Whether it's kept.
     @discardableResult
     static func setAside(_ data: Data) -> Bool {
-        var records = setAsideRecords()
+        guard var records = readableSetAside() else { return false }
         guard !records.contains(data) else { return true }
         records.append(data)
         return saveSetAside(records)
@@ -365,7 +437,7 @@ enum SavedDashboardRegistryStore {
         guard !records.isEmpty else {
             KeychainHelper.clearSetAsideDashboardRegistry()
             // A delete the Keychain refused leaves the records there.
-            return setAsideRecords().isEmpty
+            return KeychainHelper.setAsideDashboardRegistryIsAbsent
         }
         guard let data = try? JSONEncoder().encode(records) else { return false }
         return KeychainHelper.saveSetAsideDashboardRegistryData(data)
@@ -387,13 +459,29 @@ enum SavedDashboardRegistryStore {
         // password, cookies and ticket go to the row kept (Eric 2026-12-16,
         // issue 4710), so a second spelling of one address loses nothing.
         var moves: [(from: UUID, to: UUID, record: Data)] = []
-        for record in records {
-            let stored = decode(record)
+        // Restore vetoes before rows, independent of the order of the records.
+        // A failed registry write must not expose an old sign-in to adoption.
+        let decoded = records.map { ($0, decode($0)) }
+        for (_, stored) in decoded { merged.retainLegacyRemovals(from: stored.registry) }
+        let beforeRows = merged
+        for (record, stored) in decoded {
             for dashboard in stored.registry?.dashboards ?? [] where merged.dashboard(with: dashboard.id) == nil {
+                let owner: UUID
                 if let kept = merged.dashboard(atNormalizedURL: dashboard.normalizedURL) {
+                    owner = kept.id
                     if !moves.contains(where: { $0.from == dashboard.id }) { moves.append((dashboard.id, kept.id, record)) }
                 } else {
+                    owner = dashboard.id
                     merged.dashboards.append(dashboard)
+                }
+                // The kept row inherits the restored owner's rights, not just
+                // its scoped data. Never elevate a source vetoed in its own record.
+                if var removals = merged.removedLegacyAddresses,
+                   stored.registry?.removedLegacyOwner(of: dashboard.normalizedURL) != true {
+                    for i in removals.indices where SavedDashboardAddress.differsOnlyByScheme(removals[i].address, dashboard.normalizedURL) {
+                        removals[i].otherOwners.insert(owner)
+                    }
+                    merged.removedLegacyAddresses = removals
                 }
             }
             switch stored {
@@ -406,7 +494,7 @@ enum SavedDashboardRegistryStore {
         // The registry first: a restore that can't be saved waits, whole,
         // for the next launch, rather than show rows a removal couldn't keep
         // out.
-        if merged != registry, !save(merged) { return registry }
+        if merged != registry, !save(merged) { return beforeRows }
         // A record whose skipped row's sign-in couldn't move stays aside
         // whole, so the next launch tries the move again.
         for move in moves where !KeychainHelper.moveScopedRecords(from: move.from, to: move.to) {
@@ -414,7 +502,10 @@ enum SavedDashboardRegistryStore {
         }
         // Only the records restored here leave: one that save set aside (the
         // main record's unreadable part) stays.
-        let now = setAsideRecords()
+        guard let now = readableSetAside() else {
+            if merged != registry { save(beforeRows) }
+            return beforeRows
+        }
         var left: [Data] = []
         for record in now {
             let leaving = leaves[record] ?? .some(record)
@@ -424,8 +515,9 @@ enum SavedDashboardRegistryStore {
             // What came back is still aside, so a removal would come back
             // from it: the registry goes back to what it was, and the
             // restore waits for the next launch.
-            if merged != registry { save(registry) }
-            return registry
+            // Roll back the rows, never the removal vetoes used by adoption.
+            if merged != registry { save(beforeRows) }
+            return beforeRows
         }
         return merged
     }
@@ -457,7 +549,7 @@ enum SavedDashboardRegistryStore {
     /// scoped records of its own to clear), nil when what's aside couldn't
     /// be written without them.
     static func forgetSetAside(_ id: UUID, normalizedURL: String) -> Set<UUID>? {
-        let records = setAsideRecords()
+        guard let records = readableSetAside() else { return nil }
         guard !records.isEmpty else { return [] }
         var kept: [Data] = []
         var forgotten = Set<UUID>()
@@ -480,8 +572,10 @@ enum SavedDashboardRegistryStore {
                 kept.append(record)
                 continue
             }
-            // A record left with no dashboards brings none back.
-            if left.isEmpty { continue }
+            // The last row may share this record with another removal's
+            // only veto. Keep that history even if the main write fails.
+            if left.isEmpty, object["removedLegacyAddresses"] == nil { continue }
+            if left.isEmpty { object["activeDashboardID"] = nil }
             object["dashboards"] = left
             guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
             kept.append(data)
@@ -496,7 +590,7 @@ enum SavedDashboardRegistryStore {
     /// saved isn't known. A record that isn't JSON holds none a build could
     /// read.
     static func unreadableDashboardIDs() -> Set<UUID>? {
-        var records = setAsideRecords()
+        guard var records = readableSetAside() else { return nil }
         switch read() {
         case .partly(_, let rest): records.append(rest)
         case .unreadable(let record): records.append(record)
@@ -522,9 +616,10 @@ enum SavedDashboardRegistryStore {
         var schemaVersion: Int
         var activeDashboardID: UUID?
         var dashboards: [SavedDashboard] = []
+        var removedLegacyAddresses: [SavedDashboardRegistry.LegacyRemoval]?
         var unreadableIndices: [Int] = []
 
-        private enum CodingKeys: String, CodingKey { case schemaVersion, activeDashboardID, dashboards }
+        private enum CodingKeys: String, CodingKey { case schemaVersion, activeDashboardID, dashboards, removedLegacyAddresses }
 
         /// Any value, read past.
         private struct Skipped: Decodable {
@@ -535,6 +630,7 @@ enum SavedDashboardRegistryStore {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
             activeDashboardID = try? container.decodeIfPresent(UUID.self, forKey: .activeDashboardID)
+            removedLegacyAddresses = try container.decodeIfPresent([SavedDashboardRegistry.LegacyRemoval].self, forKey: .removedLegacyAddresses)
             var entries = try container.nestedUnkeyedContainer(forKey: .dashboards)
             while !entries.isAtEnd {
                 let index = entries.currentIndex
@@ -553,13 +649,22 @@ enum SavedDashboardRegistryStore {
     /// written over.
     @discardableResult
     static func save(_ registry: SavedDashboardRegistry) -> Bool {
-        switch read() {
+        let stored = read()
+        switch stored {
         case .unreadable(let record):
             guard setAside(record) else { return false }
         case .partly(_, let rest):
             guard setAside(rest) else { return false }
-        case .absent, .registry:
+        case .absent:
+            guard KeychainHelper.dashboardRegistryIsAbsent else { return false }
+        case .registry:
             break
+        }
+        // A save from a locked launch may race ahead of foreground recovery.
+        var registry = registry
+        if stored.registry?.removedLegacyAddresses != nil,
+           !KeychainHelper.legacySignInRecordsAbsent || !KeychainHelper.legacySessionIsAbsent(cookiesOnly: false) {
+            registry.retainLegacyRemovals(from: stored.registry)
         }
         guard let data = try? JSONEncoder().encode(registry) else { return false }
         return KeychainHelper.saveDashboardRegistryData(data)
@@ -710,7 +815,10 @@ enum SavedDashboardMigrator {
             return SavedDashboardRegistry()
         case .partly(_, let rest):
             SavedDashboardRegistryStore.setAside(rest)
-        case .absent, .registry:
+        case .absent:
+            // A temporarily unreadable registry may contain a removal veto.
+            guard KeychainHelper.dashboardRegistryIsAbsent else { return SavedDashboardRegistry() }
+        case .registry:
             break
         }
         defer {
@@ -722,14 +830,21 @@ enum SavedDashboardMigrator {
                 }
             }
         }
+        // A failed read can hide a removal even when the main list is readable.
+        guard let aside = SavedDashboardRegistryStore.readableSetAside() else {
+            return stored.registry ?? SavedDashboardRegistry()
+        }
+        // Non-JSON debris cannot own a session or a veto. On an upgrade
+        // with no main record the legacy ticket must still migrate.
+        let read = stored.registry ?? (SavedDashboardRegistryStore.mayRestoreSetAside(aside) ? SavedDashboardRegistry() : nil)
         // An empty registry beside an old password is an upgrade that ran on
         // a locked phone with only that password saved, which it couldn't
         // read: migrate again now that it can.
         // Not when that registry is only what this build could read of it,
         // or dashboards are set aside: the password may be one's it couldn't.
         // A record set aside that no build could restore doesn't hold it.
-        if let read = stored.registry,
-           !(read.dashboards.isEmpty && !legacyMayBelongElsewhere(stored)
+        if let read,
+           !(read.dashboards.isEmpty && read.removedLegacyAddresses == nil && !legacyMayBelongElsewhere(stored)
              && KeychainHelper.loadCredentials() != nil) {
             // What an earlier build set aside and this one can read is back.
             var existing = SavedDashboardRegistryStore.restoringSetAside(into: read)
@@ -739,11 +854,13 @@ enum SavedDashboardMigrator {
             // setting them aside failed, it may be one of theirs.
             // Read after the restore above: once every record is back, an
             // unmatched password belongs to nothing.
+            guard let remaining = SavedDashboardRegistryStore.readableSetAside() else { return existing }
+            for record in remaining { existing.retainLegacyRemovals(from: SavedDashboardRegistryStore.decode(record).registry) }
             let keeping = legacyMayBelongElsewhere(stored)
             adoptLeftoverCredentials(into: existing, keepingUnmatched: keeping)
             // The old ticket, cookies and Cloudflare token may be a set-aside
             // dashboard's too: they wait with the password (issue 4710).
-            let cloudflareMayGo = adoptLeftoverCloudflare(into: existing)
+            let cloudflareMayGo = adoptLeftoverCloudflare(into: existing, keepingUnmatched: keeping)
             if !keeping {
                 let pending = retryLegacySession(in: &existing, defaults: defaults)
                 if !LegacyDashboardReader.read(defaults: defaults).isEmpty {
@@ -751,6 +868,11 @@ enum SavedDashboardMigrator {
                         keepingCredentials: true, keepingCloudflare: !cloudflareMayGo, pending: pending
                     )
                 }
+            }
+            if existing.removedLegacyAddresses != nil, KeychainHelper.legacySignInRecordsAbsent,
+               KeychainHelper.legacySessionIsAbsent(cookiesOnly: false) {
+                existing.removedLegacyAddresses = nil
+                SavedDashboardRegistryStore.save(existing)
             }
             return existing
         }
@@ -913,10 +1035,15 @@ enum SavedDashboardMigrator {
     /// (dashboards set aside may hold it).
     static func adoptLeftoverCredentials(into registry: SavedDashboardRegistry, keepingUnmatched: Bool = false) {
         guard let credentials = KeychainHelper.loadCredentials() else { return }
+        if registry.removedLegacyOwner(of: credentials.baseURL) {
+            guard !keepingUnmatched else { return }
+            KeychainHelper.clearCredentials()
+            return
+        }
         let normalized = (try? ConnectionURLPolicy.normalizedBaseURL(credentials.baseURL))
             ?? credentials.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let dashboardID = registry.dashboardID(atNormalizedURL: normalized) else {
-            if !keepingUnmatched { KeychainHelper.clearCredentials() }
+            if !keepingUnmatched && registry.removedLegacyAddresses == nil { KeychainHelper.clearCredentials() }
             return
         }
         // A copy the Keychain refused keeps the only one for the next try
@@ -948,11 +1075,18 @@ enum SavedDashboardMigrator {
     /// saved for its address, bound to that dashboard's own spelling of it,
     /// unless that dashboard has one of its own. Once the dashboard has a
     /// token the old record is gone, so turning the token off stays off.
-    /// Whether the old record may go: false only while a copy it needs was
-    /// refused (issue 4972).
-    static func adoptLeftoverCloudflare(into registry: SavedDashboardRegistry) -> Bool {
-        guard let record = KeychainHelper.loadCloudflareKeychainRecord(),
-              let dashboard = registry.dashboard(atNormalizedURL: record.origin) else { return true }
+    /// Keep refused copies and unmatched records during removal cleanup.
+    static func adoptLeftoverCloudflare(into registry: SavedDashboardRegistry, keepingUnmatched: Bool = false) -> Bool {
+        // A removal can leave a different listener's only token waiting
+        // for its own row. Neither a failed read nor no match retires it.
+        let keepUnmatched = registry.removedLegacyAddresses != nil
+        guard let record = KeychainHelper.loadCloudflareKeychainRecord() else { return !keepUnmatched }
+        if registry.removedLegacyOwner(of: record.origin) {
+            guard !keepingUnmatched else { return false }
+            KeychainHelper.clearCloudflareAccess()
+            return true
+        }
+        guard let dashboard = registry.dashboard(atNormalizedURL: record.origin) else { return !keepUnmatched }
         if KeychainHelper.loadCloudflareKeychainRecord(dashboardID: dashboard.id) == nil {
             let bound = CloudflareAccessKeychainRecord(
                 clientID: record.clientID, clientSecret: record.clientSecret, origin: dashboard.normalizedURL

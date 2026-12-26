@@ -112,7 +112,8 @@ extension BotModeTests {
     func testTipsTakeTurnsAndWaitForBanners() {
         let gestures = BotsHomeGesturesTip().id
         let shape = AvatarShapeTip().id
-        XCTAssertEqual(TipQueue.order, [gestures, shape])
+        XCTAssertEqual(TipQueue.order, [HelperModelTip.id, gestures, shape])
+        XCTAssertEqual(TipQueue.turn(ready: [shape, HelperModelTip.id]), HelperModelTip.id)
         XCTAssertEqual(TipQueue.turn(ready: [shape, gestures]), gestures)
         XCTAssertEqual(TipQueue.turn(ready: [shape]), shape)
         XCTAssertNil(TipQueue.turn(ready: []))
@@ -124,6 +125,15 @@ extension BotModeTests {
         XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: false, rootCovered: false, screenCovered: false), "a hidden tab")
         XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: true, rootCovered: true, screenCovered: false), "a screen pushed over it")
         XCTAssertFalse(TipQueue.placeReady(shouldDisplay: true, tabActive: true, rootCovered: false, screenCovered: true), "a banner or a call")
+        // A bot's Work panel: its open list shown, and no banner over it.
+        func panel(list: Bool = true, tab: Bool = true, beside: Bool = true, covered: Bool = false) -> Bool {
+            TipQueue.panelReady(openListShown: list, tabActive: tab, besideChat: beside, screenCovered: covered)
+        }
+        XCTAssertTrue(panel())
+        XCTAssertFalse(panel(list: false), "Resolved or Coordination in its place")
+        XCTAssertFalse(panel(tab: false), "a hidden tab")
+        XCTAssertFalse(panel(covered: true), "a banner over the panel beside a chat")
+        XCTAssertTrue(panel(beside: false, covered: true), "the Bot Overview's sheet lies above it")
     }
 
     /// A place counts toward its tip's turn only while it says it's ready

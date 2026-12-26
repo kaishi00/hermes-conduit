@@ -11,6 +11,41 @@ import XCTest
 @testable import Conduit
 
 final class HermesInboxTests: XCTestCase {
+    /// Issue 5309: the rows drew the report's Markdown as written.
+    func testPreviewDrawsFlattenedMarkdownAsPlainText() {
+        XCTAssertEqual(HermesInboxItem.plainPreview("## Health check **All services are up.** - Last backup: 2:10 am - Certificates: valid for 71 days"), "Health check All services are up. - Last backup: 2:10 am - Certificates: valid for 71 days")
+        XCTAssertEqual(HermesInboxItem.plainPreview("# Report ### Disks `/var` is 91% full"), "Report Disks /var is 91% full")
+        XCTAssertEqual(HermesInboxItem.plainPreview("| Host | State | |---|:---:| | web | up |"), "Host · State · web · up")
+        XCTAssertEqual(HermesInboxItem.plainPreview("```text all good ```"), "all good")
+        XCTAssertEqual(HermesInboxItem.plainPreview("> - [The log](https://example.com/log) is clean"), "The log is clean")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Ticket # 4 is open in C# and a | b stays"), "Ticket # 4 is open in C# and a | b stays")
+        XCTAssertEqual(HermesInboxItem.plainPreview("  Working...  "), "Working...")
+        XCTAssertEqual(HermesInboxItem.plainPreview("~~~~ code here and more"), "code here and more")
+        XCTAssertEqual(HermesInboxItem.plainPreview("```c# var x = 1;"), "var x = 1;")
+        XCTAssertEqual(HermesInboxItem.plainPreview("```python3.11 import os"), "import os")
+        XCTAssertEqual(HermesInboxItem.plainPreview(">= 3 hosts down"), ">= 3 hosts down")
+    }
+
+    /// What's in a code block or span is the report's own text: taking marks
+    /// out of it changed it ("2**3" read as "23").
+    func testPreviewKeepsCodeAsWritten() {
+        XCTAssertEqual(HermesInboxItem.plainPreview("``` x = 2**3 + 4**5 ```"), "x = 2**3 + 4**5")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Changed: ```python class A: def __init__(self): pass ``` **Done**"), "Changed: class A: def __init__(self): pass Done")
+        XCTAssertEqual(HermesInboxItem.plainPreview("```bash ## restart systemctl restart x ```"), "## restart systemctl restart x")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Copied ``` cp src/**/*.ts test/**/*.ts"), "Copied cp src/**/*.ts test/**/*.ts")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Use `handlers[name](event)` and `## Notes`"), "Use handlers[name](event) and ## Notes")
+        XCTAssertEqual(HermesInboxItem.plainPreview("**Run `make **all**` now**"), "Run make **all** now")
+        XCTAssertEqual(HermesInboxItem.plainPreview("| A | B | |:-:|--| | 1 | **2** |"), "A · B · 1 · 2")
+        XCTAssertEqual(HermesInboxItem.plainPreview("| A | |---| | - | - |"), "A · - · -")
+        // A backtick in it, a pipe beside a table, a fence closed by a longer one (issue 5350).
+        XCTAssertEqual(HermesInboxItem.plainPreview("```python print('`'); x = 2**3 + 4**5 ``` **Done**"), "print('`'); x = 2**3 + 4**5 Done")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Run ``echo `2**3` 4**5`` **now**"), "Run echo `2**3` 4**5 now")
+        XCTAssertEqual(HermesInboxItem.plainPreview("| A | |---| | `cat a | grep b` |"), "A · cat a | grep b")
+        XCTAssertEqual(HermesInboxItem.plainPreview("~~~text x ~~~~ **Done**"), "x Done")
+        XCTAssertEqual(HermesInboxItem.plainPreview("~~~~text x ~~~ y"), "x ~~~ y", "a shorter fence is the block's text")
+        XCTAssertEqual(HermesInboxItem.plainPreview("Run `foo ``` 2**3 ``` 4**5` **now**"), "Run foo 2**3 4**5 now", "a block inside a span")
+    }
+
     func testDecodesInboxListResponse() {
         let payload = AnyCodable.from([
             "items": [

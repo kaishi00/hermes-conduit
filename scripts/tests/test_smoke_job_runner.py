@@ -129,7 +129,7 @@ class SmokeJobRunnerTests(unittest.TestCase):
         # Nothing from the developer's shell may leak into the step: the
         # "unset" case must actually be unset.
         for name in ("UNIT_BATCH_SIZE", "STUB_FAIL_AT", "STUB_FAIL_FIRST_N",
-                     "STUB_FLAKE_CLASS", "STUB_SILENT_FAIL", "UNIT_CLASSES", "GUEST_REQUIRED",
+                     "STUB_FLAKE_CLASS", "STUB_SILENT_FAIL", "UNIT_CLASSES",
                      "UI_CLASSES", "STUB_RESULT_DOC", "STUB_FAILURE_OUTPUT",
                      "STUB_SUCCESS_OUTPUT", "UNIT_SMOKE_LOG",
                      "UNIT_TEST_ALLOWANCE_S", "TIMING_CLASSES", "SIMULATOR_UDID"):
@@ -289,18 +289,6 @@ class SmokeJobRunnerTests(unittest.TestCase):
                               STUB_FAIL_FIRST_N=1, STUB_SILENT_FAIL=1)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("::error::unit smoke failed:", proc.stdout)
-
-    def test_guest_pr_requires_a_real_guest_case_to_pass(self):
-        for output in ("Executed 0 tests, with 0 failures",
-                       "Test Case '-[ConduitTests.OtherTests testOther]' passed (0.1 seconds)."):
-            proc = self._run_step(UNIT_SMOKE_STEP, UNIT_CLASSES="GuestAccessTests,OtherTests", GUEST_REQUIRED="true",
-                                  STUB_SUCCESS_OUTPUT=output)
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("No passing GuestAccessTests", proc.stdout)
-        proc = self._run_step(UNIT_SMOKE_STEP, UNIT_CLASSES="GuestAccessTests", GUEST_REQUIRED="true",
-                              STUB_SUCCESS_OUTPUT="Test Case '-[ConduitTests.GuestAccessTests testJoin]' passed (0.1 seconds).")
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("-only-testing:ConduitTests/GuestAccessTests", self._invocations()[0])
 
     def test_unit_smoke_posts_its_timing(self):
         output = "\n".join([
@@ -659,7 +647,8 @@ class SmokeJobRunnerTests(unittest.TestCase):
             fh.write("bash scripts/ci-prepare-smoke.sh\n")
         gh_env = os.path.join(self.tmp, "github_env")
         env = self._env(SIMULATOR_NAME="iPhone 17 Pro",
-                        DESTINATION_SETTLE_TIMEOUT_S="5")
+                        DESTINATION_SETTLE_TIMEOUT_S="5",
+                        SIMULATOR_LAUNCHD_ROOT=self.tmp)
         env.pop("DESTINATION", None)
         env.pop("LOG_DIR", None)
         env["GITHUB_ENV"] = gh_env
@@ -785,7 +774,6 @@ class _BuildScriptRun:
                 # killing build services) on the machine running this suite.
                 "GITHUB_ACTIONS": "",
             })
-            env.pop("BUILD_AFTER", None)
             if project_yml is not None:
                 with open(os.path.join(work, "project.yml"), "w") as fh:
                     fh.write(project_yml)

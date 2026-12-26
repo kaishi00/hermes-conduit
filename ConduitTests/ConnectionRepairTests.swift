@@ -611,6 +611,27 @@ final class ConnectionRepairTests: XCTestCase {
         XCTAssertEqual(connectCount.value, 1, "Exactly one activation")
     }
 
+    /// A repair with the same password finds Code's shortcuts again. A browser
+    /// sign-in can be anyone's, so it never shows them.
+    func testRepairKeepsCodesAccountForTheSamePasswordUserOnly() async throws {
+        let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in }))
+        harness.appState.connection = HermesConnection(baseUrl: ConnectionRepairTests.failedURL, ticket: "stale-ticket")
+        func repair(_ handoff: ConnectionRepairHandoff) async throws -> String {
+            let outcome = await harness.appState.performConnectionRepair(handoff)
+            XCTAssertEqual(outcome, .activated)
+            return try XCTUnwrap(harness.appState.codeResumeOwner?.account)
+        }
+        let first = try await repair(.native(candidate(ticket: "one", revision: 4, generation: 2)))
+        let again = try await repair(.native(candidate(ticket: "two", revision: 5, generation: 3)))
+        XCTAssertEqual(again, first)
+        let browser = try await repair(.browserSignIn(
+            ticket: "browser-ticket",
+            baseURL: ConnectionRepairTests.failedURL,
+            configuration: ConnectionSetupResult(serverURL: ConnectionRepairTests.failedURL, username: "", password: "")
+        ))
+        XCTAssertNotEqual(browser, first)
+    }
+
     func testRepairToAnotherSavedDashboardsAddressConnectsAndWritesNothing() async {
         let connectCount = RepairConnectCount()
         let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in

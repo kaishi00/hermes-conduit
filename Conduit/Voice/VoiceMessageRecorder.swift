@@ -57,8 +57,9 @@ final class VoiceMessageRecorder: ObservableObject {
         let url: URL
         let duration: TimeInterval
         let transcript: String
-        /// False for a kept message Conduit closed on before its last words
-        /// came back: `transcript` is only the words so far.
+        /// False when the recognizer stopped before the recording did, or
+        /// never settled its last words (Conduit closing on them, too):
+        /// `transcript` is only the words so far.
         var transcriptIsComplete = true
     }
 
@@ -120,6 +121,9 @@ final class VoiceMessageRecorder: ObservableObject {
     private var stretchStartedAt: Date?
     private var ticker: Task<Void, Never>?
     private var settling: Task<Void, Never>?
+    /// The recognizer settled its words after the recording stopped, so
+    /// they cover all of it.
+    private var heardItAll = false
     private var generation: UInt64 = 0
     private let keptStore: KeptVoiceMessageStore
     /// The chat the recording is kept for, by its durable id.
@@ -302,6 +306,7 @@ final class VoiceMessageRecorder: ObservableObject {
         let duration = recordedDuration()
         recordedBefore = duration
         stretchStartedAt = nil
+        heardItAll = false
         phase = .finishing
         meter.elapsed = duration
         ticker?.cancel()
@@ -335,7 +340,7 @@ final class VoiceMessageRecorder: ObservableObject {
         }
         // On disk with what was said so far before the last words are
         // waited on: Conduit stopping now still leaves it to send.
-        keep(url, duration: duration, transcript: meter.transcript, settled: recognizer == nil)
+        keep(url, duration: duration, transcript: meter.transcript, settled: false)
         if let recognizer {
             recognizer.endAudio()
             let timeout = recognizer.settleTimeout
@@ -352,11 +357,12 @@ final class VoiceMessageRecorder: ObservableObject {
         let recording = Recording(
             url: url,
             duration: duration,
-            transcript: meter.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            transcript: meter.transcript.trimmingCharacters(in: .whitespacesAndNewlines),
+            transcriptIsComplete: heardItAll
         )
         self.recording = recording
         pendingURL = nil
-        keep(url, duration: duration, transcript: recording.transcript, settled: true)
+        keep(url, duration: duration, transcript: recording.transcript, settled: heardItAll)
         phase = .recorded
         // Stopped with no send on its way (the length cap, the microphone
         // gone): the preview takes over from the locked controls.
@@ -494,7 +500,8 @@ final class VoiceMessageRecorder: ObservableObject {
             transcript: transcript.trimmingCharacters(in: .whitespacesAndNewlines),
             wordsSettled: settled,
             sendStarted: false,
-            recordedAt: now()
+            recordedAt: now(),
+            heardItAll: settled
         ))
     }
 
@@ -535,7 +542,7 @@ final class VoiceMessageRecorder: ObservableObject {
         meter.levels = []
         meter.transcript = kept.transcript
         recordedBefore = kept.duration
-        recording = Recording(url: url, duration: kept.duration, transcript: kept.transcript, transcriptIsComplete: kept.wordsSettled)
+        recording = Recording(url: url, duration: kept.duration, transcript: kept.transcript, transcriptIsComplete: kept.heardItAll == true)
         phase = .recorded
         // Kept after a relaunch or after a send that failed while Conduit
         // ran: the note fits both.
@@ -546,7 +553,7 @@ final class VoiceMessageRecorder: ObservableObject {
     }
 
     /// A kept message whose send started: it may have landed.
-    static var mayAlreadyBeInTheChatNote: String {
+    nonisolated static var mayAlreadyBeInTheChatNote: String {
         AppLocalization.string("This voice message may already be in the chat: Conduit couldn't confirm it went. Check before you send it again.", table: .voice)
     }
 
@@ -562,8 +569,11 @@ final class VoiceMessageRecorder: ObservableObject {
             if !text.isEmpty { meter.transcript = text }
             // Settled (after the stop, or a recognizer's own time limit):
             // the words so far are what the message carries.
-            if isFinal { recognizerDone() }
-        case .failed:
+            if isFinal {
+                heardItAll = phase == .finishing
+                recognizerDone()
+            }
+        case .failed, .cutShort:
             // Recording goes on; the words so far stay.
             recognizerDone()
         }
@@ -799,8 +809,9 @@ enum VoiceMessage {
     static let filePrefix = "voice-message-"
 
     /// The prompt text sent with the audio file.
-    /// `complete` false: the words are only those that came back before
-    /// Conduit closed (a kept message, issue 4223), and the prompt says so.
+    /// `complete` false: the words are only those that came back before the
+    /// recognizer failed or Conduit closed (a kept message, issue 4223), and
+    /// the prompt says so.
     static func promptText(duration: TimeInterval, transcript: String, complete: Bool = true) -> String {
         let length = durationLabel(duration)
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -811,6 +822,12 @@ enum VoiceMessage {
             return "[Voice message, \(length). Partial transcript, the rest is in the attached audio file:]\n\(words)"
         }
         return "[Voice message, \(length). Transcript:]\n\(words)"
+    }
+
+    /// What a voice message's bubble says until Hermes has written its
+    /// words (VoiceMessageArrival).
+    static func unwrittenText(duration: TimeInterval) -> String {
+        "[Voice message, \(durationLabel(duration))]"
     }
 
     /// A sent voice message's parts, or nil for any other message.

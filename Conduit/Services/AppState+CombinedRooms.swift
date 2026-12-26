@@ -457,7 +457,7 @@ extension AppState {
     /// voices, update notices).
     func readKeptPluginStatusIfUnknown(_ id: UUID) async {
         guard let kept = keptDashboardRuntimes[id], case .unknown = kept.runtime.notifierPlugin.state,
-              let response = try? await readKeptDashboardJSON(kept.bridge, path: NotifierPluginStatus.path),
+              let response = try? await readKeptPluginReport(kept.bridge, of: id),
               keptDashboardRuntimes[id]?.bridge === kept.bridge else { return }
         keepPluginReport(response, of: kept, for: id, ifUnknown: true)
     }

@@ -63,6 +63,28 @@ final class AppStateTurnSurfaceTests: XCTestCase {
         ], "The hash is of the text prompt.submit sends")
     }
 
+    /// Only what the composer sends leaves it on screen (SentBubbleDrip): not
+    /// a call's words, nor a queued message whose turn starts, which move the
+    /// chat to its end as a send does.
+    func testOnlyTheComposersOwnMessageLeavesIt() async {
+        let harness = makeHarness(recorder: TurnSurfaceRecorder())
+        openChat("rt-typed", in: harness)
+        let sent = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+            await harness.appState.submitComposer(text: "What's on today?")
+        }
+        XCTAssertTrue(sent)
+        XCTAssertNotNil(harness.appState.composerDeparture)
+        XCTAssertEqual(harness.appState.composerDeparture?.row, harness.appState.messages.last { $0.role == .user }?.id)
+        harness.appState.requestChatScrollToLatest()
+        XCTAssertNil(harness.appState.composerDeparture)
+
+        let spoken = makeHarness(recorder: TurnSurfaceRecorder())
+        openChat("rt-voice", in: spoken)
+        let said = await spoken.appState.submitVoiceTranscript("Remind me at five")
+        XCTAssertTrue(said)
+        XCTAssertNil(spoken.appState.composerDeparture)
+    }
+
     func testASpokenMessageReportsSpoken() async {
         let recorder = TurnSurfaceRecorder()
         let harness = makeHarness(recorder: recorder)

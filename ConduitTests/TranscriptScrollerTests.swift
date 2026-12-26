@@ -1173,6 +1173,78 @@ final class TranscriptScrollerTests: XCTestCase {
         XCTAssertEqual(surface.contentOffsetY, 2000, "later rows don't move it")
     }
 
+    /// A pinned note whose worked section only just opened: its row reaches
+    /// the layout with the next pass, and the jump goes there then.
+    func testAMessageRequestWaitsForItsRowToBeLaidOut() {
+        let (scroller, surface) = makeScroller()
+        surface.userScroll(to: 1000)
+        surface.remove("m5")
+        surface.layOut()
+        scroller.explicitMessageRequested(id: "m5")
+        let before = surface.contentOffsetY
+        surface.layOut()
+        XCTAssertEqual(surface.contentOffsetY, before, "not laid out yet")
+
+        surface.insert(["m5"], height: 400, at: 5)
+        surface.layOut()
+        runScheduled()
+        XCTAssertEqual(scroller.topVisibleMessageID, "m5")
+        XCTAssertEqual(scroller.mode, .browsing)
+    }
+
+    /// The reader's own scroll drops a jump still waiting for its row.
+    func testADragDropsAMessageRequestStillWaitingForItsRow() {
+        let (scroller, surface) = makeScroller()
+        surface.userScroll(to: 1000)
+        surface.remove("m5")
+        surface.layOut()
+        scroller.explicitMessageRequested(id: "m5")
+        surface.userScroll(to: 400)
+        let before = scroller.topVisibleMessageID
+        surface.insert(["m5"], height: 400, at: 5)
+        surface.layOut()
+        runScheduled()
+        XCTAssertEqual(scroller.topVisibleMessageID, before)
+    }
+
+    /// A jump still waiting for its row isn't replayed after the app went
+    /// to the background or the chat closed.
+    func testLeavingDropsAMessageRequestStillWaitingForItsRow() {
+        for closing in [false, true] {
+            let (scroller, surface) = makeScroller()
+            surface.userScroll(to: 1000)
+            surface.remove("m5")
+            surface.layOut()
+            scroller.explicitMessageRequested(id: "m5")
+            if closing {
+                scroller.viewDisappeared()
+            } else {
+                scroller.setPaused(true)
+                scroller.setPaused(false)
+            }
+            let before = scroller.topVisibleMessageID
+            surface.insert(["m5"], height: 400, at: 5)
+            surface.layOut()
+            runScheduled()
+            XCTAssertEqual(scroller.topVisibleMessageID, before)
+        }
+    }
+
+    /// Its row laid out, the jump is queued; closing the chat drops it too.
+    func testClosingDropsAMessageRequestAlreadyQueued() {
+        let (scroller, surface) = makeScroller()
+        surface.userScroll(to: 1000)
+        surface.remove("m5")
+        surface.layOut()
+        scroller.explicitMessageRequested(id: "m5")
+        surface.insert(["m5"], height: 400, at: 5)
+        surface.layOut()
+        let before = scroller.topVisibleMessageID
+        scroller.viewDisappeared()
+        runScheduled()
+        XCTAssertEqual(scroller.topVisibleMessageID, before)
+    }
+
     func testAMessageRequestDoesNotOverrideAFingerOnTheScreen() {
         let (scroller, surface) = makeScroller()
         surface.userScroll(to: 1000)

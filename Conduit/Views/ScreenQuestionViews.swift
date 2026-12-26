@@ -142,7 +142,7 @@ struct ScreenQuestionSettingsSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: openShortcut) {
                 Label(
-                    isOpeningShortcut ? AppLocalization.string("Opening…", table: .phone) : AppLocalization.string("Add the shortcut", table: .phone),
+                    isOpeningShortcut ? AppLocalization.string("Opening…") : AppLocalization.string("Add the shortcut", table: .phone),
                     systemImage: "plus.square.on.square"
                 )
             }

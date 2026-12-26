@@ -432,6 +432,14 @@ extension HermesClientTests {
         XCTAssertEqual(LastTurn(response: ["ttft_s": 0.025])?.ttftSeconds, 0.025)
         XCTAssertEqual(LastTurn(response: ["cache_read_tokens": 6, "cache_write_tokens": 4, "input_tokens": 2])?.cacheHitPercent, 50)
         XCTAssertEqual(LastTurn(response: ["cache_read_tokens": Int.max, "input_tokens": Int.max])?.cacheHitPercent, 50)
+        // Half a percent rounds up, for the reply and the session's total.
+        XCTAssertEqual(LastTurn(response: ["cache_read_tokens": 23, "input_tokens": 17])?.cacheHitPercent, 58)
+        XCTAssertEqual(LastTurn.percent(23, of: 40), 58)
+        // A prompt served whole from cache measured an uncached 0; without cache a 0 is a count never kept.
+        XCTAssertEqual(LastTurn(response: ["cache_read_tokens": 40, "input_tokens": 0])?.inputReported, true)
+        XCTAssertEqual(LastTurn(response: ["output_tokens": 85, "input_tokens": 0])?.inputReported, false)
+        XCTAssertEqual(LastTurn.percent(Int.max, of: Int.max), 100)
+        XCTAssertNil(LastTurn.percent(1, of: 0))
         XCTAssertNil(LastTurn(response: ["tokens_per_s": true, "ttft_s": -1, "input_tokens": false, "reasoning_tokens": Double.nan]))
         // No kept turn, or nothing measured in it: no last turn to show.
         XCTAssertNil(SessionUsage(response: ["input_tokens": 1]).lastTurn)

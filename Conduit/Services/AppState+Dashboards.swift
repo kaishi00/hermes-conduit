@@ -232,6 +232,8 @@ extension AppState {
         forgetPulseHome(of: id)
         forgetPulseFoldedBriefs(of: id)
         forgetDashboardLists(dashboardID: id)
+        CodeAccounts(defaults: defaults).forget(id)
+        CodeCommandStore.forget(id)
         // Its bots' own window backgrounds and pictures (desktop#1265).
         ConduitBackgroundStore.shared.forgetDashboard(id)
     }
@@ -906,7 +908,12 @@ extension AppState {
                          stillWanted: @escaping () -> Bool = { true }) async {
         await Task { @MainActor in
             guard stillWanted() else { return }
-            await self.runDashboardSwitch(to: id, widgetLease: widgetLease)
+            // A call this switch ends lets the Hermes left ring again, while
+            // its connection still works (issue 5271).
+            let released = await self.releaseHermesCallPresence(beforeSwitchTo: id)
+            if stillWanted() { await self.runDashboardSwitch(to: id, widgetLease: widgetLease) }
+            // Nothing switched after all: the call goes on and holds it again.
+            if released { self.syncHermesCallPresence() }
         }.value
     }
 
@@ -1023,6 +1030,12 @@ extension AppState {
             cronIDs: outgoingCronIDs, work: outgoingWork, pluginReport: outgoingPluginReport, glows: outgoingGlows,
             lists: outgoingLists
         )
+        // Its floated live card goes with a connection that isn't kept, as at
+        // its sign-out: nothing would update it any more (issue 5240).
+        if let previousDashboardID, previousDashboardID != id, isFloatingLiveCardActive,
+           keptDashboardRuntimes[previousDashboardID] == nil {
+            floatingLiveCard.clearForDashboard(previousDashboardID)
+        }
         retireConnectionRuntimeForDashboardSwitch()
         if crossedServer || previousDashboardID != id {
             // Resume on the target's own profile, not the outgoing
@@ -1157,6 +1170,7 @@ extension AppState {
         readAloudSpeaker = nil
         voiceConversationController.setGateway(nil)
         voiceCapabilitySnapshot = .unavailable
+        voiceCapabilityProfile = nil
         isVoiceEnabled = false
         retireCapabilitySnapshot()
         retireOutstandingPreferredReturnSurfaceRequests()
@@ -1331,15 +1345,23 @@ extension AppState {
     @discardableResult
     func removeDashboard(_ id: UUID) -> Bool {
         guard let removed = savedDashboardRegistry.dashboard(with: id) else { return false }
+        var removal = Self.registry(savedDashboardRegistry, removing: id)
+        removal.retainLegacyRemovals(from: SavedDashboardRegistryStore.load())
+        if removed.pendingLegacySession != nil || !KeychainHelper.legacySignInRecordsAbsent
+            || !KeychainHelper.legacySessionIsAbsent(cookiesOnly: false) {
+            removal.rememberLegacyRemoval(removed.normalizedURL)
+        }
         guard let forgottenAside = SavedDashboardRegistryStore.forgetSetAside(id, normalizedURL: removed.normalizedURL),
-              SavedDashboardRegistryStore.save(Self.registry(savedDashboardRegistry, removing: id)) else {
+              SavedDashboardRegistryStore.save(removal) else {
             savedDashboardsUnsaved = true
             return false
         }
+        savedDashboardRegistry.removedLegacyAddresses = removal.removedLegacyAddresses
         // The saved list no longer has this row. Forget its pending copies
         // now, without writing the removed row back during sign-out.
         if removed.pendingLegacySession != nil,
            let index = savedDashboardRegistry.dashboards.firstIndex(where: { $0.id == id }) {
+            defaults.set(true, forKey: SavedDashboardMigrator.cancelledSessionKey)
             savedDashboardRegistry.dashboards[index].pendingLegacySession = nil
             KeychainHelper.clearConnection()
         }
@@ -1582,6 +1604,24 @@ extension AppState {
             registry.dashboards[index].named = true
             registry.dashboards[index].label = trimmed
         }
+        guard registry != savedDashboardRegistry else { return }
+        commitDashboardRegistry(registry)
+        relabelWidgetSnapshot(dashboardID: id)
+    }
+
+    /// A sign-in code's name (DashboardConnectLink.name) for the dashboard
+    /// its sign-in just saved: the code named it, so Hermes' own name never
+    /// replaces it, and Rename still can (an empty one goes back to the
+    /// automatic name). Unique among the other saved dashboards' names
+    /// ("Kitchen Mac 2"). A dashboard the person named keeps its name.
+    func nameDashboardFromSignInCode(_ id: UUID, _ name: String) {
+        guard let index = savedDashboardRegistry.dashboards.firstIndex(where: { $0.id == id }),
+              !savedDashboardRegistry.dashboards[index].isNamed,
+              let cleaned = DashboardConnectLink.displayName(name) else { return }
+        var registry = savedDashboardRegistry
+        let others = registry.dashboards.filter { $0.id != id }.map(\.label)
+        registry.dashboards[index].named = true
+        registry.dashboards[index].label = SavedDashboardLabel.unique(cleaned, among: others)
         guard registry != savedDashboardRegistry else { return }
         commitDashboardRegistry(registry)
         relabelWidgetSnapshot(dashboardID: id)

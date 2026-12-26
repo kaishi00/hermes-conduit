@@ -901,6 +901,9 @@ struct ComposerBar: View {
             // The ring's dot is the chat on screen's.
             guard writesToChatOnScreen else { return }
             await appState.refreshPlanLimits(maxAge: AppState.planLimitsRingMaxAge, afterChatOnScreen: true)
+            // Cancelled as the chat changed: the next one's asks for itself.
+            guard !Task.isCancelled else { return }
+            await appState.readReasoningLevelsWhereChatRuns()
         }
         .task(id: updates.inputs.draftKeyOnScreen) {
             // A voice message Conduit stopped before it went is offered
@@ -1050,6 +1053,7 @@ struct ComposerBar: View {
     private func chromeStage(_ content: AnyView) -> some View {
         content
         .background(composerFoundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .background { SentBubbleOrigin() }
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .strokeBorder(composerStroke, lineWidth: 1)
@@ -1182,9 +1186,10 @@ struct ComposerBar: View {
                     guard currentEditorIdentity == editorIdentity else { return }
                     handleDroppedFiles(providers)
                 } : nil,
-                onLongTextPaste: { pasted in
-                    guard currentEditorIdentity == editorIdentity else { return false }
-                    return attachLongPaste(pasted)
+                onLongTextPaste: { pasted, fitsField in
+                    // A field already replaced: nowhere for it to go.
+                    guard currentEditorIdentity == editorIdentity else { return fitsField ? .field : .refused }
+                    return attachLongPaste(pasted, fitsField: fitsField)
                 },
                 programmaticRevision: composerRevision,
                 programmaticCursorAtEnd: composerCursorAtEnd,
@@ -1270,7 +1275,7 @@ struct ComposerBar: View {
                 onSubmitFromReturn: { submitFromReturnKey() },
                 // Off while the composer is locked, as on the chat itself.
                 onDropFiles: takesAttachments ? { providers in handleDroppedFiles(providers) } : nil,
-                onLongTextPaste: { pasted in attachLongPaste(pasted) },
+                onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
                 attachments: {
                     // A drop on the editor that left files out says so here,
                     // not only behind the sheet.
@@ -2059,7 +2064,9 @@ struct ComposerBar: View {
         let choices = ComposerSendChoice.choices(
             for: action,
             hasAttachments: !attachments.isEmpty,
-            isSlashCommand: AppState.parseSlashCommand(trimmed) != nil
+            // With files, words that start like a command go as a message.
+            isSlashCommand: attachments.isEmpty && AppState.parseSlashCommand(trimmed) != nil,
+            filesInterrupt: chat.composerFilesInterrupt
         )
         // A pane's composer sends /btw and /background to the chat's own
         // column (AppState+KeptChatSlash.swift): it offers the busy modes alone.
@@ -2163,13 +2170,16 @@ struct ComposerBar: View {
     }
 
     /// One tap to change reasoning, the setting changed most, without opening
-    /// the Model sheet. Hermes applies it to the live agent at once.
+    /// the Model sheet. Hermes applies it to the live agent at once. It lists
+    /// the levels the chat's model takes; one it runs on that isn't among
+    /// them stays on the chip, with nothing checked.
     private var reasoningMenu: some View {
         let current = ReasoningEffortLevel(runtimeEffort: chat.chatRuntimeState.reasoningEffort)
+        let levels = updates.inputs.reasoningLevels
         return Menu {
             Picker(
                 selection: Binding<ReasoningEffortLevel?>(
-                    get: { current },
+                    get: { current.flatMap { levels.contains($0) ? $0 : nil } },
                     set: { level in
                         guard let level, level != current, !appState.isWritingReasoningEffort else { return }
                         Haptics.selection()
@@ -2186,7 +2196,7 @@ struct ComposerBar: View {
                     }
                 )
             ) {
-                ForEach(ReasoningEffortLevel.allCases) { level in
+                ForEach(levels) { level in
                     Text(level.title).tag(Optional(level))
                 }
             } label: {
@@ -2334,16 +2344,18 @@ struct ComposerBar: View {
         Task {
             defer { collapsedSubmission.finish(collapseID) }
             let didSubmit = await SendTrace.$sending.withValue(tap) {
-                let didSubmit = await chat.submitComposer(
-                    text: outboundText,
-                    attachments: submittedAttachments,
-                    context: submissionContext,
-                    onBusy: nil,
-                    busyMode: choice?.busyInputMode,
-                    runsSlashCommands: true,
-                    voiceTurn: false,
-                    turnSurface: nil
-                )
+                let didSubmit = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+                    await chat.submitComposer(
+                        text: outboundText,
+                        attachments: submittedAttachments,
+                        context: submissionContext,
+                        onBusy: nil,
+                        busyMode: choice?.busyInputMode,
+                        runsSlashCommands: true,
+                        voiceTurn: false,
+                        turnSurface: nil
+                    )
+                }
                 SendTrace.shared.note(didSubmit ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
                 return didSubmit
             }
@@ -3717,40 +3729,47 @@ struct ComposerBar: View {
     }
 
     /// A paste past `PastedText.characterThreshold` goes in as a text
-    /// attachment, written off the main actor. Where the composer can't
-    /// take files it stays in the field as before
-    /// (`PastedText.chatComposerTakesPaste`). False leaves the paste to the
-    /// field.
-    private func attachLongPaste(_ pasted: String) -> Bool {
-        guard takesAttachments else { return false }
-        guard PastedText.chatComposerTakesPaste(
-            enabled: chat.composerIsEnabled,
-            waitsForChat: chat.composerWaitsForChat
-        ) else { return false }
+    /// attachment. Where the composer can't take files it stays in the
+    /// field as before (`PastedText.chatComposerTakesPaste`), unless the
+    /// field can't hold it: that one goes as a file even while the chat is
+    /// read back, or is left out with a notice. Its file is written before
+    /// this answers (a few milliseconds for a megabyte), so Send never goes
+    /// without it and a failed write costs neither words nor selection.
+    private func attachLongPaste(_ pasted: String, fitsField: Bool) -> LongPasteOutcome {
         let limitMegabytes = attachmentLimitMegabytes
-        // Past the attachment limit it can't go as a file: the words go in
-        // the field, as every paste did before.
-        guard PastedText.fits(pasted, limitMegabytes: limitMegabytes) else { return false }
-        composerErrorMessage = nil
-        let origin = asyncAttachmentContext
-        Task {
-            let outcome = await Task.detached(priority: .userInitiated) {
-                PastedText.stage(pasted, limitMegabytes: limitMegabytes)
-            }.value
-            guard shouldAcceptAsyncAttachmentCompletion(startedIn: origin) else {
-                if case .staged(let attachment) = outcome { Self.discardStagedFile(attachment) }
-                return
-            }
-            if case .staged(let attachment) = outcome {
-                attachments.append(attachment)
-                Haptics.light()
-            } else {
-                // The file couldn't be written: the words go in the field
-                // after all, so the paste isn't lost.
-                replaceComposerText(PastedText.joined(text, with: pasted), cursorAtEnd: true)
-            }
+        switch PastedText.destination(
+            of: pasted,
+            fitsField: fitsField,
+            takesFiles: takesAttachments,
+            attachesPastes: PastedText.chatComposerTakesPaste(
+                enabled: chat.composerIsEnabled,
+                waitsForChat: chat.composerWaitsForChat
+            ),
+            limitMegabytes: limitMegabytes
+        ) {
+        case .attachment:
+            break
+        case .field:
+            return .field
+        case .overAttachmentLimit:
+            reportImportProblems(oversized: [PastedText.displayName], failed: [], limitMegabytes: limitMegabytes)
+            return .refused
+        case .noFiles:
+            composerErrorMessage = PastedText.noFilesMessage
+            Haptics.error()
+            return .refused
         }
-        return true
+        guard case .staged(let attachment) = PastedText.stage(pasted, limitMegabytes: limitMegabytes) else {
+            // The file couldn't be written: the words go in the field after
+            // all, so the paste isn't lost, or stay on the clipboard.
+            if fitsField { return .field }
+            reportImportProblems(oversized: [], failed: [PastedText.displayName], limitMegabytes: limitMegabytes)
+            return .refused
+        }
+        composerErrorMessage = nil
+        attachments.append(attachment)
+        Haptics.light()
+        return .attached
     }
 
     /// The sheet behind a pasted text's chip: edits replace its file, and

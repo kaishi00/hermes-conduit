@@ -3881,6 +3881,137 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Issue 5324: "I've created the note" with no tool called. The model is
+    /// told nothing ran, for the request and again for its correction.
+    func testLiveCallIsToldWhenItClaimsWorkItNeverHandedOver() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+
+        session.onEvent?(.inputTranscription("Create an Obsidian note "))
+        session.onEvent?(.inputTranscription("with the dimensions."))
+        session.onEvent?(.outputTranscription("I've created the "))
+        session.onEvent?(.outputTranscription("Obsidian note."))
+        session.onEvent?(.turnComplete)
+        current += LiveWorkClaim.grace - 1
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [], "the model may still make the call")
+        current += 2
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveWorkClaim.toolNote])
+
+        session.onEvent?(.outputTranscription("Sorry, that isn't done yet."))
+        session.onEvent?(.turnComplete)
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.count, 1, "told once")
+
+        session.onEvent?(.inputTranscription("Make it forty centimetres high."))
+        session.onEvent?(.outputTranscription("Got it, I'll update it."))
+        session.onEvent?(.turnComplete)
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveWorkClaim.toolNote, LiveWorkClaim.toolNote])
+        controller.stop()
+    }
+
+    func testLiveCallHearsNothingOfAClaimWhenItHandedTheWorkOver() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+
+        session.onEvent?(.inputTranscription("Create an Obsidian note with the dimensions."))
+        session.onEvent?(.outputTranscription("Got it, I'll create it."))
+        session.onEvent?(.toolCall([.init(id: "c1", name: "start_job", arguments: ["instructions": "Create the note"])]))
+        session.onEvent?(.turnComplete)
+        session.onEvent?(.inputTranscription("Thanks!"))
+        session.onEvent?(.outputTranscription("I'll add that to the note when it's there."))
+        session.onEvent?(.turnComplete)
+        for _ in 0..<20 { await Task.yield() }
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertFalse(session.textTurns.contains(LiveWorkClaim.toolNote))
+        controller.stop()
+    }
+
+    /// A claim the user talked over was still heard, the user's own words
+    /// coming in late don't hide it, and a correction said right after a
+    /// call is a request of its own.
+    func testLiveCallReadsAClaimTheUserCutIntoAndACorrectionRightAfterACall() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+
+        session.onEvent?(.inputTranscription("Create a note with the dimensions."))
+        session.onEvent?(.outputTranscription("I've created the note. It has"))
+        session.onEvent?(.inputTranscription(" Um."))
+        session.onEvent?(.interrupted)
+        session.onEvent?(.turnComplete)
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveWorkClaim.toolNote])
+
+        session.onEvent?(.toolCall([.init(id: "c1", name: "start_job", arguments: ["instructions": "Create the note"])]))
+        session.onEvent?(.turnComplete)
+        for _ in 0..<20 { await Task.yield() }
+        session.onEvent?(.inputTranscription("Create it now."))
+        session.onEvent?(.toolCall([.init(id: "c2", name: "list_jobs", arguments: [:])]))
+        session.onEvent?(.turnComplete)
+        current += 1
+        session.onEvent?(.inputTranscription("Make it forty centimetres high."))
+        session.onEvent?(.outputTranscription("Got it, I'll update it. Anything else?"))
+        session.onEvent?(.turnComplete)
+        for _ in 0..<20 { await Task.yield() }
+        for _ in 0..<3 {
+            current += 20
+            controller.flushPendingTextIfIdle()
+            session.onEvent?(.turnComplete)
+        }
+        XCTAssertEqual(session.textTurns.filter { $0 == LiveWorkClaim.toolNote }.count, 2)
+        controller.stop()
+    }
+
+    /// A note that couldn't go is never kept as text: work handed over
+    /// meanwhile takes it back.
+    func testLiveCallDropsAFailedClaimNoteOnceTheWorkIsHandedOver() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _, _) = makeGeminiController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+
+        session.onEvent?(.inputTranscription("Create a note with the dimensions."))
+        session.onEvent?(.outputTranscription("I've created the note."))
+        session.onEvent?(.turnComplete)
+        session.failSends = true
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveWorkClaim.toolNote])
+        XCTAssertEqual(controller.pendingTextTurnCountForTesting, 0)
+
+        session.failSends = false
+        session.onEvent?(.toolCall([.init(id: "c1", name: "start_job", arguments: ["instructions": "Create the note"])]))
+        session.onEvent?(.turnComplete)
+        for _ in 0..<20 { await Task.yield() }
+        current += 20
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.filter { $0 == LiveWorkClaim.toolNote }.count, 1)
+        controller.stop()
+    }
+
+    func testOnlyTheModesThatAcknowledgeFirstCarryTheWorkClaimRule() {
+        let rule = LiveWorkClaim.rule
+        for text in [GeminiLiveConversationController.instructions(search: .hermes), GeminiLiveConversationController.instructions(search: .hermes, onWatch: true)] {
+            XCTAssertEqual(text.components(separatedBy: rule).count, 2)
+        }
+        // Grok and Local Live have their own, tied to start_job's answer.
+        let grok = GeminiLiveConversationController.instructions(search: .grok, acknowledgesOnceStarted: true, followedBy: GrokLiveProtocol.jobClaimInstructions)
+        XCTAssertFalse(grok.contains(rule))
+        XCTAssertTrue(grok.contains("unless a tool's result said so"))
+    }
+
     func testLiveCallLineThatIsOnlyToolMarkupLeavesNoBlankLine() async {
         let (controller, session, _, output, _) = makeGeminiController(clock: { Date(timeIntervalSince1970: 1_000) })
         await controller.start()
@@ -4656,6 +4787,24 @@ final class StallingLiveSocket: GeminiLiveSocket {
 
 @MainActor
 extension HermesVoiceGatewayTimeoutTests {
+    func testWatchConsentRecheckedBehindStalledAudioWithoutDroppingTheNextTurn() async {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket)
+        var permitted = true
+        var cancelled = false
+        var sent = false
+        writer.enqueue(["audio"], isAudio: true) { _ in }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(.texts(["PRIVATE"]), isAudio: false, permitted: { permitted }) { cancelled = $0 is CancellationError }
+        writer.enqueue(["next turn"], isAudio: false) { sent = $0 == nil }
+        permitted = false
+        socket.release()
+        await settle(until: { sent })
+        XCTAssertTrue(cancelled)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(socket.sent, ["audio", "next turn"])
+    }
+
     func testLiveVoiceSocketWriterKeepsOrderAndBoundsAudioOnAStalledSocket() async {
         let socket = StallingLiveSocket()
         let writer = LiveVoiceSocketWriter(socket: socket, maxQueuedAudio: 2)
@@ -4749,6 +4898,93 @@ extension HermesVoiceGatewayTimeoutTests {
         socket.release()
         await settle(until: { order.contains("t1") })
         XCTAssertEqual(socket.sent, ["t1"], "only the frame already on the socket went out")
+    }
+
+    /// Issue 5207: a call with only the microphone to send never reaches
+    /// the text bound, so a send that hung left it on "Listening" with every
+    /// chunk dropped. The writer gives up on that socket too.
+    func testLiveVoiceSocketWriterGivesUpOnASocketThatStoppedTakingAudio() async {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(20))
+        var errors: [String: Error] = [:]
+        writer.enqueue(["a1"], isAudio: true) { errors["a1"] = $0 }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(["a2"], isAudio: true) { errors["a2"] = $0 }
+        writer.enqueue(["turn"], isAudio: false) { errors["turn"] = $0 }
+
+        await settle(until: { errors.count == 2 })
+        XCTAssertTrue(errors["a2"] is LiveVoiceSocketWriter.Backlogged)
+        XCTAssertTrue(errors["turn"] is LiveVoiceSocketWriter.Backlogged, "a waiting turn is handed back")
+        writer.enqueue(["late"], isAudio: true) { errors["late"] = $0 }
+        XCTAssertTrue(errors["late"] is CancellationError, "the writer is closed")
+        socket.release()
+    }
+
+    /// The user stopped talking, or muted, right as a chunk hung: the turn
+    /// or tool answer behind it is enough to see the stall.
+    func testLiveVoiceSocketWriterGivesUpWithOnlyATurnBehindAHungChunk() async {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(20))
+        var failure: Error?
+        writer.enqueue(["a1"], isAudio: true) { _ in }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(["turn"], isAudio: false) { failure = $0 }
+
+        await settle(until: { failure != nil })
+        XCTAssertTrue(failure is LiveVoiceSocketWriter.Backlogged)
+        socket.release()
+    }
+
+    /// A private frame that lost its permission never goes out, so a slow
+    /// chunk with only that behind it isn't a stall: the frame is cancelled
+    /// in its turn and the call goes on.
+    func testLiveVoiceSocketWriterDoesNotGiveUpForAFrameThatMayNoLongerGo() async throws {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(5))
+        var sentAudio = false
+        var cancelled = false
+        writer.enqueue(["a1"], isAudio: true) { sentAudio = $0 == nil }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(.texts(["PRIVATE"]), isAudio: false, permitted: { false }) { cancelled = $0 is CancellationError }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(cancelled)
+
+        socket.release()
+        await settle(until: { cancelled })
+        XCTAssertTrue(sentAudio)
+        XCTAssertTrue(cancelled)
+    }
+
+    /// A picture or a long turn may take a slow link longer than a
+    /// microphone chunk: only a chunk on the socket counts as stalled.
+    func testLiveVoiceSocketWriterWaitsForASlowTurn() async throws {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(5))
+        var outcomes: [String: Bool] = [:]
+        writer.enqueue(["picture"], isAudio: false) { outcomes["picture"] = $0 == nil }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(["a1"], isAudio: true) { outcomes["a1"] = $0 == nil }
+        writer.enqueue(["a2"], isAudio: true) { outcomes["a2"] = $0 == nil }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(outcomes.isEmpty)
+
+        socket.release()
+        await settle(until: { outcomes.count == 3 })
+        XCTAssertEqual(outcomes, ["picture": true, "a1": true, "a2": true])
+    }
+
+    func testMicrophoneSendsStallOnlyWhenNoneCompletesForSeveralChecks() {
+        var stall = LiveSendStall()
+        XCTAssertFalse(stall.check(done: 5, waiting: true), "the first look only notes the count")
+        for _ in 1..<LiveSendStall.limit { XCTAssertFalse(stall.check(done: 5, waiting: true)) }
+        XCTAssertTrue(stall.check(done: 5, waiting: true))
+
+        // A slow link that still sends one now and then isn't stalled.
+        stall = LiveSendStall()
+        for done in 0..<20 { XCTAssertFalse(stall.check(done: done / 3, waiting: true)) }
+        // Nor is a socket with nothing waiting (Hermes talks, the call is muted).
+        stall = LiveSendStall()
+        for _ in 0..<20 { XCTAssertFalse(stall.check(done: 1, waiting: false)) }
     }
 
     func testClosedLiveVoiceSocketWriterFailsWhatItStillHeld() async {

@@ -72,6 +72,11 @@ struct DictationSettingsSection: View {
             Text("The words sent with a voice message, which are what Hermes reads. Choose another engine here to keep dictation on this iPhone while voice messages use Hermes, or the other way round.")
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
+            if VoiceMessageEngine.current() == .hermes {
+                Text("With Hermes, a voice message goes as soon as you send it, and Hermes writes the words when it arrives.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

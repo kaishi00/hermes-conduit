@@ -63,7 +63,7 @@ struct CodeTab: View {
                     terminal(host: DashboardCodeHost(app: appState, workspace: workspace),
                              eligible: visible, onBusy: { chatBusy = $0 })
                         .id(workspace)
-                        .id(owner?.account.map { Data($0.utf8) })
+                        .id(owner?.account)
                         .opacity(visible ? 1 : 0)
                         .allowsHitTesting(visible)
                         .accessibilityHidden(!visible)
@@ -277,6 +277,7 @@ struct CodeTerminalPage: View {
     @StateObject private var session: CodeSession
     @StateObject private var display = CodeDisplay()
     @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var restoreKeyboard = true
     @ScaledMetric(relativeTo: .body) private var pointSize: CGFloat = CodeDisplay.pointSize
     @State private var keyboardShown = false
@@ -551,7 +552,6 @@ struct CodeTerminalPage: View {
                 .onChange(of: session.selected?.id, initial: true) { _, id in
                     if let id { scroll.scrollTo(id, anchor: .center) }
                 }
-
             }
         }
     }
@@ -656,19 +656,24 @@ struct CodeTerminalPage: View {
         }.accessibilityIdentifier("code.commands")
     }
 
+    /// A pinned, hidden or forgotten terminal eases to its new group.
+    private func eased(_ change: () -> Void) {
+        withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion), change)
+    }
+
     @ViewBuilder private func shortcuts(_ row: CodeShell) -> some View {
         if !session.hidden(row) {
-            Button { session.togglePin(row) } label: {
+            Button { eased { session.togglePin(row) } } label: {
                 if session.pinned(row) { Label(AppLocalization.string("Unpin terminal"), systemImage: "pin.slash") }
                 else { Label(AppLocalization.string("Pin terminal"), systemImage: "pin") }
             }
         }
-        Button { session.toggleHidden(row) } label: {
+        Button { eased { session.toggleHidden(row) } } label: {
             if session.hidden(row) { Label(AppLocalization.string("Restore terminal"), systemImage: "eye") }
             else { Label(AppLocalization.string("Hide terminal"), systemImage: "eye.slash") }
         }
         if session.pinned(row) || session.recent(row) || session.hidden(row) {
-            Button { session.forget(row) } label: {
+            Button { eased { session.forget(row) } } label: {
                 Label(AppLocalization.string("Forget shortcut"), systemImage: "minus.circle")
             }
         }

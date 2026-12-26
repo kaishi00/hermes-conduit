@@ -34,6 +34,294 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         )
     }
 
+    /// A room's hosting Hermes, as a test sets it.
+    @MainActor
+    private final class RoomHost {
+        var room: GroupRoom
+        var events: [GroupEvent]
+        /// Thrown by every read while set.
+        var failure: Error?
+
+        init(room: GroupRoom, events: [GroupEvent]) {
+            self.room = room
+            self.events = events
+        }
+    }
+
+    /// What happens while Hermes is asked for a room's log.
+    @MainActor
+    private final class LogReadHook {
+        var run: (() -> Void)?
+    }
+
+    // MARK: - Opened offline (2026-12-23)
+
+    /// A room left online opens on the events the phone kept while Hermes
+    /// can't be reached, after a restart too, takes no message meanwhile,
+    /// and shows Hermes' own once it can. A room with nothing kept says to
+    /// connect, as before, and one Hermes disbanded meanwhile closes and
+    /// leaves nothing on the phone.
+    func testARoomOpensOfflineOnTheEventsThePhoneKept() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GroupChatSessionSafetyTests-\(UUID().uuidString)", isDirectory: true)
+        let store = OfflineChatCacheStore(directory: directory)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let dashboard = SavedDashboard(id: UUID(), label: "Groups", normalizedURL: "https://groups.example")
+        let host = RoomHost(
+            room: roomWithLatest(2),
+            events: [memberEvent(roomID: "room-1", seq: 1), memberEvent(roomID: "room-1", seq: 2)]
+        )
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.capabilities(supported: true) },
+            list: { _ in ([host.room], nil) },
+            state: { _, _ in (host.room, nil) },
+            log: { _, _, sinceSeq, _ in
+                let events = host.events.filter { $0.seq > sinceSeq }
+                return GroupLogPage(events: events, cursor: events.last?.seq ?? sinceSeq,
+                                    latestSeq: host.events.last?.seq ?? 0, hasMore: false,
+                                    authorityGatewayID: "gw-a", authorityEpoch: 1)
+            }
+        )
+        func launch() -> AppState {
+            AppState(
+                defaults: defaults,
+                loadSavedConnection: false,
+                dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+                clearSessionPresentationCache: {},
+                chatResumeLifecycleOperations: .live,
+                groupChatOperations: operations,
+                sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+                offlineChatCache: store
+            )
+        }
+
+        let first = launch()
+        connect(first)
+        await first.refreshGroupChatSupport()
+        await first.openGroupRoom(host.room)
+        XCTAssertEqual(first.activeRoomReplay.events.map(\.seq), [1, 2])
+        XCTAssertNil(first.activeRoomSavedAt)
+        first.closeGroupRoom()
+
+        // The next launch, with no connection.
+        let second = launch()
+        await second.openGroupRoom(host.room)
+        XCTAssertEqual(second.activeRoomSurface?.room.roomID, "room-1")
+        XCTAssertEqual(second.activeRoomReplay.events.map(\.messageText), ["m1", "m2"])
+        XCTAssertNotNil(second.activeRoomSavedAt)
+        XCTAssertNil(second.activeRoomLogRead, "Hermes hasn't given its messages: its notifications stay unread")
+        XCTAssertNil(second.errorMessage)
+        let sent = await second.sendGroupRoomMessage("hello")
+        XCTAssertFalse(sent, "Nothing goes while Hermes can't be reached")
+
+        // Another room, never opened here.
+        let other = GroupRoom(
+            roomID: "room-2", name: "Other", members: [], authorityGatewayID: "gw-a", authorityEpoch: 1,
+            revision: 1, createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: 0
+        )
+        await second.openGroupRoom(other)
+        XCTAssertEqual(second.activeRoomSurface?.room.roomID, "room-1", "The room on screen stays")
+        XCTAssertEqual(second.errorMessage, AppLocalization.string("Connect to Hermes to open group chats."))
+
+        // Back: Hermes' own replace what was kept, on the next poll.
+        host.events = [memberEvent(roomID: "room-1", seq: 2), memberEvent(roomID: "room-1", seq: 3)]
+        host.room = roomWithLatest(3)
+        connect(second)
+        await second.refreshGroupChatSupport()
+        let early = await second.sendGroupRoomMessage("hello")
+        XCTAssertFalse(early, "Connected, but the room still shows the phone's copy")
+        await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
+        XCTAssertEqual(second.activeRoomReplay.events.map(\.seq), [2, 3])
+        XCTAssertNil(second.activeRoomSavedAt)
+        XCTAssertEqual(second.activeRoomLogRead, "room-1")
+        second.closeGroupRoom()
+
+        // Disbanded while it was open offline: it closes, and what was kept goes.
+        let third = launch()
+        await third.openGroupRoom(roomWithLatest(3))
+        XCTAssertEqual(third.activeRoomReplay.events.map(\.seq), [2, 3], "Kept again as it was left")
+        host.room = disbandedRoom(roomID: "room-1")
+        connect(third)
+        await third.pollActiveRoomNow(epoch: third.groupRoomEpoch)
+        XCTAssertNil(third.activeRoomSurface)
+        let fourth = launch()
+        await fourth.openGroupRoom(roomWithLatest(3))
+        XCTAssertNil(fourth.activeRoomSurface, "Nothing is kept of a room that's gone")
+    }
+
+    /// The connection still looks up but Hermes doesn't answer: the room
+    /// opens on the phone's events all the same, right after a launch too,
+    /// and a poll that is answered replaces them. A refusal says why.
+    func testAnUnansweredOpenShowsTheEventsThePhoneKept() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GroupChatSessionSafetyTests-\(UUID().uuidString)", isDirectory: true)
+        let store = OfflineChatCacheStore(directory: directory)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let dashboard = SavedDashboard(id: UUID(), label: "Groups", normalizedURL: "https://groups.example")
+        let host = RoomHost(room: roomWithLatest(1), events: [memberEvent(roomID: "room-1", seq: 1)])
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.capabilities(supported: true) },
+            list: { _ in
+                if let failure = host.failure { throw failure }
+                return ([host.room], nil)
+            },
+            state: { _, _ in
+                if let failure = host.failure { throw failure }
+                return (host.room, nil)
+            },
+            log: { _, _, sinceSeq, _ in
+                if let failure = host.failure { throw failure }
+                let events = host.events.filter { $0.seq > sinceSeq }
+                return GroupLogPage(events: events, cursor: events.last?.seq ?? sinceSeq,
+                                    latestSeq: host.events.last?.seq ?? 0, hasMore: false,
+                                    authorityGatewayID: "gw-a", authorityEpoch: 1)
+            }
+        )
+        func launch() -> AppState {
+            AppState(
+                defaults: defaults,
+                loadSavedConnection: false,
+                dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+                clearSessionPresentationCache: {},
+                chatResumeLifecycleOperations: .live,
+                groupChatOperations: operations,
+                sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+                offlineChatCache: store
+            )
+        }
+
+        let first = launch()
+        connect(first)
+        await first.refreshGroupChatSupport()
+        await first.openGroupRoom(host.room)
+        first.closeGroupRoom()
+        // Only the phone holds them now.
+        first.keptRoomReplays = [:]
+
+        host.failure = HermesError.timeout("groups.state")
+        await first.openGroupRoom(host.room)
+        XCTAssertEqual(first.activeRoomReplay.events.map(\.seq), [1])
+        XCTAssertNotNil(first.activeRoomSavedAt, "Under the offline banner")
+        XCTAssertNil(first.errorMessage)
+
+        host.failure = nil
+        host.events.append(memberEvent(roomID: "room-1", seq: 2))
+        host.room = roomWithLatest(2)
+        await first.pollActiveRoomNow(epoch: first.groupRoomEpoch)
+        XCTAssertEqual(first.activeRoomReplay.events.map(\.seq), [1, 2])
+        XCTAssertNil(first.activeRoomSavedAt)
+        first.closeGroupRoom()
+
+        // Hermes answered, with a refusal: that's what the room says.
+        host.failure = RpcError(code: 5000, message: "Not allowed")
+        await first.openGroupRoom(host.room)
+        XCTAssertNil(first.activeRoomSavedAt)
+        XCTAssertNotNil(first.errorMessage)
+        first.closeGroupRoom()
+
+        // The next launch, whose room list never came.
+        host.failure = HermesError.timeout("groups.list")
+        let second = launch()
+        connect(second)
+        await second.openGroupRoom(host.room)
+        XCTAssertEqual(second.activeRoomReplay.events.map(\.seq), [1, 2])
+        XCTAssertNotNil(second.activeRoomSavedAt)
+        XCTAssertNil(second.errorMessage)
+        // Still nothing: the copy waits, saying nothing more.
+        await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
+        XCTAssertNotNil(second.activeRoomSavedAt)
+        XCTAssertNil(second.errorMessage)
+        // Back, with a refusal: no copy waiting for Hermes any more.
+        host.failure = RpcError(code: 5000, message: "Not allowed")
+        await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
+        XCTAssertNil(second.activeRoomSavedAt)
+        XCTAssertNotNil(second.errorMessage)
+        // Its log came after all.
+        host.failure = nil
+        await second.pollActiveRoomNow(epoch: second.groupRoomEpoch)
+        XCTAssertNil(second.errorMessage)
+        second.closeGroupRoom()
+    }
+
+    /// A room's events stay off the phone once the saved chats were wiped
+    /// under it (a sign-out, Delete Saved Chats), until Hermes gives some.
+    func testAWipeKeepsTheOpenRoomOffThePhone() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GroupChatSessionSafetyTests-\(UUID().uuidString)", isDirectory: true)
+        let store = OfflineChatCacheStore(directory: directory)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let dashboard = SavedDashboard(id: UUID(), label: "Groups", normalizedURL: "https://groups.example")
+        let room = roomWithLatest(1)
+        let event = memberEvent(roomID: "room-1", seq: 1)
+        let duringLogRead = LogReadHook()
+        let appState = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {},
+            chatResumeLifecycleOperations: .live,
+            groupChatOperations: GroupChatLifecycleOperations(
+                capabilities: { _ in self.capabilities(supported: true) },
+                list: { _ in ([room], nil) },
+                state: { _, _ in (room, nil) },
+                log: { _, _, sinceSeq, _ in
+                    duringLogRead.run?()
+                    return GroupLogPage(events: sinceSeq < 1 ? [event] : [], cursor: 1, latestSeq: 1, hasMore: false,
+                                        authorityGatewayID: "gw-a", authorityEpoch: 1)
+                }
+            ),
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults),
+            offlineChatCache: store
+        )
+        connect(appState)
+        await appState.refreshGroupChatSupport()
+        await appState.openGroupRoom(room)
+        let route = AppState.KeptRoute.groupRoomLog("room-1")
+
+        appState.wipeOfflineChatCache(dashboardID: dashboard.id)
+        appState.keepOpenRoomOnPhone()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // A poll that brings only what's new doesn't bring them back.
+        await appState.pollActiveRoomNow(epoch: appState.groupRoomEpoch)
+        appState.closeGroupRoom()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // Nor does a read the wipe came during.
+        duringLogRead.run = { appState.deleteSavedChats() }
+        await appState.openGroupRoom(room)
+        XCTAssertEqual(appState.activeRoomReplay.events.map(\.seq), [1])
+        appState.closeGroupRoom()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // Nor does a read the room's own removal came during.
+        duringLogRead.run = { appState.forgetRoomOnPhone("room-1", dashboardID: dashboard.id) }
+        await appState.openGroupRoom(room)
+        appState.closeGroupRoom()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // Read anew since, it's kept.
+        duringLogRead.run = nil
+        await appState.openGroupRoom(room)
+        appState.closeGroupRoom()
+        XCTAssertNotNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // Another dashboard's wipe is no reason to drop this one's room.
+        store.removeAnswer(route, dashboardID: dashboard.id, profile: "")
+        await appState.openGroupRoom(room)
+        appState.wipeOfflineChatCache(dashboardID: UUID())
+        appState.closeGroupRoom()
+        XCTAssertNotNil(store.keptAnswer(route, dashboardID: dashboard.id, profile: ""))
+
+        // Left, then deleted with the saved chats: what this run still holds
+        // of it isn't shown offline.
+        appState.deleteSavedChats()
+        appState.isConnected = false
+        await appState.openGroupRoom(room)
+        XCTAssertNil(appState.activeRoomSurface, "Deleted messages stay deleted")
+        XCTAssertEqual(appState.errorMessage, AppLocalization.string("Connect to Hermes to open group chats."))
+    }
+
     private func connect(_ appState: AppState) {
         appState.client = HermesClient(
             connection: HermesConnection(baseUrl: "https://groups.example", ticket: "groups-test"),
@@ -1251,6 +1539,64 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         let refused = await appState.saveActiveRoomSettings(GroupRoomContext(purpose: "X"), eventID: "context-3", roomID: "room-2")
         XCTAssertNotNil(refused)
         XCTAssertEqual(box.saves.count, count)
+        appState.closeGroupRoom()
+    }
+
+    /// Notifier issue 1899: whether only the lead's replies in a room push.
+    func testTheLeadOnlyNotificationSettingIsReadAndSavedForItsRoom() async {
+        final class Box {
+            var calls: [(path: String, method: String, body: [String: Any]?)] = []
+            var answer: [String: Any] = ["ok": true, "room_id": "room-1", "lead_only": true]
+        }
+        let box = Box()
+        let room = self.room()
+        let operations = GroupChatLifecycleOperations(
+            capabilities: { _ in self.settingsCapabilities() },
+            list: { _ in ([room], nil) },
+            state: { _, _ in (room, nil) },
+            log: { _, _, sinceSeq, _ in
+                GroupLogPage(events: [], cursor: sinceSeq, latestSeq: 0, hasMore: false,
+                             authorityGatewayID: "gw-a", authorityEpoch: 1)
+            },
+            roomRoute: { path, method, body, _ in
+                if path.hasPrefix(RoomLeadPushes.path) { box.calls.append((path, method, body)) }
+                return path.hasPrefix(RoomLeadPushes.path) ? box.answer : ["ok": false]
+            }
+        )
+        let appState = makeAppState(operations: operations)
+        connect(appState)
+        await appState.refreshGroupChatSupport()
+        await appState.openGroupRoom(room)
+
+        // A plugin without the setting isn't asked, so the sheet offers no switch.
+        var kept = await appState.readRoomLeadPushes(roomID: "room-1")
+        XCTAssertNil(kept)
+        XCTAssertTrue(box.calls.isEmpty)
+
+        appState.notifierPlugin.state = .reported(version: nil, capabilities: [RoomLeadPushes.capability])
+        kept = await appState.readRoomLeadPushes(roomID: "room-1")
+        XCTAssertEqual(kept, true)
+        XCTAssertEqual(box.calls.last?.path, "\(RoomLeadPushes.path)?room_id=room-1")
+
+        let dashboardID = appState.activeRoomSurface?.dashboardID
+        XCTAssertNotNil(dashboardID)
+        var error = await appState.saveRoomLeadPushes(false, roomID: "room-1", dashboardID: dashboardID)
+        XCTAssertNil(error)
+        XCTAssertEqual(box.calls.last?.method, "PUT")
+        XCTAssertEqual(box.calls.last?.body?["room_id"] as? String, "room-1")
+        XCTAssertEqual(box.calls.last?.body?["lead_only"] as? Bool, false)
+
+        box.answer = ["ok": false]
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-1", dashboardID: dashboardID)
+        XCTAssertNotNil(error)
+        // Drafted for another room: refused, nothing sent.
+        let count = box.calls.count
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-2", dashboardID: dashboardID)
+        XCTAssertNotNil(error)
+        // As is another dashboard's room of the same id.
+        error = await appState.saveRoomLeadPushes(true, roomID: "room-1", dashboardID: UUID())
+        XCTAssertNotNil(error)
+        XCTAssertEqual(box.calls.count, count)
         appState.closeGroupRoom()
     }
 

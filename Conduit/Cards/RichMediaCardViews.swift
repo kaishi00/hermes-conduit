@@ -33,6 +33,7 @@ struct RichCardImage<Content: View>: View {
 
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     @Environment(\.richCardActions) private var cardActions
+    @Environment(\.pictureLoads) private var pictureLoads
     @State private var phase: AsyncImagePhase = .empty
     @State private var loadedIdentity: String?
 
@@ -112,6 +113,8 @@ struct RichCardImage<Content: View>: View {
     var body: some View {
         content(displayedPhase)
             .task(id: loadIdentity) {
+                pictureLoads?.begin()
+                defer { pictureLoads?.end() }
                 await load()
             }
     }
@@ -162,7 +165,7 @@ struct RichCardImage<Content: View>: View {
             guard !Task.isCancelled else { return }
             let generation = TranscriptImageCache.generation
             guard let gatewayMediaFiles,
-                  case .dataURL(let dataURL) = await gatewayMediaFiles.cardImageRead(for: path),
+                  case .dataURL(let dataURL) = await CardPictureWait.read(path, read: { await gatewayMediaFiles.cardImageRead(for: path) }),
                   !Task.isCancelled else {
                 guard !Task.isCancelled else { return }
                 phase = .failure(URLError(.cannotLoadFromNetwork))
@@ -583,11 +586,11 @@ private struct RichMediaViewer: View {
     @State private var resumes: AnyCancellable?
     @State private var itemFailure: AnyCancellable?
 
-    /// An iPhone turned sideways: the video fills the screen under the bar,
-    /// its words wait for the phone to turn back, and the same player
-    /// carries on throughout (issue 4641).
+    /// An iPhone turned sideways: the video or photo fills the screen under
+    /// the bar, its words wait for the phone to turn back, and the same
+    /// player carries on throughout (issues 4641, 5184).
     private var sideways: Bool {
-        item.kind == .video && UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+        UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
     }
 
     var body: some View {
@@ -643,8 +646,8 @@ private struct RichMediaViewer: View {
                 }
             }
         }
-        // A video turns with the phone; a photo keeps the app's portrait.
-        .turnsWithPhone(item.kind == .video)
+        // Both turn with the phone (issues 4641, 5184).
+        .turnsWithPhone()
         .onAppear {
             guard item.kind == .video, let videoURL = item.url, player == nil else { return }
             RichAudioPlayer.shared.stop(endingSession: false)

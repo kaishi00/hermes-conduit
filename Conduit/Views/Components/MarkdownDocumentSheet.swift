@@ -186,6 +186,8 @@ struct MarkdownDocumentSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
         }
+        // Wide tables and code read better sideways (issue 5184).
+        .turnsWithPhone()
         .interactiveDismissDisabled(openingEditor || saving || draft?.hasChanges == true)
         .task(id: shareText) {
             removeShareDirectory()
@@ -243,6 +245,9 @@ struct MarkdownDocumentSheet: View {
             MarkdownText(source: text, gatewayMediaDataURL: gatewayMediaDataURL, keepsLineBreaks: false)
                 .environment(\.gatewayMediaFiles, gatewayMediaFiles)
                 .environment(\.imageGallery, imageGallery)
+                // Opened from a chat kept beside, it isn't one of its rows:
+                // its links, text and code take taps.
+                .environment(\.markdownTapsCardsOnly, false)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
         }
@@ -392,7 +397,24 @@ struct MarkdownDocumentSheet: View {
         Task {
             defer { saving = false }
             do {
-                let savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile)
+                let savedVersion: Date?
+                var sent = false
+                do {
+                    savedVersion = try await editor.save(draft, replacingChangedFile: replacingChangedFile) { sent = true }
+                } catch where sent && !WorkspaceSaveOutcome.refused(error) {
+                    // The host may have written it all the same: the file is
+                    // read again before a draft put back to the original
+                    // counts as unchanged (issue 5372).
+                    let now = await WorkspaceSaveOutcome.readBack { await editor.onHost() }
+                    let outcome = WorkspaceSaveOutcome(sent: draft.text, before: draft.original, now: now?.text)
+                    guard outcome == .landed else {
+                        self.draft?.unsettled = outcome.unsettled(sent: draft.text, before: draft.original,
+                                                                  earlier: draft.unsettled)
+                        throw error
+                    }
+                    savedVersion = now?.version
+                    editor.didSave()
+                }
                 text = draft.text
                 guard let newerText = self.draft?.text, newerText != draft.text else {
                     self.draft = nil

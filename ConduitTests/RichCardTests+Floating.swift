@@ -1161,6 +1161,157 @@ extension AppStateVoiceCapabilityTests {
                      "rejected rebound alias must not bind durableSessionID to chat B")
     }
 
+    /// Issue 5239: a card floated in a new chat's first turn has no durable
+    /// id. Hermes naming that chat (its live registry, its chat list) is
+    /// the card's own chat, not another's claim to its runtime id.
+    @MainActor
+    func testUnboundFloatTakesTheIDHermesFirstNamedItsChatBy() throws {
+        for throughCatalog in [false, true] {
+            let appState = AppState()
+            addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+            let profile = appState.activeProfile
+            try floatFreshCard(in: appState, sessionID: "rt-new")
+
+            var own = freshRow(id: "dur-own", profile: profile)
+            own.storedSessionId = "dur-own"
+            own.alternateIds = ["rt-new"]
+            appState.sessions = [own]
+            if throughCatalog {
+                appState.conversationIdentityIndex.recordCatalogIdentity([own], profile: profile)
+            } else {
+                _ = appState.conversationIdentityIndex.recordAuthoritative(
+                    runtimeID: "rt-new", durableID: "dur-own", profile: profile, source: .activeList
+                )
+            }
+
+            observeFreshUpdate("Step 2", sessionID: "rt-new", in: appState)
+            XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Step 2")
+            XCTAssertEqual(appState.floatingLiveCard.active?.durableSessionID, "dur-own")
+
+            // Bound now, so another chat given its runtime id stays out.
+            _ = appState.conversationIdentityIndex.recordAuthoritative(
+                runtimeID: "rt-new", durableID: "dur-b", profile: profile, source: .resume
+            )
+            observeFreshUpdate("Hijacked", sessionID: "rt-new", in: appState)
+            XCTAssertEqual(appState.floatingLiveCard.active?.card.status?.state, "Step 2")
+        }
+    }
+
+    /// The runtime's first name stops counting once another chat has it.
+    @MainActor
+    func testARuntimesFirstNameGoesWhenAnotherChatClaimsIt() {
+        let index = ConversationIdentityIndex()
+        _ = index.recordAuthoritative(runtimeID: "rt-a", durableID: "dur-a", profile: "work", source: .activeList)
+        XCTAssertEqual(index.firstNamedDurableID(forRuntime: "rt-a", profile: "work"), "dur-a")
+        XCTAssertNil(index.firstNamedDurableID(forRuntime: "rt-a", profile: "home"))
+        _ = index.recordAuthoritative(runtimeID: "rt-a", durableID: "dur-b", profile: "work", source: .activeList)
+        XCTAssertNil(index.firstNamedDurableID(forRuntime: "rt-a", profile: "work"))
+
+        // One first seen as the answer to opening a chat may be another's.
+        _ = index.recordAuthoritative(runtimeID: "rt-c", durableID: "dur-c", profile: "work", source: .resume)
+        XCTAssertNil(index.firstNamedDurableID(forRuntime: "rt-c", profile: "work"))
+
+        _ = index.recordAuthoritative(runtimeID: "rt-d", durableID: "dur-d", profile: "work", source: .create)
+        let copy = ConversationIdentityIndex()
+        copy.replaceAll(with: index)
+        XCTAssertEqual(copy.firstNamedDurableID(forRuntime: "rt-d", profile: "work"), "dur-d")
+        copy.removeSessionIDs(["dur-d"], profile: "work")
+        XCTAssertNil(copy.firstNamedDurableID(forRuntime: "rt-d", profile: "work"))
+        index.removeAll()
+        XCTAssertNil(index.firstNamedDurableID(forRuntime: "rt-d", profile: "work"))
+    }
+
+    /// Issue 5239: tapping a card floated without a durable id opens its own
+    /// chat once Hermes has named it, and never the chat its runtime id
+    /// went to since.
+    @MainActor
+    func testJumpBackFromAnUnboundFloatNeverOpensTheChatThatTookItsRuntime() async throws {
+        let appState = AppState()
+        addTeardownBlock { @MainActor in appState.floatingLiveCard.dismiss() }
+        let profile = appState.activeProfile
+        try floatFreshCard(in: appState, sessionID: "rt-new")
+        let state = try XCTUnwrap(appState.floatingLiveCard.active)
+
+        var target = await appState.resolveFloatingLiveCardJumpTarget(state)
+        XCTAssertEqual(target, "rt-new", "nothing else has claimed it")
+
+        _ = appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "rt-new", durableID: "dur-own", profile: profile, source: .activeList
+        )
+        target = await appState.resolveFloatingLiveCardJumpTarget(state)
+        XCTAssertEqual(target, "dur-own")
+
+        var other = freshRow(id: "rt-new", profile: profile)
+        other.storedSessionId = "dur-b"
+        appState.sessions = [other]
+        _ = appState.conversationIdentityIndex.recordAuthoritative(
+            runtimeID: "rt-new", durableID: "dur-b", profile: profile, source: .resume
+        )
+        target = await appState.resolveFloatingLiveCardJumpTarget(state)
+        XCTAssertNil(target, "the runtime is another chat's now")
+    }
+
+    /// Issue 5241: an image that loads after a newer version of the card
+    /// arrived is still drawn when that version shows it.
+    @MainActor
+    func testAPiPImageBelongsToAnyVersionOfTheCardThatShowsIt() throws {
+        func card(_ title: String, image: String) throws -> RichCard {
+            try XCTUnwrap(RichCard.cards(raw: [[
+                "type": "media",
+                "title": title,
+                "source": ["name": "Example"],
+                "live": "shot",
+                "media": [["kind": "image", "url": image]],
+            ]]).first)
+        }
+        let first = try card("Working", image: "https://example.com/a.png")
+        let key = try XCTUnwrap(FloatingLiveCardController.pipImagePrefetchTargets(for: first).first).dedupeKey
+        XCTAssertTrue(FloatingLiveCardController.pipCard(try card("Done", image: "https://example.com/a.png"), shows: key))
+        XCTAssertFalse(FloatingLiveCardController.pipCard(try card("Done", image: "https://example.com/b.png"), shows: key))
+    }
+
+    @MainActor
+    private func floatFreshCard(in appState: AppState, sessionID: String) throws {
+        let card = try XCTUnwrap(RichCard.cards(raw: [[
+            "type": "status",
+            "title": "Fresh Deploy",
+            "live": "deploy",
+            "status": ["state": "Starting", "phase": "active"],
+        ]]).first)
+        appState.floatingLiveCard.float(
+            card,
+            dashboardID: appState.activeDashboardID,
+            profile: appState.activeProfile,
+            workspaceProfile: appState.activeProfile,
+            sessionID: sessionID,
+            sessionIDs: [sessionID],
+            durableSessionID: nil
+        )
+    }
+
+    @MainActor
+    private func observeFreshUpdate(_ words: String, sessionID: String, in appState: AppState) {
+        let output = #"{"ok":true,"cards":[{"type":"status","title":"Fresh Deploy","live":"deploy","status":{"state":"\#(words)","phase":"active"}}]}"#
+        appState.observeFloatingLiveCardStreamEvent(
+            .toolComplete(sessionId: sessionID, toolName: RichCard.toolName, toolOutput: output, toolID: "t-\(words)")
+        )
+    }
+
+    private func freshRow(id: String, profile: String) -> SessionSummary {
+        SessionSummary(
+            id: id,
+            alternateIds: [],
+            title: "Fresh Deploy",
+            model: "Hermes",
+            updatedLabel: "now",
+            profile: profile,
+            source: .chat,
+            isActive: true,
+            isArchived: false,
+            lineageRootId: nil
+        )
+    }
+
     @MainActor
     func testBoundFloatPostSwitchUpdateIgnoresNilProfileRuntimeOnlyRow() throws {
         let appState = AppState()

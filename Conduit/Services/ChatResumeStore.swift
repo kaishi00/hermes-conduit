@@ -37,6 +37,11 @@ final class ChatResumeStore {
         /// was I looking at here", never "which profile owns the session".
         var lastSessionByProfile: [String: SessionReference]
         var snapshots: [StoredSnapshot]
+        /// The New chat choice (issue 5004), beside `behavior` rather than in
+        /// it: a build that doesn't know the choice can't read a payload
+        /// whose behavior names it, and starts over without the chats and
+        /// places saved here.
+        var opensNewChat: Bool?
     }
 
     private let defaults: UserDefaults
@@ -102,11 +107,14 @@ final class ChatResumeStore {
     }
 
     var behavior: ChatResumeBehavior {
-        payload.behavior
+        payload.opensNewChat == true ? .newChat : payload.behavior
     }
 
     func setBehavior(_ behavior: ChatResumeBehavior) {
-        payload.behavior = behavior
+        // New chat reads as Continue once a chat is open, so that is what a
+        // build without the choice finds.
+        payload.behavior = behavior == .newChat ? .continueWhereLeftOff : behavior
+        payload.opensNewChat = behavior == .newChat ? true : nil
         persist()
     }
 
@@ -329,7 +337,8 @@ final class ChatResumeStore {
             version: schemaVersion,
             behavior: payload.behavior,
             lastSessionByProfile: normalizedLastSessions(payload.lastSessionByProfile),
-            snapshots: pruned(payload.snapshots)
+            snapshots: pruned(payload.snapshots),
+            opensNewChat: payload.opensNewChat
         )
     }
 

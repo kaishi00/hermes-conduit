@@ -26,6 +26,22 @@ struct GuestBot: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.init(id: id, name: name, avatar: avatar)
     }
 
+    /// The rows of an invite or a welcome a guest can use. One with no name,
+    /// no id or a padded one, and a second with an id already there, is left
+    /// out rather than ending a join that can't be tried again; `guest.bots`
+    /// refuses the whole answer instead, keeping the saved list.
+    static func usable(_ rows: [GuestJSON]) -> [GuestBot] {
+        var ids = Set<String>()
+        return rows.compactMap(GuestBot.init(json:)).filter { $0.isUsable && ids.insert($0.id).inserted }
+    }
+
+    /// IDs match grants verbatim: padding is refused, never trimmed into
+    /// another grant. Desktop's `String.trim` also takes a byte-order mark.
+    var isUsable: Bool {
+        let padding = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+        return !id.isEmpty && id == id.trimmingCharacters(in: padding) && !name.trimmingCharacters(in: padding).isEmpty
+    }
+
     init(id: String, name: String, avatar: Avatar? = nil) {
         self.id = id
         self.name = name
@@ -85,7 +101,7 @@ struct GuestInvite: Equatable, Sendable {
               let token = json["token"]?.string, GuestMailbox.isToken(token),
               let secret = json["secret"]?.string, RoomEnvelope.matches(secret, "^[A-Za-z0-9_-]{16,128}$"),
               let exp = json["exp"]?.int, let rows = json["bots"]?.array else { return nil }
-        let bots = rows.compactMap(GuestBot.init(json:))
+        let bots = GuestBot.usable(rows)
         let ownerName = owner.trimmingCharacters(in: .whitespacesAndNewlines)
         return GuestInvite(owner: ownerName.isEmpty ? AppLocalization.string("Your host", table: .rooms) : ownerName, mailbox: mailbox, inbox: inbox, sign: sign,
                            seal: seal, invite: invite, token: token, secret: secret, exp: exp, bots: bots)
@@ -111,6 +127,7 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     var voice: GuestVoiceRef? = nil
     /// The owner took the turn (set at accept): its staged copies are done and never reload.
     var accepted: Bool? = nil
+    var classic: String? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,
@@ -163,9 +180,13 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var openTurns: [GuestOpenTurn]
     /// Closed turns kept across a relaunch until the page holds them (stage 2 leftovers).
     var keptTurns: [GuestKeptTurn]? = nil
-    /// What the owner's plugin takes beyond text ("files", "push"), from the welcome and each bots reply.
+    /// What the owner's plugin takes beyond text ("files", "push", "reminders"), from the welcome and each bots reply.
     /// Nil on an owner whose plugin sends none (0.309 or older), or a record from before stage 3.
     var featureList: [String]? = nil
+    /// Arrived `guest.reminder` cards, newest first, until dismissed (stage 5). Nil on older records.
+    var arrivedReminders: [GuestArrivedReminder]? = nil
+    /// Envelope ids of arrived reminders already shown, newest last, so a redelivery never shows twice.
+    var seenReminderIDs: [String]? = nil
     /// The id this device's notifications pairing for this owner is minted under, made once.
     var pushDashboardID: UUID? = nil
     /// When the current notification pairing registration started; a crash before
@@ -175,10 +196,18 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var pushKid: String? = nil
     /// Upload ids of accepted turns whose copies couldn't be deleted yet: never restore them as staged.
     var finishedUploads: [String]? = nil
+    /// Consumed assistant reply rows, by bot and chat, so one stored answer can never retire a
+    /// second kept reply after a relaunch.
+    var usedReplyRows: [String: [String: String]]? = nil
+    /// Which sharing of a bot this is: an id made at the join and each time the owner shares one that
+    /// wasn't on the list; none on a record from before this. What waits in a chat's box belongs to
+    /// one sharing.
+    var botShares: [String: String]? = nil
 
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }
     var takesPush: Bool { features.contains("push") }
+    var takesReminders: Bool { features.contains("reminders") }
 
     struct PendingJoin: Codable, Equatable, Sendable {
         let req: String
@@ -228,6 +257,10 @@ final class GuestAccessStore: ObservableObject {
     private var pendingNoticeTokens: [String] = []
     static let pendingRemovalsKey = "guest.pendingRemovals"
     static let pendingNoticesKey = "guest.pendingRevocationNotices"
+    /// Hashes of notices already shown, or dropped by a reset, that the Keychain wouldn't let go of:
+    /// they're never shown again, and the next write that lands retires them.
+    private var consumedNoticeTokens: [String] = []
+    static let consumedNoticesKey = "guest.consumedRevocationNotices"
 
     private struct StoredRemoval: Codable, Equatable {
         let token: String
@@ -253,6 +286,8 @@ final class GuestAccessStore: ObservableObject {
     /// read failure (a locked Keychain) heals on the next attempt without a reset. A failed
     /// read keeps the last readable records in memory while blocking writes until it recovers.
     func reload() {
+        // Before a queued removal lands: its notice joins the saved ones instead of replacing them.
+        if appliesPending { mergeLandedNotices() }
         switch read() {
         case .empty:
             all = []
@@ -271,7 +306,6 @@ final class GuestAccessStore: ObservableObject {
                 unreadable = true
             }
         }
-        if appliesPending { mergeLandedNotices() }
     }
 
     /// One reader per pending join. A card reopened during an automatic attempt
@@ -365,30 +399,49 @@ final class GuestAccessStore: ObservableObject {
     func takeLandedRevocations() -> [GuestPendingRevocationNotice] {
         let landed = landedRevocations
         landedRevocations = []
-        if !landed.isEmpty { persistLandedNotices() }
+        if !landed.isEmpty { persistLandedNotices(dropping: landed) }
         return landed
     }
 
-    private func loadLandedNotices() -> [GuestPendingRevocationNotice] {
-        guard appliesPending else { return [] }
-        guard case .data(let data) = storage.readNotices(),
-              let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return [] }
-        return rows
-    }
-
     private func mergeLandedNotices() {
-        for notice in loadLandedNotices() where !landedRevocations.contains(notice) {
+        let stored: [GuestPendingRevocationNotice]
+        switch storage.readNotices() {
+        case .empty: stored = []
+        case .unreadable: return
+        case .data(let data):
+            guard let rows = try? JSONDecoder().decode([GuestPendingRevocationNotice].self, from: data) else { return }
+            stored = rows
+        }
+        // Read once: nothing can be said of notices that can't be read, so none are written over either.
+        let consumed = Set(consumedNoticeTokens)
+        for notice in stored
+        where !consumed.contains(Self.token(notice.ownerInbox, notice.deviceID)) && !landedRevocations.contains(notice) {
             landedRevocations.append(notice)
         }
+        if !consumed.isEmpty { persistLandedNotices() }
     }
 
-    private func persistLandedNotices() {
+    /// Saves the notices still to show. `gone` are the ones just consumed: while the Keychain
+    /// refuses to drop them, their hashes keep a relaunch from showing them again.
+    private func persistLandedNotices(dropping gone: [GuestPendingRevocationNotice] = []) {
         guard appliesPending else { return }
+        let saved: Bool
         if landedRevocations.isEmpty {
-            storage.clearNotices()
+            saved = storage.clearNotices()
         } else if let data = try? JSONEncoder().encode(landedRevocations) {
-            storage.saveNotices(data)
+            saved = storage.saveNotices(data)
+        } else {
+            saved = false
         }
+        if saved {
+            consumedNoticeTokens = []
+        } else {
+            for notice in gone {
+                let token = Self.token(notice.ownerInbox, notice.deviceID)
+                if !consumedNoticeTokens.contains(token) { consumedNoticeTokens.append(token) }
+            }
+        }
+        persistTokens(consumedNoticeTokens, forKey: Self.consumedNoticesKey)
     }
 
     private func clearPending(ownerInbox: String, deviceID: String) {
@@ -401,9 +454,10 @@ final class GuestAccessStore: ObservableObject {
     private func clearAllPending() {
         pendingRemovals.removeAll()
         pendingNoticeTokens.removeAll()
+        let gone = landedRevocations
         landedRevocations.removeAll()
         persistPendingState()
-        persistLandedNotices()
+        persistLandedNotices(dropping: gone)
     }
 
     private static func decodeTokens(_ data: Data?) -> [String]? {
@@ -418,20 +472,21 @@ final class GuestAccessStore: ObservableObject {
         if let tokens = Self.decodeTokens(defaults.data(forKey: Self.pendingNoticesKey)) {
             pendingNoticeTokens = tokens
         }
+        if let tokens = Self.decodeTokens(defaults.data(forKey: Self.consumedNoticesKey)) {
+            consumedNoticeTokens = tokens
+        }
     }
 
     private func persistPendingState() {
-        let removals = pendingRemovals.map { StoredRemoval(token: $0) }
-        if removals.isEmpty {
-            defaults.removeObject(forKey: Self.pendingRemovalsKey)
-        } else if let data = try? JSONEncoder().encode(removals) {
-            defaults.set(data, forKey: Self.pendingRemovalsKey)
-        }
-        let notices = pendingNoticeTokens.map { StoredRemoval(token: $0) }
-        if notices.isEmpty {
-            defaults.removeObject(forKey: Self.pendingNoticesKey)
-        } else if let data = try? JSONEncoder().encode(notices) {
-            defaults.set(data, forKey: Self.pendingNoticesKey)
+        persistTokens(pendingRemovals, forKey: Self.pendingRemovalsKey)
+        persistTokens(pendingNoticeTokens, forKey: Self.pendingNoticesKey)
+    }
+
+    private func persistTokens(_ tokens: [String], forKey key: String) {
+        if tokens.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(tokens.map { StoredRemoval(token: $0) }) {
+            defaults.set(data, forKey: key)
         }
     }
 

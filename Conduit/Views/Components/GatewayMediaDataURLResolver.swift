@@ -25,6 +25,37 @@
 import AVFoundation
 import SwiftUI
 
+/// A picture the plugin finds for a card by what it shows
+/// (card_pictures.py): the card comes first, and its file is there once a
+/// search has found it, so a read waits for it instead of taking the first
+/// "no such file".
+enum CardPictureWait {
+    /// The waits between its reads: the search gives up after about half a minute.
+    static let seconds: [Double] = [1, 2, 3, 4, 6, 8, 12]
+
+    static func waits(for path: String) -> Bool {
+        let parts = path.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        return parts.count > 2 && Array(parts.suffix(3).prefix(2)) == ["cache", "conduit-pictures"]
+    }
+
+    /// `read`, again after each wait while Hermes says the file isn't there.
+    @MainActor
+    static func read(
+        _ path: String,
+        pause: (Double) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+        read: () async -> GatewayMediaRead
+    ) async -> GatewayMediaRead {
+        var answer = await read()
+        guard waits(for: path) else { return answer }
+        for wait in seconds {
+            guard case .gone = answer else { return answer }
+            do { try await pause(wait) } catch { return .failed }
+            answer = await read()
+        }
+        return answer
+    }
+}
+
 /// A gateway file read: its data URL, or why there's none.
 enum GatewayMediaRead: Equatable, Sendable {
     case dataURL(String)
@@ -38,6 +69,12 @@ enum GatewayMediaRead: Equatable, Sendable {
     static func isRefusal(status: Int) -> Bool {
         (400..<500).contains(status) && status != 408 && status != 429
     }
+}
+
+/// Whose files a resolver reads: a dashboard's, as one of its profiles.
+struct GatewayMediaOwner: Hashable {
+    let dashboardID: UUID?
+    let profile: String
 }
 
 @MainActor
@@ -143,6 +180,20 @@ final class GatewayMediaDataURLResolver {
         return bridge(in: appState)
     }
 
+    /// Where a sent message's file may be on the host, likeliest first
+    /// (`AppState.hostPaths(ofSentFile:)`), on the dashboard this reads
+    /// from, which is the open chat's (`AppState.chatMediaResolver`). A
+    /// room's file names its own.
+    /// In a chat kept beside, `keptChat` is whose file it is.
+    func hostPaths(ofSentFile path: String, keptChat: BackgroundChat? = nil) async -> [String] {
+        if source == .hermes, let keptChat, let appState = currentAppState {
+            return await appState.hostPaths(ofSentFile: path, keptChat: keptChat)
+        }
+        guard source == .hermes, let appState = currentAppState,
+              dashboardID == appState.farChatDashboardID ?? appState.dashboardIDOnScreen else { return [path] }
+        return await appState.hostPaths(ofSentFile: path)
+    }
+
     /// Describe a text preview on the same host and profile as its bytes.
     func resolvedDocumentPath(for path: String) async -> String? {
         guard source == .hermes, let appState = currentAppState, let bridge = bridge(in: appState),
@@ -218,14 +269,14 @@ final class GatewayMediaDataURLResolver {
         }
         guard plugin?.reports(PagesClient.capability) == true else { return nil }
         let visit = appState.dashboardSwitchGeneration
-        return PagesClient(profile: profile) { [weak self, weak appState] path, method, body in
+        return PagesClient(profile: profile, request: { [weak self, weak appState] path, method, body in
             guard let self, let appState, visit == appState.dashboardSwitchGeneration,
                   self.currentAppState != nil, self.bridge(in: appState) === bridge else {
                 throw DashboardTicketBridgeError.notReady
             }
             return try await bridge.requestJSON(path: path, method: method, body: body,
                                                 timeoutMilliseconds: method == "GET" ? 30_000 : 20_000)
-        }
+        }, exports: plugin?.reports(CardExportAccess.capability) == true)
     }
 
     func dataURL(for path: String) async -> String? {
@@ -325,19 +376,52 @@ final class GatewayMediaDataURLResolver {
         return appState.activeDashboardID == dashboardID ? result : nil
     }
 
+    /// A sent picture: its server file, else the copy Hermes stored inside
+    /// the message, since Hermes clears the files that came in through chat
+    /// platforms after a day. One named from its chat's folder
+    /// (`.hermes/attachments/…`) is looked for as a sent file is, once its
+    /// message holds no copy (issue 5366). In a chat kept beside, `keptChat`
+    /// is whose picture it is.
+    func sentPictureDataURL(_ picture: Attachment, keptChat: BackgroundChat? = nil) async -> String? {
+        if AppState.isAbsoluteWorkspacePath(picture.uri) {
+            if let dataURL = await dataURL(for: picture.uri) { return dataURL }
+            guard !Task.isCancelled, let ref = picture.inlineImage else { return nil }
+            return await inlineImageDataURL(ref)
+        }
+        if let ref = picture.inlineImage, let dataURL = await inlineImageDataURL(ref) { return dataURL }
+        guard !Task.isCancelled, AppState.namesHostFile(picture.uri) else { return nil }
+        for path in await hostPaths(ofSentFile: picture.uri, keptChat: keptChat) {
+            guard !Task.isCancelled else { return nil }
+            if let dataURL = await dataURL(for: path) { return dataURL }
+        }
+        return nil
+    }
+
     /// Where a chat picture is kept on the phone: by the server file it
     /// names, else by its place inside its message. Scoped to the connected
-    /// Hermes so two servers' same-named files never mix.
+    /// Hermes so two servers' same-named files never mix, and a file named
+    /// from a chat's folder to its message, so two chats' never do.
     func imageCacheKey(for attachment: Attachment) -> String? {
         guard currentAppState != nil else { return nil }
         let dashboard = dashboardID?.uuidString ?? ""
-        if attachment.uri.hasPrefix("/") {
+        if AppState.isAbsoluteWorkspacePath(attachment.uri) {
             return TranscriptImageCache.key(dashboard: dashboard, profile: profile, path: attachment.uri)
         }
         if let ref = attachment.inlineImage {
             return TranscriptImageCache.key(dashboard: dashboard, inlineImage: ref)
         }
-        return nil
+        guard AppState.namesHostFile(attachment.uri) else { return nil }
+        return TranscriptImageCache.key(dashboard: dashboard, profile: profile, path: "\(attachment.id)|\(attachment.uri)")
+    }
+
+    /// What the one player knows a clip by: its file, on this dashboard, as
+    /// this profile, so two dashboards' same path are two clips
+    /// (issue 5366). One path in two chats there is one file, and one clip.
+    /// A file named from a chat's folder is its message's.
+    func clipID(_ path: String, in message: String? = nil) -> String {
+        let owner = "clip:\(dashboardID?.uuidString ?? "")|\(profile)|"
+        guard let message, !AppState.isAbsoluteWorkspacePath(path) else { return owner + path }
+        return owner + "\(message)|\(path)"
     }
 
     /// Where a reply's `MEDIA:` picture is kept on the phone, scoped like

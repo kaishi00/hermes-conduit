@@ -32,7 +32,8 @@ def _inline(name):
 def _jq_filter():
     with open(WORKFLOW, encoding="utf-8") as fh:
         text = fh.read()
-    start = text.index("--jq '.[] | select(.user.login") + len("--jq '")
+    step = text.index("- name: Read the verdict")
+    start = text.index("--jq '.[] | select(.user.login", step) + len("--jq '")
     return text[start:text.index("| .body | @json'", start) + len("| .body | @json")]
 
 
@@ -48,6 +49,14 @@ def verdict(lines):
     run = subprocess.run([sys.executable, "-I", "-c", _inline("VERDICT_PY")], input="\n".join(lines),
                          capture_output=True, text=True, check=True)
     return run.stdout.strip()
+
+
+class PostedFilterTests(unittest.TestCase):
+    def test_the_chain_looks_for_the_verdicts_comment(self):
+        # An attempt that died after posting counts by the same comment.
+        chain = " ".join(_inline("REVIEW_CHAIN_SH").split())
+        picks = " ".join(_jq_filter().split()).removesuffix("| .body | @json")
+        self.assertIn(picks + "| .id", chain)
 
 
 class VerdictTests(unittest.TestCase):

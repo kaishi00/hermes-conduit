@@ -21,7 +21,11 @@ extension AppState {
                     .map { _ in () }
             }
             .switchToLatest()
+        // A turn starting or ending moves which chats read as unread.
+        let turns = $runtimeOnScreen.map { $0.$liveSessionStatusIndex.removeDuplicates().map { _ in () } }
+            .switchToLatest()
         let waits = Publishers.CombineLatest(needsYou.$items, needsYou.$otherDashboards).map { _ in () }
+            .merge(with: turns)
         // Another combined dashboard's chats, read in place here (issue 3480),
         // and which of them is its Pulse's, which All leaves out.
         let far = $combinedDashboardChats.map { _ in () }.merge(with: $combinedDashboardPulse.map { _ in () },
@@ -212,7 +216,10 @@ extension AppState {
         // A dashboard this phone keeps no list of, and a push it can't place, stay counted.
         switch ownership {
         case .route:
-            if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map { (Self.ids($0), isSessionUnread($0)) }) {
+            // A held dot isn't a read: its reply's notification stays.
+            if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map {
+                (Self.ids($0), hasUnseenActivity($0))
+            }) {
                 return true
             }
             return appIconBadgeBotChatIsDone(

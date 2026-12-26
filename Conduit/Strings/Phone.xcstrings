@@ -9647,88 +9647,6 @@
         }
       }
     },
-    "Opening…" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wird geöffnet …"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abriendo…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouverture…"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Membuka…"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apertura…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開いています…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "여는 중…"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otwieranie…"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrindo…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Открытие…"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Açılıyor…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在打开…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在打開…"
-          }
-        }
-      }
-    },
     "Other Hermes profiles on %@ that are paired with this iPhone can read it too. You can turn this off in Settings > Location." : {
       "localizations" : {
         "de" : {
@@ -20027,6 +19945,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "血糖、胰島素、吸入器使用、跌倒、酒精、紫外線照射、潛水深度和水溫、皮膚電活動、灌注指數、正念時間、洗手、刷牙"
+          }
+        }
+      }
+    },
+    "With this on, each reading also carries the name of the food and the ids your food app saved with it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit enthält jeder Messwert auch den Namen des Lebensmittels und die IDs, die deine Ernährungs-App dazu gespeichert hat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con esto activado, cada lectura incluye también el nombre del alimento y los identificadores que tu app de alimentación guardó con ella."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si cette option est activée, chaque mesure comprend aussi le nom de l’aliment et les identifiants que votre app de nutrition a enregistrés avec elle."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jika ini aktif, setiap data juga memuat nama makanan dan ID yang disimpan aplikasi makanan Anda bersamanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con questa opzione attiva, ogni misurazione include anche il nome dell’alimento e gli ID salvati dalla tua app di nutrizione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンにすると、各測定値に食品名と、食事記録アプリが一緒に保存したIDも含まれます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 옵션을 켜면 각 측정값에 음식 이름과 음식 앱이 함께 저장한 ID도 포함됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy ta opcja jest włączona, każdy odczyt zawiera też nazwę produktu i identyfikatory zapisane z nim przez Twoją aplikację żywieniową."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com isso ativado, cada leitura também inclui o nome do alimento e os IDs que seu app de alimentação salvou com ela."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если включено, каждое измерение также содержит название продукта и идентификаторы, которые сохранило вместе с ним ваше приложение для учёта питания."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu açıkken her ölçüm, yiyeceğin adını ve yiyecek uygulamanızın onunla kaydettiği kimlikleri de içerir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，每条读数还会包含食物名称以及饮食 App 随之保存的标识符。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟後，每筆讀數還會包含食物名稱以及飲食 App 隨之儲存的識別碼。"
           }
         }
       }

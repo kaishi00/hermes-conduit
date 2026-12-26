@@ -35,11 +35,11 @@ Open **Code** or tap **Switch terminal** to see the terminal picker. Choose **Re
 
 ## Which shortcuts survive sign-in?
 
-Saved commands, tabs and pins belong to this dashboard, profile, folder and signed-in account. Native OAuth accounts with a provider and user ID and successful native password logins can reuse them after relaunch. When a login cannot identify the account (such as browser cookies or a deployment token), these preferences stay in memory for that visit only. Older shortcuts saved under a dashboard name alone are not imported. Recreate them under your own sign-in.
+Saved commands, tabs and pins belong to this dashboard, profile, folder and signed-in account. They stay through a reconnect, a relaunch, Repair and a switch to another dashboard and back. Signing in again with the same username and password, or the same browser account when Hermes names it, finds them again. Another account never sees them. Some sign-ins don’t say whose they are, such as a plain browser session or a deployment token. Those keep their shortcuts until the next sign-in, which starts empty. Removing the dashboard deletes its shortcuts from this device.
 
 ## Save a command
 
-In **Command shortcuts**, choose **Add shortcut**, give it a name and save a single line such as `tmux attach -t build`. Search by name or command, then use **Copy** or **Insert**. Insert types into the active terminal without pressing Return. Check the prompt and folder first. Save only commands you want stored on this device. Keep passwords and tokens out of shortcuts.
+In **Command shortcuts**, choose **Add shortcut**, give it a name and save a single line such as `tmux attach -t build`. Search by name or command, then use **Copy** or **Insert**. You can still open the list and copy without a connection. Insert types into the active terminal without pressing Return. Check the prompt and folder first. Save only commands you want stored on this device. Keep passwords and tokens out of shortcuts.
 
 Use `tmux ls` to find a running tmux session, then insert `tmux attach -t ` and add the session name at a shell prompt. For Claude Code, `claude --resume` opens the conversation picker and `claude --continue` continues the latest conversation in the directory. These commands require the respective tools on your host. They are separate from resuming a running Hermes terminal.
 

@@ -497,7 +497,7 @@ private struct CronScheduleEditor: View {
 
     var body: some View {
         ConduitSettingsSection(title: AppLocalization.string("Schedule"), symbol: "calendar.badge.clock", tint: .orange) {
-            Picker(AppLocalization.string("Repeats", table: .tasks), selection: $schedule.mode) {
+            Picker(AppLocalization.string("Repeats"), selection: $schedule.mode) {
                 Text(AppLocalization.string("At a time", table: .tasks)).tag(CronScheduleDraft.Mode.time)
                 Text(AppLocalization.string("Every…", table: .tasks)).tag(CronScheduleDraft.Mode.interval)
                 Text(AppLocalization.string("Once", table: .tasks)).tag(CronScheduleDraft.Mode.once)
@@ -1069,7 +1069,7 @@ private struct CronBlueprintForm: View {
     private func optionTitle(_ option: String, field: CronBlueprint.Field) -> String {
         if field.kind == .weekdays {
             switch option {
-            case "everyday": return AppLocalization.string("Every day", table: .tasks)
+            case "everyday": return AppLocalization.string("Every day")
             case "weekdays": return AppLocalization.string("Weekdays", table: .tasks)
             case "weekends": return AppLocalization.string("Weekends", table: .tasks)
             default: return option

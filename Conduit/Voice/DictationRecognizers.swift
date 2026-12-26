@@ -19,6 +19,9 @@ enum DictationUpdate: Equatable {
     /// It can't go on; the message is for the person. Ends the dictation
     /// with the words so far.
     case failed(String)
+    /// It failed after hearing some words, already reported: they may stop
+    /// short of the audio. Ends the dictation with them, saying nothing.
+    case cutShort
 }
 
 /// Where the microphone's buffers go, on the audio render thread. The
@@ -284,10 +287,12 @@ final class SpeechAnalyzerDictationRecognizer: DictationRecognizer {
         // Once: the start failing also ends the results.
         guard let onUpdate else { return }
         self.onUpdate = nil
-        if failed, transcript.text.isEmpty {
+        if !failed {
+            onUpdate(.text(transcript.text, isFinal: true))
+        } else if transcript.text.isEmpty {
             onUpdate(.failed(AppLocalization.string("Dictation isn't available right now.", table: .voice)))
         } else {
-            onUpdate(.text(transcript.text, isFinal: true))
+            onUpdate(.cutShort)
         }
     }
 }
@@ -341,9 +346,6 @@ private final class AnalyzerAudioInput: DictationAudioInput, @unchecked Sendable
 @MainActor
 final class HermesDictationRecognizer: DictationRecognizer {
     nonisolated static let sampleRate = VoiceAudioSessionConfiguration.capture.outputSampleRate
-    /// Hosts and profiles that answered they have no live speech to text,
-    /// so later dictations there go straight to the upload until relaunch.
-    private static var liveUnavailable = Set<String>()
     /// A watchdog only: the upload has the gateway's own request budget,
     /// sized for long recordings and remote providers. It isn't stretched
     /// to cover every retry: it bounds how long Send waits, and a dictation
@@ -381,22 +383,18 @@ final class HermesDictationRecognizer: DictationRecognizer {
             throw ComposerDictationService.DictationError.message(AppLocalization.string("The microphone is not available right now.", table: .voice))
         }
         self.onUpdate = onUpdate
-        let identity = gateway.identity
-        if !Self.liveUnavailable.contains(identity) {
-            opening = Task { [weak self, gateway] in
-                let session = await gateway.openLiveTranscription(
-                    sampleRate: Self.sampleRate,
-                    onPartial: { [weak self] text in self?.receivePartial(text) },
-                    onUnavailable: { Self.liveUnavailable.insert(identity) }
-                )
-                guard let self, !Task.isCancelled else {
-                    session?.cancel()
-                    return
-                }
-                self.live = session
-                // What was recorded while the socket opened goes first.
-                self.pump()
+        opening = Task { [weak self, gateway] in
+            let session = await gateway.openLiveTranscription(
+                sampleRate: Self.sampleRate,
+                onPartial: { [weak self] text in self?.receivePartial(text) }
+            )
+            guard let self, !Task.isCancelled else {
+                session?.cancel()
+                return
             }
+            self.live = session
+            // What was recorded while the socket opened goes first.
+            self.pump()
         }
         let input = HermesAudioInput(output: output) { [weak self] in
             Task { @MainActor [weak self] in self?.pump() }
@@ -428,6 +426,10 @@ final class HermesDictationRecognizer: DictationRecognizer {
                 return
             }
             guard !Task.isCancelled else { return }
+            if self.gateway.writesVoiceMessagesOnArrival {
+                self.onUpdate?(.cutShort)
+                return
+            }
             await self.upload()
         }
     }
@@ -499,6 +501,11 @@ final class HermesDictationRecognizer: DictationRecognizer {
                 // rather than trust the silence.
                 releaseClip()
                 onUpdate?(.text(partial, isFinal: true))
+                return
+            }
+            if text.isEmpty, clip == nil, !partial.isEmpty {
+                // Only the live words, which stopped before the end.
+                onUpdate?(.cutShort)
                 return
             }
             deliver(text.isEmpty ? partial : text)

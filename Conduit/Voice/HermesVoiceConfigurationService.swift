@@ -397,24 +397,20 @@ final class HermesVoiceConfigurationService: ObservableObject {
     /// out of it keeps it: the plugin takes it out once the provider is
     /// saved (unsetConfig), and a plugin without that route leaves it, as
     /// every Conduit did before (issue 3155). Like the other config
-    /// editors, this is a full-document GET→PUT; it runs in
-    /// ProfileConfigWriteQueue, so another save can't land between the two
-    /// and be put back.
+    /// editors, it sends only what it changes (issue 5282), and runs in
+    /// ProfileConfigWriteQueue behind the saves before it.
     private func saveVendorSelection(_ vendor: String, kind: VoiceProviderDescriptor.Kind) async -> Bool {
         let sectionKey = kind.rawValue
         let saved = await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in
-            guard var config = try? await requester.requestJSON(path: profilePath("/api/config"), method: "GET", body: nil) else {
+            guard let config = try? await requester.requestJSON(path: profilePath("/api/config"), method: "GET", body: nil) else {
                 errorMessage = AppLocalization.string("Could not load voice settings to save this change.", table: .voice)
                 return false
             }
-            var section = config[sectionKey] as? [String: Any] ?? [:]
-            section["provider"] = vendor
-            let hadGateway = section.removeValue(forKey: "use_gateway") != nil
-            config[sectionKey] = section
+            let hadGateway = (config[sectionKey] as? [String: Any])?["use_gateway"] != nil
             do {
                 _ = try await requester.requestJSON(
                     path: profilePath("/api/config"), method: "PUT",
-                    body: ["config": config]
+                    body: ["config": [sectionKey: ["provider": vendor]]]
                 )
             } catch {
                 errorMessage = AppLocalization.string("Could not save \(sectionKey).provider: \(UserFacingError.message(for: error))", table: .voice)
@@ -526,16 +522,18 @@ final class HermesVoiceConfigurationService: ObservableObject {
         // saved as "" ("Remove key" left the key, app issue 3153).
         let clears = stored.isEmpty
         let unsets = clears && Self.hermesSpeechPrefixes.contains { key.hasPrefix($0) }
+        var change: [String: Any] = [:]
         if unsets {
             Self.removeNested(in: &config, dottedKey: key)
         } else {
             Self.setNested(stored, in: &config, dottedKey: key)
+            Self.setNested(stored, in: &change, dottedKey: key)
         }
         do {
             if unsets {
                 try await unsetConfig(keys: [key], leaving: config)
             } else {
-                try await putConfig(config)
+                try await putConfig(change, leaving: config)
             }
             // The snapshot only reflects a confirmed write; a failed PUT
             // must leave it matching the server. A key saved into the config
@@ -579,7 +577,7 @@ final class HermesVoiceConfigurationService: ObservableObject {
         stt["streaming"] = enabled
         config["stt"] = stt
         do {
-            try await putConfig(config)
+            try await putConfig(["stt": ["streaming": enabled]], leaving: config)
             snapshot.liveTranscription = enabled
             return true
         } catch {
@@ -617,21 +615,18 @@ final class HermesVoiceConfigurationService: ObservableObject {
                 return false
             }
             var voice = config["voice"] as? [String: Any] ?? [:]
-            var server = voice["speech_server"] as? [String: Any] ?? [:]
-            for (name, value) in names {
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                server[name] = trimmed
-            }
+            var change: [String: Any] = names.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             if let drivesTurns {
-                server["drive_turns"] = drivesTurns
+                change["drive_turns"] = drivesTurns
             }
             if let ownModel {
-                server["own_model"] = ownModel
+                change["own_model"] = ownModel
             }
-            voice["speech_server"] = server
+            let server = voice["speech_server"] as? [String: Any] ?? [:]
+            voice["speech_server"] = server.merging(change) { _, new in new }
             config["voice"] = voice
             do {
-                try await putConfig(config)
+                try await putConfig(["voice": ["speech_server": change]], leaving: config)
                 return true
             } catch {
                 errorMessage = AppLocalization.string("Could not save \(key): \(UserFacingError.message(for: error))")
@@ -789,11 +784,14 @@ final class HermesVoiceConfigurationService: ObservableObject {
         return await result(for: path, keeping: keeps)
     }
 
-    /// Saves the whole config. What it wrote is what the page opens on
-    /// next, kept on the phone, as the other settings pages' saves are.
-    private func putConfig(_ config: [String: Any]) async throws {
+    /// Saves `change`, which Hermes merges over the profile's file: only
+    /// what the save changes, never the whole document, which would put
+    /// back what another client saved since it was read (issue 5282).
+    /// `config`, the document with it, is what the page opens on next, kept
+    /// on the phone as the other settings pages' saves are.
+    private func putConfig(_ change: [String: Any], leaving config: [String: Any]) async throws {
         _ = try await keeping(KeptRead.config, writes: true) {
-            _ = try await requester.requestJSON(path: profilePath("/api/config"), method: "PUT", body: ["config": config])
+            _ = try await requester.requestJSON(path: profilePath("/api/config"), method: "PUT", body: ["config": change])
             return config
         }
     }
@@ -1124,7 +1122,7 @@ enum VoiceConfigurationParser {
         }
         if id == "stepfun" {
             shared += [
-                .init(key: "\(root).endpoint_preset", label: AppLocalization.string("Endpoint", table: .voice), help: AppLocalization.string("Open Platform, Step Plan, International, or a custom endpoint.", table: .voice), kind: .choice(["open_platform", "step_plan", "international", "custom"]), defaultValue: "open_platform"),
+                .init(key: "\(root).endpoint_preset", label: AppLocalization.string("Endpoint"), help: AppLocalization.string("Open Platform, Step Plan, International, or a custom endpoint.", table: .voice), kind: .choice(["open_platform", "step_plan", "international", "custom"]), defaultValue: "open_platform"),
                 .init(key: "\(root).endpoint", label: AppLocalization.string("Custom endpoint"), help: AppLocalization.string("Used only when Endpoint is Custom.", table: .voice), kind: .text, defaultValue: "")
             ]
             if kind == .tts {

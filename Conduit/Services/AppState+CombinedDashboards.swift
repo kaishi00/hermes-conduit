@@ -393,10 +393,17 @@ extension AppState {
             if isLiveCallUp { keepCallSessionsOnTheirProfile(voiceCallProfile, for: kept.client) }
             if kept.runtime.notifierPlugin.state == .unknown { readKeptPluginReport(kept, for: id) }
         }
+        // Which plugin versions to install, chosen while it was out of
+        // reach: its report's read tells it (keepPluginReport).
+        else if dashboardsUntoldPluginChannel.contains(id) { readKeptPluginReport(kept, for: id) }
         kept.client.onDisconnected = { [weak self, weak client = kept.client] in
             Task { @MainActor in
                 guard let self, let client,
                       self.keptDashboardRuntimes[id]?.client === client else { return }
+                // Its chat on screen is saved as it stands, as the screen's
+                // own dashboard's is when its socket goes.
+                if self.farChatDashboardID == id { self.flushPendingPresentationCache() }
+                if self.activeRoomSurface?.dashboardID == id { self.keepOpenRoomOnPhone() }
                 // A call still starting on it has nothing to go on through.
                 self.endLiveCallStartLosingItsDashboard(id)
                 self.dropKeptDashboardRuntime(id, keepingLists: true)
@@ -418,6 +425,7 @@ extension AppState {
             guard let self, self.farChatDashboardID == id else { return }
             self.noteRequestInTimeline(method, sentAt: sentAt, error: error)
         }
+        kept.runtime.botWork.onWorkChanged = { [weak self] in self?.searchedWorkChanged() }
         kept.runtime.botWork.onWorkstreamsChanged = { [weak self] in
             guard let self, self.farChatDashboardID == id else { return }
             self.objectWillChange.send()
@@ -430,7 +438,7 @@ extension AppState {
     /// that finds the connection let go or replaced, keeps nothing.
     func readKeptPluginReport(_ kept: KeptDashboardRuntime, for id: UUID) {
         Task { @MainActor [weak self] in
-            guard let self, let response = try? await self.readKeptDashboardJSON(kept.bridge, path: NotifierPluginStatus.path),
+            guard let self, let response = try? await self.readKeptPluginReport(kept.bridge, of: id),
                   self.keptDashboardRuntimes[id]?.bridge === kept.bridge else { return }
             self.keepPluginReport(response, of: kept, for: id)
         }
@@ -458,9 +466,16 @@ extension AppState {
         // Audios chips), so an answer that changes what it serves publishes
         // wherever it's set, not only for the chat on screen.
         if farChatDashboardID == id || kept.runtime.notifierPlugin != before { objectWillChange.send() }
+        Task { await turnOnManagedWork(on: kept.runtime.notifierPlugin, bridge: kept.bridge, dashboard: id) }
         // Its plugin may now report call-ended: send a hold released while
         // this kept dashboard was away (#5060's leftovers).
         flushPendingVoiceCallLefts(for: id)
+        // Which versions to install, chosen here while it was away.
+        let told = pluginChannelTells[id]
+        Task {
+            guard pluginChannelTells[id] == told else { return }
+            await syncOtherDashboardPluginChannel(id, report: response)
+        }
     }
 
     /// Ensures a kept runtime knows what its plugin serves (from the report
@@ -710,9 +725,10 @@ extension AppState {
         combinedDashboardPluginCapabilities.removeValue(forKey: id)
         combinedDashboardNameReads.removeValue(forKey: id)
         if combinedDashboardPulse[id] != nil { combinedDashboardPulse.removeValue(forKey: id) }
-        // Its artifact file readers too (#2644 review).
+        // Its file readers too (#2644 review).
         let prefix = "\(id.uuidString)|"
         keptGatewayMediaResolvers = keptGatewayMediaResolvers.filter { !$0.key.hasPrefix(prefix) }
+        gatewayMediaResolvers = gatewayMediaResolvers.filter { $0.key.dashboardID != id }
         if farPinnedChatOrders[id] != nil { farPinnedChatOrders.removeValue(forKey: id) }
         farPinnedOrderReadBridges = farPinnedOrderReadBridges.filter { !$0.key.hasPrefix(prefix) }
         farPinnedOrderReadInFlight = farPinnedOrderReadInFlight.filter { !$0.hasPrefix(prefix) }

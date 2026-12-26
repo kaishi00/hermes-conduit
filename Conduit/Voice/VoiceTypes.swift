@@ -105,6 +105,9 @@ struct VoiceProfilePreferences: Codable, Equatable {
     /// Push to talk in Classic voice (#886): hold the main button to speak,
     /// release to send. Silence never ends a held turn. Nil is off.
     var pushToTalk: Bool? = nil
+    /// How long a pause ends a hands-free turn in Classic voice (issue
+    /// 5268). Nil is Standard.
+    var turnPause: VoiceTurnPause? = nil
     /// What the mic in a chat's composer does on this profile
     /// (`ChatVoiceButtonAction` raw value). Nil follows the app's choice.
     var chatVoiceButton: String? = nil
@@ -258,6 +261,7 @@ struct VoiceProfilePreferences: Codable, Equatable {
         continueWakeConversation = try container.decodeIfPresent(Bool.self, forKey: .continueWakeConversation) ?? false
         keepListeningWhenLocked = try? container.decodeIfPresent(Bool.self, forKey: .keepListeningWhenLocked)
         pushToTalk = try? container.decodeIfPresent(Bool.self, forKey: .pushToTalk)
+        turnPause = try? container.decodeIfPresent(VoiceTurnPause.self, forKey: .turnPause)
         chatVoiceButton = try? container.decodeIfPresent(String.self, forKey: .chatVoiceButton)
         // A list that is still a built-in list as shipped follows the app
         // language now; a customized one is kept.
@@ -337,6 +341,31 @@ struct VoiceProfilePreferences: Codable, Equatable {
             runtimeProvider.isEmpty ? nil : runtimeProvider,
             reasoning
         )
+    }
+}
+
+/// How long the user may pause in Classic voice before their turn ends and
+/// goes to Hermes: on the phone, locked or not, in CarPlay and in calls from
+/// Hermes. A held push-to-talk turn ends on release instead.
+enum VoiceTurnPause: String, Codable, Equatable, CaseIterable {
+    case standard
+    case longer
+    case longest
+
+    var seconds: TimeInterval {
+        switch self {
+        case .standard: return VoiceConversationController.Configuration().trailingSilence
+        case .longer: return 3.5
+        case .longest: return 5
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .standard: return AppLocalization.string("Standard")
+        case .longer: return AppLocalization.string("Longer", table: .voice)
+        case .longest: return AppLocalization.string("Longest", table: .voice)
+        }
     }
 }
 
@@ -558,8 +587,17 @@ struct GPTLiveVoice: Equatable, Identifiable {
     /// The name as shown in the picker ("Cove · Composed").
     var label: String { "\(Self.displayName(name)) · \(style)" }
 
-    /// A voice's name as the picker shows it ("cove" → "Cove").
-    static func displayName(_ name: String) -> String { name.prefix(1).uppercased() + name.dropFirst() }
+    /// A voice's name as the picker shows it ("cove" → "Cove"); a custom
+    /// voice's ID as it is.
+    static func displayName(_ name: String) -> String {
+        isCustom(name) ? name : name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    /// Whether this is the ID of a voice made in the user's own OpenAI
+    /// account (desktop issue 2301), as the notifier takes one.
+    static func isCustom(_ name: String) -> Bool {
+        name.range(of: "^voice_[A-Za-z0-9_-]{1,64}$", options: .regularExpression) == name.startIndex..<name.endIndex
+    }
 }
 
 /// What a Gemini Live session actually searches with.
@@ -856,8 +894,7 @@ protocol VoiceLiveTranscription: AnyObject {
 protocol VoiceLiveTranscriptionGateway: AnyObject {
     func openLiveTranscription(
         sampleRate: Double,
-        onPartial: @escaping @MainActor (String) -> Void,
-        onUnavailable: @escaping @MainActor () -> Void
+        onPartial: @escaping @MainActor (String) -> Void
     ) async -> VoiceLiveTranscription?
 }
 
@@ -888,6 +925,8 @@ protocol SpeechPlaybackService: AnyObject {
     func playEncodedAudioData(_ data: Data) async throws
     func finish() throws
     func drain() async
+    /// The last stream's audio was given up on before all of it played.
+    var cutShort: Bool { get }
     func stop()
     /// Holds the current audio in place (Now Playing pause, #373). Returns
     /// false when nothing is playing that can be paused; a stream whose
@@ -914,6 +953,8 @@ protocol SpeechPlaybackService: AnyObject {
 }
 
 extension SpeechPlaybackService {
+    var cutShort: Bool { false }
+
     /// Services that never give way keep playing.
     var onTakenOverByCapture: (@MainActor () -> Void)? {
         get { nil }

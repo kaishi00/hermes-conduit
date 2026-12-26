@@ -38,7 +38,7 @@ extension AppState {
 
     private func registerToolHaptic() {
         cancelPendingResponseHapticConclusion()
-        performResponseHapticEffects(responseHaptics.registerTool(at: Date()))
+        performResponseHapticEffects(responseHaptics.registerTool(at: Date(), audible: !responseProgressIsCovered))
     }
 
     #if DEBUG
@@ -94,6 +94,14 @@ extension AppState {
         responseHaptics.invalidateConclusion()
     }
 
+    /// The sessions list covers the open chat, so its reply's progress isn't
+    /// felt there (#5359). Split, a page in the list column sets `showSidebar`
+    /// with the chat still beside it, and a call's own screen covers it too:
+    /// both keep the haptics.
+    var responseProgressIsCovered: Bool {
+        showSidebar && !chatShownBesideList && !isVoiceCallScreenPresented
+    }
+
     /// While a voice session may hold the audio session — Voice Conversation
     /// (listening, thinking, speaking, muted, transcribing, including a
     /// paused mic and the arming window) or a provider test — the custom
@@ -112,6 +120,7 @@ extension AppState {
         _ effects: [ResponseHapticState.Effect]
     ) {
         for effect in effects {
+            if responseProgressIsCovered, effect == .responseStarted || effect == .toolStarted { continue }
             switch effect {
             case .responseStarted:
                 Haptics.responseStarted(coreHapticsAllowed: responseHapticsMayUseCoreHaptics)

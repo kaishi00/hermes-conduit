@@ -1,0 +1,288 @@
+import SwiftUI
+
+/// Classic is a conversation in the guest chat, not an owner VoiceGateway.
+/// Only a final transcription leaves the device; only a reconciled reply is spoken.
+@MainActor
+final class GuestClassicCall: ObservableObject {
+    private enum CallError: Error { case speechPermissionDenied }
+    enum Phase { case ready, connecting, listening, muted, waiting, speaking, failed }
+    @Published private(set) var phase: Phase = .ready
+    /// Why the call failed is in the chat: the host refused the turn, or its reply failed.
+    @Published private(set) var failedInChat = false
+    /// The last reply's voice stopped before its end.
+    @Published private(set) var readbackCut = false
+    private var marker: String?
+    private var work: Task<Void, Never>?
+    private var monitor: Task<Void, Never>?
+    private var capture: AudioCaptureService?
+    private let makeCapture: @MainActor () -> AudioCaptureService
+    private let recognition: DeviceSpeechTranscriptionService
+    private let makeSynthesizer: @MainActor () -> OnDeviceSpeechSynthesizing
+    private var output: OnDeviceSpeechStream?
+    private let playback: SpeechPlaybackService
+
+    init(makeCapture: @escaping @MainActor () -> AudioCaptureService = { AVAudioCaptureService() },
+         recognition: DeviceSpeechTranscriptionService? = nil,
+         makeSynthesizer: @escaping @MainActor () -> OnDeviceSpeechSynthesizing = { SystemSpeechSynthesizer() },
+         playback: SpeechPlaybackService? = nil) {
+        self.makeCapture = makeCapture
+        self.recognition = recognition ?? AppleOnDeviceSpeechTranscriber(usePersonalVocabulary: false)
+        self.makeSynthesizer = makeSynthesizer
+        self.playback = playback ?? AVSpeechPlaybackService()
+    }
+
+    func start(_ model: GuestChatModel) {
+        guard phase == .ready else { return }
+        phase = .connecting
+        work = Task {
+            do {
+                let binding = try await model.session.classicGrant(bot: model.bot.id)
+                try Task.checkCancellation()
+                marker = binding
+                guard await recognition.requestPermission() else { throw CallError.speechPermissionDenied }
+                try Task.checkCancellation()
+                monitor = Task {
+                    do {
+                        while true {
+                            try await Task.sleep(for: .seconds(10))
+                            // A missing receipt already retries in GuestSession. Never
+                            // extend capture beyond that on an unverified grant.
+                            try await check(model)
+                        }
+                    } catch { if !Task.isCancelled { end(failed: true) } }
+                }
+                listen(model)
+            } catch { if !Task.isCancelled { end(failed: true) } }
+        }
+    }
+
+    private func check(_ model: GuestChatModel) async throws {
+        let fresh = try await model.session.classicGrant(bot: model.bot.id)
+        try Task.checkCancellation()
+        guard marker == fresh, model.session.isLive, !model.closed else { throw CancellationError() }
+    }
+
+    func mute() {
+        guard phase == .listening else { return }
+        work?.cancel()
+        capture?.stop()
+        capture = nil
+        phase = .muted
+    }
+
+    func resume(_ model: GuestChatModel) {
+        guard phase == .muted || phase == .speaking else { return }
+        work?.cancel()
+        output?.cancel()
+        output = nil
+        playback.stop()
+        listen(model)
+    }
+
+    func end(failed: Bool = false, inChat: Bool = false) {
+        monitor?.cancel()
+        monitor = nil
+        work?.cancel()
+        work = nil
+        marker = nil
+        capture?.stop()
+        capture = nil
+        recognition.cancel()
+        output?.cancel()
+        output = nil
+        playback.stop()
+        readbackCut = false
+        failedInChat = failed && inChat
+        phase = failed ? .failed : .ready
+    }
+
+    private func listen(_ model: GuestChatModel) {
+        phase = .connecting
+        work = Task {
+            do {
+                try Task.checkCancellation()
+                let mic = makeCapture()
+                guard await mic.requestPermission() else { throw VoiceAudioError.microphonePermissionDenied }
+                try Task.checkCancellation()
+                try await check(model)
+                guard let marker, !model.sending, model.runningTurn == nil else { throw CancellationError() }
+                capture = mic
+                try mic.startListening(includePreRoll: false)
+                phase = .listening
+                let words: String
+                do {
+                    let audio = try await utterance(mic)
+                    try Task.checkCancellation()
+                    mic.stop()
+                    capture = nil
+                    phase = .waiting
+                    words = try await recognition.transcribe(audio)
+                    try Task.checkCancellation()
+                    guard !words.isEmpty else { throw VoiceAudioError.noAudioCaptured }
+                } catch VoiceAudioError.noAudioCaptured {
+                    // A cough or a door: no turn, so listen again.
+                    try Task.checkCancellation()
+                    mic.stop()
+                    capture = nil
+                    listen(model)
+                    return
+                }
+                readbackCut = false
+                // Hanging up releases audio, not a typed-equivalent turn already in flight.
+                let reply = try await model.classicReply(words, marker: marker)
+                try Task.checkCancellation()
+                if !reply.isEmpty {
+                    try await check(model)
+                    phase = .speaking
+                    try await speak(reply)
+                }
+                try Task.checkCancellation()
+                listen(model)
+            } catch { if !Task.isCancelled { end(failed: true, inChat: error is GuestChatModel.ClassicTurnFailed) } }
+        }
+    }
+
+    private func utterance(_ mic: AudioCaptureService) async throws -> VoiceCapturedAudio {
+        var utterance = GuestUtterance(at: Date())
+        for await event in mic.events {
+            try Task.checkCancellation()
+            // AVAudioCaptureService repairs an engine after a route change. Only
+            // an actual interruption of the current generation stops capture.
+            if case .routeChanged = event {
+                utterance.routeChanged(at: Date())
+                continue
+            }
+            if case .interrupted(let generation) = event, generation == mic.captureGeneration {
+                throw CancellationError()
+            }
+            guard case let .level(level, date, generation) = event else { continue }
+            guard generation == mic.captureGeneration else { continue }
+            switch utterance.heard(level, at: date) {
+            case .listening: continue
+            case .finished: return try mic.finishUtterance()
+            // Discard silent PCM instead of accumulating an unbounded recording.
+            case .idle: try mic.startListening(includePreRoll: false)
+            }
+        }
+        throw CancellationError()
+    }
+
+    private func speak(_ text: String) async throws {
+        let stream = OnDeviceSpeechStream(synthesizer: makeSynthesizer(),
+                                          onStart: { [playback] in try playback.start(sampleRate: $0) },
+                                          onPCM16: { [playback] in _ = try playback.enqueuePCM16($0, sampleRate: $1) })
+        output = stream
+        do {
+            try await stream.append(text)
+            let spoke = try await stream.finish()
+            // A voice that went quiet before its first sound left the reply
+            // unread too; the call says so and goes on.
+            guard spoke || stream.cutShort else { throw CancellationError() }
+            try Task.checkCancellation()
+            if spoke {
+                try playback.finish()
+                await playback.drain()
+                try Task.checkCancellation()
+            }
+        } catch {
+            // Playback lost its audio partway (a route's engine that wouldn't
+            // restart): the reply is cut, the call isn't over.
+            guard playback.cutShort, !Task.isCancelled else { throw error }
+            stream.cancel()
+        }
+        readbackCut = stream.cutShort || playback.cutShort
+        output = nil
+    }
+}
+
+/// When what the microphone hears is a whole utterance.
+struct GuestUtterance {
+    enum Step { case listening, finished, idle }
+    private let config = VoiceConversationController.Configuration()
+    private var detector = VoiceSpeechDetector()
+    private var lastSpeech: Date?
+    private var began: Date
+
+    init(at now: Date) { began = now }
+
+    mutating func heard(_ level: Float, at date: Date) -> Step {
+        if detector.observe(level, at: date) != .none { lastSpeech = date }
+        if let lastSpeech {
+            return date.timeIntervalSince(lastSpeech) >= config.trailingSilence
+                || date.timeIntervalSince(began) >= config.maximumUtterance ? .finished : .listening
+        }
+        guard date.timeIntervalSince(began) >= config.idleSilence else { return .listening }
+        detector.reset()
+        began = date
+        return .idle
+    }
+
+    /// Another microphone has another noise floor. Words already heard stay,
+    /// so the silence after them still ends the utterance.
+    mutating func routeChanged(at date: Date) {
+        detector.reset()
+        if lastSpeech == nil { began = date }
+    }
+}
+
+struct GuestClassicBar: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var call = GuestClassicCall()
+    @ObservedObject var model: GuestChatModel
+    let close: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if call.phase == .ready {
+                Text(verbatim: AppLocalization.string("Classic call: speech stays on this device. Text goes to the shared bot like a chat.", table: .rooms))
+            } else if call.phase == .failed {
+                Text(verbatim: call.failedInChat
+                    ? AppLocalization.string("Call stopped. The reason is in the chat.", table: .rooms)
+                    : AppLocalization.string("Call stopped. Check bot access, host version, microphone and offline speech.", table: .rooms))
+            } else if call.readbackCut {
+                Text(verbatim: AppLocalization.string("Some of that reply may not have been read aloud. It's all in the chat.", table: .rooms))
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { controls }
+                VStack { controls }
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding()
+        .onDisappear { call.end() }
+        .onChange(of: scenePhase) { _, phase in
+            // The system permission sheet can temporarily make the scene inactive.
+            if phase == .background { finish() }
+        }
+        .onChange(of: model.session.isLive) { _, live in if !live { finish() } }
+        .onChange(of: model.session.access.bots) { _, bots in
+            if !bots.contains(where: { $0.id == model.bot.id }) { finish() }
+        }
+    }
+
+    private func finish() { call.end(); close() }
+
+    @ViewBuilder private var controls: some View {
+        switch call.phase {
+        case .ready:
+            Button(AppLocalization.string("Call")) { call.start(model) }
+                .disabled(model.sending || model.runningTurn != nil || scenePhase != .active)
+        case .connecting: ProgressView(AppLocalization.string("Connecting…"))
+        case .listening:
+            Label(AppLocalization.string("Listening"), systemImage: "waveform")
+            Button(AppLocalization.string("Mute")) { call.mute() }
+        case .muted: Button(AppLocalization.string("Unmute")) { call.resume(model) }
+        case .waiting:
+            if model.runningTurn != nil {
+                Button(AppLocalization.string("Stop")) { Task { await model.stop() } }
+            } else { ProgressView() }
+        case .speaking:
+            Label(AppLocalization.string("Speaking"), systemImage: "speaker.wave.2")
+            Button(AppLocalization.string("Interrupt")) { call.resume(model) }
+        case .failed: EmptyView()
+        }
+        Button(role: .destructive, action: finish) {
+            Text(verbatim: call.phase == .ready ? AppLocalization.string("Cancel") : AppLocalization.string("End call"))
+        }
+    }
+}

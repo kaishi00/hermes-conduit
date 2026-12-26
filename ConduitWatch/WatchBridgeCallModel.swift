@@ -127,6 +127,11 @@ final class WatchBridgeCallModel: ObservableObject {
     private var grantRoot: Data?
     private var watchKey: String?
     private var briefing: String?
+    private var memoryTicket: UUID?
+    private var memoryRead: WatchMemoryRead? {
+        guard isActive, live, endRequestedAt == nil, let memoryTicket else { return nil }
+        return WatchMemoryRead(callID: callID, ticket: memoryTicket, generation: connection)
+    }
     private var greeting: String?
     /// A call from Hermes opens with this turn (designs/hermes-calls-watch.md).
     private var openingTurn: String?
@@ -187,6 +192,7 @@ final class WatchBridgeCallModel: ObservableObject {
     // Uplink
     private var pendingSamples: [Int16] = []
     private var sendsInFlight = 0
+    private var sendStall = LiveSendStall()
     /// The current connection's text events outstanding: handed to the
     /// socket and not yet completed.
     private var eventsInFlight = 0
@@ -233,6 +239,12 @@ final class WatchBridgeCallModel: ObservableObject {
     /// A delegation already took the user's words still being heard: their
     /// line counts as handled when it lands, so it isn't sent again.
     private var openLineDelegated = false
+    /// Delegations made while the user's line would end the call as it
+    /// stands: its final decides, as on the phone ("Hang up… the laundry"),
+    /// or this wait when none comes.
+    private var heldHandoffs: [(id: String, text: String)] = []
+    private var heldHandoffsSince: TimeInterval?
+    static let restOfWordsWait: TimeInterval = 3
     private var assistantLine = ""
     /// Builds the turns the GA events don't end themselves (issue 2236),
     /// and when its open turn last grew, for `tick` to end a quiet one.
@@ -253,6 +265,9 @@ final class WatchBridgeCallModel: ObservableObject {
     }
     /// Answers waiting for a quiet moment.
     private var pendingSends: [Pending] = []
+    /// The user's request GPT-Live talks about but never delegates, as on
+    /// the iPhone (issue 5324).
+    private var workClaim = LiveWorkClaim()
     /// A settled job's outcome from its news, not yet said: the status
     /// context still names it, and a model that lets it pass hears it once
     /// more, as on the iPhone (#1210). By job id.
@@ -339,6 +354,7 @@ final class WatchBridgeCallModel: ObservableObject {
         // The id the start sent through the relay named.
         self.answer = answer
         if let answer { callID = answer.callID }
+        link.prepareMemory(callID)
         phase = .preparing
         let id = callID
         guard await WatchAudio.requestPermission() else {
@@ -392,6 +408,10 @@ final class WatchBridgeCallModel: ObservableObject {
         audio.stopPlayback()
         send(WatchAudioBridgeWire.end, kind: .control)
     }
+
+    /// Over now, without waiting for the host's goodbye: closing the grant
+    /// ends the bridge there.
+    func endAtOnce() { finish(WatchCallEnd.byUser) }
 
     /// The orb: stops GPT-Live while it speaks, brings the microphone back
     /// after Siri or an alarm.
@@ -609,11 +629,13 @@ final class WatchBridgeCallModel: ObservableObject {
         grantRoot = root
         watchKey = session.grant.watchKey
         briefing = session.briefingText
+        memoryTicket = session.memoryTicket
         greeting = session.greeting
         openingTurn = session.openingTurn
         voice = session.voice
         endPhrases = session.endPhrases ?? []
         relay = relayClient
+        link.admitMemory(callID, ticket: memoryTicket, relay: relayClient)
         note("bridgeSession", [
             "afterTapMs": Int((now - callStartedAt) * 1000),
             "requests": sessionRequests,
@@ -654,6 +676,8 @@ final class WatchBridgeCallModel: ObservableObject {
         live = false
         started = nil
         admission.reconnect()
+        heldHandoffs = []
+        heldHandoffsSince = nil
         if openLineDelegated {
             userLine = ""
             openLineDelegated = false
@@ -775,6 +799,8 @@ final class WatchBridgeCallModel: ObservableObject {
         rejoinStartedAt = now
         phase = .reconnecting
         interruptNews()
+        // What the model said before the drop was heard.
+        workClaim.said(assistantLine, at: now)
         assistantLine = ""
         audio.stopPlayback()
         retry(after: 1)
@@ -877,6 +903,17 @@ final class WatchBridgeCallModel: ObservableObject {
                     sendEvent(message, counted: false)
                 }
             }
+            // Both the original start and any host remainder were built
+            // without memory. Fetch private notes afresh only now, and never
+            // put them in pendingSends (which survives replacement).
+            if let read = memoryRead {
+                link.readMemory(read, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+                    guard let self, let text, !text.isEmpty else { return }
+                    for frame in GPTLiveProtocol.contextAppendMessages(text, channel: .instructions, dialect: info.gptLiveDialect) {
+                        self.sendEvent(frame, counted: false)
+                    }
+                }
+            }
             flushPending()
         case .ended(let reason):
             note("bridgeEnded", ["reason": reason as Any, "asked": endRequestedAt != nil, "connection": connection])
@@ -959,6 +996,8 @@ final class WatchBridgeCallModel: ObservableObject {
             caption = String(assistantLine.suffix(120))
         case .turnDone(let role, let words):
             let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Frameless can finish with an empty transcript, after the words.
+            let said = text.isEmpty ? (role == "user" ? userLine : assistantLine) : text
             if role == "user" {
                 if !text.isEmpty, admission.input(at: now) { openLineDelegated = true }
                 admission.finish()
@@ -975,25 +1014,32 @@ final class WatchBridgeCallModel: ObservableObject {
                     }, in: spoken)
                     matchedNews.formUnion(matches)
                 }
+                workClaim.said(said, at: now)
                 assistantLine = ""
                 lastModelTurnEndedAt = now
             }
-            if !text.isEmpty {
-                transcript.append(.init(role: role == "user" ? .user : .assistant, text: text, at: Date()))
-                caption = String(text.suffix(120))
+            // A held handoff needs the words an empty final leaves out.
+            let line = role == "user" && !heldHandoffs.isEmpty ? said.trimmingCharacters(in: .whitespacesAndNewlines) : text
+            if !line.isEmpty {
+                transcript.append(.init(role: role == "user" ? .user : .assistant, text: line, at: Date()))
+                caption = String(line.suffix(120))
                 trimTranscript()
             }
             if role == "user", goodbyeHeardAt == nil, endRequestedAt == nil,
-               VoiceSpokenCommands.asksToEndCall(text, endPhrases: endPhrases) {
+               VoiceSpokenCommands.asksToEndCall(said, endPhrases: endPhrases) {
                 goodbyeHeardAt = now
                 note("bridgeGoodbyeHeard", [:])
             }
             if role == "user", openLineDelegated {
                 openLineDelegated = false
                 if !text.isEmpty { handledLines = transcript.count }
+            } else if role == "user" {
+                workClaim.heard(said, at: now, answering: relay?.canRun(WatchCallAnswer.tool) ?? false)
             }
-            if role == "user", let id = admission.retryID(for: text, at: now) {
-                delegated(id: id, itemText: "")
+            // Once a goodbye is heard, `delegated` starts nothing.
+            if role == "user" { takeHeldHandoffs() }
+            if role == "user", let early = admission.retry(for: text, at: now) {
+                delegated(id: early.id, itemText: early.text)
             }
         case .delegation(let id, let text):
             delegated(id: id, itemText: text)
@@ -1093,6 +1139,23 @@ final class WatchBridgeCallModel: ObservableObject {
     }
 
     static let goodbyeGrace: TimeInterval = 1.5
+
+    private func takeHeldHandoffs() {
+        let held = heldHandoffs
+        heldHandoffs = []
+        heldHandoffsSince = nil
+        for item in held { delegated(id: item.id, itemText: item.text, wholeTurn: true) }
+    }
+
+    /// The final of the line a handoff waits for never came.
+    private func takeHeldHandoffsIfDue(at: TimeInterval) {
+        guard live, let since = heldHandoffsSince, at - since >= Self.restOfWordsWait else { return }
+        if VoiceSpokenCommands.asksToEndCall(userLine, endPhrases: endPhrases) {
+            goodbyeHeardAt = at
+            note("bridgeGoodbyeHeard", [:])
+        }
+        takeHeldHandoffs()
+    }
     static let goodbyeTimeout: TimeInterval = 10
 
     private func playbackDrained() {
@@ -1282,7 +1345,19 @@ final class WatchBridgeCallModel: ObservableObject {
     /// GPT-Live handed work to the app: a Hermes job through the grant, as
     /// the phone runs one; a web lookup when the user allows no jobs from
     /// the Watch.
-    private func delegated(id: String, itemText: String) {
+    private func delegated(id: String, itemText: String, wholeTurn: Bool = false) {
+        if !wholeTurn, !itemText.isEmpty, !openLineDelegated, goodbyeHeardAt == nil, endRequestedAt == nil,
+           !userLine.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !VoiceSpokenCommands.isEndCallMarker(itemText),
+           // Another handoff on the same line joins the wait, never extends it.
+           !heldHandoffs.isEmpty
+            || VoiceSpokenCommands.asksToEndCall(userLine, endPhrases: endPhrases)
+            || VoiceSpokenCommands.asksToEndCall(itemText, endPhrases: endPhrases) {
+            heldHandoffs.append((id, itemText))
+            heldHandoffsSince = heldHandoffsSince ?? now
+            return
+        }
+        // A lookup isn't the work the user asked for.
+        if !LiveWorkClaim.isLookup(delegation: itemText) { workClaim.acted(at: now) }
         // Once a goodbye is heard the call is closing: no new work starts,
         // as on the phone.
         guard endRequestedAt == nil, goodbyeHeardAt == nil else { return }
@@ -1342,10 +1417,10 @@ final class WatchBridgeCallModel: ObservableObject {
         // work. Check before interpreting model-supplied routing markers.
         if !continuation, starts.needsCheck(userWords) {
             if relay.canRun(WatchJobAnswer.listJobs), relay.callsLeft > Self.callsKeptForApprovals,
-               let check = starts.retry(grant: relay.grantID) {
+               let check = starts.retry(grant: relay.grantID, spoken: userWords) {
                 startJob(for: id, request: check, relay: relay)
             } else {
-                warnUnconfirmed(id)
+                warnUnconfirmed(id, about: starts.asked(userWords))
             }
             return
         }
@@ -1513,16 +1588,25 @@ final class WatchBridgeCallModel: ObservableObject {
     // speech actually drained. Never repeat the start. Coalesce warnings;
     // the status under the timer is independent of model speech.
     private static let warningKey = "local:unconfirmed"
+    /// The start the warning is about, when it's known.
+    private var warnedStart: String?
 
-    private func clearWarning() {
+    /// Returns the delegations whose warning hadn't gone out yet: with the
+    /// warning gone, each still needs a reply.
+    @discardableResult
+    private func clearWarning() -> [String] {
         let key = Self.warningKey
+        let unanswered = pendingSends.filter { $0.newsJobID == key }.compactMap(\.delegationID)
         pendingSends.removeAll { $0.newsJobID == key }
         unsaidNews[key] = nil
         matchedNews.remove(key)
+        warnedStart = nil
+        return unanswered
     }
 
-    private func warnUnconfirmed(_ delegationID: String) {
+    private func warnUnconfirmed(_ delegationID: String, about start: String?) {
         clearWarning()
+        warnedStart = start
         let text = WatchBridgeDelegation.relay(WatchJobStarts.warning)
         unsaidNews[Self.warningKey] = UnsaidNews(title: "", status: "unknown", text: text)
         delegationsAnswered += 1
@@ -1541,14 +1625,27 @@ final class WatchBridgeCallModel: ObservableObject {
             if self.starts.finish(request, outcome) {
                 fields["status"] = "unconfirmed"
                 self.followJobs()
-                self.warnUnconfirmed(delegationID)
+                self.warnUnconfirmed(delegationID, about: request.rid)
             } else {
-                if !self.starts.unconfirmed { self.clearWarning() }
+                // Asked again while this was still going, and the answer came
+                // before the warning was said: that delegation hears the
+                // answer instead (issue 5163). Aloud only when this one's
+                // own reply isn't.
+                var waiting: [String] = []
+                switch self.starts.warned(about: self.warnedStart, answered: request) {
+                case .stands: break
+                case .answered: waiting = self.clearWarning().filter { $0 != delegationID }
+                case .settled:
+                    for id in self.clearWarning() where id != delegationID {
+                        self.answer(id, WatchBridgeDelegation.relay(WatchJobStarts.settled), channel: .commentary)
+                    }
+                }
                 switch outcome {
                 case .answered(let body):
                     let result = WatchJobAnswer.result(body: body)
                     let status = result["status"] ?? "error"
                     fields["status"] = status
+                    let accepted = WatchBridgeDelegation.relay("The original job was accepted. No second copy was sent.")
                     if status == "started" || status == "accepted" {
                         var number: Int?
                         if let jobID = result["job_id"] {
@@ -1566,20 +1663,23 @@ final class WatchBridgeCallModel: ObservableObject {
                             }
                         }
                         if request.retry {
-                            self.answer(delegationID, WatchBridgeDelegation.relay("The original job was accepted. No second copy was sent."), channel: .speakable)
+                            self.answer(delegationID, accepted, channel: .speakable)
                         } else {
                             self.answer(delegationID, WatchBridgeDelegation.working(title: result["title"] ?? "Hermes job", number: number), channel: .commentary)
                         }
+                        for id in waiting { self.answer(id, accepted, channel: request.retry ? .commentary : .speakable) }
                         if number != nil { self.sendJobStatus() }
                         self.followJobs()
                     } else {
                         let reason = result["message"] ?? result["error"] ?? "Hermes didn't take the job."
                         self.answer(delegationID, WatchBridgeDelegation.notStarted(reason), channel: .speakable)
+                        for id in waiting { self.answer(id, WatchBridgeDelegation.notStarted(reason), channel: .commentary) }
                     }
                 case .unavailable(let reason, let gone, let sent):
                     let message = Self.grantRanOut(reason: reason, grantGone: gone, sent: sent)
                         ? WatchBridgeDelegation.grantRanOut : "Hermes couldn't be reached from the Watch."
                     self.answer(delegationID, WatchBridgeDelegation.notStarted(message), channel: .speakable)
+                    for id in waiting { self.answer(id, WatchBridgeDelegation.notStarted(message), channel: .commentary) }
                 case .timedOut: break // Always unconfirmed above.
                 }
             }
@@ -1785,6 +1885,8 @@ final class WatchBridgeCallModel: ObservableObject {
                 quiet = false
             }
             var text = item.text
+            // The model's next reply is about this, which can say work is done.
+            if item.channel == .speakable, item.text != LiveWorkClaim.delegationNote { workClaim.told(at: now) }
             if item.channel == .speakable, let asked = item.delegationID {
                 if userSpokeAfter(asked) { text = WatchBridgeDelegation.resultAfterUserNote + text }
                 // Only its first result waited on the user, as on the phone.
@@ -1794,6 +1896,12 @@ final class WatchBridgeCallModel: ObservableObject {
             for message in GPTLiveProtocol.contextAppendMessages(text, channel: item.channel, delegationID: delegationID, dialect: dialect) {
                 sendEvent(message)
             }
+        }
+        // Never kept as text: by the next connection the work may have been
+        // delegated.
+        if kept.contains(where: { $0.text == LiveWorkClaim.delegationNote }) {
+            kept.removeAll { $0.text == LiveWorkClaim.delegationNote }
+            workClaim.notSent(at: now)
         }
         pendingSends = kept
         if backlogged {
@@ -2038,15 +2146,32 @@ final class WatchBridgeCallModel: ObservableObject {
             return
         }
         endQuietTurnIfDue(at: at)
+        takeHeldHandoffsIfDue(at: at)
         endAfterGoodbyeIfDue(at: at)
         reactivateIfDue()
         audio.checkPlayback()
         endSilentStretchIfDue(at: at)
         pingIfDue()
+        if endStalledConnection() { return }
         fetchJobNewsIfDue()
         checkNewsSpoken()
+        if pendingSends.isEmpty, live, endRequestedAt == nil, goodbyeHeardAt == nil, isQuiet, workClaim.take(at: at) {
+            note("bridgeWorkClaim", [:])
+            answer(nil, LiveWorkClaim.delegationNote, channel: .speakable)
+        }
         flushPending()
         timelineIfDue()
+    }
+
+    /// Microphone sends that stopped completing are a lost connection, as
+    /// in the other live modes (LiveVoiceSocketWriter): the pings take up
+    /// to a minute to say so (issue 5207).
+    private func endStalledConnection() -> Bool {
+        guard live, sendStall.check(done: chunksUp - sendsInFlight, waiting: sendsInFlight >= Self.sendsInFlightLimit) else { return false }
+        note("bridgeSendsStalled", ["sendsInFlight": sendsInFlight, "chunksDropped": chunksDropped])
+        sendStall = LiveSendStall()
+        connectionLost(code: nil, opened: true)
+        return true
     }
 
     /// The FB24377808 workaround: the session activated again before
@@ -2165,6 +2290,7 @@ final class WatchBridgeCallModel: ObservableObject {
         grantRoot = nil
         watchKey = nil
         briefing = nil
+        memoryTicket = nil
         greeting = nil
         openingTurn = nil
         ring = nil
@@ -2234,7 +2360,10 @@ final class WatchBridgeCallModel: ObservableObject {
         endRequestedAt = nil
         endPhrases = []
         goodbyeHeardAt = nil
+        heldHandoffs = []
+        heldHandoffsSince = nil
         pendingSends = []
+        workClaim = LiveWorkClaim()
         unsaidNews = [:]
         saidNews = [:]
         matchedNews.removeAll()
@@ -2272,6 +2401,7 @@ final class WatchBridgeCallModel: ObservableObject {
 
     private func finish(_ reason: String?) {
         guard isActive else { return }
+        link.endMemory(callID)
         timers.forEach { $0.invalidate() }
         timers = []
         cancelFlushTimer()

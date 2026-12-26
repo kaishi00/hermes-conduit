@@ -10,6 +10,19 @@
 
 import Foundation
 
+extension Array where Element == ChatMessage {
+    /// A background review is not a turn. Keep every other row as a boundary,
+    /// including a failed send or an approval waiting for an answer.
+    var predictiveTail: ChatMessage? { last { $0.review == nil } }
+
+    var predictiveReply: ChatMessage? {
+        guard let row = predictiveTail, row.isAssistantReply,
+              row.content.contains(where: { !$0.isWhitespace }),
+              MessageNormalizer.systemNoticeText(fromText: row.rawContent ?? row.content) == nil else { return nil }
+        return row
+    }
+}
+
 @MainActor
 extension AppState {
     /// Whether the connected plugin answers predictions.
@@ -47,16 +60,13 @@ extension AppState {
 
     /// The open chat's last reply, while guesses may show for it: the chat
     /// on screen with Conduit in front, nothing running, no call, and its
-    /// last row a reply (not a question or an approval Hermes waits on).
+    /// last non-review row a reply (not a question or an approval Hermes waits on).
     var predictiveAnchor: PredictiveStore.Anchor? {
         guard predictiveIsServed, isSceneActive, !showSidebar, activeRoomSurface == nil,
               let sessionID = activeSessionId, !sessionID.isEmpty,
               composerChatOnScreen == .live(sessionID),
               !isBusy, !turnState.isRunning, !isVoiceInUse,
-              let last = messages.last, last.isAssistantReply,
-              last.content.contains(where: { !$0.isWhitespace }),
-              // A system notice merged into the last row isn't a reply to answer.
-              MessageNormalizer.systemNoticeText(fromText: last.rawContent ?? last.content) == nil else { return nil }
+              let last = messages.predictiveReply else { return nil }
         return PredictiveStore.Anchor(sessionID: sessionID, messageID: last.id)
     }
 
@@ -95,7 +105,7 @@ extension AppState {
             // The turn the follow-up waited behind: the next one is Hermes'.
             shownChat.predictiveFollowUpQueued = false
             if shownChat.predictiveFollowUpSending { shownChat.predictiveFollowUpAheadEnded = true }
-            shownChat.predictiveFollowUpTurn = (sessionId, turn.why, messages.last?.id)
+            shownChat.predictiveFollowUpTurn = (sessionId, turn.why, messages.predictiveTail?.id)
         } else if let turn = shownChat.predictiveFollowUpTurn, turn.sessionID == sessionId,
                   let queuedAt = shownChat.predictiveFollowUpQueuedAt,
                   Self.messagesSentAhead(after: turn.after, before: queuedAt, noted: shownChat.predictiveFollowUpUnreadMessages,
@@ -123,7 +133,7 @@ extension AppState {
             shownChat.predictiveFollowUpTurn = nil
             // Only a reply the turn wrote: a [SILENT] one leaves no row, and
             // a system notice isn't Hermes following up.
-            if isReply, let reply = messages.last, reply.isAssistantReply, reply.id != turn.after {
+            if isReply, let reply = messages.predictiveReply, reply.id != turn.after {
                 predictive.noteFollowUp(messageID: reply.id, why: turn.why)
                 objectWillChange.send()
             }
@@ -187,7 +197,7 @@ extension AppState {
             if shownChat.predictiveFollowUpQueued || shownChat.predictiveFollowUpSending {
                 shownChat.predictiveFollowUpQueued = false
                 if shownChat.predictiveFollowUpSending { shownChat.predictiveFollowUpAheadEnded = true }
-                shownChat.predictiveFollowUpTurn?.after = messages.last?.id
+                shownChat.predictiveFollowUpTurn?.after = messages.predictiveTail?.id
             } else if let turn = shownChat.predictiveFollowUpTurn, let queuedAt = shownChat.predictiveFollowUpQueuedAt,
                       Self.messagesSentAhead(after: turn.after, before: queuedAt, noted: shownChat.predictiveFollowUpUnreadMessages,
                                              in: messages) > shownChat.predictiveFollowUpTurnsAhead {
@@ -404,7 +414,7 @@ extension AppState {
         shownChat.predictiveFollowUp.checks += 1
         let now = Date()
         let ended = shownChat.predictiveReplyEnded.flatMap { $0.anchor == anchor ? $0.at : nil }
-            ?? messages.last.flatMap { Predictive.date(fromTimestamp: $0.timestamp) }
+            ?? messages.predictiveReply.flatMap { Predictive.date(fromTimestamp: $0.timestamp) }
             ?? shownChat.predictiveFollowUp.idleSince
         let facts = Predictive.TurnFacts(
             lastReplySeconds: Int(now.timeIntervalSince(ended)),
@@ -492,7 +502,7 @@ extension AppState {
             shownChat.predictiveFollowUp.stopped = false
             return
         }
-        shownChat.predictiveFollowUpTurn = (sessionID, why, messages.last?.id)
+        shownChat.predictiveFollowUpTurn = (sessionID, why, messages.predictiveTail?.id)
         shownChat.predictiveFollowUpTurnsAhead = 0
         shownChat.predictiveFollowUpQueuedAt = nil
         shownChat.predictiveFollowUpUnreadMessages = []

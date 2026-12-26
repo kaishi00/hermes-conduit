@@ -78,9 +78,10 @@ struct ResponseHapticState {
         return [.responseStarted]
     }
 
-    mutating func registerTool(at date: Date) -> [Effect] {
+    /// `audible` false counts the tool without it holding back the next tap.
+    mutating func registerTool(at date: Date, audible: Bool = true) -> [Effect] {
         var effects = registerActivity(playsStart: false)
-        guard foregroundActive,
+        guard foregroundActive, audible,
               lastToolDate.map({ date.timeIntervalSince($0) >= 0.25 }) ?? true else {
             return effects
         }
@@ -206,6 +207,7 @@ enum Haptics {
 #endif
 
     static let preferenceKey = "conduit.haptics"
+    static let toolStepsPreferenceKey = "conduit.haptics.toolSteps"
     static let enginePolicy = HapticsEnginePolicy.response
 
 
@@ -230,6 +232,11 @@ enum Haptics {
                 cancelLifecyclePattern()
             }
         }
+    }
+
+    /// Whether a reply's tool steps are felt, on by default.
+    static var toolStepsEnabled: Bool {
+        UserDefaults.standard.object(forKey: toolStepsPreferenceKey) as? Bool ?? true
     }
 
     static func soft() {
@@ -281,7 +288,7 @@ enum Haptics {
     }
 
     static func toolStarted() {
-        guard Date() >= lifecyclePatternEndsAt, emit(.toolStarted) else { return }
+        guard toolStepsEnabled, Date() >= lifecyclePatternEndsAt, emit(.toolStarted) else { return }
         softGenerator.impactOccurred(intensity: 0.65)
         softGenerator.prepare()
     }

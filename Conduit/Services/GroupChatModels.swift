@@ -136,7 +136,7 @@ struct GroupMember: Equatable, Codable {
 
 /// One room-log actor. `kind` ∈ user|member|gateway|system upstream; an
 /// unknown kind is kept verbatim and renders as a neutral system row.
-struct GroupActor: Equatable {
+struct GroupActor: Equatable, Codable {
     let kind: String
     let id: String
     let profile: String?
@@ -165,7 +165,7 @@ struct GroupActor: Equatable {
 /// One room-log event. `kind` is kept RAW: the gateway appends kinds this
 /// client may predate (`turn.started`, `room.members_changed`, future
 /// kinds), and an unknown kind is a generic row, never a crash.
-struct GroupEvent: Equatable, Identifiable {
+struct GroupEvent: Equatable, Identifiable, Codable {
     let roomID: String
     let seq: Int
     let eventID: String
@@ -289,7 +289,7 @@ struct GroupRoomAttachment: Equatable, Hashable {
 
 /// Who a room's home posted a message for: a person by the name its Link
 /// gives them, or nil for the copy's own person.
-struct GroupEventPost: Equatable {
+struct GroupEventPost: Equatable, Codable {
     let by: String?
 }
 
@@ -326,6 +326,13 @@ struct KeptGroupRooms: Codable, Equatable {
 
     var rooms: [GroupRoom]
     var pictures: [Picture]
+}
+
+/// What the phone keeps of an open room's log, so the room opens on it
+/// while Hermes can't be reached: its newest events, as they stood then.
+struct KeptGroupRoomLog: Codable, Equatable {
+    let replay: GroupRoomReplay
+    let savedAt: Date
 }
 
 /// `HostedRoomService.status(room_id)` — the live driver view. Unknown
@@ -514,6 +521,13 @@ enum GroupRouting: String, CaseIterable, Equatable {
     case lead
     /// One quick model call picks who it is for (`gateway/hosted_room_router.py`).
     case auto
+}
+
+/// Which replies in a room this Hermes hosts push: every member's, or only
+/// its lead's (the plugin's room_pushes.py).
+enum RoomLeadPushes {
+    static let capability = "room-lead-pushes"
+    static let path = "/api/plugins/conduit_push/rooms/pushes"
 }
 
 /// One room's settings: purpose, shared notes and who answers. They live in
@@ -770,7 +784,7 @@ enum GroupDecoders {
 /// - Polling never grows the list past `retainedLimit`: once it does, the
 ///   oldest events go, back down to the `tailWindow` an open room fetches.
 ///   The cursor is kept separately, so trimming never replays anything.
-struct GroupRoomReplay: Equatable {
+struct GroupRoomReplay: Equatable, Codable {
     /// The bounded tail an open or resynced room fetches (upstream keeps
     /// 200, GROUP_CHAT_HISTORY_LIMIT).
     static let tailWindow = 200
@@ -795,6 +809,13 @@ struct GroupRoomReplay: Equatable {
     var sinceSeq: Int { cursor }
 
     var lastChatMessage: GroupEvent? { events.last(where: \.isChatMessage) }
+
+    /// Its newest `tailWindow` events, as the phone keeps them.
+    var keptTail: GroupRoomReplay {
+        var tail = self
+        tail.events = Array(events.suffix(Self.tailWindow))
+        return tail
+    }
 
     init(roomID: String) {
         self.roomID = roomID

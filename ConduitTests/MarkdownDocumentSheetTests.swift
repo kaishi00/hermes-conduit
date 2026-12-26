@@ -157,12 +157,25 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         let draft = WorkspaceDocumentEditing.Draft(original: "before", version: Date(timeIntervalSince1970: 123),
                                                    resolvedPath: path, text: "my draft")
 
+        var sent = false
         do {
-            try await editor.save(draft)
+            try await editor.save(draft) { sent = true }
             XCTFail("The initial save must report the host's conflict")
         } catch DashboardTicketBridgeError.http(status: 409, _) {
             XCTAssertEqual(versions, [123])
             XCTAssertFalse(saved)
+            XCTAssertTrue(sent)
+        }
+
+        // A lookup that fails before it leaves nothing on the host (issue 5372).
+        let offline = WorkspaceDocumentEditing(path: path, root: "/project", client: client, resolvePath: { throw URLError(.timedOut) },
+                                               dataURL: { nil }, didSave: {})
+        sent = false
+        do {
+            try await offline.save(draft) { sent = true }
+            XCTFail("The lookup's failure must be reported")
+        } catch {
+            XCTAssertFalse(sent)
         }
 
         try await editor.save(draft, replacingChangedFile: true)
@@ -193,6 +206,11 @@ final class MarkdownDocumentSheetTests: XCTestCase {
         let recovered = await editor.versionOnHost(holding: "enabled = true")
         XCTAssertEqual(recovered, Date(timeIntervalSince1970: 456))
         XCTAssertEqual(operations, ["list", "read"], "the date is read before the text, as when the editor opens")
+
+        // The same read says what a save that timed out left there (issue 5372).
+        let now = await editor.onHost()
+        XCTAssertEqual(now?.text, "enabled = true")
+        XCTAssertEqual(now?.version, Date(timeIntervalSince1970: 456))
 
         onHost = "enabled = false # someone else"
         let changed = await editor.versionOnHost(holding: "enabled = true")

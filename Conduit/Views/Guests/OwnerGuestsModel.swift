@@ -15,7 +15,7 @@ final class OwnerGuestsModel: ObservableObject {
     static let dailyLimits: [Int?] = [nil, 10, 25, 50, 100]
 
     @Published private(set) var guests: [OwnerGuest] = []
-    @Published private(set) var privateSessions: Set<String> = []
+    @Published private(set) var privateSessions: Set<String>?
     @Published private(set) var loaded = false
     @Published private(set) var loadError: String?
     /// The last change's failure, under the guest it was for.
@@ -34,6 +34,7 @@ final class OwnerGuestsModel: ObservableObject {
     private(set) var stoppingAgain: [String: StoppingAgain] = [:]
 
     let client: GuestsClient
+    weak var privacyState: AppState?
     let checks: GuestBotReadiness
 
     init(client: GuestsClient) {
@@ -45,27 +46,56 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// A load that started before a change landed doesn't put the old row back over it.
     private var versions: [String: Int] = [:]
+    private var latestRead = 0
+    private var latestApplied = 0
 
+    // Conflict recovery and manual refresh read the same full list. A newer failure
+    // owns the retry banner, but cannot discard an earlier successful response.
     func load() async {
+        latestRead += 1
+        let read = latestRead
         let seen = versions
+        let privacyRead = privacyState?.beginGuestPrivateRead(on: client.dashboardID)
+        defer { loaded = true }
         do {
-            let list = try await client.list()
-            let loaded = list.guests.filter { !$0.revoked }.map { row -> OwnerGuest in
-                guard versions[row.id] != seen[row.id], let local = guests.first(where: { $0.id == row.id }) else { return row }
-                return local
+            let list = try await client.list(requireCompleteGuests: false)
+            if let privacyRead, let ids = list.privateSessions {
+                privacyState?.acceptGuestPrivateSessions(ids, for: privacyRead)
             }
-            guests = loaded
-            // Only rows no local change is pending on become what a failed change goes back to:
-            // a local edit still on its way to Hermes isn't a confirmed value.
-            var server = confirmed
-            for row in list.guests where !row.revoked && versions[row.id] == seen[row.id] { server[row.id] = row }
-            confirmed = server
-            privateSessions = list.privateSessions
-            loadError = nil
+            guard read > latestApplied else { return }
+            latestApplied = read
+            if let ids = list.privateSessions { privateSessions = ids }
+            let returned = Set(list.guests.map(\.id))
+            var rows = list.guests.filter { !$0.revoked }.compactMap { row -> OwnerGuest? in
+                guard versions[row.id] == seen[row.id] else { return guest(row.id) }
+                confirmed[row.id] = row
+                // An edit that hasn't been answered stays on top of this row, whether
+                // the read began before or after it: a failure goes back to the row.
+                var shown = row
+                for change in unanswered[row.id] ?? [] { change.apply(&shown) }
+                return shown
+            }
+            // A partial read may add usable rows, but omission is not proof of removal.
+            if !list.complete {
+                rows.append(contentsOf: guests.filter { !returned.contains($0.id) })
+            }
+            let retained = Set(rows.map(\.id))
+            for id in confirmed.keys.filter({ !retained.contains($0) }) {
+                confirmed[id] = nil
+                errors[id] = nil
+                errorSetting[id] = nil
+                errorGeneration[id] = nil
+                grantReloaded[id] = nil
+                stillStopping[id] = nil
+                stoppingAgain[id] = nil
+            }
+            guests = rows
+            if latestRead == read {
+                loadError = list.complete ? nil : GuestsError.message(for: HermesError.invalidResponse)
+            }
         } catch {
-            loadError = GuestsError.message(for: error)
+            if latestRead == read { loadError = GuestsError.message(for: error) }
         }
-        loaded = true
     }
 
     // MARK: - Changes
@@ -82,10 +112,6 @@ final class OwnerGuestsModel: ObservableObject {
 
     func setMode(_ id: String, _ mode: GuestMode) async {
         await change(id, "mode", { $0.mode = mode }) { try await self.client.update(id, mode: mode) }
-    }
-
-    func setBots(_ id: String, _ bots: [String]) async {
-        await setBots(id, bots, expectedGrantRevision: confirmed[id]?.grantRevision)
     }
 
     /// `expectedGrantRevision` is the guest's revision when the owner started the bot
@@ -118,6 +144,7 @@ final class OwnerGuestsModel: ObservableObject {
         defer { working.remove(id) }
         do {
             try await client.revoke(id, deletePrivateChats: deletePrivateChats)
+            versions[id, default: 0] += 1
             guests.removeAll { $0.id == id }
             confirmed[id] = nil
             stillStopping[id] = nil
@@ -138,6 +165,7 @@ final class OwnerGuestsModel: ObservableObject {
         defer { working.remove(id) }
         do {
             try await client.removeDevice(guest: id, device: device)
+            versions[id, default: 0] += 1
             if let index = guests.firstIndex(where: { $0.id == id }) { guests[index].devices.removeAll { $0.id == device } }
             if var row = confirmed[id] {
                 row.devices.removeAll { $0.id == device }
@@ -170,18 +198,13 @@ final class OwnerGuestsModel: ObservableObject {
         }
         if !additions.isEmpty {
             guard await checks.check(additions) else {
-                throw GuestsError(code: "bot_not_ready")
-            }
-            guard let current = confirmed[id], current.bots == previous, current.grantRevision == expectedGrantRevision else {
-                if let current = confirmed[id], current.grantRevision != expectedGrantRevision {
-                    let conflict = await rejectChangedGrant(id)
-                    throw conflict
-                }
-                throw GuestsError(code: "bot_not_ready")
+                let checked = additions.allSatisfy { checks.status[$0] == .setup || checks.status[$0] == .ready }
+                let blocked = additions.contains { checks.status[$0] == .setup }
+                throw GuestsError(code: checked && blocked ? "bot_not_ready" : "unavailable")
             }
         }
         guard let current = confirmed[id] else { throw GuestsError(code: "unknown_guest") }
-        guard current.grantRevision == expectedGrantRevision else {
+        guard current.bots == previous, current.grantRevision == expectedGrantRevision else {
             let conflict = await rejectChangedGrant(id)
             throw conflict
         }
@@ -193,7 +216,7 @@ final class OwnerGuestsModel: ObservableObject {
                 case "grant_changed", "stale_bot":
                     // Reload the host's row; never rebase or retry the stale draft.
                     grantReloaded[id, default: 0] += 1
-                    await reloadGuest(id)
+                    await load()
                 case "bot_not_ready" where !additions.isEmpty:
                     await checks.check(additions)
                 default:
@@ -207,16 +230,8 @@ final class OwnerGuestsModel: ObservableObject {
     /// Refuses a draft whose confirmed grant moved before it was sent.
     private func rejectChangedGrant(_ id: String) async -> GuestsError {
         grantReloaded[id, default: 0] += 1
-        await reloadGuest(id)
+        await load()
         return GuestsError(code: "grant_changed")
-    }
-
-    /// Re-reads one guest after a grant conflict so the owner reviews the host's current row.
-    private func reloadGuest(_ id: String) async {
-        guard let list = try? await client.list(),
-              let row = list.guests.first(where: { $0.id == id && !$0.revoked }) else { return }
-        confirmed[id] = row
-        versions[id, default: 0] += 1
     }
 
     // MARK: - Copy
@@ -285,6 +300,8 @@ final class OwnerGuestsModel: ObservableObject {
     /// One guest's changes go to Hermes one at a time, so each answer is the row with every change before it.
     private var sending: [String: Task<Void, Never>] = [:]
     private var generation: [String: Int] = [:]
+    /// Each guest's changes without an answer yet, oldest first.
+    private var unanswered: [String: [(generation: Int, apply: (inout OwnerGuest) -> Void)]] = [:]
     /// Each setting's own generation, so a failure stays unless a newer change to that same setting replaced it.
     private var errorGeneration: [String: [String: Int]] = [:]
     /// Which setting the row's current error belongs to.
@@ -294,7 +311,7 @@ final class OwnerGuestsModel: ObservableObject {
 
     /// Shows the change at once and sends it after the guest's earlier ones. The newest change's
     /// answer is shown; a failure goes back to Hermes' last word, unless a newer change is still to answer.
-    private func change(_ id: String, _ setting: String, _ apply: (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
+    private func change(_ id: String, _ setting: String, _ apply: @escaping (inout OwnerGuest) -> Void, _ send: @escaping () async throws -> OwnerGuest) async {
         guard let index = guests.firstIndex(where: { $0.id == id }) else { return }
         let before = guests[index]
         if confirmed[id] == nil { confirmed[id] = before }
@@ -305,15 +322,18 @@ final class OwnerGuestsModel: ObservableObject {
         }
         let mine = (generation[id] ?? 0) + 1
         generation[id] = mine
+        unanswered[id, default: []].append((mine, apply))
         let errorMine = (errorGeneration[id]?[setting] ?? 0) + 1
         errorGeneration[id, default: [:]][setting] = errorMine
-        versions[id, default: 0] += 1
         let previous = sending[id]
         let task = Task { @MainActor [weak self] in
             await previous?.value
             guard let self else { return }
             do {
                 let after = try await send()
+                self.unanswered[id]?.removeAll { $0.generation == mine }
+                guard self.guest(id) != nil else { return }
+                self.versions[id, default: 0] += 1
                 self.confirmed[id] = after
                 if self.generation[id] == mine, let index = self.guests.firstIndex(where: { $0.id == id }) { self.guests[index] = after }
                 if self.errorGeneration[id]?[setting] == errorMine, self.errorSetting[id] == setting {
@@ -321,6 +341,7 @@ final class OwnerGuestsModel: ObservableObject {
                     self.errorSetting[id] = nil
                 }
             } catch {
+                self.unanswered[id]?.removeAll { $0.generation == mine }
                 if self.errorGeneration[id]?[setting] == errorMine {
                     self.errors[id] = GuestsError.message(for: error, guest: before.name)
                     self.errorSetting[id] = setting

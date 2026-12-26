@@ -78,6 +78,12 @@ class SettingsSearchIndexTests(unittest.TestCase):
         _page, _title, _within, _rows, choices = self.card("appearance", "Theme")
         self.assertEqual(choices[("Theme", None)], [("Dark", None), ("Light", None), ("System", None)])
 
+    def test_a_row_drawn_by_a_view_of_its_own_is_its_cards(self):
+        rows, choices = next((rows, choices) for page, title, _within, rows, choices in self.cards
+                             if page == "voice" and title[0] == "GPT-Live")
+        self.assertIn(("Voice", None), rows)
+        self.assertIn(("Custom voice…", "voice"), choices[("Voice", None)])
+
     def test_the_parser_reads_menu_pickers_choices_and_helpers(self):
         source = '''
 struct Page: View {

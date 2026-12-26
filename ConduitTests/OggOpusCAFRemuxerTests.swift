@@ -410,7 +410,16 @@ final class OggOpusCAFRemuxerTests: XCTestCase {
         try await waitUntil { player.clip?.id == "opus" && (player.clip?.duration ?? 0) > 0 }
         XCTAssertNil(player.problems["opus"])
         XCTAssertGreaterThan(player.clip?.duration ?? 0, 0.4)
-        player.stop(id: "opus")
+
+        // 5. Drawn twice (a sent file, and a reply's card of it), the clip
+        // goes on until both have left the screen.
+        let sent = UUID(), card = UUID()
+        player.shown(id: "opus", by: sent)
+        player.shown(id: "opus", by: card)
+        player.shown(id: "opus", by: card)
+        player.hidden(id: "opus", by: sent)
+        XCTAssertEqual(player.clip?.id, "opus", "the card still shows its controls")
+        player.hidden(id: "opus", by: card)
         XCTAssertNil(player.clip)
     }
 

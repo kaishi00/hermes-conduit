@@ -36,6 +36,7 @@ every PR.
 """
 
 import argparse
+import concurrent.futures
 import http.client
 import os
 import re
@@ -55,6 +56,9 @@ SIBLING_REPOS = {
 }
 RAW = "https://raw.githubusercontent.com/kaishi00/{repo}/main/"
 UNREACHABLE = (OSError, http.client.HTTPException)
+# The map names over a thousand sibling files. One lookup at a time took from
+# one minute to over seven, most of the CI job's ten.
+LOOKUPS_AT_ONCE = 16
 
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 # A file named without a directory: README.md, project.yml.
@@ -168,8 +172,10 @@ def shape_problems(text):
         if not siblings[len(PARTS[SIBLINGS]):].strip():
             problems.append((order[SIBLINGS], f"{name!r} names no siblings: list them on the "
                                               "Siblings line, after **Siblings:**."))
+        # The optional Discovery line after it (scripts/check-guides.py) isn't its reason.
+        discovery = min([n for n, line in lines if line.startswith("**Discovery:**")] + [order[CODE]])
         desktop = " ".join(line.strip() for n, line in lines
-                           if order[DESKTOP] <= n < order[CODE])[len(PARTS[DESKTOP]):].strip()
+                           if order[DESKTOP] <= n < min(discovery, order[CODE]))[len(PARTS[DESKTOP]):].strip()
         problem = desktop_problem(desktop)
         if problem:
             problems.append((order[DESKTOP], f"{name!r}: {problem}"))
@@ -193,7 +199,8 @@ def unchecked_edits(base_text, text, pr, main_text=None, main_base_text=None):
     from the PR."""
     def body(lines):
         # Blank lines at the end come and go as entries are added after it.
-        # The Desktop app line (up to Code) carries its own reference.
+        # The Desktop app line (up to Code) carries its own reference, and
+        # the Discovery line after it the guides it links.
         kept, desktop = [], False
         for _, line in lines:
             if line.startswith(PARTS[DESKTOP]):
@@ -225,14 +232,19 @@ def unchecked_edits(base_text, text, pr, main_text=None, main_base_text=None):
     return problems
 
 
-def on_main(repo, path, attempts=3):
-    """Whether this sibling repo's main has this file."""
+def read_main(repo, path):
+    """This file on the sibling repo's main (scripts/check-guides.py), or None."""
+    return on_main(repo, path, method="GET") or None
+
+
+def on_main(repo, path, attempts=3, method="HEAD"):
+    """Whether this sibling repo's main has this file; with GET, its bytes."""
     request = urllib.request.Request(RAW.format(repo=repo) + urllib.parse.quote(path),
-                                     method="HEAD")
+                                     method=method)
     for attempt in range(attempts):
         try:
-            with urllib.request.urlopen(request, timeout=15):
-                return True
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return True if method == "HEAD" else response.read()
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 return False
@@ -244,6 +256,17 @@ def on_main(repo, path, attempts=3):
                 raise Unreachable(error) from error
             print(f"fetch failed ({error}), retrying", file=sys.stderr)
         time.sleep(2 ** attempt)
+
+
+def missing_on_main(repo, paths):
+    """The paths this sibling repo's main doesn't have. Raises Unreachable, and
+    starts no more lookups, once one can't be answered."""
+    pool = concurrent.futures.ThreadPoolExecutor(LOOKUPS_AT_ONCE)
+    try:
+        there = pool.map(lambda path: on_main(repo, path), paths)
+        return {path for path, found in zip(paths, there) if not found}
+    finally:
+        pool.shutdown(cancel_futures=True)
 
 
 def main(argv=None):
@@ -310,24 +333,27 @@ def main(argv=None):
 
     roots = {NOTIFIER_PREFIX: args.notifier_root, DESKTOP_PREFIX: args.desktop_root}
     for prefix, repo in SIBLING_REPOS.items():
+        files = {}
         for path, number in sibling[prefix].items():
             if not path or path.endswith("/"):
                 problems.append((number, f"{prefix}{path}: name a file in {repo}, "
                                          "not a directory."))
-                continue
-            if roots[prefix]:
-                there = os.path.isfile(os.path.join(roots[prefix], path))
             else:
-                try:
-                    there = on_main(repo, path)
-                except Unreachable as error:
-                    print(f"::warning::Couldn't check {repo} on GitHub ({error}); "
-                          "its paths in the feature map weren't checked.")
-                    break
-            if not there:
-                problems.append((number, f"{prefix}{path} isn't on {repo} main. "
-                                         "Point the entry at where that code lives now, or merge "
-                                         f"the {prefix.rstrip('/')} change first."))
+                files[path] = number
+        if roots[prefix]:
+            missing = {path for path in files
+                       if not os.path.isfile(os.path.join(roots[prefix], path))}
+        else:
+            try:
+                missing = missing_on_main(repo, list(files))
+            except Unreachable as error:
+                print(f"::warning::Couldn't check {repo} on GitHub ({error}); "
+                      "its paths in the feature map weren't checked.")
+                continue
+        for path in missing:
+            problems.append((files[path], f"{prefix}{path} isn't on {repo} main. "
+                                          "Point the entry at where that code lives now, or merge "
+                                          f"the {prefix.rstrip('/')} change first."))
 
     for number, problem in sorted(problems):
         print(f"::error file={MAP},line={number}::{problem}")

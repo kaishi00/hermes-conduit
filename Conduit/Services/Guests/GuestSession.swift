@@ -58,6 +58,7 @@ final class GuestSession: ObservableObject {
     nonisolated static let requestWait: TimeInterval = 15
     nonisolated static let leaveWait: TimeInterval = 5
     nonisolated static let syncEvery: TimeInterval = 20
+    /// The owner counts a message's Unicode scalars (the plugin's MAX_TEXT).
     nonisolated static let maxText = 32_000
 
     @Published private(set) var access: GuestAccess
@@ -70,7 +71,12 @@ final class GuestSession: ObservableObject {
     /// The order turns were sent in, for two sent within the same clock tick.
     private var sendOrder: [String: Int] = [:]
     @Published private(set) var revoked = false {
-        didSet { if revoked { access.sendToken = nil } }
+        didSet {
+            guard revoked else { return }
+            access.sendToken = nil
+            unsent = [:]
+            boxWords = [:]
+        }
     }
     /// Turns refused with not_yours or revoked: their chat closes as it would for an immediate one.
     @Published private(set) var refusedTurns: Set<String> = []
@@ -82,13 +88,21 @@ final class GuestSession: ObservableObject {
     private var acceptedUploadIDs: Set<String> = []
     /// Bumped whenever an envelope from the owner arrives (a Shared chat may have news).
     @Published private(set) var heardAt: Date?
+    /// When a `guest.reminder` for a chat came round, so an open chat refreshes its page (stage 5).
+    @Published var reminderChatAt: [String: Date] = [:]
+    /// Goes up when the owner shares or takes back a bot: a reminders list or answer from before it is another grant's.
+    @Published private(set) var grantGeneration = 0
 
     /// Called once when the owner revokes this guest (not on Leave).
     var onRevoked: ((GuestAccess) -> Void)?
 
     private let store: GuestAccessStore
     private let mailbox: GuestMailboxing
-    private let now: () -> Date
+    let now: () -> Date
+    /// The device's current IANA zone, read at send time (stage 5).
+    let zone: () -> String
+    /// A reminder in the page being read couldn't be saved.
+    private var reminderUnsaved = false
     private let requestWait: TimeInterval
     private let removalRetryDelay: TimeInterval
     private var reader: Task<Void, Never>?
@@ -118,11 +132,13 @@ final class GuestSession: ObservableObject {
     private var stopped = false
 
     init(access: GuestAccess, store: GuestAccessStore, mailbox: GuestMailboxing, now: @escaping () -> Date = Date.init,
-         requestWait: TimeInterval = GuestSession.requestWait, removalRetryDelay: TimeInterval = 2) {
+         requestWait: TimeInterval = GuestSession.requestWait, removalRetryDelay: TimeInterval = 2,
+         zone: @escaping () -> String = { TimeZone.current.identifier }) {
         self.access = access
         self.store = store
         self.mailbox = mailbox
         self.now = now
+        self.zone = zone
         self.requestWait = requestWait
         self.removalRetryDelay = removalRetryDelay
         for open in access.openTurns {
@@ -203,6 +219,11 @@ final class GuestSession: ObservableObject {
                     // A revoke in this batch stopped the reader; don't even ack the batch.
                     guard isLive else { return }
                 }
+                if reminderUnsaved {
+                    // Nothing else holds its words: the page stays in the inbox until they can be kept.
+                    reminderUnsaved = false
+                    throw GuestRequestError(code: "unsaved")
+                }
                 if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
                 guard !Task.isCancelled, isLive else { return }
                 if page.next > access.cursor {
@@ -272,6 +293,9 @@ final class GuestSession: ObservableObject {
             chunkBuffers[req]?[i] = data
         case "guest.revoked":
             revokedNow()
+        case "guest.reminder":
+            guard isLive, !leaving else { return }
+            if !recordReminder(body) { reminderUnsaved = true }
         default:
             return
         }
@@ -300,10 +324,29 @@ final class GuestSession: ObservableObject {
 
     func bots() async throws -> [GuestBot] {
         let data = try await request("guest.bots", [:])
+        return try roster(data)
+    }
+
+    /// A call always starts from the live roster, never the last displayed list.
+    func classicGrant(bot: String) async throws -> String {
+        let data = try await request("guest.bots", ["classic_bot": .string(bot)])
+        guard isLive, try roster(data).contains(where: { $0.id == bot }),
+              let marker = data["classic"]?.string, marker.utf8.count == 64,
+              marker.allSatisfy({ "0123456789abcdef".contains($0) }) else {
+            throw GuestRequestError(code: "unavailable")
+        }
+        return marker
+    }
+
+    private func roster(_ data: GuestJSON) throws -> [GuestBot] {
         // A reply without a bots array is not an authoritative empty grant. A transient
         // profile lookup failure comes back as an error, leaving the saved list untouched.
         guard let rows = data["bots"]?.array else { throw GuestRequestError(code: "unavailable") }
         let bots = rows.compactMap(GuestBot.init(json:))
+        guard bots.count == rows.count, Set(bots.map(\.id)).count == bots.count,
+              bots.allSatisfy(\.isUsable) else {
+            throw GuestRequestError(code: "unavailable")
+        }
         let features = data["features"]?.array?.compactMap(\.string)
         if features != access.featureList {
             access.featureList = features
@@ -316,8 +359,92 @@ final class GuestSession: ObservableObject {
     /// back shows here without another invite.
     func refreshBots() async {
         guard let bots = try? await bots(), bots != access.bots else { return }
+        // Someone signed in again as this guest, and this session hasn't been stopped yet: the list, and
+        // the files under this owner, are the new sign-in's.
+        if let current = store.access(ownerInbox: access.ownerInbox), current.deviceID != access.deviceID { return }
+        let old = Set(access.bots.map(\.id)), now = Set(bots.map(\.id))
+        var shares = (access.botShares ?? [:]).filter { now.contains($0.key) }
+        for id in now.subtracting(old) { shares[id] = GuestJoin.randomID(12) }
+        if now != old {
+            // A bot taken away takes its reminders along, so they aren't there if it's shared again.
+            let kept = (access.arrivedReminders ?? []).filter { now.contains($0.bot) }
+            access.arrivedReminders = kept.isEmpty ? nil : kept
+            grantGeneration += 1
+        }
         access.bots = bots
+        access.botShares = shares.isEmpty ? nil : shares
         persist()
+        if !old.isSubset(of: now) { dropDrafts(exceptBots: now) }
+    }
+
+    /// Which sharing of a bot this is (`GuestAccess.botShares`).
+    func share(of bot: String) -> String? { access.botShares?[bot] }
+
+    /// The owner stopped sharing some bots: the files and words waiting for them go. Anything that
+    /// outlives this (a copy still being made, a refusal still on its way, a quit just now) is of a
+    /// sharing that's over, so a bot shared again never shows it.
+    private func dropDrafts(exceptBots kept: Set<String>) {
+        let roots = Set(uploadCache.values.map(\.root) + [GuestUploads.defaultRoot])
+        for (key, uploads) in uploadCache {
+            guard let bot = uploads.bot, !kept.contains(bot) else { continue }
+            uploads.drop()
+            uploadCache.removeValue(forKey: key)
+        }
+        for root in roots { GuestUploads.dropBots(except: kept, owner: access.ownerInbox, root: root) }
+        boxWords = boxWords.filter { kept.contains($0.key.bot) }
+        newChatHolders = newChatHolders.filter { kept.contains($0.key.bot) }
+        if unsent.keys.contains(where: { !kept.contains($0.bot) }) { unsent = unsent.filter { kept.contains($0.key.bot) } }
+    }
+
+    // MARK: - A chat's words that aren't sent
+
+    /// A chat's draft, under one sharing of its bot.
+    struct DraftPlace: Hashable {
+        /// `GuestUploads.draftKey`, or a call's own.
+        let draft: String
+        let bot: String
+        let share: String?
+    }
+
+    /// Words refused sends gave back, by draft, oldest first, until the box takes them or they're removed. Held
+    /// here rather than by the chat's view, which can be closed while its send is on its way.
+    @Published private(set) var unsent: [DraftPlace: [String]] = [:]
+    /// The words in each chat's box, for a chat closed and opened again. In memory, as `unsent` is:
+    /// neither outlives a quit. Not published: it changes with every key.
+    var boxWords: [DraftPlace: String] = [:]
+    /// The open copy that has a bot's new chat now. One closed before its chat got its id doesn't
+    /// take along what the next new chat holds.
+    var newChatHolders: [DraftPlace: UUID] = [:]
+
+    /// Returned words go after what's there, as everywhere in Conduit.
+    nonisolated static func joined(_ words: String, _ returned: String) -> String {
+        words.isEmpty ? returned : words + "\n\n" + returned
+    }
+
+    func keepUnsent(_ text: String, at place: DraftPlace) {
+        // Refused after the owner stopped sharing the bot: nothing would ever show them.
+        guard isLive, access.bots.contains(where: { $0.id == place.bot }), share(of: place.bot) == place.share,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        unsent[place, default: []].append(text)
+    }
+
+    /// Takes refused words out, to go in the box or to be thrown away: all of them, or the newest.
+    @discardableResult
+    func takeUnsent(at place: DraftPlace, newest: Bool = false) -> String? {
+        guard var kept = unsent[place], let last = kept.popLast() else { return nil }
+        guard newest else {
+            unsent[place] = nil
+            return (kept + [last]).reduce("", Self.joined)
+        }
+        unsent[place] = kept.isEmpty ? nil : kept
+        return last
+    }
+
+    /// A new chat got its id: its words follow it.
+    func moveWords(from old: DraftPlace, to new: DraftPlace) {
+        guard old != new else { return }
+        if let words = boxWords.removeValue(forKey: old) { boxWords[new] = words }
+        if let words = unsent.removeValue(forKey: old) { unsent[new, default: []].append(contentsOf: words) }
     }
 
     func chats(bot: String) async throws -> [GuestChatRow] {
@@ -359,7 +486,7 @@ final class GuestSession: ObservableObject {
     /// the turn stays open and is asked after, so this returns "new" then).
     @discardableResult
     func send(chat: String, bot: String?, text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil,
-              retryOf: String? = nil, onTurn: ((String) -> Void)? = nil) async throws -> (turn: String, chat: String, accepted: Bool) {
+              retryOf: String? = nil, classic: String? = nil, onTurn: ((String) -> Void)? = nil) async throws -> (turn: String, chat: String, accepted: Bool) {
         if text.hasPrefix("/") { throw GuestRequestError(code: "slash_refused") }
         var files = files
         var voice = voice
@@ -368,11 +495,11 @@ final class GuestSession: ObservableObject {
             files = retried.files ?? []
             voice = retried.voice
         }
-        guard !text.isEmpty || !files.isEmpty || voice != nil, text.count <= Self.maxText,
+        guard !text.isEmpty || !files.isEmpty || voice != nil, text.unicodeScalars.count <= Self.maxText,
               files.count <= GuestFilesProtocol.maxFilesPerSend else { throw GuestRequestError(code: "too_large") }
         let turn = "t" + GuestJoin.randomID(21)
         let sent = GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1, sentAt: now(), retryOf: retryOf,
-                                 files: files.isEmpty ? nil : files, voice: voice)
+                                 files: files.isEmpty ? nil : files, voice: voice, classic: classic)
         access.openTurns.append(sent)
         transcripts[turn] = GuestTranscript(turn: turn)
         sentTurns[turn] = sent
@@ -480,20 +607,25 @@ final class GuestSession: ObservableObject {
     /// One draft's files, shared by every open copy of that chat (same owner, root and draft).
     private var uploadCache: [String: GuestUploads] = [:]
 
-    func uploads(root: URL = GuestUploads.defaultRoot, draft: String?, now: @escaping () -> Date = Date.init) -> GuestUploads {
-        let key = root.path + "|" + (draft ?? "")
+    func uploads(root: URL = GuestUploads.defaultRoot, draft: String?, bot: String? = nil, now: @escaping () -> Date = Date.init) -> GuestUploads {
+        let share = bot.flatMap(share(of:))
+        let key = Self.uploadsKey(root, draft ?? "", share)
         if let kept = uploadCache[key] { return kept }
-        let made = GuestUploads(owner: access.ownerInbox, root: root, session: self, draft: draft, now: now,
+        let made = GuestUploads(owner: access.ownerInbox, root: root, session: self, draft: draft, bot: bot, share: share, now: now,
                                 onDraftChange: { [weak self] old, new in
-            self?.rekeyUploads(root: root, from: old, to: new)
+            self?.rekeyUploads(root: root, share: share, from: old, to: new)
         })
         uploadCache[key] = made
         return made
     }
 
-    private func rekeyUploads(root: URL, from old: String, to new: String) {
-        let from = root.path + "|" + old
-        let to = root.path + "|" + new
+    private static func uploadsKey(_ root: URL, _ draft: String, _ share: String?) -> String {
+        root.path + "|" + draft + "|" + (share ?? "")
+    }
+
+    private func rekeyUploads(root: URL, share: String?, from old: String, to new: String) {
+        let from = Self.uploadsKey(root, old, share)
+        let to = Self.uploadsKey(root, new, share)
         guard from != to, let kept = uploadCache.removeValue(forKey: from) else { return }
         uploadCache[to] = kept
     }
@@ -627,8 +759,13 @@ final class GuestSession: ObservableObject {
             members.append(.init("voice", .object(fields)))
         }
         members.append(.init("text", .string(sent.text)))
+        members.append(.init("zone", .string(zone())))
         if !sent.bot.isEmpty { members.append(.init("bot", .string(sent.bot))) }
         if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
+        if let marker = sent.classic {
+            members.append(.init("classic", .string(marker)))
+            return try await request("guest.classic", members, lateTurn: sent.turn)
+        }
         return try await request("guest.send", members, lateTurn: sent.turn)
     }
 
@@ -639,7 +776,7 @@ final class GuestSession: ObservableObject {
     /// A request and its answer: sent, answered within `requestWait` or sent once more with the
     /// same `req` (the owner answers a repeat from its reply cache), then `unreachable`.
     /// `lateTurn`: a send's turn, whose answer is still taken after this stops waiting.
-    private func request(_ kind: String, _ fields: [GuestJSON.Member], lateTurn: String? = nil,
+    func request(_ kind: String, _ fields: [GuestJSON.Member], lateTurn: String? = nil,
                          givenReq: String? = nil) async throws -> GuestJSON {
         if revoked { throw GuestRequestError(code: "revoked") }
         let req = givenReq ?? "q" + GuestJoin.randomID(15)
@@ -685,7 +822,7 @@ final class GuestSession: ObservableObject {
         } catch let error as GuestMailboxError {
             // A 2xx receipt over the byte limit is not a refusal. Keep the original
             // turn for reconciliation instead of offering a duplicate send.
-            let uncertain = kind == "guest.send" && (200..<300).contains(error.status ?? 0)
+            let uncertain = (kind == "guest.send" || kind == "guest.classic") && (200..<300).contains(error.status ?? 0)
             throw GuestRequestError(code: error.isRetryable || uncertain ? "unreachable" : "unavailable")
         }
     }
@@ -747,7 +884,7 @@ final class GuestSession: ObservableObject {
         GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
                       lastContiguous: open.lastContiguous, sentAt: open.sentAt,
                       retryOf: open.retryOf, files: open.files, voice: open.voice,
-                      accepted: accepted ?? open.accepted)
+                      accepted: accepted ?? open.accepted, classic: open.classic)
     }
 
     /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.
@@ -825,6 +962,36 @@ final class GuestSession: ObservableObject {
         all.append(kept)
         // Bounded: the newest 100 closed turns kept.
         access.keptTurns = Array(all.suffix(100))
+    }
+
+    /// The reply rows already attributed to a finished turn in this chat, by row id and owner.
+    func usedReplies(chat: String?, bot: String) -> [Int: String] {
+        guard let chat, chat != "new", let rows = access.usedReplyRows?["\(bot)\u{1F}\(chat)"] else { return [:] }
+        var claims: [Int: String] = [:]
+        for (row, turn) in rows {
+            if let id = Int(row) { claims[id] = turn }
+        }
+        return claims
+    }
+
+    static let usedRepliesKept = 500
+
+    /// Keep a consumed reply row across relaunches so one saved answer retires only once.
+    func recordUsedReply(row: Int, chat: String?, bot: String, turn: String) {
+        guard let chat, chat != "new" else { return }
+        let key = "\(bot)\u{1F}\(chat)"
+        var all = access.usedReplyRows ?? [:]
+        var rows = all[key] ?? [:]
+        guard rows[String(row)] == nil else { return }
+        rows[String(row)] = turn
+        // Bounded: the newest rows kept, far more than the closed turns kept that could claim one.
+        if rows.count > Self.usedRepliesKept {
+            let oldest = rows.keys.compactMap { Int($0) }.sorted().prefix(rows.count - Self.usedRepliesKept)
+            for id in oldest { rows[String(id)] = nil }
+        }
+        all[key] = rows
+        access.usedReplyRows = all
+        persist()
     }
 
     /// The page holds this finished turn: it no longer needs keeping for a relaunch.

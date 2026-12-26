@@ -102,6 +102,58 @@ final class StreamEventParserTests: XCTestCase {
                        "Let me check.\nNO|tool:web")
     }
 
+    func testAMarkerAReplyOpensWithIsLeftOffAndItsWordsKept() {
+        for (text, kept) in [
+            ("[SILENT] — waiting for the tests.", "waiting for the tests."),
+            ("[SILENT] The build is running.", "The build is running."),
+            ("[silent]\n\nNo change", "No change"),
+            ("[SILENT] - 5 left", "5 left"),
+            ("[SILENT]\n- Run tests\n- Deploy", "- Run tests\n- Deploy"),
+            ("[静默]：构建正在运行。", "构建正在运行。"),
+            ("[SILENT] [SILENT] The build is running.", "The build is running."),
+            ("[SILENT]\n[SILENT] The build is running.", "The build is running."),
+            ("[SILENT] [Build log](https://a.example) is up", "[Build log](https://a.example) is up")
+        ] {
+            XCTAssertEqual(SilenceMarkers.shown(text), kept)
+            // Letter by letter, as a model may stream it, and all at once.
+            let letters = text.map { StreamEvent.messageDelta(sessionId: "s", text: String($0)) }
+            XCTAssertEqual(shown(letters + [.messageComplete(sessionId: "s", messageId: nil, content: text, reasoning: nil)]),
+                           "\(kept)|complete:\(kept)")
+            XCTAssertEqual(shown(deltas(text)), kept)
+        }
+        for prose in ["[SILENT](https://a.example) Read it", "It said [SILENT] Then more.", "[SILENT], not [NO_REPLY], is the token.",
+                      "[静默] 表示没有更新。", "[SILENT]: https://a.example\n\nSee [SILENT].",
+                      "[SILENT] [System: this is an example]"] {
+            XCTAssertEqual(SilenceMarkers.shown(prose), prose)
+            // Whole once the reply ends: one that ends in a bracket waits for what could follow it.
+            let letters = prose.map { StreamEvent.messageDelta(sessionId: "s", text: String($0)) }
+            for streamed in [deltas(prose), letters] {
+                XCTAssertEqual(shown(streamed + [.messageComplete(sessionId: "s", messageId: nil, content: prose, reasoning: nil)]),
+                               "\(prose)|complete:\(prose)")
+            }
+        }
+        // Cut where what follows the marker isn't known yet, however long that is.
+        let label = String(repeating: "a", count: 80)
+        for (parts, streamed) in [
+            (["[SILENT] [", label, "](/log)"], "[\(label)](/log)"),
+            (["[SILENT] [SILENT] [B", "uild](/log)"], "[Build](/log)"),
+            (["[SILENT]: h", "ttps://a.example is up"], "[SILENT]: https://a.example is up"),
+            (["[SILENT]: h", "ere it is"], "here it is"),
+            (Array(repeating: "[SILENT] ", count: 9), "")
+        ] as [([String], String)] {
+            let text = parts.joined()
+            XCTAssertEqual(SilenceMarkers.shown(text), streamed)
+            XCTAssertEqual(shown(parts.flatMap { deltas($0) } + [.messageComplete(sessionId: "s", messageId: nil, content: text, reasoning: nil)]),
+                           "\(streamed)|complete:\(streamed)")
+        }
+        // Blank space first, and two markers.
+        XCTAssertEqual(shown(deltas("", "\n", "[SILENT] The build is running.")), "The build is running.")
+        XCTAssertEqual(shown(deltas("\n", "Hello")), "\nHello")
+        XCTAssertEqual(SilenceMarkers.shown("[SILENT] NO_REPLY"), "")
+        XCTAssertEqual(shown(deltas("[SILENT] NO", "_REPLY") + [.messageComplete(sessionId: "s", messageId: nil, content: "", reasoning: nil)]),
+                       "|complete:")
+    }
+
     func testCommentaryThatIsAMarkerLeavesNoRow() {
         XCTAssertEqual(shown(deltas("[SILENT]") + [
             .messageInterim(sessionId: "s", text: "[SILENT]", alreadyStreamed: true),

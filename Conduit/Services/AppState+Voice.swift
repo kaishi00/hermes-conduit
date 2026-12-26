@@ -1288,6 +1288,37 @@ extension AppState {
     /// Queued saves wait for it to end.
     var isLiveVoiceCallActive: Bool { isQwenLiveActive || isGeminiLiveActive || isGPTLiveActive || isGrokLiveActive || isLocalLiveActive }
 
+    /// Keeps `voiceBackgroundJobSupervisor.liveCallReadsReplies` aligned with
+    /// whether any live call currently up on the phone or CarPlay announces
+    /// background-job outcomes (Gemini, Qwen, GPT-Live, Grok, and Local Live
+    /// agent mode; not Local Live Hermes turns, which drop job notices).
+    ///
+    /// Computed across every live mode rather than cleared blindly by each
+    /// mode's teardown, so releasing CarPlay or stopping an inactive mode
+    /// never clears another active call's flag (#599, #5189).
+    func syncLiveCallReadsReplies(starting: VoiceCallEngine? = nil) {
+        let localCallUp = starting == .localLive
+            || showLocalLiveSheet || minimisedLiveVoice == .localLive || isLocalLiveActive
+        let localAgentReads: Bool
+        if localCallUp {
+            let runsAgent = localLiveControllerCreated && localLiveController.sessionRunsAgentTurns
+            let isReady = localLiveControllerCreated && localLiveController.sessionIsReady
+            localAgentReads = LocalLiveNoticeHandling.forCall(
+                runsAgentTurns: runsAgent,
+                sessionIsReady: isReady,
+                configuredAgent: callRunsLocalLiveAgent
+            ) == .deliverAsUpdate
+        } else {
+            localAgentReads = false
+        }
+        let otherLiveCallUp = starting == .grokLive || starting == .geminiLive || starting == .qwenLive || starting == .gptLive
+            || showGrokLiveSheet || minimisedLiveVoice == .grokLive || isGrokLiveActive
+            || showGeminiLiveSheet || minimisedLiveVoice == .geminiLive || isGeminiLiveActive
+            || showQwenLiveSheet || minimisedLiveVoice == .qwenLive || isQwenLiveActive
+            || showGPTLiveSheet || minimisedLiveVoice == .gptLive || isGPTLiveActive
+        voiceBackgroundJobSupervisor.liveCallReadsReplies = localAgentReads || otherLiveCallUp
+    }
+
     /// Hangs up the live call that's running, shown or minimised, as its
     /// End button does.
     func endLiveVoiceCall() {
@@ -2170,7 +2201,7 @@ extension AppState {
         return block
     }
 
-    private func closeLiveVoiceConversation(_ engine: VoiceCallEngine) {
+    func closeLiveVoiceConversation(_ engine: VoiceCallEngine) {
         switch engine {
         case .geminiLive: closeGeminiLiveConversation()
         case .qwenLive: closeQwenLiveConversation()

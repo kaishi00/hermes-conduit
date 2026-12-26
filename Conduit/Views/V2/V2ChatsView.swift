@@ -370,6 +370,9 @@ struct V2ChatsView: View {
     /// list on every write to the defaults while it is covered.
     private var pairedComputer: Bool { updates.defaults.bool(forKey: OtherAppOffer.pairedComputerKey) }
     @State private var searchText = ""
+    /// Whose only project Projects last opened by itself
+    /// (`V2OnlyProjectOpening`).
+    @State private var onlyProjectOpening = V2OnlyProjectOpening()
     /// New chat in as a searching sheet, with more bots than its menu holds.
     @State private var showsNewChatInPicker = false
     /// The nest tree the list last showed, reused while its inputs stand
@@ -394,6 +397,9 @@ struct V2ChatsView: View {
     /// Hermes' full-text search behind the field, for chats whose messages
     /// match ("In messages").
     @StateObject private var contentSearch = SessionContentSearchModel()
+    /// The face whose search shows its workstreams past the first few,
+    /// until the query changes or a filter is put on or taken off.
+    @State private var everyWorkMatchOf: String?
     /// The Live Pages the search finds by title, read once a search starts.
     @StateObject private var pageSearch = PagesListModel()
     /// A found page, open full screen over the list.
@@ -740,7 +746,9 @@ struct V2ChatsView: View {
                         .onAppear { if !stacked { barUnstacked() } }
                 }
             }
-                .withAllProfilesChip()
+                // Projects lists the dashboard on screen's projects only:
+                // there a far face switches to its dashboard.
+                .withAllProfilesChip(farChatsInPlace: !showingProjects)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             V2ListCallBar()
@@ -757,6 +765,53 @@ struct V2ChatsView: View {
         .background { searchCommand }
         .onChange(of: shell.hasChatBeside, initial: true) { _, beside in
             updates.coalesces = beside
+        }
+        // Chats left for another tab: a switch Projects asked for stops.
+        // Back on Chats with Projects still shown over a far narrowing, it
+        // starts again, so Projects lists that face's dashboard.
+        .onChange(of: shell.isTabActive) { _, active in
+            if active {
+                switchToFarProfileForProjects()
+            } else {
+                Self.projectsLeftGeneration += 1
+            }
+        }
+        // Projects shown while Chats is narrowed to another dashboard's
+        // profile: switch there, so the projects listed are the selected
+        // face's, not the dashboard on screen's under it. Back to Sessions,
+        // or to another tab, before it commits, nothing switches; shown
+        // while Chats is on another tab, it waits for Chats to show.
+        // Hiding Projects also resets the only-project latch.
+        .onChange(of: showingProjects, initial: true) { _, projects in
+            if projects {
+                switchToFarProfileForProjects()
+            } else {
+                onlyProjectOpening.projectsHidden()
+            }
+        }
+        .onChange(of: onlyProjectScope) { _, scope in
+            onlyProjectOpening.scopeChanged(to: scope)
+        }
+        // The only project opens by itself, once for each time Projects
+        // shows it on a dashboard and profile (`onlyProject`,
+        // `V2OnlyProjectOpening`). Not while a profile switch is under
+        // way: All turns off before the profile changes, and the outgoing
+        // profile's project would open over the incoming one's list.
+        // The layout is in the key too: an iPhone split in landscape that
+        // turns back to one column opens it then. Nothing opens under a
+        // sheet (Show in All, Archived…): the page would wait under it, and
+        // a sheet's dismissal isn't observed here, so that visit opens
+        // nothing more (FEATURE_MAP Open gaps).
+        .onChange(of: onlyProject.map { "\(onlyProjectScope)|\($0.listID)|\(visibility.isShown)|\(onlyProjectSwitching)|\(onlyProjectOnPhoneUnsplit)" }, initial: true) { _, key in
+            guard key != nil, let project = onlyProject,
+                  onlyProjectOpening.opens(
+                      scope: onlyProjectScope,
+                      isShown: visibility.isShown,
+                      onPhoneUnsplit: onlyProjectOnPhoneUnsplit,
+                      switching: onlyProjectSwitching,
+                      underASheet: SheetAboveAllHost.topPresenter()?.presentingViewController != nil
+                  ) else { return }
+            shell.openOnlyProject(project)
         }
         // Projects hidden, from the Settings tap or from a preference another
         // device or window wrote: clear the stored page once it's seen, so
@@ -847,8 +902,12 @@ struct V2ChatsView: View {
         }
         // Searching is looking at the list: it catches up at once.
         .onChange(of: searchText) { _, _ in
+            everyWorkMatchOf = nil
             if isShown { appState.noteChatListInteraction() }
         }
+        // A filter hides the workstreams found: once it's off, the search
+        // starts from the first few again (issue 5306).
+        .onChange(of: selection.isEmpty) { _, _ in everyWorkMatchOf = nil }
         // Back in the app over the list: it reads the catalog again if its
         // last read is old (a chat started elsewhere meanwhile).
         .onChange(of: scenePhase) { _, phase in
@@ -1618,11 +1677,14 @@ struct V2ChatsView: View {
         return preview.isEmpty ? projectTitle : "\(projectTitle) · \(preview)"
     }
 
-    private var displayedSessions: [SessionSummary] {
+    private var displayedSessions: [SessionSummary] { chatSearch.rows }
+
+    private var chatSearch: (rows: [SessionSummary], exact: Bool) {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let rows = filterRows(selection, searching: !query.isEmpty)
-        guard !query.isEmpty else { return rows }
-        return rows.filter { sessionMatches($0, query: query) }
+        guard !query.isEmpty else { return (rows, false) }
+        if let exact = SessionContentSearch.exactRows(rows, query: query) { return (exact, true) }
+        return (rows.filter { sessionMatches($0, query: query) }, false)
     }
 
     /// A project's chat names its project while searching or filtering,
@@ -1657,19 +1719,35 @@ struct V2ChatsView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// What the content search follows: the query, and where it goes.
-    private var contentSearchKey: String {
+    /// Whose chats the list shows: All's, the profile in use's, or those of
+    /// another combined dashboard's profile picked on the strip.
+    private var searchedFace: String {
+        appState.chatsFarProfileInEffect?.chipID ?? (appState.isAllProfilesChatsOn ? "" : appState.activeProfile)
+    }
+
+    /// Whether the search keeps up with its bots' work: while the list shows
+    /// what it finds. Under a chat opened from it, each step of that chat's
+    /// work would redraw the whole app; a filter lists no workstreams.
+    private func followsWork(_ query: String) -> Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && selection.isEmpty && isShown
+    }
+
+    /// What the content search follows: the query, where it goes, and whose
+    /// work it keeps up with.
+    private func contentSearchKey(_ query: String) -> String {
         let bridge = appState.dashboardTicketBridge.map { String(describing: ObjectIdentifier($0)) } ?? "-"
         let others = appState.isAllProfilesChatsOn ? appState.allProfilesIncluded.joined(separator: ",") : ""
         // The other combined dashboards searched with All, by connection.
         let far = appState.isAllProfilesChatsOn ? appState.farContentSearches.map(\.key).joined(separator: ",") : ""
-        return [showingProjects ? "" : searchText, appState.activeProfile, others, String(appState.isConnected), bridge, far]
+        let work = followsWork(query) ? appState.searchedWorkKey : ""
+        return [query, appState.activeProfile, others, String(appState.isConnected), bridge, far, work]
             .joined(separator: "\u{1F}")
     }
 
-    private func updateContentSearch() {
+    private func updateContentSearch(_ query: String) {
+        appState.followSearchedWork(followsWork(query))
         contentSearch.update(
-            query: showingProjects ? "" : searchText,
+            query: query,
             context: appState.sessionContentSearchContext(acrossAllProfiles: appState.isAllProfilesChatsOn)
         )
     }
@@ -1685,8 +1763,8 @@ struct V2ChatsView: View {
         let bridges: [ObjectIdentifier?]
     }
 
-    private var pageSearchReading: PageSearchReading {
-        let searching = isSearching && !showingProjects
+    private func pageSearchReading(exact: Bool) -> PageSearchReading {
+        let searching = !exact && isSearching && !showingProjects
         let sources = searching ? appState.pageSources : []
         return PageSearchReading(searching: searching, dashboard: appState.activeDashboardID,
                                  sources: sources, bridges: sources.map(appState.pageBridge(for:)))
@@ -1698,19 +1776,21 @@ struct V2ChatsView: View {
         return PagesListModel.titled(pageSearch.rows, query: searchText)
     }
 
-    /// Chats whose messages match and the list above (`displayed`) doesn't
-    /// already show. Under a filter, only chats that filter lists.
-    private func contentSearchRows(_ displayed: [SessionSummary]) -> [SessionContentSearchRow] {
+    /// Chats whose messages match and the list above (`displayed`, and the
+    /// workstreams found by `named`) doesn't already show. Under a filter,
+    /// only chats that filter lists.
+    private func contentSearchRows(_ displayed: [SessionSummary], named: [BotWorkMatch]) -> [SessionContentSearchRow] {
         guard isSearching, !contentSearch.hits.isEmpty else { return [] }
         let known = appState.activeProfileSessions + appState.activeProfileCronSessions
             + (appState.isAllProfilesChatsOn
                 ? listed.sessions.filter { appState.isOtherProfileRow($0) || $0.combinedDashboardID != nil } : [])
+        // Narrowed to a far profile, only what was said there.
+        let focus = appState.chatsFarProfileInEffect
         let rows = SessionContentSearch.rows(
-            hits: appState.withoutGuestPrivateHits(contentSearch.hits),
+            hits: appState.withoutGuestPrivateHits(contentSearch.hits).filter { focus?.lists($0) ?? true },
             listed: displayed,
             known: known,
-            // Narrowed to a far profile, only its chats, as the list above.
-            allowed: selection.isEmpty && appState.chatsFarProfileInEffect == nil ? nil : filterRows(selection, searching: true),
+            allowed: selection.isEmpty ? nil : filterRows(selection, searching: true),
             activeProfile: appState.isAllProfilesChatsOn ? appState.activeProfile : "",
             owner: { session in
                 guard appState.isAllProfilesChatsOn else { return "" }
@@ -1721,9 +1801,13 @@ struct V2ChatsView: View {
                 return appState.rowProfile(session)
             }
         )
-        // A bot's workstreams belong to its Work panel, as its Bot Chat does.
-        let shown = rows.filter { row in
-            !(row.session.map(appState.isWorkstreamRow) ?? appState.isWorkstreamSession(row.hit.sessionID))
+        // A bot's workstream shows as one: its name and its bot's, and no
+        // row actions, since its chat is its bot's to manage.
+        let alreadyNamed = Set(named.map(\.id))
+        let shown = rows.compactMap { row -> SessionContentSearchRow? in
+            guard let match = appState.workstream(of: row) else { return row }
+            return alreadyNamed.contains(match.id)
+                ? nil : SessionContentSearchRow(hit: row.hit, session: nil, workstream: match)
         }
         // Pulse's chat stays behind the Pulse screen, message matches too.
         guard appState.showsPulseScreen, let home = appState.pulseHomeChat else { return shown }
@@ -1776,14 +1860,27 @@ struct V2ChatsView: View {
 
     private var sessionsList: some View {
         // Worked out once per render: the rows walk the whole catalog.
-        let displayed = displayedSessions
+        let search = chatSearch
+        let displayed = search.rows
         let sections = nestedSections(displayed)
-        let contentRows = contentSearchRows(displayed)
-        let pageRows = pageMatches
+        // A filtered message match must already be in filterRows. Never send an ID
+        // to every dashboard when a local row or the selection settles the lookup.
+        let localOnly = search.exact && (!displayed.isEmpty || !selection.isEmpty || appState.chatsFarProfileInEffect != nil)
+        let lookup = showingProjects || localOnly ? "" : searchText
+        // A filter lists chats of its kind, and none of them is a workstream.
+        let workMatches = search.exact || !selection.isEmpty ? [] : appState.workstreams(named: lookup)
+        // One still behind Show more isn't drawn by name yet, so a message
+        // found in it shows below.
+        let namedWork = everyWorkMatchOf == searchedFace ? workMatches : Array(workMatches.prefix(BotWorkSearch.shownFirst))
+        let contentRows = lookup.isEmpty ? [] : contentSearchRows(displayed, named: namedWork).filter {
+            !search.exact || $0.hit.identities.contains(lookup.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let pageRows = search.exact ? [] : pageMatches
+        let pageReading = pageSearchReading(exact: search.exact)
         let expanded = expandedNestIDs
         let layout = SidebarOfflineLayout.visibility(
             showingProjects: false,
-            displayedSessionsEmpty: displayed.isEmpty && contentRows.isEmpty && pageRows.isEmpty,
+            displayedSessionsEmpty: displayed.isEmpty && workMatches.isEmpty && contentRows.isEmpty && pageRows.isEmpty,
             isLoadingList: appState.isLoadingChatList
         )
         // The sections the list draws, worked out once: the rows read
@@ -1884,6 +1981,21 @@ struct V2ChatsView: View {
                 .listRowSeparator(.hidden)
             }
 
+            // Over the chats, which can run long, and a few until asked for:
+            // neither buries the other.
+            if layout.liveSections && !workMatches.isEmpty {
+                Section {
+                    ForEach(namedWork) { match in
+                        workstreamRow(match)
+                    }
+                    if workMatches.count > namedWork.count {
+                        workstreamsShowMoreRow(hiddenCount: workMatches.count - namedWork.count)
+                    }
+                } header: {
+                    sectionHeader(AppLocalization.string("Workstreams"))
+                }
+            }
+
             if byProfile {
                 // A section per profile, its pinned chats first; then a
                 // section per other combined dashboard's profile, under its
@@ -1916,7 +2028,11 @@ struct V2ChatsView: View {
             if layout.liveSections && (!contentRows.isEmpty || contentSearch.isSearching) {
                 Section {
                     ForEach(contentRows) { row in
-                        contentSearchRow(row)
+                        if let match = row.workstream {
+                            workstreamRow(match, snippet: row.hit.snippet)
+                        } else {
+                            contentSearchRow(row)
+                        }
                     }
                 } header: {
                     contentSearchHeader
@@ -1993,9 +2109,9 @@ struct V2ChatsView: View {
             guard !Task.isCancelled else { return }
             offersDesktop = offer
         }
-        .onChange(of: contentSearchKey, initial: true) { _, _ in updateContentSearch() }
-        .task(id: pageSearchReading) {
-            let reading = pageSearchReading
+        .onChange(of: contentSearchKey(lookup), initial: true) { _, _ in updateContentSearch(lookup) }
+        .task(id: pageReading) {
+            let reading = pageReading
             guard reading.searching else { return }
             // No store keeps pages any more: the ones found before go.
             guard !reading.sources.isEmpty else { return pageSearch.reset() }
@@ -2007,7 +2123,7 @@ struct V2ChatsView: View {
             pageSearch.reset()
         }
         .sheet(item: $openPage) { row in
-            PageViewerSheet(summary: row.page, client: appState.pagesClient(for: row.source))
+            appState.pageViewer(row)
         }
         .onChange(of: appState.activeSessionId) { _, _ in revealActiveNestAncestors() }
         .onChange(of: displayed) { _, _ in
@@ -2654,6 +2770,46 @@ struct V2ChatsView: View {
         .listRowInsets(EdgeInsets())
     }
 
+    /// A bot's workstream the search found: its name, whose it is, and where
+    /// it stands, or the matching line when its messages were what matched.
+    private func workstreamRow(_ match: BotWorkMatch, snippet: SessionSearchSnippet? = nil) -> some View {
+        Button {
+            Haptics.light()
+            appState.dismissSidebarDrawer(opening: true)
+            appState.openWorkstream(session: match.sessionID, profile: match.profile, in: match.farDashboardID)
+        } label: {
+            V2ContentMatchRow(
+                title: match.title,
+                time: match.place,
+                snippet: snippet ?? SessionSearchSnippet(runs: [.init(text: match.status, isMatch: false)]),
+                selection: .chat(
+                    isActive: appState.isOnScreen(workstream: match.sessionID, profile: match.profile, in: match.farDashboardID),
+                    beside: openBeside
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .v2ListRow()
+    }
+
+    private func workstreamsShowMoreRow(hiddenCount: Int) -> some View {
+        Button {
+            Haptics.selection()
+            withSectionToggleAnimation(rows: hiddenCount) { everyWorkMatchOf = searchedFace }
+        } label: {
+            Label(AppLocalization.string("Show \(hiddenCount) more"), systemImage: "chevron.down")
+                .scaledFont(.subheadline.weight(.medium))
+                .foregroundStyle(Color.conduitAccent)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
     /// A chat Hermes found by its messages: its title, then the matching
     /// line with the match picked out. A listed chat keeps its row actions.
     @ViewBuilder
@@ -2952,6 +3108,40 @@ struct V2ChatsView: View {
     }
 
     // MARK: - Projects
+
+    /// Projects listing one project and nothing else to pick (Home alone,
+    /// usually): the page Projects opens by itself, so the list isn't a
+    /// tap on its only row each time (Michel, 2026-12-21). Back from it,
+    /// the list stays, with New Project in its heading.
+    private var onlyProject: ProjectSummary? {
+        guard showingProjects, !isSearching, appState.isConnected else { return nil }
+        let all = appState.isAllProfilesChatsOn
+        return V2OnlyProjectOpening.project(
+            in: shownProjects,
+            loading: all ? appState.allProfilesProjectsLoading : appState.projectsLoading,
+            readFromHermes: appState.shownProjectsReadFromHermes
+        )
+    }
+
+    /// Whose Projects the only project was opened for, so a pop back to
+    /// the list leaves it there until Projects shows again or lists
+    /// another dashboard's or profile's projects.
+    private var onlyProjectScope: String {
+        "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.activeProfile)|\(appState.isAllProfilesChatsOn)"
+    }
+
+    /// The iPhone in one column: the only layout where it opens by itself.
+    private var onlyProjectOnPhoneUnsplit: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && !shell.isSplit
+    }
+
+    /// A profile switch under way, picked on the strip or in AppState, or
+    /// Projects switching to a far profile Chats was narrowed to (#5175).
+    private var onlyProjectSwitching: Bool {
+        appState.isProfileSwitching
+            || shell.isPickingProfile
+            || (appState.chatsFarProfileInEffect != nil && !appState.isVoiceCallInProgress)
+    }
 
     private var displayedProjects: [ProjectSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4307,5 +4497,81 @@ func withListToggle(animates: Bool, reduceMotion: Bool, _ change: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction, change)
+    }
+}
+
+/// Projects opening its only project by itself (FEATURE_MAP "The only
+/// project opening by itself"): which project may open, and the latch that
+/// opens it once for each time Projects shows a dashboard's and profile's
+/// list. Back to the list leaves it there; Projects shown anew, or another
+/// dashboard's or profile's list (All on or off counts as its own), opens
+/// it again.
+struct V2OnlyProjectOpening: Equatable {
+    /// The scope whose only project was opened last; nil once Projects
+    /// goes or lists another scope.
+    private(set) var openedFor: String?
+
+    /// The one project listed, once Hermes' list is in: not loading, not
+    /// the saved list's seed, and the newest read didn't fail (a failed
+    /// refresh keeps its rows).
+    static func project(in projects: [ProjectSummary], loading: Bool, readFromHermes: Bool) -> ProjectSummary? {
+        guard !loading, readFromHermes, projects.count == 1 else { return nil }
+        return projects.first
+    }
+
+    mutating func projectsHidden() { openedFor = nil }
+
+    /// Another scope listed: its only project, and this one's on coming
+    /// back to it, open again.
+    mutating func scopeChanged(to scope: String) {
+        if openedFor != scope { openedFor = nil }
+    }
+
+    /// Whether the only project opens now: Projects on screen on an
+    /// unsplit iPhone, no sheet over it, no profile switch under way, and
+    /// not opened yet for this scope. Records the scope when it does.
+    mutating func opens(scope: String, isShown: Bool, onPhoneUnsplit: Bool, switching: Bool, underASheet: Bool = false) -> Bool {
+        guard isShown, onPhoneUnsplit, !switching, !underASheet, openedFor != scope else { return false }
+        openedFor = scope
+        return true
+    }
+}
+
+extension V2ChatsView {
+    /// The switch Projects asks for over a far narrowing, on the Chats tab
+    /// only (see `projectsSwitchStillWanted`).
+    private func switchToFarProfileForProjects() {
+        guard showingProjects, shell.isTabActive,
+              let focus = appState.chatsFarProfileInEffect else { return }
+        let stillWanted = Self.projectsSwitchStillWanted(defaults: updates.defaults)
+        Task { @MainActor in
+            guard await appState.switchToFarProfileForProjects(stillShowsProjects: stillWanted),
+                  stillWanted() else { return }
+            // Picked by the name its own list gives (issue 2646), as
+            // the strip's far tap does.
+            if !appState.profilesMatch(appState.activeProfile, focus.profile),
+               let listed = appState.profiles.first(where: { appState.profilesMatch($0, focus.profile) }) {
+                shell.pickProfile(listed)
+            }
+        }
+    }
+
+    /// Counts the times Chats was left for another tab (Tasks, Settings,
+    /// any): a switch Projects asked for stops, as on going back to
+    /// Sessions, since it was asked for Projects only.
+    @MainActor static var projectsLeftGeneration = 0
+
+    /// Whether the switch Projects started over a far narrowing still
+    /// stands: Projects still shown on the Chats tab, and no pick on any
+    /// strip since (the newer pick, `V2ProfileStrip.farPickGeneration`).
+    @MainActor
+    static func projectsSwitchStillWanted(defaults: UserDefaults) -> () -> Bool {
+        let pick = V2ProfileStrip.farPickGeneration
+        let left = projectsLeftGeneration
+        return {
+            V2ProfileStrip.farPickGeneration == pick
+                && projectsLeftGeneration == left
+                && V2SessionsBarControls.resolve(defaults: defaults).presentation == .projects
+        }
     }
 }

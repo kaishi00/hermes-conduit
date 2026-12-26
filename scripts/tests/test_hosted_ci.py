@@ -1,6 +1,8 @@
 """Hosted-only preparation, retry selection, and discovery regressions."""
 import json
 import os
+import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -156,13 +158,26 @@ class HostedPreparationTests(unittest.TestCase):
     def test_existing_pin_does_not_trigger_reporting_lookup_or_reuse_stale_metadata(self):
         self._assert_preparation(existing_pin=True)
 
+    def test_a_simulator_whose_services_cannot_be_turned_off_is_still_prepared(self):
+        self._assert_preparation(services_file="unreadable")
+
+    def test_a_service_already_turned_off_stays_off(self):
+        self._assert_preparation(services_file="another service")
+
     def _assert_preparation(self, clipboard_exit=0, forbid_post_boot=False,
-                            cache_failure=False, summary_failure=False, delayed_inventory=False, existing_pin=False):
+                            cache_failure=False, summary_failure=False, delayed_inventory=False, existing_pin=False,
+                            services_file=None):
         self.assertTrue(os.path.isfile(os.path.join(SCRIPTS_DIR, "ci-prepare-smoke.sh")))
         with tempfile.TemporaryDirectory() as tmp:
             bindir = os.path.join(tmp, "bin")
             os.mkdir(bindir)
             calls = os.path.join(tmp, "calls")
+            services = os.path.join(tmp, "com.apple.CoreSimulator.SimDevice.PINNED", "disabled.plist")
+            if services_file:
+                os.mkdir(os.path.dirname(services))
+                with open(services, "wb") as fh:
+                    fh.write(plistlib.dumps({"com.example.other": True})
+                             if services_file == "another service" else b"not a plist")
             inventory = {"devices": {
                 "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [
                     {"name": "iPhone 17 Pro", "udid": "PINNED", "isAvailable": True}],
@@ -171,7 +186,7 @@ class HostedPreparationTests(unittest.TestCase):
             for name, body in {
                 "defaults": 'echo "clipboard|$*" >> "$CALLS"\nexit ' + str(clipboard_exit),
                 "xcrun": 'echo "xcrun|$*" >> "$CALLS"\n'
-                         'if [ "$*" = "simctl boot PINNED" ]; then touch "$BOOTED"; fi\n'
+                         'if [ "$*" = "simctl boot PINNED" ]; then touch "$BOOTED"; cp "$SERVICES" "$AT_BOOT"; fi\n'
                          'if [ "$*" = "simctl list devices available -j" ]; then\n'
                          'if [ "$FORBID_POST_BOOT" = 1 ] && [ -f "$BOOTED" ]; then exit 42; fi\n'
                          'if [ "$DELAYED_INVENTORY" = 1 ] && [ ! -f "$FIRST_LOOKUP" ]; then\n'
@@ -191,6 +206,7 @@ class HostedPreparationTests(unittest.TestCase):
                        GITHUB_ENV=os.path.join(tmp, "env"),
                        GITHUB_STEP_SUMMARY=os.path.join(tmp, "summary"),
                        LOG_DIR=os.path.join(tmp, "logs"), BOOTED=os.path.join(tmp, "booted"),
+                       SIMULATOR_LAUNCHD_ROOT=tmp, SERVICES=services, AT_BOOT=os.path.join(tmp, "at_boot"),
                        FIRST_LOOKUP=os.path.join(tmp, "first_lookup"),
                        FORBID_POST_BOOT=str(int(forbid_post_boot)),
                        CACHE_FAILURE=str(int(cache_failure)), DELAYED_INVENTORY=str(int(delayed_inventory)))
@@ -218,6 +234,16 @@ class HostedPreparationTests(unittest.TestCase):
             self.assertIn("xcrun|simctl bootstatus PINNED -b", operations)
             self.assertFalse(any("OTHER" in op or "erase" in op for op in operations))
             boot_index = operations.index("xcrun|simctl boot PINNED")
+            # The simulator's launchd reads the file as it starts, and a
+            # `simctl spawn` during the boot hangs for minutes instead.
+            self.assertFalse(any("simctl spawn" in op for op in operations))
+            warned = "::warning::could not turn off the simulator's unused services" in proc.stdout
+            self.assertEqual(warned, services_file == "unreadable", proc.stdout + proc.stderr)
+            if not warned:
+                with open(env["AT_BOOT"], "rb") as fh:
+                    off = plistlib.load(fh)
+                self.assertEqual("com.example.other" in off, services_file == "another service")
+                self.assertEqual({off.get(name) for name in ("com.apple.apsd", "com.apple.chronod")}, {True})
             self.assertFalse(any("simctl list devices" in op for op in operations[boot_index:]),
                              "diagnostic reporting must not add a post-boot inventory probe")
             if delayed_inventory:
@@ -301,8 +327,74 @@ class ConfirmBootTests(unittest.TestCase):
         ops, _, _ = self._run(False, [], udid=None)
         self.assertEqual(ops, [])
 
-    def test_the_hosted_build_confirms_the_boot_after_building(self):
-        with open(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh")) as fh:
-            build = fh.read()
-        self.assertLess(build.index('wait "$prepare_pid"'), build.index("ci-confirm-boot.sh"))
-        self.assertLess(build.index("ci-confirm-boot.sh"), build.index("XCRUN_FILE="))
+
+class HostedBuildTests(unittest.TestCase):
+    """scripts/ci-hosted-build.sh builds, and only then boots the simulator:
+    beside a booted one the same build took twice as long, and PRs that ran
+    GuestAccessTests outran their budget (2026-12-20 to 12-23)."""
+
+    def _run(self, build_rc=0, prepare_rc=0, smoke_boot=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts = os.path.join(tmp, "scripts")
+            work = os.path.join(tmp, "work")
+            os.mkdir(scripts)
+            os.mkdir(work)
+            shutil.copy(os.path.join(SCRIPTS_DIR, "ci-hosted-build.sh"), scripts)
+            # Each stub writes a line as it starts and as it ends, so one
+            # running beside another would show.
+            for name, rc, body in (
+                    ("ci-build-for-testing", build_rc,
+                     'mkdir -p "$DERIVED_DATA_PATH/Build/Products"\n'
+                     'touch "$DERIVED_DATA_PATH/Build/Products/Conduit.xctestrun"\n'),
+                    ("ci-prepare-smoke", prepare_rc, 'echo "DESTINATION=pinned" >> "$GITHUB_ENV"\n'),
+                    ("ci-confirm-boot", 0, "")):
+                with open(os.path.join(scripts, name + ".sh"), "w") as fh:
+                    fh.write(f'#!/bin/bash\necho "{name} starts" >> "$CALLS"\nsleep 0.1\n{body}'
+                             f'echo "{name} ends" >> "$CALLS"\nexit {rc}\n')
+            calls = os.path.join(tmp, "calls")
+            exported = os.path.join(tmp, "github_env")
+            env = dict(os.environ, CALLS=calls, GITHUB_ENV=exported,
+                       DERIVED_DATA_PATH=os.path.join(work, "dd"))
+            env.pop("SMOKE_BOOT", None)
+            if smoke_boot is not None:
+                env["SMOKE_BOOT"] = smoke_boot
+            proc = subprocess.run(["bash", os.path.join(scripts, "ci-hosted-build.sh")],
+                                  cwd=work, env=env, capture_output=True, text=True, timeout=20)
+            with open(calls) as fh:
+                order = fh.read().splitlines()
+            env_file = ""
+            if os.path.exists(exported):
+                with open(exported) as fh:
+                    env_file = fh.read()
+            return proc, order, env_file
+
+    def test_the_simulator_boots_only_after_the_build(self):
+        proc, order, exported = self._run()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(order, ["ci-build-for-testing starts", "ci-build-for-testing ends",
+                                 "ci-prepare-smoke starts", "ci-prepare-smoke ends",
+                                 "ci-confirm-boot starts", "ci-confirm-boot ends"])
+        self.assertIn("DESTINATION=pinned\n", exported)
+        self.assertRegex(exported, r"XCRUN_FILE=.*Conduit\.xctestrun\n")
+        self.assertRegex(proc.stdout, r"title=Build done after \d+s - simulator ready \d+s later::")
+
+    def test_a_run_without_tests_boots_nothing(self):
+        proc, order, _ = self._run(smoke_boot="0")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(order, ["ci-build-for-testing starts", "ci-build-for-testing ends"])
+        self.assertIn("no simulator booted", proc.stdout)
+
+    def test_a_failed_build_fails_the_step_and_boots_nothing(self):
+        for smoke_boot in (None, "0"):
+            with self.subTest(smoke_boot=smoke_boot):
+                proc, order, exported = self._run(build_rc=65, smoke_boot=smoke_boot)
+                self.assertEqual(proc.returncode, 65)
+                self.assertEqual(order, ["ci-build-for-testing starts", "ci-build-for-testing ends"])
+                self.assertIn("::error::build-for-testing failed (exit 65)", proc.stdout)
+                self.assertNotIn("XCRUN_FILE", exported)
+
+    def test_a_failed_preparation_fails_the_step(self):
+        proc, _, exported = self._run(prepare_rc=3)
+        self.assertEqual(proc.returncode, 3)
+        self.assertIn("::error::simulator preparation failed (exit 3)", proc.stdout)
+        self.assertNotIn("XCRUN_FILE", exported)

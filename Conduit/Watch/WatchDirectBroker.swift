@@ -77,6 +77,18 @@ final class WatchDirectBroker {
     private var callID: UInt32?
     /// The running call's voice mode; nil for one adopted after a restart.
     private var callMode: LiveVoiceModeName?
+    private var memory: WatchCallMemory? {
+        didSet { if oldValue !== memory { oldValue?.retire() } }
+    }
+
+    // Capture at receipt, not after waking a far dashboard. Even a repeated
+    // start after the first reply was lost must not pick up a later opt-in.
+    private var admissions = WatchMemoryAdmissions()
+    private func memoryStart(for id: UInt32) -> WatchMemoryStart {
+        let known = ledger.call(id)
+        return admissions.start(id, snapshot: appState.watchMemoryStart, known: known != nil, ended: known?.ended == true)
+    }
+
     /// Ends a bridge call whose Watch went quiet once its grant is over.
     private var grantWatchdog: Task<Void, Never>?
     /// Ends a call whose Watch went quiet (its app died, or the Watch did)
@@ -288,9 +300,10 @@ final class WatchDirectBroker {
             answer(.callOnPhone(callID: id))
             return
         }
-        // Started on the Watch before this phone could keep it: it's the
-        // Watch's now.
-        if let ring = message.watchCallRing { HermesNativeCalls.shared.startedOnWatch(ringID: ring) }
+        // A version-refused start cannot claim the phone's headset ring.
+        func claim(_ ring: String?) {
+            if let ring { HermesNativeCalls.shared.startedOnWatch(ringID: ring) }
+        }
         switch message {
         case .directStart(let id, let version, let ring, let requestedProvider, let profile):
             guard version == WatchVoiceWire.version else {
@@ -302,8 +315,10 @@ final class WatchDirectBroker {
                 answer(.callRefused(callID: id, reason: refusal))
                 return
             }
+            claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchDirect.start")
-            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepare(id, ring: ring, provider: provider, profile: $0) }
+            let start = memoryStart(for: id)
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepare(id, ring: ring, provider: provider, profile: $0, memoryStart: start) }
             Task {
                 let message = await task.value
                 answer(message)
@@ -323,8 +338,10 @@ final class WatchDirectBroker {
                 answer(.callRefused(callID: id, reason: refusal))
                 return
             }
+            claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchBridge.start")
-            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, profile: $0) }
+            let start = memoryStart(for: id)
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, profile: $0, memoryStart: start) }
             Task {
                 let message = await task.value
                 answer(message)
@@ -340,8 +357,10 @@ final class WatchDirectBroker {
                 answer(.callRefused(callID: id, reason: refusal))
                 return
             }
+            claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchGrok.start")
-            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareGrok(id, ring: ring, profile: $0) }
+            let start = memoryStart(for: id)
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareGrok(id, ring: ring, profile: $0, memoryStart: start) }
             Task {
                 let message = await task.value
                 answer(message)
@@ -349,10 +368,11 @@ final class WatchDirectBroker {
                 end()
             }
         case .localLiveStart(let id, let version, let ring, let profile):
-            guard version == WatchVoiceWire.version else {
+            guard version == WatchVoiceWire.localLiveVersion || version == WatchVoiceWire.version else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
+            claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchLocalLive.start")
             let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareLocalLive(id, ring: ring, profile: $0) }
             Task {
@@ -407,6 +427,27 @@ final class WatchDirectBroker {
                     answer(.callRefused(callID: id, reason: UserFacingError.message(for: error)))
                     self.link.log.note("watchDirectToken", ["ok": false, "error": error.localizedDescription, "appState": WatchVoiceLink.appStateName])
                 }
+            }
+        case .memoryOff(let ticket, _):
+            if memory?.ticket == ticket { memory?.retire() }
+            appState.watchMemoryOutbox.disable(ticket)
+            reply?([:])
+        case .memoryRead(let id, let ticket, let query):
+            // Never queue private tools for later or adopt memory from disk.
+            guard reply != nil, id == callID, let mode = callMode,
+                  tokenRefusalAfterMint(id, mode: mode) == nil,
+                  let memory, memory.handoffTicket == ticket else {
+                answer(.memoryReply(callID: id, ticket: ticket, text: nil))
+                return
+            }
+            Task {
+                var failed = false
+                let value = await memory.read(ticket: ticket, query: query) { failed = true }
+                // Last check on the actor which hands the answer to WCSession.
+                let current = self.callID == id && self.memory === memory && memory.ticket == ticket
+                    && self.tokenRefusalAfterMint(id, mode: mode) == nil
+                if current && failed { answer(.memoryFailed(callID: id, ticket: ticket)) }
+                else { answer(.memoryReply(callID: id, ticket: ticket, text: current ? value : nil)) }
             }
         case .directTool(let id, let call):
             heard(id)
@@ -469,7 +510,7 @@ final class WatchDirectBroker {
         return nil
     }
 
-    private func prepare(_ id: UInt32, ring: String? = nil, provider: DirectLiveProvider = .gemini, profile: String? = nil) async -> WatchVoiceWire.Message {
+    private func prepare(_ id: UInt32, ring: String? = nil, provider: DirectLiveProvider = .gemini, profile: String? = nil, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -498,7 +539,7 @@ final class WatchDirectBroker {
         var planned: WatchDirectConnection?
         let startedOn = appState.activeDashboardID
         do {
-            let plan = try await appState.prepareWatchDirectCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, provider: provider, profile: profile)
+            let plan = try await appState.prepareWatchDirectCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, provider: provider, profile: profile, memoryStart: memoryStart)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             planned = plan.connection
             guard appState.watchConnectionIsCurrent(plan.connection) else {
@@ -509,6 +550,11 @@ final class WatchDirectBroker {
             // Only the lookups and job tools the call declares, jobs only
             // as the user allows; the call goes on without a grant when the
             // host can't give one.
+            memory = memory?.retained(for: memoryStart, connection: plan.connection, mode: callMode) ?? plan.memory
+            await memory?.negotiate()
+            guard callID == id, appState.watchConnectionIsCurrent(plan.connection) else {
+                throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
+            }
             let declared = plan.functions.map(\.name)
             grantTools = grantable(declared.filter { WatchToolAnswer.tools.contains($0) })
             // The user's answer to the call from Hermes goes to the host.
@@ -531,6 +577,7 @@ final class WatchDirectBroker {
             // The model answers approvals only when the user allowed it and
             // the grant carries jobs.
             var functions = plan.functions
+            if memory?.handoffTicket != nil, memory?.canRecall == true { functions.append(GeminiLiveToolBridge.recallMemoryDeclaration) }
             // A call from Hermes about an approval declares answer_approval
             // already: one declaration serves it and the jobs' approvals.
             if grant?.voiceApprovals == true, !functions.contains(where: { $0.name == WatchJobAnswer.answerApproval }) {
@@ -553,7 +600,8 @@ final class WatchDirectBroker {
                     openingPrompt: plan.openingPrompt,
                     toolGrant: grant,
                     endPhrases: plan.endPhrases,
-                    thinking: plan.thinking
+                    thinking: plan.thinking,
+                    memoryTicket: memory?.handoffTicket
                 )
                 if !tools.isEmpty, !Self.fitsWatchMessage(.directSession(callID: id, session: built)) { continue }
                 chosen = (built, attempt)
@@ -574,7 +622,7 @@ final class WatchDirectBroker {
                 "functions": functions.map(\.name),
                 "hostTools": hostTools.count,
                 "googleSearch": plan.googleSearch,
-                "memory": plan.memoryIncluded,
+                "memory": memory?.ticket != nil,
                 "personality": plan.personalityIncluded,
                 "toolGrant": grant != nil,
                 "appState": WatchVoiceLink.appStateName,
@@ -606,7 +654,7 @@ final class WatchDirectBroker {
     /// opens the host's audio bridge, with jobs for GPT-Live's delegations
     /// as the user allows and web_search for when they don't. Nothing else
     /// runs here until the call ends.
-    private func prepareBridge(_ id: UInt32, engine: String, ring: String? = nil, profile: String? = nil) async -> WatchVoiceWire.Message {
+    private func prepareBridge(_ id: UInt32, engine: String, ring: String? = nil, profile: String? = nil, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -632,7 +680,7 @@ final class WatchDirectBroker {
         var planned: WatchDirectConnection?
         let startedOn = appState.activeDashboardID
         do {
-            let plan = try await appState.prepareWatchBridgeCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, profile: profile)
+            let plan = try await appState.prepareWatchBridgeCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, profile: profile, memoryStart: memoryStart)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             planned = plan.connection
             guard appState.watchConnectionIsCurrent(plan.connection) else {
@@ -640,6 +688,11 @@ final class WatchDirectBroker {
             }
             connection = plan.connection
             ledger.begin(id, connection: plan.connection, saveCalls: plan.saveCalls, mode: callMode)
+            memory = memory?.retained(for: memoryStart, connection: plan.connection, mode: callMode) ?? plan.memory
+            await memory?.negotiate()
+            guard callID == id, appState.watchConnectionIsCurrent(plan.connection) else {
+                throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
+            }
             // GPT-Live delegates its lookups and chats to the Watch, which
             // runs them all through the grant.
             grantTools = grantable([WatchToolAnswer.webSearch] + WatchToolAnswer.chatTools.sorted())
@@ -683,7 +736,8 @@ final class WatchDirectBroker {
                 greeting: plan.greeting,
                 voice: plan.voice,
                 endPhrases: plan.endPhrases,
-                openingTurn: plan.openingTurn
+                openingTurn: plan.openingTurn,
+                memoryTicket: memory?.handoffTicket
             ))
             // The reply travels in one Watch message, which carries about
             // 65 KB as sent (the briefing as base64 in JSON).
@@ -701,7 +755,7 @@ final class WatchDirectBroker {
                 "replyBytes": replyBytes,
                 "tools": grant.tools,
                 "engines": audio.engines,
-                "memory": plan.memoryIncluded,
+                "memory": memory?.ticket != nil,
                 "personality": plan.personalityIncluded,
                 "appState": WatchVoiceLink.appStateName,
             ])
@@ -727,7 +781,7 @@ final class WatchDirectBroker {
     /// the host's sign-in) and carries the call's lookups and jobs. The
     /// Watch runs the conversation as it runs Gemini's, so its tools and
     /// polls come here as a Gemini call's do.
-    private func prepareGrok(_ id: UInt32, ring: String? = nil, profile: String? = nil) async -> WatchVoiceWire.Message {
+    private func prepareGrok(_ id: UInt32, ring: String? = nil, profile: String? = nil, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -753,7 +807,7 @@ final class WatchDirectBroker {
         var planned: WatchDirectConnection?
         let startedOn = appState.activeDashboardID
         do {
-            let plan = try await appState.prepareWatchGrokCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, profile: profile)
+            let plan = try await appState.prepareWatchGrokCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, profile: profile, memoryStart: memoryStart)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             planned = plan.connection
             guard appState.watchConnectionIsCurrent(plan.connection) else {
@@ -761,6 +815,11 @@ final class WatchDirectBroker {
             }
             connection = plan.connection
             ledger.begin(id, connection: plan.connection, saveCalls: plan.saveCalls, mode: callMode)
+            memory = memory?.retained(for: memoryStart, connection: plan.connection, mode: callMode) ?? plan.memory
+            await memory?.negotiate()
+            guard callID == id, appState.watchConnectionIsCurrent(plan.connection) else {
+                throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
+            }
             let declared = plan.functions.map(\.name)
             grantTools = grantable(declared.filter { WatchToolAnswer.tools.contains($0) })
             grantAnswerSessions = plan.answerSessions
@@ -786,6 +845,7 @@ final class WatchDirectBroker {
                 throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
             }
             var functions = plan.functions
+            if memory?.handoffTicket != nil, memory?.canRecall == true { functions.append(GeminiLiveToolBridge.recallMemoryDeclaration) }
             if grant.voiceApprovals == true, !functions.contains(where: { $0.name == WatchJobAnswer.answerApproval }) {
                 functions.append(WatchJobAnswer.answerApprovalDeclaration)
             }
@@ -806,7 +866,8 @@ final class WatchDirectBroker {
                     voice: plan.voice,
                     openingPrompt: plan.openingPrompt,
                     grant: grant,
-                    endPhrases: plan.endPhrases
+                    endPhrases: plan.endPhrases,
+                    memoryTicket: memory?.handoffTicket
                 ))
                 guard let replyBytes = Self.messageBytes(reply) else {
                     if tools.isEmpty { throw WatchDirectPrepareError(AppLocalization.string("The call's setup couldn't be packed for the Watch.", table: .watchCarPlay)) }
@@ -836,7 +897,7 @@ final class WatchDirectBroker {
                 "hostTools": hostTools.count,
                 "tools": grant.tools,
                 "engines": audio.engines,
-                "memory": plan.memoryIncluded,
+                "memory": memory?.ticket != nil,
                 "personality": plan.personalityIncluded,
                 "appState": WatchVoiceLink.appStateName,
             ])
@@ -1029,7 +1090,7 @@ final class WatchDirectBroker {
         return GeminiLiveToolBridge(
             supervisor: supervisor,
             webSearch: tokens,
-            memory: tokens,
+            memory: nil, // Only a ticket-bound memoryRead may perform recall.
             holdsJobCalls: false,
             opensChats: false
         )
@@ -1415,8 +1476,10 @@ final class WatchDirectBroker {
         let startedAt = Date()
         let dashboard = appState.watchDirectConnection.dashboard
         do {
+            let admitted = memory
+            let scope = admitted?.register()
             var grant = try await grantClient.grant(
-                tools: grantTools + (withJobs ? grantJobTools : []) + (liveToken ? [directProvider == .qwen ? WatchLiveToken.qwenTool : WatchLiveToken.tool] : []),
+                tools: grantTools.filter { $0 != WatchToolAnswer.recallMemory } + (withJobs ? grantJobTools : []) + (liveToken ? [directProvider == .qwen ? WatchLiveToken.qwenTool : WatchLiveToken.tool] : []),
                 profile: profile,
                 maxJobs: withJobs ? grantMaxJobs : nil,
                 jobOptions: withJobs ? grantJobOptions : [:],
@@ -1424,8 +1487,11 @@ final class WatchDirectBroker {
                 jobProfiles: withJobs ? Self.grantableJobProfiles(grantJobProfiles) : [],
                 audio: grantAudio,
                 answerSessions: grantTools.contains(WatchCallAnswer.tool) ? grantAnswerSessions : [],
-                answerApprovals: grantAnswerApprovals
+                answerApprovals: grantAnswerApprovals,
+                memoryScope: scope, memoryRecall: admitted?.canRecall == true
             )
+            if scope != nil { admitted?.accepted(grant.memoryScope) }
+            if admitted?.ticket != grant.memoryScope || admitted !== memory { grant.memoryScope = nil }
             grant.voiceApprovals = grantVoiceApprovals && grant.tools.contains(WatchJobAnswer.answerApproval)
             // Every name the user's profiles go by: the Watch tells a
             // profile the host doesn't take from a name that isn't one.
@@ -1513,7 +1579,7 @@ final class WatchDirectBroker {
         directProvider = known.directProvider
         connection = known.connection
         if let scope = known.grant {
-            grantTools = scope.tools
+            grantTools = scope.tools.filter { $0 != WatchToolAnswer.recallMemory }
             grantJobTools = scope.jobTools
             grantLiveToken = scope.liveToken
             grantMaxJobs = scope.maxJobs
@@ -1710,6 +1776,7 @@ final class WatchDirectBroker {
         lateOutgoing = []
         hostTools = []
         hostToolsMode = nil
+        memory = nil
         callMode = nil
         appState.watchCallUserTurn = nil
         let far = connection?.farDashboardID

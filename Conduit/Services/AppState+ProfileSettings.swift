@@ -74,6 +74,8 @@ extension AppState {
         voiceConversationController.setGateway(nil)
         readAloudGatewayBridge = nil
         readAloudSpeaker = nil
+        // Nor does the outgoing server's voice answer stand for the next one's.
+        voiceCapabilityProfile = nil
         // Server replacement is a destructive Voice boundary: a suspended
         // conversation from the outgoing server must never be restored.
         suspendedVoiceConversation = nil
@@ -212,6 +214,7 @@ extension AppState {
     func makeSettingsSnapshot() -> SettingsSnapshot {
         SettingsSnapshot(
             server: connection?.baseUrl,
+            dashboardID: activeDashboardID,
             profile: activeProfile,
             defaultProfileName: defaultProfileName,
             profileDisplayName: profileDisplayName(activeProfile),
@@ -503,7 +506,9 @@ extension AppState {
     }
 
     func selectAppIcon(_ choice: AppIconChoice) async -> Bool {
-        guard choice != appIconChoice else { return true }
+        guard choice.needsChange(saved: appIconChoice, systemName: UIApplication.shared.alternateIconName) else {
+            return true
+        }
         guard UIApplication.shared.supportsAlternateIcons else {
             errorMessage = AppLocalization.string("This build does not include alternate app icons.")
             return false

@@ -50,7 +50,6 @@ final class DashboardRuntime: ObservableObject {
     /// Moves on with each client, so callbacks queued by an earlier one
     /// are dropped.
     var clientEpoch = UUID()
-    @Published var codeVisit = CodeVisit()
     var connectedAt: Date?
 
     // MARK: Profile
@@ -383,6 +382,8 @@ final class DashboardRuntime: ObservableObject {
     /// ask has been logged since one went through.
     var lastVisibleAskedAt: [String: Date] = [:]
     var lastVisibleFailureLogged: Bool = false
+    /// Asks again about the chats the host said are running.
+    var lastVisibleRecheck: Task<Void, Never>?
     /// Each listed chat's newest shown message for the Chats list's second
     /// line (issue 3717), and for each kind of read (the Chats list's for a
     /// profile, a Bots list row's for a bot): whether one is in flight, when
@@ -439,6 +440,9 @@ final class DashboardRuntime: ObservableObject {
     /// newer one, but still lands when a newer request failed.
     var notifierPluginStatusGeneration: Int = 0
     var notifierPluginStatusAcceptedGeneration: Int = 0
+    /// The newest status request made before this host last answered a
+    /// change of its channel: its answer may hold the channel from before.
+    var notifierPluginChannelToldGeneration: Int = 0
     @Published var modelVisibility: ModelVisibility = ModelVisibility()
     /// The model sheet's pinned and recent models, for the active dashboard.
     @Published var modelQuickPicks: ModelQuickPicks = ModelQuickPicks()

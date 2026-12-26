@@ -16,6 +16,7 @@ final class WebKitNavigationPolicyConformanceTests: XCTestCase {
 
     private let delegates: [(name: String, type: AnyClass)] = [
         ("AuthWebView.Coordinator", AuthWebView.Coordinator.self),
+        ("CardRuntime", CardRuntime.self),
         ("DashboardTicketBridge", DashboardTicketBridge.self),
         ("HTMLPreviewWebView.Coordinator", HTMLPreviewWebView.Coordinator.self),
         ("MarkupWebView.Coordinator", MarkupWebView.Coordinator.self),

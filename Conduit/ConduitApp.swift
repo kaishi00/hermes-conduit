@@ -311,7 +311,11 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         }
         Task { @MainActor in
             if AppState.isPhoneChangesPush(request.content.userInfo) {
-                // A calendar change Hermes asked for: its card shows once fetched.
+                // A calendar change or a confirmation Hermes asked for: its
+                // card or panel shows once fetched, never an older call.
+                if response.actionIdentifier != UNNotificationDismissActionIdentifier {
+                    PushNotificationService.shared.standDownWaitingCallTap { HermesNativeCalls.shared.isAnswered($0) }
+                }
                 await AppStateRuntimeRegistry.shared.appState.handlePhoneChangesPush(request.content.userInfo)
             } else if request.trigger is UNPushNotificationTrigger {
                 // Reply's words (issue 3607) ride the route that opens the chat.
@@ -460,6 +464,11 @@ struct ConduitApp: App {
             // argument branch must be too.
             if ProcessInfo.processInfo.arguments.contains(SelectionFixtureView.launchArgument) {
                 SelectionFixtureView()
+            } else if StudioFilesFixtureView.isEnabled {
+                StudioFilesFixtureView()
+                    .environmentObject(appState)
+            } else if WorkspaceDraftFixtureView.isEnabled {
+                WorkspaceDraftFixtureView()
             } else {
                 rootContent
             }
@@ -490,6 +499,9 @@ struct ConduitApp: App {
             .tint(.conduitAccent)
             .environment(\.conduitAccent, accentChoice)
             .background(WindowAccentTint(choice: accentChoice))
+            // A touch here is use of the app too, and says which window a
+            // file opens over (WindowInUse).
+            .background(InteractionIdleTouchProbe())
     }
 
     private var rootContent: some View {
@@ -525,7 +537,7 @@ struct ConduitApp: App {
             // A cold launch's timeline notes when its first screen is up.
             .onAppear { appState.noteLaunchScreenUp() }
             // Notes touches app-wide so the backdrop can rest when idle.
-            .background(InteractionIdleTouchProbe())
+            .background(InteractionIdleTouchProbe(inMainWindow: true))
             // On a Mac, a mouse wheel over a list with swipe actions
             // crashed newer macOS (#1480).
             .background(MacWheelSwipeGuardProbe())

@@ -88,10 +88,15 @@ final class ShareWithGuestModel: ObservableObject {
     private func reconcileGuest(force: Bool = false) async throws -> Bool {
         guard let guestID else { return false }
         let started = phase
-        let list = try await client.list()
+        // Another guest's unreadable row doesn't matter here, only this one's.
+        let list = try await client.list(requireCompleteGuests: false)
         try Task.checkCancellation()
         guard phase == started, client.setupAvailable() else { throw DashboardTicketBridgeError.notReady }
-        guard let current = list.guests.first(where: { $0.id == guestID && !$0.revoked }),
+        let rows = list.guests.filter { $0.id == guestID }
+        // Unread or named twice says nothing about the guest; only a whole list proves they're gone.
+        let named = list.rowIDs.filter { $0 == guestID }.count
+        guard (rows.count == 1 && named == 1) || (rows.isEmpty && list.complete) else { throw HermesError.invalidResponse }
+        guard let current = rows.first, !current.revoked,
               !current.bots.isEmpty else { throw GuestsError(code: "unknown_guest") }
         let currentBots = current.bots.map { id in allBots.first { $0.id == id } ?? GuestBot(id: id, name: id) }
         let currentStale = current.staleBotIDs
@@ -181,13 +186,20 @@ final class ShareWithGuestModel: ObservableObject {
         return String(format: AppLocalization.string("%@, plus any bots you add", table: .rooms), first)
     }
 
+    var botLabel: String {
+        guard bots.count == 1, let first = bots.first else { return AppLocalization.string("these bots", table: .rooms) }
+        return OwnerGuestsModel.botDisplayName(first.id, bots: bots, stale: staleBots)
+    }
+
     var howTheyShare: String {
-        let shown = bots.count == 1 ? bots[0].name : AppLocalization.string("these bots", table: .rooms)
-        return String(format: AppLocalization.string("How they share %@", table: .rooms), shown)
+        String(format: AppLocalization.string("How they share %@", table: .rooms), botLabel)
     }
 
     /// The guest's name, or "Your guest" until it's typed.
     var guestName: String { trimmedName.isEmpty ? AppLocalization.string("Your guest", table: .rooms) : trimmedName }
+
+    /// The guest's name where it sits inside a sentence, or "your guest" until it's typed.
+    var guestNameMidSentence: String { trimmedName.isEmpty ? AppLocalization.string("your guest", table: .rooms) : trimmedName }
 
     static func modeText(_ mode: GuestMode, guest: String, bot: String, multiple: Bool = false) -> String {
         switch mode {
@@ -205,10 +217,22 @@ final class ShareWithGuestModel: ObservableObject {
         }
     }
 
-    static func permissionsNote(guest: String, bot: String) -> String {
-        String(format: AppLocalization.string(
-            "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys. Either way, everything stays on your computer, where you can read it.",
+    static func permissionsNote(guest: String, bot: String, multiple: Bool = false) -> String {
+        if multiple {
+            return String(format: AppLocalization.string(
+                "%1$@ can do what these bots' permissions allow, on your Hermes and your keys.",
+                table: .rooms), guest)
+        }
+        return String(format: AppLocalization.string(
+            "%1$@ can do what %2$@'s permissions allow, on your Hermes and your keys.",
             table: .rooms), guest, bot)
+    }
+
+    /// Before the invite code: the family trust, who can read the chats, and conditional model-provider processing.
+    static func riskNote(guest: String) -> String {
+        String(format: AppLocalization.string(
+            "Guest Access is for family members who trust each other. You can still read messages and files your Hermes processes, even in Private chats. If your Hermes uses a hosted AI model, its provider may also process what %@ sends.",
+            table: .rooms), guest)
     }
 }
 
@@ -244,7 +268,7 @@ struct ShareWithGuestSheet: View {
         .interactiveDismissDisabled(model.phase == .making)
     }
 
-    private var bot: String { model.bots.count == 1 ? model.bots[0].name : AppLocalization.string("these bots", table: .rooms) }
+    private var bot: String { model.botLabel }
 
     private var guestFields: some View {
         ConduitSettingsSection(title: AppLocalization.string("Guest", table: .rooms), symbol: "person.badge.plus", tint: .conduitAccent) {
@@ -330,7 +354,12 @@ struct ShareWithGuestSheet: View {
             Label(AppLocalization.string("Permissions", table: .rooms), systemImage: "lock.shield")
                 .scaledFont(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            Text(verbatim: ShareWithGuestModel.permissionsNote(guest: model.guestName, bot: bot))
+            Text(verbatim: ShareWithGuestModel.permissionsNote(guest: model.guestName, bot: bot,
+                                                               multiple: model.bots.count > 1))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: ShareWithGuestModel.riskNote(guest: model.guestNameMidSentence))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -21,9 +21,10 @@ struct CodeWorkspace: Hashable {
         self.folderBytes = Data(folder.utf8)
     }
 
+    static func shortcutPrefix(_ dashboard: UUID) -> String { "code.shortcuts.v1.\(dashboard.uuidString)." }
+
     var shortcutKey: String {
-        let fields = [dashboard.uuidString, baseURL, profile, folder]
-        return "code.shortcuts.v1." + fields.map(CodeShortcuts.digest).joined(separator: ".")
+        Self.shortcutPrefix(dashboard) + [baseURL, profile, folder].map(CodeShortcuts.digest).joined(separator: ".")
     }
 
     static let path = "/api/plugins/conduit_push/terminals"
@@ -220,36 +221,53 @@ protocol CodeSocket: AnyObject {
     func cancel()
 }
 
-/// Local ownership only. Never persist tokens, saved login hints or a
-/// workspace-only fallback. A browser session without a verified subject
-/// shares in-memory preferences only for the lifetime of this visit.
-@MainActor
-final class CodeVisit {
-    private let nonce = UUID().uuidString
-    let passwordOwner: String?
-    var shortcuts: [String: CodeShortcuts] = [:]
-    var commands: [String: [CodeCommand]] = [:]
+/// Whose tabs, pins and saved commands a dashboard's Code page shows. Kept per
+/// dashboard, so a reconnect, a relaunch or a return to a kept dashboard finds
+/// them again. Only a new sign-in moves on to another account's. It holds
+/// digests, never a name, token or password.
+struct CodeAccounts {
+    let defaults: UserDefaults
 
-    init(passwordUser: String? = nil) {
-        passwordOwner = passwordUser.flatMap { Self.subject("password", $0) }
-    }
+    private func key(_ dashboard: UUID) -> String { "code.account.v1." + dashboard.uuidString }
 
-    private static func subject(_ provider: String, _ user: String) -> String? {
-        guard !provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return CodeShortcuts.digest(provider) + "." + CodeShortcuts.digest(user)
-    }
+    subscript(dashboard: UUID) -> String? { defaults.string(forKey: key(dashboard)) }
 
-    func owner(provider: String?, user: String?, agent: String?, loginHint: String?) -> String {
-        if let provider {
-            if let user, let subject = Self.subject(provider, user) {
-                return "oauth." + subject + "." + CodeShortcuts.digest(agent ?? "")
-            }
-        } else if let passwordOwner {
-            return "native." + passwordOwner
+    /// Someone is signing in, maybe as another account: `connected` names the
+    /// account again, and one it can't name starts empty.
+    func signInStarted(_ dashboard: UUID) { defaults.removeObject(forKey: key(dashboard)) }
+
+    /// `provider` and `user` come from the native grant in use, and
+    /// `passwordUser` from a password Hermes just accepted. With neither (a
+    /// browser session, a deployment token, a connection taken up again), the
+    /// account stays the one last signed in here.
+    func connected(_ dashboard: UUID, provider: String? = nil, user: String? = nil,
+                   agent: String? = nil, passwordUser: String? = nil) {
+        func named(_ kind: String, _ fields: [String]) -> String {
+            ([kind] + fields.map(CodeShortcuts.digest)).joined(separator: ".")
         }
-        // A changed login hint can invalidate the view but never grants access.
-        return "visit." + nonce + "." + CodeShortcuts.digest(loginHint ?? "")
+        func present(_ value: String?) -> String? {
+            value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? value : nil
+        }
+        let account: String
+        if let provider = present(provider), let user = present(user) {
+            account = named("oauth", [provider, user, agent ?? ""])
+        } else if provider == nil, let passwordUser = present(passwordUser) {
+            account = named("password", [passwordUser])
+        } else if self[dashboard] == nil {
+            account = "sign-in." + UUID().uuidString
+        } else {
+            return
+        }
+        defaults.set(account, forKey: key(dashboard))
+    }
+
+    /// The dashboard was removed: nothing of Code's stays on this device.
+    func forget(_ dashboard: UUID) {
+        signInStarted(dashboard)
+        let saved = CodeWorkspace.shortcutPrefix(dashboard)
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(saved) {
+            defaults.removeObject(forKey: key)
+        }
     }
 }
 
@@ -257,7 +275,6 @@ final class CodeVisit {
 protocol CodeHost: AnyObject {
     var workspace: CodeWorkspace { get }
     var shortcutAccount: String? { get }
-    var temporaryVisit: CodeVisit? { get }
     var current: Bool { get }
     var connectionIdentity: ObjectIdentifier? { get }
     func list() async throws -> [CodeShell]
@@ -272,24 +289,19 @@ protocol CodeHost: AnyObject {
 @MainActor
 extension CodeHost {
     var shortcutAccount: String? { nil }
-    var temporaryVisit: CodeVisit? { nil }
     var shortcutScope: String {
         workspace.shortcutKey + (shortcutAccount.map { ".owner." + CodeShortcuts.digest($0) } ?? "")
     }
-    func readCommands() throws -> [CodeCommand] {
-        guard current else { throw CodeFailure.changed }
-        if let temporaryVisit { return temporaryVisit.commands[shortcutScope] ?? [] }
-        return try CodeCommandStore(scope: shortcutScope).read()
+    private var commandStore: CodeCommandStore {
+        CodeCommandStore(dashboard: workspace.dashboard, scope: shortcutScope)
     }
+
+    /// Read without a connection too, so a command can still be copied.
+    func readCommands() throws -> [CodeCommand] { try commandStore.read() }
 
     func saveCommands(_ commands: [CodeCommand]) throws {
         guard current else { throw CodeFailure.changed }
-        if let temporaryVisit {
-            guard commands.allSatisfy(\.valid) else { throw CodeFailure.invalid }
-            temporaryVisit.commands[shortcutScope] = commands
-        } else {
-            try CodeCommandStore(scope: shortcutScope).save(commands)
-        }
+        try commandStore.save(commands)
     }
     var endGate: CodeEndGate? { nil }
     var connectionIdentity: ObjectIdentifier? { nil }
@@ -348,13 +360,22 @@ struct CodeCommandStore {
     let file: URL
 
     init(workspace: CodeWorkspace, directory: URL = URL.applicationSupportDirectory) {
-        self.init(scope: workspace.shortcutKey, directory: directory)
+        self.init(dashboard: workspace.dashboard, scope: workspace.shortcutKey, directory: directory)
     }
 
-    init(scope: String, directory: URL = URL.applicationSupportDirectory) {
+    init(dashboard: UUID, scope: String, directory: URL = URL.applicationSupportDirectory) {
         let name = CodeShortcuts.digest(scope).replacingOccurrences(of: "/", with: "_")
-        file = directory.appending(path: "TerminalShortcuts", directoryHint: .isDirectory)
-            .appending(path: name + ".json")
+        file = Self.folder(dashboard, in: directory).appending(path: name + ".json")
+    }
+
+    private static func folder(_ dashboard: UUID, in directory: URL) -> URL {
+        directory.appending(path: "TerminalShortcuts", directoryHint: .isDirectory)
+            .appending(path: dashboard.uuidString, directoryHint: .isDirectory)
+    }
+
+    /// The dashboard was removed, and its saved commands with it.
+    static func forget(_ dashboard: UUID, in directory: URL = URL.applicationSupportDirectory) {
+        try? FileManager.default.removeItem(at: folder(dashboard, in: directory))
     }
 
     func read() throws -> [CodeCommand] {

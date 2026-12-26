@@ -92,6 +92,9 @@ enum RoomChatOpenOutcome: Equatable {
     /// Hermes doesn't have the chat (deleted there, or never written to
     /// and pruned).
     case gone
+    /// Hermes said it doesn't have the chat, in the words it also uses
+    /// while it hands a chat over (`not_found`): whether it's gone is asked.
+    case notFound
     /// It may open on another try (a dropped connection, a timeout).
     case failed
 }
@@ -113,6 +116,9 @@ struct RoomChatOpener {
     var title: (_ runtimeID: String, _ profile: String, _ title: String) async throws -> Void
     /// Opens the chat on screen.
     var open: (_ chatID: String, _ profile: String, _ title: String) async -> RoomChatOpenOutcome
+    /// Whether Hermes' own record says the chat is gone, asked when the
+    /// open's refusal may pass. False when it can't be read.
+    var isGone: (_ chatID: String, _ profile: String) async -> Bool
     /// Sends a message in the chat, while it's the one on screen.
     var send: (_ chatID: String, _ text: String) async -> Bool
     /// Whether a title write was refused for a title the profile already
@@ -136,6 +142,8 @@ struct RoomChatOpener {
         var outcome = RoomChatOpenOutcome.gone
         if let kept {
             outcome = await open(kept.chatID, profile, title)
+            // Still there, or no telling: it stays the room's.
+            if outcome == .notFound { outcome = await isGone(kept.chatID, profile) ? .gone : .failed }
         }
         if outcome == .gone {
             // Titled only once registered: one your Hermes refused stays a lazy row Hermes prunes, never a
@@ -147,6 +155,8 @@ struct RoomChatOpener {
             // replaces it, as a Bot Chat whose title didn't land isn't opened either.
             let taken = try await freeTitle(created.runtimeID, profile: profile, title: title)
             outcome = await open(chatID, profile, taken)
+            // Just registered as the room's: not found yet is only not open yet.
+            if outcome == .notFound { outcome = .failed }
             if outcome == .opened, wrapUp {
                 _ = await send(chatID, RoomChatText.wrapUpPrompt)
             }
@@ -241,6 +251,24 @@ extension AppState {
         }
     }
 
+    /// Whether the dashboard in use has no record of a room's chat: Hermes
+    /// answers 404 about the session itself. Any other answer, a proxy's
+    /// 404 too, says nothing about it.
+    func roomChatIsGone(_ chatID: String, profile: String) async -> Bool {
+        let id = chatID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? chatID
+        do {
+            _ = try await roomRouteJSON(
+                path: DashboardPath.withExplicitProfile("/api/sessions/\(id)", profile: profile),
+                method: "GET", body: nil, timeoutMilliseconds: nil
+            )
+            return false
+        } catch DashboardTicketBridgeError.http(status: 404, detail: let detail) {
+            return detail.localizedCaseInsensitiveContains("session")
+        } catch {
+            return false
+        }
+    }
+
     /// Opens the open room's chat with `agent`, and with `wrapUp` asks it for
     /// notes there. Nil when it opened (or another navigation took over),
     /// else why not, for Group Info to say while it's still `shown` on its
@@ -326,6 +354,10 @@ extension AppState {
                     return outcome
                 }
                 return await self.openRoomChatSession(chatID, profile: profile, title: title)
+            },
+            isGone: { [weak self] chatID, profile in
+                guard let self, self.activeDashboardID == dashboardID else { return false }
+                return await self.roomChatIsGone(chatID, profile: profile)
             },
             send: { [weak self] chatID, text in
                 guard let self, self.activeDashboardID == dashboardID else { return false }

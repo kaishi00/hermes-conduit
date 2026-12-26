@@ -182,7 +182,7 @@ struct GuestFileRow: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: file.kind == .video ? "film" : "doc")
-                    Text(verbatim: file.name).lineLimit(1)
+                    Text(verbatim: PastedText.shownName(file.name)).lineLimit(1)
                     Spacer(minLength: 8)
                     if case .fetching = outcome {
                         ProgressView()

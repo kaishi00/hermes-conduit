@@ -17,8 +17,9 @@ import TipKit
 final class TipQueue {
     static let shared = TipQueue()
 
-    /// Every tip, in the order they take turns when two could show.
-    nonisolated static let order: [String] = [BotsHomeGesturesTip().id, AvatarShapeTip().id]
+    /// Every tip, in the order they take turns when two could show: the one
+    /// in a panel the person opened first.
+    nonisolated static let order: [String] = [HelperModelTip.id, BotsHomeGesturesTip().id, AvatarShapeTip().id]
 
     /// Ready places, by tip id, each with how many places hold it.
     private var ready: [String: Int] = [:]
@@ -46,6 +47,13 @@ final class TipQueue {
     /// shown and uncovered, so only covering holds a tip there.
     nonisolated static func placeReady(shouldDisplay: Bool, tabActive: Bool, rootCovered: Bool, screenCovered: Bool) -> Bool {
         shouldDisplay && tabActive && !rootCovered && !screenCovered
+    }
+
+    /// Whether a bot's Work panel can show a tip in its open list: that list
+    /// is the one shown, its tab too, and no banner lies over it. Only the
+    /// panel beside a chat lies under one: the Bot Overview's sheet is above.
+    nonisolated static func panelReady(openListShown: Bool, tabActive: Bool, besideChat: Bool, screenCovered: Bool) -> Bool {
+        openListShown && tabActive && !(besideChat && screenCovered)
     }
 }
 

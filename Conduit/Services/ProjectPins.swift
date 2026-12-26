@@ -1,8 +1,10 @@
 import Foundation
+import Observation
 
 /// The page owns queued file work, not an individual, recyclable List row.
 /// Polling replaces prior reads without interrupting the user's uploads.
 @MainActor
+@Observable
 final class ProjectPinActivity {
     struct Board: Hashable {
         let dashboard: UUID?
@@ -10,9 +12,46 @@ final class ProjectPinActivity {
         let profile: String
     }
 
-    private(set) var lifetime = UUID()
-    private var latest: UUID?
-    private var writeFailure: (board: Board, message: String)?
+    @ObservationIgnored private(set) var lifetime = UUID()
+    @ObservationIgnored private var latest: UUID?
+    @ObservationIgnored private var writeFailure: (board: Board, message: String)?
+
+    /// The board the section shows, as last read, and the list's own
+    /// trouble, which each read replaces. Kept here, so a List rebuild
+    /// draws them at once.
+    private var shown: (board: Board, pins: [ProjectPin]?, failure: String?)?
+    /// How many changes each board has on their way.
+    private var writing: [Board: Int] = [:]
+
+    /// Another board's rows and trouble never show under this one.
+    func pins(on board: Board) -> [ProjectPin]? { shown?.board == board ? shown?.pins : nil }
+    func failure(on board: Board) -> String? { shown?.board == board ? shown?.failure : nil }
+    func isWriting(_ board: Board) -> Bool { writing[board, default: 0] > 0 }
+
+    /// A read's answer; one that failed keeps the rows already shown.
+    func show(_ rows: [ProjectPin]?, failure: String?, on board: Board) {
+        shown = (board, rows ?? pins(on: board), failure)
+    }
+
+    /// What was wrong with the file last picked or opened. A read says
+    /// nothing about it, so it stays until the next pick or open, a List
+    /// rebuild included.
+    private(set) var fileFailure: String?
+    @ObservationIgnored private var fileAttempt = 0
+
+    /// A pick or an open begins (or the board changes): the last one's
+    /// message goes, and one still running reports nothing.
+    @discardableResult
+    func beginFile() -> Int {
+        fileAttempt += 1
+        fileFailure = nil
+        return fileAttempt
+    }
+
+    func fileFailed(_ problem: String, attempt: Int) {
+        guard attempt == fileAttempt else { return }
+        fileFailure = problem
+    }
 
     // A failed write belongs to its board, not to the first (possibly
     // superseded) GET after it. Consume it only when a read actually lands.
@@ -37,6 +76,8 @@ final class ProjectPinActivity {
 
     func write(_ board: Board, step: @MainActor () async throws -> Void, refresh: () -> Void) async -> String? {
         var problem: String?
+        writing[board, default: 0] += 1
+        defer { writing[board, default: 1] -= 1 }
         do {
             try await step()
         } catch is CancellationError {

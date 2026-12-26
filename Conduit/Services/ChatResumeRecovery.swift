@@ -24,11 +24,23 @@ typealias ChatResumeReconnectScheduler = @MainActor (
     _ operation: @escaping @MainActor () async -> Void
 ) -> ChatResumeReconnectCancellation
 
+/// Whether a chat's resume has answered yet, for the history page asked
+/// beside it (`presentHistoryPageWhileOpening`).
+@MainActor
+final class ResumeAnswer {
+    private(set) var hasAnswered = false
+
+    func note() { hasAnswered = true }
+}
+
 struct ChatResumeLifecycleOperations {
     typealias BranchResult = (sessionId: String, storedSessionId: String?, profile: String?)
 
     var connectClient: (@MainActor (HermesClient) async throws -> Void)?
     var loadCatalog: (@MainActor (HermesClient, Bool) async throws -> [SessionSummary])?
+    /// `loadCatalog`'s rows are the newest page of a longer list, for a read
+    /// that leaves the older pages for later.
+    var catalogHasOlderPages = false
     /// Test seam for the newest chats read ahead of the list on Jump to
     /// latest activity (`newestChatsBeforeList`).
     var loadNewestChats: (@MainActor (HermesClient) async throws -> [SessionSummary])?

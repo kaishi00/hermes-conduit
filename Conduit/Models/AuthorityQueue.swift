@@ -175,6 +175,12 @@ final class AuthorityQueueStore: ObservableObject {
     /// shown waiting, and a send of the user's among them stays in the
     /// transcript, until they've waited `startingGrace`.
     @Published private(set) var starting: Set<String> = []
+    /// The user's send that stops the running turn and goes next. Hermes
+    /// lists it waiting until that turn has ended, so it counts as about to
+    /// start too, by its submission id (its receipt can come after the push).
+    var nextUp: HermesClient.PromptReceipt?
+    /// `starting` holds only that send: the turn it stops still runs.
+    private(set) var startsBehindTurn = false
     /// Counts applies, so a grace that lapses after a newer one changes nothing.
     private(set) var applyGeneration = 0
     /// Rows whose grace lapsed: they wait, and a later push that would
@@ -204,9 +210,16 @@ final class AuthorityQueueStore: ObservableObject {
         }
         if self.readOnly != readOnly { self.readOnly = readOnly }
         waitedPastGrace.formIntersection(Set(rows.map(\.admissionID)))
-        let startingIDs = starting
-            ? Set(QueuedPrompt.startingRows(in: rows).map(\.admissionID)).subtracting(waitedPastGrace)
-            : []
+        var startingIDs = starting ? Set(QueuedPrompt.startingRows(in: rows).map(\.admissionID)) : []
+        // Only while the turn it stops is listed: with none (a Stop holding
+        // the queue, say), it really waits.
+        if let nextUp, nextUp.stopsTurn, let submission = nextUp.submissionID,
+           rows.contains(where: { $0.status == .started && !$0.steering }),
+           let next = rows.first(where: { $0.status == .queued && $0.inputID == submission }) {
+            startingIDs.insert(next.admissionID)
+        }
+        startingIDs.subtract(waitedPastGrace)
+        startsBehindTurn = !starting && !startingIDs.isEmpty
         if self.starting != startingIDs { self.starting = startingIDs }
         guard self.rows != rows else { return }
         self.rows = rows
@@ -225,6 +238,8 @@ final class AuthorityQueueStore: ObservableObject {
         readOnly = false
         starting = []
         waitedPastGrace = []
+        nextUp = nil
+        startsBehindTurn = false
     }
 
     /// The rows of the apply numbered `generation` were starting and no
@@ -235,6 +250,13 @@ final class AuthorityQueueStore: ObservableObject {
         waitedPastGrace.formUnion(starting)
         starting = []
         return true
+    }
+
+    /// Whether `admissionID` is the send that stops the running turn.
+    func isNextUp(_ admissionID: String) -> Bool {
+        guard let nextUp, nextUp.stopsTurn else { return false }
+        return nextUp.admissionID == admissionID
+            || nextUp.submissionID != nil && row(admissionID)?.inputID == nextUp.submissionID
     }
 
     func row(_ admissionID: String) -> QueuedPrompt? {
@@ -274,6 +296,8 @@ final class AuthorityQueueStore: ObservableObject {
         apply(other.rows, for: sessionID, readOnly: other.readOnly)
         waitedPastGrace = other.waitedPastGrace
         starting = other.starting
+        nextUp = other.nextUp
+        startsBehindTurn = other.startsBehindTurn
         // Not `working`: an action in flight finishes on the store it began
         // on, so a copy here would never clear.
         notice = other.notice

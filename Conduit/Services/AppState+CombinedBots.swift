@@ -504,6 +504,7 @@ extension AppState {
             )
             // A bot first seen there starts with its Bot Chat read (issue 4349).
             seedBotsHomeReadBaselines(bots: bots, dashboardID: id)
+            readUnreadBotsWork(on: id, bots: snapshot.bots)
             // Its Bot Chats in Siri, Spotlight and the widgets.
             publishCombinedWidgetWorkspaces()
         }
@@ -686,7 +687,7 @@ extension AppState {
                 await self.openBotChatOutcome(for: far)
             }
             switch outcome {
-            case .opened:
+            case .opened, .restoreFailed:
                 // Its chat comes forward over the grid, as a link's does.
                 self.dismissSidebarDrawer()
             case .superseded:

@@ -38,7 +38,8 @@ a job. At most three jobs run at once.
   host mid-call" ruling allows it (feature map, "Job results during
   calls"). A start that fails
   or is abandoned isn't kept. Watch relay jobs are kept by the plugin itself
-  as they start.
+  as they start. A Watch start with no receipt keeps its slot and is checked,
+  never sent again (feature map, "Job results during calls").
 - Eric 2026-11-02: a call kept with the Bot Chat
   runs its jobs on that bot, as the coordinator's own workstreams, and the
   coordinator reports each in the Bot Chat once the call is saved. A call
@@ -106,7 +107,11 @@ a job. At most three jobs run at once.
   profile whenever its transcript is open.
 - `VoiceBackgroundJobSupervisor` follows the job through gateway events
   (observed before AppState's active-session filter). `session.active_list`
-  is polled as a fallback for a completion event that never arrived. A job
+  is polled as a fallback for a completion event that never arrived; while a
+  live call that speaks job results is up (Gemini, Qwen, Grok, GPT-Live, Local
+  Live agent mode, or Watch), a job the poll settles has its saved reply read
+  from its chat first so the call hears the outcome instead of a pointer to
+  open Conduit. A job
   in another profile that the registry has never listed is checked directly
   after two successful reads omit it. If Hermes confirms it ended or its
   session is gone, Conduit reads any saved reply and releases the job slot.

@@ -193,11 +193,19 @@ struct RpcError: Decodable, Error, LocalizedError, Sendable {
     /// A bare refusal token ("invalid_params") tells nobody what failed,
     /// so the text names the request and the keys Hermes named (#1618).
     /// Hermes' own sentences ("session not found") are shown as they are.
+    /// A profile the gateway doesn't serve says what to do about it
+    /// (issue 5233: one gateway per profile).
     var errorDescription: String? {
+        if isProfileMismatch {
+            return AppLocalization.string("This connection’s gateway doesn’t serve this profile. Run hermes gateway migrate --multiplex on the host to serve every profile from one gateway, or add this profile’s own dashboard.", table: .connection)
+        }
         guard let method, !message.contains(" ") else { return message }
         let named = ([message] + (fields ?? [])).joined(separator: ", ")
         return AppLocalization.string("Hermes refused \(method) (\(named))", table: .connection)
     }
+
+    /// The gateway doesn't serve the profile the request named.
+    var isProfileMismatch: Bool { message == "profile_mismatch" }
 
     /// Hermes refused the send because another live surface (Hermes
     /// Desktop, a terminal) owns this chat.
@@ -1012,20 +1020,141 @@ struct SubagentTail: Equatable {
     /// said and each tool call as a row of its own (issue 4544); empty for
     /// the live tail, which is text alone.
     var entries: [Entry] = []
+    /// The agent's own stored session, whose messages hold what its tools
+    /// returned; nil for the live tail.
+    var childSessionID: String? = nil
 
     /// One row of an agent's stored transcript.
     enum Entry: Equatable, Identifiable {
         case said(id: String, text: String)
-        /// A tool call: Hermes' name for it, and the display-safe preview
-        /// Hermes keeps with the row (`context`) and its arguments, when it
-        /// has them. `id` is the call's own (`tool_call_id`), or the row's.
-        case tool(id: String, name: String, preview: String?, arguments: String?)
+        /// A tool call: Hermes' name for it, its short preview of what the
+        /// call was given (`context`, 80 characters, never what the tool
+        /// returned) and its arguments, when it has them. `id` is the call's
+        /// own (`tool_call_id`), or the row's. `result` is what the tool
+        /// returned, read apart (`withResults`).
+        case tool(id: String, name: String, preview: String?, arguments: String?, result: String? = nil)
 
         var id: String {
             switch self {
-            case .said(let id, _), .tool(let id, _, _, _): return id
+            case .said(let id, _), .tool(let id, _, _, _, _): return id
             }
         }
+    }
+
+    /// The rows whose results can be read and haven't been: a call Hermes
+    /// kept the id of, on one row alone (a provider can repeat an id).
+    var unansweredCalls: Set<String> {
+        var seen = Set<String>(), repeated = Set<String>(), open = Set<String>()
+        for case .tool(let id, _, _, _, let result) in entries where id.hasPrefix(Self.callPrefix) {
+            if !seen.insert(id).inserted { repeated.insert(id) }
+            if result == nil { open.insert(id) }
+        }
+        return open.subtracting(repeated)
+    }
+
+    private static let callPrefix = "call-"
+
+    /// The rows with what each tool returned, by row id.
+    func withResults(_ results: [String: String]) -> SubagentTail {
+        let open = unansweredCalls
+        var filled = self
+        filled.entries = entries.map { entry in
+            guard case .tool(let id, let name, let preview, let arguments, _) = entry,
+                  open.contains(id), let result = results[id] else { return entry }
+            return .tool(id: id, name: name, preview: preview, arguments: arguments, result: result)
+        }
+        return filled
+    }
+
+    /// What each tool returned, by the row's id, from the agent's stored
+    /// messages (`/api/sessions/{id}/messages`, oldest first).
+    static func results(fromMessageRows rows: [Any], for entries: [Entry]) -> [String: String] {
+        var names: [String: String] = [:]
+        for case .tool(let id, let name, _, _, _) in entries { names[id] = name }
+        var results: [String: String] = [:]
+        for case let row as [String: Any] in rows where row["role"] as? String == "tool" {
+            guard let call = row["tool_call_id"] as? String, let name = names[callPrefix + call] else { continue }
+            let parts = (row["content"] as? [Any])?.compactMap { ($0 as? [String: Any])?["text"] as? String }
+            let stored = row["content"] as? String ?? parts?.joined() ?? ""
+            results[callPrefix + call] = readable(result: stored, tool: name)
+        }
+        return results
+    }
+
+    /// The most of a tool's preview or result a row opens to.
+    static let shownCharacters = 2_000
+
+    /// The part of a bundled tool's JSON result a person reads, by tool;
+    /// desktop's `RESULT_BODY` is the same list.
+    private static let resultBody: [String: [String]] = {
+        let command = ["output", "output_preview"]
+        return ["terminal": command, "process_manage": command, "process": command, "execute_code": command,
+                "read_file": ["content"], "patch": ["diff"], "vision_analyze": ["analysis"]]
+    }()
+
+    private static let processTools: Set<String> = ["process_manage", "process"]
+
+    /// A stored result as a JSON object: one Hermes cut by length (a long
+    /// `process_manage` one) up to where the cut fell.
+    private static func resultObject(_ text: String) -> [String: Any]? {
+        func object(_ text: String) -> [String: Any]? {
+            text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        }
+        return object(text) ?? CutJSON.closed(text).flatMap(object)
+    }
+
+    /// A result's field as words, nil when it has none.
+    private static func said(_ value: Any?) -> String? {
+        guard let words = (value as? String)?.trimmingCharacters(in: .newlines),
+              !words.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return words
+    }
+
+    private static func failingCode(_ object: [String: Any]) -> String? {
+        guard let code = object["exit_code"] as? NSNumber, CFGetTypeID(code) != CFBooleanGetTypeID(), code.intValue != 0 else {
+            return nil
+        }
+        return "exit_code: \(code.intValue)"
+    }
+
+    /// A `process_manage` list as a person reads it: each command with its
+    /// state, then the end of what it printed.
+    private static func processList(_ object: [String: Any]) -> String? {
+        let processes = (object["processes"] as? [Any] ?? []).compactMap { entry -> String? in
+            guard let process = entry as? [String: Any] else { return nil }
+            let command = [said(process["command"]), said(process["status"]).map { "(\($0))" }]
+                .compactMap { $0 }.joined(separator: " ")
+            let lines = [command.isEmpty ? nil : command, failingCode(process), said(process["output_preview"])].compactMap { $0 }
+            return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        }
+        return processes.isEmpty ? nil : processes.joined(separator: "\n\n")
+    }
+
+    /// A stored tool result as a row shows it: out of the wrapper Hermes
+    /// puts around web content, a bundled tool's output with its error and
+    /// a failing exit code, other JSON indented while that fits, and anything
+    /// else as it came. Nil when there's nothing to show.
+    static func readable(result stored: String, tool: String) -> String? {
+        var text = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `agent/tool_dispatch_helpers.py` wraps it: a header, a notice
+        // paragraph, the result, a closing line (gone when Hermes cut a
+        // long result).
+        let closing = "</untrusted_tool_result>"
+        while text.hasPrefix("<untrusted_tool_result source=\""), let notice = text.range(of: "\n\n") {
+            text = text[notice.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.hasSuffix(closing) {
+                text = text.dropLast(closing.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        // Another tool's error can come with data, so its result stays whole.
+        let tool = tool.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let keys = resultBody[tool], let object = resultObject(text) {
+            let body = keys.lazy.compactMap { said(object[$0]) }.first ?? (processTools.contains(tool) ? processList(object) : nil)
+            let read = [failingCode(object), said(object["error"]), body].compactMap { $0 }.joined(separator: "\n")
+            if !read.isEmpty { return String(read.prefix(shownCharacters)) }
+        }
+        if let pretty = ToolResultPresentation.prettyJSON(text), pretty.count <= shownCharacters { text = pretty }
+        return text.isEmpty ? nil : String(text.prefix(shownCharacters))
     }
 
     /// The tool rows still open after a poll. An id that left the window
@@ -1064,7 +1193,7 @@ struct SubagentTail: Equatable {
                 let callID = (row["tool_call_id"]?.stringValue).flatMap { $0.isEmpty ? nil : "call-\($0)" }
                 let preview = (row["context"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 entries.append(.tool(id: callID ?? rowID, name: name,
-                                     preview: preview.isEmpty ? nil : String(preview.prefix(2_000)),
+                                     preview: preview.isEmpty ? nil : String(preview.prefix(shownCharacters)),
                                      arguments: arguments(row["args"])))
             default:
                 continue
@@ -1476,6 +1605,9 @@ final class HermesClient: ObservableObject {
         let deadline: Task<Void, Never>
     }
     private var gatewayReadyWaiters: [UUID: GatewayReadyWaiter] = [:]
+    /// The gateway writes its ready first on every socket, so one that hasn't
+    /// come by now isn't coming: shorter than an answer's `requestTimeout`.
+    var gatewayReadyTimeout: Duration = .seconds(10)
     /// The gateway pushes `sessions.changed` when a stored chat moves, from
     /// any process, and says so in its `gateway.ready` (`change_events:
     /// true`, every Hermes since July 2026). The Chats list then reads the
@@ -1498,6 +1630,9 @@ final class HermesClient: ObservableObject {
     /// profile and came back `not_found`. A socket handoff and a fresh
     /// client on the same dashboard (`inheritSessionProfiles`) keep it.
     private var sessionProfiles: [String: String] = [:]
+    /// Where the voice messages this client sent up are on Hermes' machine,
+    /// by the reference their prompt names them with (VoiceMessageArrival).
+    var voiceMessageFiles: [String: String] = [:]
     /// The chats this socket has resumed (`session.resume` answered on
     /// it). A resume of one of them is a read on a chat the socket
     /// already holds, so it never sends the reconnect's replay first.
@@ -2765,7 +2900,7 @@ final class HermesClient: ObservableObject {
     /// Waits for this socket's `gateway.ready` so a create that needs the
     /// server's shape (its `request_id`) is built for the right one (#5019).
     /// A drop fails the wait; a host that never sends the ready times out.
-    private func waitForGatewayReady(timeout: TimeInterval = requestTimeout) async -> Result<Void, Error> {
+    private func waitForGatewayReady() async -> Result<Void, Error> {
         if hasReadGatewayReady { return .success(()) }
         guard socket != nil, isConnected else { return .failure(HermesError.notConnected) }
         let id = UUID()
@@ -2775,8 +2910,8 @@ final class HermesClient: ObservableObject {
                     continuation.resume(returning: .failure(CancellationError()))
                     return
                 }
-                let deadline = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(timeout))
+                let deadline = Task { [weak self, gatewayReadyTimeout] in
+                    try? await Task.sleep(for: gatewayReadyTimeout)
                     guard !Task.isCancelled else { return }
                     self?.finishGatewayReadyWaiter(id, with: .failure(HermesError.timeout("gateway.ready")))
                 }
@@ -4069,8 +4204,11 @@ final class HermesClient: ObservableObject {
 
     /// `inProfile` creates the session in another profile on the same
     /// gateway (a voice job addressed to a bot); nil uses the client's own.
+    /// `reportsInfo` gets the settings the chat was created with, when
+    /// Hermes' answer carries them (`info`).
     func createSession(model: String? = nil, provider: String? = nil, reasoningEffort: String? = nil, fast: Bool? = nil, cwd: String? = nil, inProfile: String? = nil, requestID: String? = nil,
-                       stillCurrent: @MainActor () -> Bool = { true }) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
+                       stillCurrent: @MainActor () -> Bool = { true },
+                       reportsInfo: @MainActor (SessionRuntimeSnapshot) -> Void = { _ in }) async throws -> (sessionId: String, storedSessionId: String?, profile: String?) {
         // A create that names its request_id is only deduplicated by the
         // session authority, and an early dashboard-shaped create is now
         // taken by the authority without learning the id (#5019). The
@@ -4127,6 +4265,7 @@ final class HermesClient: ObservableObject {
         let stored = object["stored_session_id"]?.stringValue
         let profile = object["profile"]?.stringValue ?? object["profile_id"]?.stringValue
         if let inProfile { noteSessionProfile(inProfile, for: [sid, stored]) }
+        if let info = object["info"]?.objectValue { reportsInfo(SessionRuntimeSnapshot(object: info)) }
         return (sid, stored, profile)
     }
 
@@ -4351,12 +4490,17 @@ final class HermesClient: ObservableObject {
     /// message as the next turn, on its side, instead of steering or
     /// interrupting with it. A gateway that refuses the key is never sent
     /// the message without it, which would steer or interrupt instead.
+    /// `stopping` is Interrupt for a message with files: the turn
+    /// (`interruptibleAdmission`) the authority stops once it has the
+    /// message, which then goes next. A Hermes from before that key (1.0.7)
+    /// refuses it before anything runs, and gets the message as Queue.
     func sendPrompt(
         _ sessionId: String,
         text: String,
         surface: String? = nil,
         voiceTurn: Bool = false,
         queued: Bool = false,
+        stopping: String? = nil,
         hidden: Bool = false,
         titlePreview: String? = nil,
         receipt: PromptReceipt? = nil
@@ -4419,9 +4563,11 @@ final class HermesClient: ObservableObject {
         var answer: AnyCodable?
         // Resumed on this socket once already for this send (`asksForResume`).
         var resumedForSend = false
+        var stopped = stopping
         while answer == nil {
             do {
                 let current = params
+                let stops = stopped
                 // A resend after a switch the call went on across handed the
                 // socket on: it goes where the socket is now, as the first
                 // send's answer did.
@@ -4434,6 +4580,12 @@ final class HermesClient: ObservableObject {
                         shaped["submission_id"] = submissionID
                         receipt?.submissionID = submissionID
                         if !stagedImages.isEmpty { shaped["attachments"] = stagedImages }
+                        receipt?.stopsTurn = stops != nil
+                        if let stops {
+                            // The authority takes one or the other.
+                            shaped["interrupt_admission_id"] = stops
+                            shaped.removeValue(forKey: "queued")
+                        }
                     }
                     return GatewayRequest(method: "prompt.submit", params: shaped)
                 }
@@ -4447,6 +4599,10 @@ final class HermesClient: ObservableObject {
                 gatewayRefusesTitlePreview = true
                 socketHolder.gatewayRefusesTitlePreview = true
                 params.removeValue(forKey: "title_preview")
+            } catch let error as RpcError where stopped != nil && sentToAuthority
+                && (error.reason == "invalid_params" || error.refusesUnknownParam("interrupt_admission_id")) {
+                // Nothing was admitted: the same send, under the same id, waits its turn.
+                stopped = nil
             } catch let error as RpcError where queued && error.refusesUnknownParam("queued") {
                 gatewayRefusesQueued = true
                 socketHolder.gatewayRefusesQueued = true
@@ -4563,6 +4719,13 @@ final class HermesClient: ObservableObject {
     @MainActor final class PromptReceipt {
         fileprivate(set) var submissionID: String?
         fileprivate(set) var admissionID: String?
+        /// This send stops the running turn and goes next (`stopping`).
+        fileprivate(set) var stopsTurn = false
+        /// Its bubble, for a start that beats this receipt.
+        var rowID: String?
+
+        /// A send Hermes made itself (VoiceMessageArrival).
+        func noteAdmission(_ admission: String?) { admissionID = admission }
     }
 
     static func forgetUnansweredSubmission(_ submissionID: String, for sessionId: String) {
@@ -4708,6 +4871,29 @@ final class HermesClient: ObservableObject {
             throw HermesError.invalidResponse
         }
         return "rejected"
+    }
+
+    /// The admission a message with files may stop (`sendPrompt`'s
+    /// `stopping`): the turn running now, by the row the chat's snapshot
+    /// lists as started. Read before the files go up, so a slow upload
+    /// never stops a turn that began meanwhile. Nil where nothing should be
+    /// stopped, and the message waits its turn: `hermes dashboard`, no turn
+    /// running, one that waits on an answer of the user's (an approval, a
+    /// question, a password: `prompts` and `open_requests`), one Hermes
+    /// doesn't name, or a read that failed.
+    func interruptibleAdmission(_ sessionId: String, profile: String? = nil) async -> String? {
+        guard speaksSessionAuthority,
+              let snapshot = try? await resumeSessionObject(sessionId, omitMessages: true, profile: profile),
+              snapshot["running"]?.boolValue == true,
+              snapshot["prompts"]?.arrayValue?.isEmpty ?? true,
+              snapshot["open_requests"]?.arrayValue?.isEmpty ?? true else { return nil }
+        // A message on its way into the running turn is listed as started
+        // too: it isn't the turn.
+        let turn = snapshot["pending"]?.arrayValue?.compactMap(\.objectValue).first {
+            $0["status"]?.stringValue == "started" && $0["steering"]?.boolValue != true
+        }
+        guard let admission = turn?["admission_id"]?.stringValue, !admission.isEmpty else { return nil }
+        return admission
     }
 
     /// Returns the turn the interrupt that went through named, by its
@@ -5304,7 +5490,8 @@ final class HermesClient: ObservableObject {
         let older = object["next_cursor"]?.stringValue != nil
         let text = SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: !older)
         return SubagentTail(available: (object["available"]?.boolValue ?? false) && !text.isEmpty, text: text, truncated: older,
-                            entries: SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: !older))
+                            entries: SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: !older),
+                            childSessionID: object["child_session_id"]?.stringValue)
     }
 
     /// Whether Hermes is holding new delegate agents (`delegation.status`).
@@ -5370,6 +5557,16 @@ final class HermesClient: ObservableObject {
         let result = try await rpc("vault.add", params: params)
         guard let id = result.objectValue?["id"]?.stringValue else { throw HermesError.invalidResponse }
         return id
+    }
+
+    /// Changes an item in Hermes' own vault (`vault.update`). A field
+    /// `secret` leaves out keeps its saved value; no origin removes the
+    /// site. With the `revision` it was listed at, Hermes turns down an
+    /// edit over a change made since.
+    func updateVaultItem(id: String, revision: Int?, label: String, origin: String?, secret: [String: String]) async throws {
+        var params: [String: Any] = ["id": id, "label": label, "origin": origin ?? "", "secret": secret]
+        if let revision { params["expected_revision"] = revision }
+        _ = try await rpc("vault.update", params: params)
     }
 
     /// Deletes an item from Hermes' own vault (`vault.remove`); false when
@@ -6006,6 +6203,19 @@ final class HermesClient: ObservableObject {
         return message.lowercased().contains("session not found")
     }
 
+    /// Whether `session.resume` says Hermes has no chat under that id and
+    /// profile: 4007 from the dashboard's gateway, `not_found` from the
+    /// session authority (issue 5227, which only 4007 counted before). A
+    /// 4001 with no reason isn't one: a resume doesn't answer it.
+    nonisolated static func isResumeNotFoundError(_ error: Error) -> Bool {
+        guard let refusal = error as? RpcError else { return false }
+        return refusal.code == 4007 || isAuthorityNotFound(refusal)
+    }
+
+    nonisolated static func isAuthorityNotFound(_ error: Error) -> Bool {
+        (error as? RpcError)?.reason == "not_found"
+    }
+
     /// Whether `error` means the hosted room is gone/tombstoned: `groups.*`
     /// answers the room-error envelope (4112 "room not found" / 4114) unless
     /// the caller opted into disbanded rooms. The room's driver keeps
@@ -6134,7 +6344,11 @@ final class HermesClient: ObservableObject {
             "name": name,
             "path": path
         ], timeout: Self.uploadTimeout(forPayloadCharacters: dataUrl.utf8.count))
-        return Self.fileAttachmentReference(from: result)
+        let reference = Self.fileAttachmentReference(from: result)
+        if let reference, VoiceMessage.isVoiceMessageFile(name) {
+            voiceMessageFiles[reference] = result.objectValue?["path"]?.stringValue
+        }
+        return reference
     }
 
     /// The `@file:` reference from a `file.attach` reply: its `ref_text`,
@@ -6487,17 +6701,48 @@ struct ProviderInfo: Equatable {
     /// Per-model speed support from the row's `capabilities`, keyed by
     /// model id. Empty on gateways that don't send it.
     var speedCapabilities: [String: ModelSpeedCapability] = [:]
+    /// The models that take fewer reasoning levels than Hermes' full
+    /// ladder, from the row's `capabilities`, keyed by model id. A model
+    /// that isn't here takes them all, as far as Hermes says.
+    var reasoningCapabilities: [String: ModelReasoningCapability] = [:]
     /// The row's subscription windows or rate limit, from Hermes' cache;
     /// nil for a provider that reports none (most API keys).
     var quota: ProviderQuota? = nil
+    /// Models Hermes lists but this account can't use.
+    var unavailableModels: Set<String> = []
+    /// Listed with a sign-in that no longer works (`authenticated` false).
+    var isSignedOut = false
 
     /// Whether `model` offers Ultrafast on this route and account. Nil when
     /// the row says nothing about the model.
     func offersUltrafast(_ model: String) -> Bool? {
-        let wanted = Self.normalized(model)
-        let caps = speedCapabilities[model]
-            ?? speedCapabilities.first { Self.normalized($0.key) == wanted }?.value
-        return caps.map(\.ultrafast)
+        Self.entry(for: model, in: speedCapabilities).map(\.ultrafast)
+    }
+
+    /// The levels of `levels` that `model` takes on this route, in their
+    /// order: the ones it declares, less Off where the route refuses it.
+    /// Where it declares none, or none that a setting offers (only words
+    /// Conduit doesn't list, too), the rest of them: a picker is never
+    /// empty, and never offers an Off the route refuses.
+    func reasoningLevels(
+        for model: String,
+        of levels: [ReasoningEffortLevel] = ReasoningEffortLevel.allCases
+    ) -> [ReasoningEffortLevel] {
+        guard let caps = Self.entry(for: model, in: reasoningCapabilities) else { return levels }
+        let allowed = caps.canDisable ? levels : levels.filter { $0 != .off }
+        let declared = allowed.filter { caps.efforts.contains($0.rawValue) }
+        return declared.isEmpty ? allowed : declared
+    }
+
+    private static func entry<Capability>(for model: String, in capabilities: [String: Capability]) -> Capability? {
+        if let exact = capabilities[model] { return exact }
+        let wanted = normalized(model)
+        return capabilities.first { normalized($0.key) == wanted }?.value
+    }
+
+    /// True when `provider` is this row's own slug, in any case.
+    func isNamed(_ provider: String) -> Bool {
+        Self.normalized(name) == Self.normalized(provider)
     }
 
     /// True when `provider` names this row by slug, display name or alias,
@@ -6564,6 +6809,28 @@ struct ModelSpeedCapability: Equatable {
     var ultrafast: Bool
 }
 
+/// What Hermes says of a model that narrows its reasoning levels.
+struct ModelReasoningCapability: Equatable {
+    /// `reasoning_efforts`: the levels the model declares it takes, by
+    /// config.yaml or Hermes' own list of local models, "none" for Off
+    /// among them. Empty when it declares none.
+    var efforts: [String] = []
+    /// `can_disable_reasoning`: false on a route that refuses Off.
+    var canDisable = true
+
+    /// The models of a `model.options` row that take fewer levels than the
+    /// full ladder, by id.
+    static func byModel(in row: [String: Any]) -> [String: ModelReasoningCapability] {
+        (row["capabilities"] as? [String: Any] ?? [:]).compactMapValues { value in
+            guard let caps = value as? [String: Any] else { return nil }
+            let efforts = (caps["reasoning_efforts"] as? [Any] ?? []).compactMap { ($0 as? String)?.lowercased() }
+            let canDisable = caps["can_disable_reasoning"] as? Bool ?? true
+            guard !efforts.isEmpty || !canDisable else { return nil }
+            return ModelReasoningCapability(efforts: efforts, canDisable: canDisable)
+        }
+    }
+}
+
 struct ModelInfo: Equatable {
     let id: String
     let label: String?
@@ -6579,7 +6846,11 @@ extension ProviderInfo {
         self.displayName = object["name"]?.stringValue
         self.aliases = (object["aliases"]?.arrayValue ?? []).compactMap(\.stringValue)
         self.isCurrent = object["is_current"]?.boolValue ?? false
-        self.quota = (codable.anyValue as? [String: Any]).flatMap(ProviderQuota.init(row:))
+        self.unavailableModels = Set((object["unavailable_models"]?.arrayValue ?? []).compactMap(\.stringValue))
+        self.isSignedOut = object["authenticated"]?.boolValue == false
+        let row = codable.anyValue as? [String: Any]
+        self.quota = row.flatMap(ProviderQuota.init(row:))
+        self.reasoningCapabilities = row.map(ModelReasoningCapability.byModel(in:)) ?? [:]
         self.speedCapabilities = (object["capabilities"]?.objectValue ?? [:]).reduce(into: [:]) { result, entry in
             guard let caps = entry.value.objectValue else { return }
             result[entry.key] = ModelSpeedCapability(
@@ -6602,6 +6873,21 @@ extension ProviderInfo {
         }
     }
 
+    /// The rows of a `model.options` answer as the composer holds them:
+    /// who they are and their models that take fewer reasoning levels than
+    /// the full ladder, none of the rest. Every row stays, so a provider is
+    /// never read off another one it's an alias of; none where no model
+    /// takes fewer.
+    static func narrowingReasoning(in answer: [String: Any]) -> [ProviderInfo] {
+        let rows = (answer["providers"] as? [Any] ?? []).compactMap { value -> ProviderInfo? in
+            guard let row = value as? [String: Any] else { return nil }
+            let identity = row.filter { ["slug", "id", "name", "aliases"].contains($0.key) }
+            guard var provider = ProviderInfo(from: AnyCodable.from(identity)) else { return nil }
+            provider.reasoningCapabilities = ModelReasoningCapability.byModel(in: row)
+            return provider
+        }
+        return rows.contains { !$0.reasoningCapabilities.isEmpty } ? rows : []
+    }
 }
 
 /// What `reload.mcp` answered: it reloaded, or it asks first.
@@ -6966,7 +7252,8 @@ enum MessageNormalizer {
                 // SQLite's 0/1: Hermes turns only `archived` and `pinned` into booleans.
                 isAutoArchived: obj["auto_archived"].flatMap { $0.boolValue ?? $0.intValue.map { $0 != 0 } },
                 endReason: obj["end_reason"]?.stringValue,
-                preview: Self.sessionListPreview(in: obj)
+                preview: Self.sessionListPreview(in: obj),
+                inboundDMAuthor: InboundDMAuthor.name(inSessionRow: obj)
             )
         }
     }
@@ -7062,7 +7349,7 @@ enum MessageNormalizer {
                 continue
             }
         }
-        return "recently"
+        return AppLocalization.string("recently")
     }
 
     /// A row's time as the session list shows it: the time alone today,
@@ -7168,8 +7455,13 @@ enum MessageNormalizer {
     ) -> [ChatMessage] {
         var messages: [ChatMessage] = []
         var callsById = [String: ChatMessage]()
+        // The reply row just read: a tool row straight after it is the call
+        // its words led into (a resume's compact rows keep them apart).
+        var justSaidID: String?
 
         for (index, item) in payload.enumerated() {
+            let saidID = justSaidID
+            justSaidID = nil
             let envelope = item.objectValue ?? [:]
             // Session history can wrap the actual persisted message in a
             // `message`, `payload`, or (when it is itself a message) `data`
@@ -7421,11 +7713,15 @@ enum MessageNormalizer {
                             status: .complete
                         )
                     )
+                    if let saidID, messages.last?.id == saidID {
+                        messages[messages.count - 1].aside = .beforeTool
+                    }
                     messages.append(m)
                 }
                 continue
             }
 
+            let retainedBefore = messages.count
             if let reasoning, !reasoning.isEmpty, !isDuplicateReasoning(reasoning, content) {
                 messages.append(ChatMessage(
                     id: "\(id)-reasoning",
@@ -7436,6 +7732,9 @@ enum MessageNormalizer {
                 ))
             }
 
+            let turnDuration = obj["_turnDuration"]?.doubleValue.flatMap {
+                $0.isFinite && $0 >= 0 ? $0 : nil
+            }
             // Only the server-approved projection is public. Never infer it
             // from provider sidecars or raw reasoning, even if this list is empty.
             if rawRole == "assistant", role == .assistant, displayKind == nil,
@@ -7449,6 +7748,7 @@ enum MessageNormalizer {
                         content: text, timestamp: extractTimestamp(obj), author: extractAuthor(obj)
                     )
                     note.historyCommentary = .init(sourceRowId: rowId, sourceTranscriptID: id)
+                    note.turnDuration = turnDuration
                     messages.append(note)
                 }
             }
@@ -7475,6 +7775,7 @@ enum MessageNormalizer {
                 rowId: rowId,
                 reactions: messageReactions(fromMetadata: obj["display_metadata"])
             )
+            base.turnDuration = turnDuration
             // A finished-agents notice opens to each agent's result, read
             // from the report Hermes wrote for the model, and only when no
             // `display_content` projection replaced it (issue 1553).
@@ -7486,6 +7787,15 @@ enum MessageNormalizer {
             if role == .user, displayMetadataObject(obj["display_metadata"])?[Self.queuedPromptMetadataKey]?.boolValue == true {
                 base.isQueuedPrompt = true
             }
+            // A client's own submission, or a row the gateway brought in:
+            // what lets a DM's inbound rows take their writer's name and
+            // nothing else (InboundDMAuthor). A kind Conduit doesn't know
+            // isn't plainly either, so its row stays unknown.
+            let hasUnknownKind = base.displayKind == nil
+                && obj["display_kind"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            if role == .user, !hasUnknownKind {
+                base.operatorSubmitted = InboundDMAuthor.operatorSubmitted(metadata: obj["display_metadata"])
+            }
 
             // External session history occasionally includes a role-less
             // metadata envelope after the last real message. It normalizes to
@@ -7494,15 +7804,28 @@ enum MessageNormalizer {
             // Keep intentionally empty user rows (they can carry a locally
             // cached image attachment) and tool-only assistant rows, but omit
             // an assistant row that has no visible content of its own.
-            if !content.isEmpty || (role != .assistant && tools.isEmpty) {
+            let keptBase = !content.isEmpty || (role != .assistant && tools.isEmpty)
+            if keptBase {
+                if role == .assistant, base.displayKind == nil {
+                    if !tools.isEmpty {
+                        base.aside = .beforeTool
+                    } else {
+                        justSaidID = base.id
+                    }
+                }
                 messages.append(base)
+            } else if turnDuration != nil, tools.isEmpty, messages.count > retainedBefore {
+                messages[messages.count - 1].turnDuration = turnDuration
             }
 
             for (toolIndex, tool) in tools.enumerated() {
-                let callRow = ChatMessage(
+                var callRow = ChatMessage(
                     id: "\(id)-tool-\(toolIndex)", role: .tool, content: "",
                     timestamp: base.timestamp, author: base.author, tool: tool
                 )
+                if !keptBase, toolIndex == 0, turnDuration != nil {
+                    callRow.turnDuration = turnDuration
+                }
                 messages.append(callRow)
                 if let toolId = tool.id { callsById[toolId] = callRow }
             }
@@ -8083,6 +8406,15 @@ enum MessageNormalizer {
     /// without one keeps them as text (`durable: false`).
     static func storedUserText(_ source: String, durable: Bool = true) -> String {
         splitUserAttachmentReferences(source, messageId: "", rowId: durable ? 0 : nil, stored: true).content
+    }
+
+    /// The user's words inside a stored row, as a bubble shows them, and
+    /// whether files came with them (WorkstreamBrief.pieces). Hermes' own
+    /// stand-ins for pictures at their end count as files, as on any row
+    /// with a durable id.
+    static func shownWords(_ stored: String, messageId: String) -> (content: String, hasFiles: Bool) {
+        let split = splitUserAttachmentReferences(stored, messageId: messageId, rowId: 0, stored: true)
+        return (split.content, split.attachments?.isEmpty == false)
     }
 
     /// A persisted user prompt as its bubble shows it: images (`@image:`

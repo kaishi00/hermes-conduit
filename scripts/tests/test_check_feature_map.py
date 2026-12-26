@@ -4,6 +4,7 @@ import contextlib
 import io
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -245,6 +246,27 @@ class CheckFeatureMapTests(unittest.TestCase):
         self.assertIn("::warning::Couldn't check hermes-conduit-notifier", out.getvalue())
         self.assertIn("::warning::Couldn't check hermes-conduit-desktop", out.getvalue())
 
+    def test_lookups_on_github_name_only_the_missing_files(self):
+        paths = [f"src/File{n}.tsx" for n in range(100)]
+        gone = {"src/File0.tsx", "src/File57.tsx", "src/File99.tsx"}
+        with mock.patch.object(check, "on_main", side_effect=lambda repo, path: path not in gone):
+            self.assertEqual(check.missing_on_main("hermes-conduit-desktop", paths), gone)
+
+    def test_a_lookup_github_cant_answer_stops_the_rest(self):
+        asked = []
+
+        def on_main(repo, path):
+            asked.append(path)
+            if path == "0":
+                raise check.Unreachable("offline")
+            time.sleep(0.01)
+            return True
+
+        with mock.patch.object(check, "on_main", side_effect=on_main):
+            with self.assertRaises(check.Unreachable):
+                check.missing_on_main("hermes-conduit-desktop", [str(n) for n in range(2000)])
+        self.assertLess(len(asked), 1000)
+
     def test_a_missing_desktop_file_fails(self):
         code, out = self.run_check(ENTRY, desktop_files=())
         self.assertEqual(code, 1)
@@ -275,6 +297,17 @@ class CheckFeatureMapTests(unittest.TestCase):
         self.assertEqual(check.unchecked_edits(ENTRY, caught_up, 1201), [])
         added = ENTRY.replace("**Desktop app:** has it, `desktop/src/renderer/src/components/NeedsYou.tsx`.\n\n", "")
         self.assertEqual(check.unchecked_edits(added, ENTRY, 1201), [])
+
+    def test_the_discovery_line_after_it_is_left_out_too(self):
+        """scripts/check-guides.py checks it. Linking a guide doesn't touch
+        the Checked line, and it's no reason for the Desktop app line."""
+        found = ENTRY.replace("**Code**", "**Discovery:** Hint `docs/guides/arrange-bots.json`\n\n**Code**")
+        self.assertEqual(check.shape_problems(found), [])
+        self.assertEqual(check.unchecked_edits(ENTRY, found, 1201), [])
+        self.assertEqual(check.unchecked_edits(found, ENTRY, 1201), [])
+        self.assertIn(("docs/guides/arrange-bots.json"), [path for _, path in check.paths(found)])
+        gap = found.replace("has it, `desktop/src/renderer/src/components/NeedsYou.tsx`.", "gap")
+        self.assertEqual(len(check.shape_problems(gap)), 1)
 
 
 if __name__ == "__main__":

@@ -100,32 +100,36 @@ extension AppState {
     static let defaultSessionFilterOrder: [SessionSource] =
         [.chat, .voice, .voiceJob, .discord, .telegram] + SessionSource.gatewayPlatforms + [.api, .webhook, .cron, .other]
 
-    /// Stable per-profile gateway-media resolver for settled row content.
-    /// Created lazily on first read and reused while the active profile is
-    /// unchanged, so ChatView's first body pass already has a resolver
-    /// identity (no nil → resolver invalidation sweep over the settled
-    /// transcript) and rows' Equatable gates only open on genuine profile
-    /// changes. The resolver holds this AppState weakly, so caching it here
-    /// creates no retain cycle.
-    var gatewayMediaResolver: GatewayMediaDataURLResolver {
-        if let cached = cachedGatewayMediaResolver,
-           cached.profile == activeProfile,
-           cached.resolver.dashboardID == activeDashboardID {
-            return cached.resolver
+    /// The profile in use's media resolver, for settled row content.
+    var gatewayMediaResolver: GatewayMediaDataURLResolver { gatewayMediaResolver(for: activeProfile) }
+
+    /// Where the chat on screen's files are read: the resolver above, or a
+    /// far chat's (another combined dashboard's, open in place) own
+    /// dashboard's, as its profile there. One instance per far chat, so its
+    /// rows compare equal from one draw to the next.
+    var chatMediaResolver: GatewayMediaDataURLResolver {
+        guard let far = farChat, far.dashboardID != dashboardIDOnScreen else { return gatewayMediaResolver }
+        // Its connection is gone: a reader that finds no file, never the
+        // dashboard on screen's.
+        guard let runtime = runtime(for: far.dashboardID) else {
+            return keptGatewayMediaResolver(dashboardID: far.dashboardID, profile: far.profile)
         }
-        let resolver = GatewayMediaDataURLResolver(appState: self, profile: activeProfile)
-        cachedGatewayMediaResolver = (activeProfile, resolver)
-        return resolver
+        return act(onRuntime: runtime) { gatewayMediaResolver(for: far.profile) }
     }
 
-    /// A stable resolver for another profile's media (a Live Voice job that
-    /// ran there), cached so views read the same instance on every pass.
+    /// A profile's media resolver on the dashboard acted on: one instance
+    /// for each dashboard and profile, made on first read, so ChatView's
+    /// first body pass already has a resolver identity (no nil → resolver
+    /// invalidation sweep over the settled transcript) and rows' Equatable
+    /// gates only open on genuine profile changes. A chat kept beside on
+    /// another combined dashboard has its own, so it and the chat on screen
+    /// never replace each other's (issue 5366). The resolver holds this
+    /// AppState weakly, so caching it here creates no retain cycle.
     func gatewayMediaResolver(for profile: String) -> GatewayMediaDataURLResolver {
-        if profile == activeProfile { return gatewayMediaResolver }
-        if let cached = otherProfileGatewayMediaResolvers[profile],
-           cached.dashboardID == activeDashboardID { return cached }
+        let owner = GatewayMediaOwner(dashboardID: activeDashboardID, profile: profile)
+        if let cached = gatewayMediaResolvers[owner] { return cached }
         let resolver = GatewayMediaDataURLResolver(appState: self, profile: profile)
-        otherProfileGatewayMediaResolvers[profile] = resolver
+        gatewayMediaResolvers[owner] = resolver
         return resolver
     }
 
@@ -547,9 +551,6 @@ extension AppState {
         cancelScheduledReconnect()
         isConnecting = true
         showLogin = false
-        // Only a successful native password exchange supplies the username.
-        // Never infer the current account from the saved sign-in form.
-        shownRuntime.codeVisit = CodeVisit(passwordUser: verifiedPasswordUser)
         connection = conn
         if activeProfile != profile {
             // Hard profile boundary for this forward transition: cancel the
@@ -572,6 +573,7 @@ extension AppState {
         continueConnectionTimeline("sign-in")
         noteConnectionStep("Connecting")
         prepareDashboardBridge(for: conn.baseUrl)
+        noteCodeAccount(dashboardID: adoptedDashboardID, verifiedPasswordUser: verifiedPasswordUser)
         if chatResumeLifecycleOperations.connectClient == nil {
             sendStartupReads(profile: profile)
         }
@@ -884,7 +886,7 @@ extension AppState {
             outcome = await activateRepairedConnection(with: HermesConnection(
                 baseUrl: candidate.configuration.serverURL,
                 ticket: candidate.nativeConnection.ticket
-            ))
+            ), verifiedPasswordUser: candidate.configuration.username)
         case .browserSignIn(let ticket, let baseURL, _):
             outcome = await activateRepairedConnection(with: HermesConnection(
                 baseUrl: baseURL,
@@ -1071,8 +1073,12 @@ extension AppState {
     /// automatic retry), the remembered dashboard URL is restored, and the
     /// caller stays in Repair.
     private func activateRepairedConnection(
-        with conn: HermesConnection
+        with conn: HermesConnection, verifiedPasswordUser: String? = nil
     ) async -> ConnectionRepairActivationOutcome {
+        // A repair is a new sign-in, maybe another account's.
+        if let id = resolveDashboardID(forURL: conn.baseUrl, registerIfMissing: false) {
+            CodeAccounts(defaults: defaults).signInStarted(id)
+        }
         // connect() remembers the URL it attempts by design; a FAILED
         // activation must not move the remembered dashboard (the saved
         // connection and credentials are untouched by the failure path
@@ -1082,7 +1088,8 @@ extension AppState {
             with: conn,
             profile: repairTargetProfile(for: conn.baseUrl),
             syncPurpose: .preserveCurrent,
-            cancelsResumeRestoration: false
+            cancelsResumeRestoration: false,
+            verifiedPasswordUser: verifiedPasswordUser
         )
         guard isConnected else {
             if let rememberedURL { defaults.set(rememberedURL, forKey: dashboardURLKey) }
@@ -1287,11 +1294,13 @@ extension AppState {
         showVoiceSheet = false
         clearClassicVoiceCards()
         voiceCapabilitySnapshot = .unavailable
+        voiceCapabilityProfile = nil
         isVoiceEnabled = false
         voiceTranscriptionMode = .hermes
         continuousConversationEnabled = true
         keepVoiceListeningWhenLocked = false
         voicePushToTalkEnabled = false
+        voiceTurnPause = .standard
         chatVoiceButtonOverride = nil
         voiceCallSaveBlockedKeys = []
         pendingVoiceCallSaves = 0
@@ -1395,7 +1404,14 @@ extension AppState {
     func handleDisconnect() {
         let wasRunning = isBusy
         let wasConnected = isConnected
+        // The chat on screen as it stands, saved while it still counts as
+        // connected: leaving it offline and coming back shows these rows.
+        if wasConnected, connection != nil {
+            flushPendingPresentationCache()
+            keepOpenRoomOnPhone()
+        }
         isConnected = false
+        hideRestoreErrorUnderCopyWaitingForHermes()
         settleKeptChatTurnsAfterDisconnect()
         // Gateway compaction lifecycle state is unverifiable across a socket
         // loss (the orphan reaper may have torn the compressing session

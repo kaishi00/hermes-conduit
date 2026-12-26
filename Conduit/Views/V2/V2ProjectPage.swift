@@ -257,19 +257,8 @@ struct V2ProjectPage: View {
                 await reload(force: true)
             }
         }
-        .onDisappear { pinActivity.invalidate() }
-        .onChange(of: pinBoard) { _, _ in
-            pinActivity.invalidate()
-            pinsRefresh += 1
-        }
-        // Scroll recovery rebuilds the List, not the board. Keep its upload queue.
-        // V2ShownUpdates can fold a quick drop and reconnect into one draw.
-        .onReceive(appState.isConnectedValues.removeDuplicates().dropFirst()) { connected in
-            if connected { pinsRefresh += 1 } else { pinActivity.invalidate() }
-        }
-        .onChange(of: pageShows) { _, shown in
-            if !shown { pinActivity.invalidate() }
-        }
+        .modifier(ProjectPinLifecycle(appState: appState, activity: pinActivity, board: pinBoard,
+                                      shows: pageShows, refresh: $pinsRefresh))
         .navigationTitle(project.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

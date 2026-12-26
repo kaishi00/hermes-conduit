@@ -87,8 +87,9 @@ extension AppState {
         case .newChat, .savedCopy:
             // With no network an attempt made anyway leaves a New Chat
             // saying Connecting… and a saved copy a copy: neither flips to
-            // taking text with each attempt.
-            return isConnected || showsRecoveringConnection
+            // taking text with each attempt. Nor does a copy whose open went
+            // unanswered: a message there would wait for nothing.
+            return (isConnected && !copyWaitsWithNothingComing) || showsRecoveringConnection
         case .live:
             return liveChatIsOnItsWay || pendingComposerSendOnScreen != nil
         }
@@ -203,6 +204,17 @@ extension AppState {
         case .newChat, .none: break
         }
         schedulePendingComposerSendCheck()
+        // Under the restore pill nothing is opening the chat: one read of
+        // it brings it live, and the message goes then.
+        if openChatOpenFailureCanBeRetried, chatIsConnected {
+            if isChatRefreshing {
+                // The read that failed is still finishing with the chat
+                // list, and lets no other start: it starts this one.
+                shownChat.waitingSendOwedRead = true
+            } else {
+                readFailedChatForWaitingSend()
+            }
+        }
         return true
     }
 
@@ -364,7 +376,11 @@ extension AppState {
             guard let self else { return }
             let sent = await SendTrace.$sending.withValue(tap) {
                 SendTrace.shared.note("The waiting message goes now the chat is ready")
-                let sent = await self.submitComposer(text: pending.outboundText, context: context)
+                // Drawn already, waiting: it stays put as it goes, whatever
+                // task started this one.
+                let sent = await SentBubbleDeparture.$isUnderWay.withValue(false) {
+                    await self.submitComposer(text: pending.outboundText, context: context)
+                }
                 SendTrace.shared.note(sent ? "Left the composer" : "Didn't leave the composer (Hermes may still have it, see above)")
                 return sent
             }
@@ -659,6 +675,49 @@ extension AppState {
             && shownChat.chatErrorShown?.isRestoreFailure == true
     }
 
+    /// The failed open can pass on another try: Hermes still has the chat
+    /// and nothing refused it (a slow or dropped read, a timeout). Not a
+    /// chat that is gone, another workspace's, a different one resumed, or
+    /// a Kanban worker's, which the same open would hear again.
+    var openChatOpenFailureCanBeRetried: Bool {
+        openChatOpenFailed
+            // The reconcile's own verdict, never the error line's state: a
+            // line left by something else says nothing about this restore.
+            && shownChat.chatErrorShown?.isQuiet == true
+            && !shownChat.reconciliationSessionWasNotFound
+            && !shownChat.reconciliationWasIdentityRejected
+            && !shownChat.reconciliationWasKanbanWorker
+    }
+
+    /// The chat's "Couldn't restore this conversation" pill: with rows on
+    /// screen, no turn running, and no read still finishing, which a Retry
+    /// couldn't join. Not over another chat's saved copy, up while that
+    /// chat opens, nor with the connection gone: a Retry has nothing to ask,
+    /// and the reconnect reads the chat itself.
+    var showsChatRestorePill: Bool {
+        guard openChatOpenFailureCanBeRetried, chatIsConnected, !isChatRefreshing, turnState != .running,
+              !chatScreenAwaitsAnotherChat,
+              !chatRowsOnScreen.isEmpty else { return false }
+        return savedCopyIsTheOpenChats
+    }
+
+    /// Whether the saved copy on screen, if one is, is the open chat's own:
+    /// a tapped push shows its chat's copy while the chat before it is still
+    /// the open one.
+    var savedCopyIsTheOpenChats: Bool {
+        guard showsOfflineChatCopy, let picked = offlineChatPresentation?.picked else { return true }
+        return activeSessionId.map { picked.sessionIDs.contains($0) } ?? false
+    }
+
+    /// One read of a chat whose restore failed for now, for a message
+    /// waiting in it.
+    func readFailedChatForWaitingSend() {
+        Task { @MainActor [weak self] in
+            guard let self, self.openChatOpenFailureCanBeRetried else { return }
+            await self.refreshActiveSession()
+        }
+    }
+
     /// Every id the live chat on screen answers to.
     func liveChatSessionIDs() -> Set<String> {
         guard var ids = offlineChatIdentities() else { return [] }
@@ -721,7 +780,7 @@ extension AppState {
 
     /// A Bot Chat opens on the workspace profile on screen, so its draft is
     /// kept under that one; opening one of the bot's workstreams moves the
-    /// workspace to the bot's profile, and Back reopens the Bot Chat there,
+    /// workspace to the bot's profile, and Main reopens the Bot Chat there,
     /// asking for the same chat's draft under the bot's profile (issue 4127).
     /// The two keys are one chat's only for the Bot Chat on screen: `bot` is
     /// its key under its bot's profile, and `workspace` a key under a profile
@@ -729,7 +788,7 @@ extension AppState {
     /// for the same id or another of the chat's, with no row naming a
     /// different chat for either id. Two bots sharing an id never match, as
     /// an ordinary chat's key never does. The caller only asks for two keys on
-    /// different profiles. The workspace on screen doesn't matter: Back
+    /// different profiles. The workspace on screen doesn't matter: that
     /// moves the draft to the bot's key, and the Bot Chat opened again from
     /// the workspace it came from asks for the key under that profile, so
     /// both directions match while the open chat is that bot's Bot Chat.
@@ -902,7 +961,9 @@ extension AppState {
             profile: copy.profile,
             sessionIDs: ids,
             openID: transcript.sessionID,
-            rowID: copy.snapshot.sessions.first { $0.matches([transcript.sessionID]) }?.id ?? transcript.sessionID
+            rowID: SavedRowIdentity.row(
+                of: transcript.sessionID, identities: [], in: copy.snapshot.sessions, ownIDs: { [$0.id] }, aliases: \.aliases
+            )?.id ?? transcript.sessionID
         )
         offlineChatPresentation?.picked = OfflineChatPresentation.PickedChat(
             title: transcript.title,

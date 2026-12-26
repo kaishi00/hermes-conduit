@@ -9573,6 +9573,88 @@
         }
       }
     },
+    "An approval nobody has answered calls five minutes before it times out, or after 1 hour 50 minutes if that's sooner, instead of soon after it's raised. With a timeout of six minutes or less, nothing changes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine unbeantwortete Freigabe löst den Anruf fünf Minuten vor ihrem Ablauf aus, oder nach 1 Stunde 50 Minuten, falls das früher ist, statt kurz nach der Anfrage. Bei einer Frist von sechs Minuten oder weniger ändert sich nichts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una aprobación sin responder llama cinco minutos antes de caducar, o al cabo de 1 hora y 50 minutos si eso ocurre antes, en lugar de poco después de pedirse. Con un plazo de seis minutos o menos, no cambia nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une approbation restée sans réponse déclenche l'appel cinq minutes avant son expiration, ou au bout de 1 heure 50 minutes si c'est plus tôt, au lieu de peu après la demande. Avec un délai de six minutes ou moins, rien ne change."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persetujuan yang belum dijawab menelepon lima menit sebelum kedaluwarsa, atau setelah 1 jam 50 menit jika itu lebih dulu, bukan tak lama setelah diminta. Dengan batas waktu enam menit atau kurang, tidak ada yang berubah."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un'approvazione senza risposta chiama cinque minuti prima della scadenza, o dopo 1 ora e 50 minuti se arriva prima, invece che poco dopo la richiesta. Con una scadenza di sei minuti o meno non cambia nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未回答の承認は、依頼の直後ではなく期限切れの5分前に電話します。1時間50分後のほうが早い場合は、その時点で電話します。期限が6分以下の場合は変わりません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답하지 않은 승인은 요청 직후가 아니라 만료 5분 전에 전화합니다. 1시간 50분이 지난 시점이 더 이르면 그때 전화합니다. 제한 시간이 6분 이하이면 달라지지 않습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zgoda bez odpowiedzi dzwoni pięć minut przed wygaśnięciem albo po 1 godzinie i 50 minutach, jeśli to wcześniej, a nie krótko po prośbie. Przy limicie sześciu minut lub krótszym nic się nie zmienia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma aprovação sem resposta liga cinco minutos antes de expirar, ou depois de 1 hora e 50 minutos, se isso for antes, em vez de logo depois do pedido. Com um prazo de seis minutos ou menos, nada muda."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если на запрос одобрения не ответили, звонок будет за пять минут до его истечения или через 1 час 50 минут, если это раньше, а не вскоре после запроса. При сроке в шесть минут или меньше ничего не меняется."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtlanmayan bir onay, istendikten hemen sonra değil, süresi dolmadan beş dakika önce veya daha erkense 1 saat 50 dakika sonra arar. Süre sınırı altı dakika veya daha kısaysa hiçbir şey değişmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未回应的批准请求会在过期前五分钟来电，若 1 小时 50 分钟先到则在那时来电，而不是提出后不久。超时时间为六分钟或更短时没有变化。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未回應的核准會在逾期前五分鐘來電，若 1 小時 50 分鐘先到則在那時來電，而不是提出後不久。逾時時間為六分鐘或更短時沒有變化。"
+          }
+        }
+      }
+    },
     "API key" : {
       "localizations" : {
         "de" : {
@@ -22579,6 +22661,88 @@
         }
       }
     },
+    "Opening…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird geöffnet …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abriendo…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouverture…"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membuka…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apertura…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開いています…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여는 중…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwieranie…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrindo…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открытие…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açılıyor…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在打开…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在打開…"
+          }
+        }
+      }
+    },
     "Places" : {
       "localizations" : {
         "de" : {
@@ -26937,88 +27101,6 @@
         }
       }
     },
-    "Choose whether Conduit preserves your exact reading position or follows the newest conversation." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle, ob Conduit deine genaue Leseposition beibehält oder der neuesten Unterhaltung folgt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige si Conduit conserva tu posición exacta de lectura o sigue la conversación más reciente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez si Conduit conserve votre position de lecture exacte ou suit la conversation la plus récente."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pilih apakah Conduit mempertahankan posisi baca Anda secara persis atau mengikuti percakapan terbaru."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scegli se Conduit mantiene la tua esatta posizione di lettura o segue la conversazione più recente."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduitで読んでいた位置を正確に保持するか、最新の会話に追従するかを選択します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit이 정확한 읽기 위치를 유지할지, 최신 대화를 따라갈지 선택하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wybierz, czy Conduit ma zachowywać dokładne miejsce czytania, czy przechodzić do najnowszej rozmowy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escolha se o Conduit mantém sua posição exata de leitura ou acompanha a conversa mais recente."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите, сохраняет ли Conduit точную позицию чтения или прокручивает к новым сообщениям."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit'in tam okuma konumunuzu mu koruyacağını yoksa en yeni konuşmayı mı izleyeceğini seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择 Conduit 是精确保留阅读位置，还是跟随最新对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇 Conduit 要精確保留你的閱讀位置，還是跟隨最新的對話。"
-          }
-        }
-      }
-    },
     "Choose whether chats inside a project also appear in Chats, with the project’s name under the title. Recent shows the ones active today or yesterday. To leave some projects out, untick them in Filter > Projects." : {
       "localizations" : {
         "de" : {
@@ -30318,6 +30400,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conduit"
+          }
+        }
+      }
+    },
+    "Conduit Mark" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit Mark"
           }
         }
       }
@@ -38625,7 +38789,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de supprimer le job planifié : %@"
+            "value" : "Impossible de supprimer la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -39609,7 +39773,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les jobs planifiés : %@"
+            "value" : "Impossible de charger les tâches planifiées : %@"
           }
         },
         "id" : {
@@ -39691,7 +39855,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les exécutions des jobs planifiés : %@"
+            "value" : "Impossible de charger les exécutions des tâches planifiées : %@"
           }
         },
         "id" : {
@@ -40183,7 +40347,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de mettre en pause le job planifié : %@"
+            "value" : "Impossible de mettre en pause la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -41003,7 +41167,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de reprendre le job planifié : %@"
+            "value" : "Impossible de reprendre la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -41085,7 +41249,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d'exécuter le job planifié : %@"
+            "value" : "Impossible d'exécuter la tâche planifiée : %@"
           }
         },
         "id" : {
@@ -49555,7 +49719,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer le job planifié ?"
+            "value" : "Supprimer la tâche planifiée ?"
           }
         },
         "id" : {
@@ -64905,6 +65069,170 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "樂於助人"
+          }
+        }
+      }
+    },
+    "Hermes calls when a question has waited a minute, shortly before an approval times out, or when a request fails. In a live call you can answer out loud." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ruft an, wenn er eine Minute auf die Antwort auf eine Frage gewartet hat, kurz bevor eine Freigabe abläuft oder wenn eine Anfrage fehlschlägt. In einem Live-Anruf kannst du laut antworten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes llama cuando una pregunta lleva un minuto esperando, poco antes de que caduque una aprobación o cuando falla una solicitud. En una llamada en vivo puedes responder en voz alta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes appelle quand une question attend depuis une minute, peu avant l'expiration d'une approbation, ou quand une demande échoue. Pendant un appel en direct, vous pouvez répondre à voix haute."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menelepon saat pertanyaan sudah menunggu satu menit, sesaat sebelum persetujuan kedaluwarsa, atau saat permintaan gagal. Dalam panggilan langsung, Anda bisa menjawab dengan suara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes chiama quando una domanda aspetta da un minuto, poco prima che un'approvazione scada o quando una richiesta non va a buon fine. In una chiamata live puoi rispondere a voce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問が1分待っても返事がないとき、承認の期限が切れる少し前、またはリクエストが失敗したときにHermesが電話します。ライブ通話では声で答えられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "질문이 1분 동안 답을 기다렸거나, 승인이 만료되기 직전이거나, 요청이 실패하면 Hermes가 전화해요. 라이브 통화에서는 말로 답할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes dzwoni, gdy pytanie przez minutę czeka na odpowiedź, na krótko przed wygaśnięciem zgody albo gdy prośba się nie powiedzie. W połączeniu Live możesz odpowiedzieć na głos."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes liga quando uma pergunta já esperou um minuto, pouco antes de uma aprovação expirar, ou quando um pedido falha. Em uma chamada ao vivo, você pode responder em voz alta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes звонит, если вопрос минуту ждёт ответа, незадолго до истечения срока одобрения или если запрос не удался. В Live-звонке можно ответить вслух."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, bir soru bir dakika beklediğinde, bir onayın süresi dolmadan kısa süre önce veya bir istek başarısız olduğunda arar. Canlı aramada sesli yanıt verebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提问等待满一分钟、批准即将过期前，或请求失败时，Hermes 会给你打电话。在实时通话中可以直接开口回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提問等待滿一分鐘、核准即將逾期前，或請求失敗時，Hermes 會打電話給你。在即時通話中可以直接開口回答。"
+          }
+        }
+      }
+    },
+    "Hermes calls when a question has waited for you, shortly before an approval times out, or when a request fails. In a live call you can answer out loud." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ruft an, wenn er auf die Antwort auf eine Frage gewartet hat, kurz bevor eine Freigabe abläuft oder wenn eine Anfrage fehlschlägt. In einem Live-Anruf kannst du laut antworten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes llama cuando una pregunta lleva un rato esperando, poco antes de que caduque una aprobación o cuando falla una solicitud. En una llamada en vivo puedes responder en voz alta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes appelle quand une question attend votre réponse, peu avant l'expiration d'une approbation, ou quand une demande échoue. Pendant un appel en direct, vous pouvez répondre à voix haute."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menelepon saat pertanyaan sudah menunggu Anda, sesaat sebelum persetujuan kedaluwarsa, atau saat permintaan gagal. Dalam panggilan langsung, Anda bisa menjawab dengan suara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes chiama quando una domanda aspetta una tua risposta, poco prima che un'approvazione scada o quando una richiesta non va a buon fine. In una chiamata live puoi rispondere a voce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問が返事を待っているとき、承認の期限が切れる少し前、またはリクエストが失敗したときにHermesが電話します。ライブ通話では声で答えられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "질문이 답을 기다렸거나, 승인이 만료되기 직전이거나, 요청이 실패하면 Hermes가 전화해요. 라이브 통화에서는 말로 답할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes dzwoni, gdy pytanie czeka na odpowiedź, na krótko przed wygaśnięciem zgody albo gdy prośba się nie powiedzie. W połączeniu Live możesz odpowiedzieć na głos."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes liga quando uma pergunta espera pela sua resposta, pouco antes de uma aprovação expirar, ou quando um pedido falha. Em uma chamada ao vivo, você pode responder em voz alta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes звонит, если вопрос ждёт ответа, незадолго до истечения срока одобрения или если запрос не удался. В Live-звонке можно ответить вслух."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, bir soru yanıtınızı beklediğinde, bir onayın süresi dolmadan kısa süre önce veya bir istek başarısız olduğunda arar. Canlı aramada sesli yanıt verebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提问等待你回答时、批准即将过期前，或请求失败时，Hermes 会给你打电话。在实时通话中可以直接开口回答。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提問等待你回答時、核准即將逾期前，或請求失敗時，Hermes 會打電話給你。在即時通話中可以直接開口回答。"
           }
         }
       }
@@ -104999,84 +105327,84 @@
         }
       }
     },
-    "Open Conduit on your Watch to talk to Hermes: the call starts right away, or with a tap if you turn off Call on open in the Watch's settings. Pick the voice on the Watch's home screen: Gemini Live and Qwen Live run on the Watch; GPT-Live, Grok and Local Live, your own speech server, run on your Hermes host. Calls keep going with your wrist down and your iPhone locked, and are saved to voice history." : {
+    "Open Conduit on your Watch to talk to Hermes: the call starts right away, or with a tap if you turn off Call on open in the Watch's settings. A tapped notification starts no call, unless it's a call from Hermes. Pick the voice on the Watch's home screen: Gemini Live and Qwen Live run on the Watch; GPT-Live, Grok and Local Live, your own speech server, run on your Hermes host. Calls keep going with your wrist down and your iPhone locked, and are saved to voice history." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffne Conduit auf deiner Watch, um mit Hermes zu sprechen: Der Anruf startet sofort oder per Tippen, wenn du „Beim Öffnen anrufen“ in den Einstellungen der Watch ausschaltest. Die Stimme wählst du auf dem Startbildschirm der Watch: Gemini Live und Qwen Live laufen auf der Watch, GPT-Live, Grok und Local Live, dein eigener Sprachserver, laufen auf deinem Hermes-Host. Anrufe laufen bei gesenktem Handgelenk und gesperrtem iPhone weiter und werden im Sprachverlauf gespeichert."
+            "value" : "Öffne Conduit auf deiner Watch, um mit Hermes zu sprechen: Der Anruf startet sofort oder per Tippen, wenn du „Beim Öffnen anrufen“ in den Einstellungen der Watch ausschaltest. Eine angetippte Mitteilung startet keinen Anruf, außer es ist ein Anruf von Hermes. Die Stimme wählst du auf dem Startbildschirm der Watch: Gemini Live und Qwen Live laufen auf der Watch, GPT-Live, Grok und Local Live, dein eigener Sprachserver, laufen auf deinem Hermes-Host. Anrufe laufen bei gesenktem Handgelenk und gesperrtem iPhone weiter und werden im Sprachverlauf gespeichert."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abre Conduit en tu Apple Watch para hablar con Hermes: la llamada empieza al instante, o con un toque si desactivas Llamar al abrir en los ajustes de Conduit en el Apple Watch. Elige la voz en la pantalla de inicio del Apple Watch: Gemini Live y Qwen Live se ejecutan en el Apple Watch; GPT-Live, Grok y Local Live, tu propio servidor de voz, se ejecutan en tu host de Hermes. Las llamadas continúan con la muñeca bajada y el iPhone bloqueado, y se guardan en el historial de voz."
+            "value" : "Abre Conduit en tu Apple Watch para hablar con Hermes: la llamada empieza al instante, o con un toque si desactivas Llamar al abrir en los ajustes de Conduit en el Apple Watch. Tocar una notificación no inicia ninguna llamada, salvo que sea una llamada de Hermes. Elige la voz en la pantalla de inicio del Apple Watch: Gemini Live y Qwen Live se ejecutan en el Apple Watch; GPT-Live, Grok y Local Live, tu propio servidor de voz, se ejecutan en tu host de Hermes. Las llamadas continúan con la muñeca bajada y el iPhone bloqueado, y se guardan en el historial de voz."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrez Conduit sur votre Apple Watch pour parler à Hermes : l'appel démarre immédiatement, ou d'un toucher si vous désactivez Appel à l'ouverture dans les réglages de l'Apple Watch. Choisissez la voix sur l'écran d'accueil de l'Apple Watch : Gemini Live et Qwen Live s'exécutent sur l'Apple Watch ; GPT-Live, Grok et Local Live, votre propre serveur vocal, s'exécutent sur votre hôte Hermes. Les appels se poursuivent poignet baissé et iPhone verrouillé, et sont enregistrés dans l'historique vocal."
+            "value" : "Ouvrez Conduit sur votre Apple Watch pour parler à Hermes : l'appel démarre immédiatement, ou d'un toucher si vous désactivez Appel à l'ouverture dans les réglages de l'Apple Watch. Toucher une notification ne lance aucun appel, sauf s'il s'agit d'un appel de Hermes. Choisissez la voix sur l'écran d'accueil de l'Apple Watch : Gemini Live et Qwen Live s'exécutent sur l'Apple Watch ; GPT-Live, Grok et Local Live, votre propre serveur vocal, s'exécutent sur votre hôte Hermes. Les appels se poursuivent poignet baissé et iPhone verrouillé, et sont enregistrés dans l'historique vocal."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka Conduit di Watch Anda untuk berbicara dengan Hermes: panggilan langsung dimulai, atau dengan ketukan jika Anda mematikan “Panggil saat dibuka” di pengaturan Watch. Pilih suaranya di layar utama Watch: Gemini Live dan Qwen Live berjalan di Watch; GPT-Live, Grok, dan Local Live, server suara Anda sendiri, berjalan di host Hermes Anda. Panggilan tetap berjalan meskipun pergelangan tangan diturunkan dan iPhone terkunci, dan disimpan ke riwayat suara."
+            "value" : "Buka Conduit di Watch Anda untuk berbicara dengan Hermes: panggilan langsung dimulai, atau dengan ketukan jika Anda mematikan “Panggil saat dibuka” di pengaturan Watch. Mengetuk notifikasi tidak memulai panggilan, kecuali itu panggilan dari Hermes. Pilih suaranya di layar utama Watch: Gemini Live dan Qwen Live berjalan di Watch; GPT-Live, Grok, dan Local Live, server suara Anda sendiri, berjalan di host Hermes Anda. Panggilan tetap berjalan meskipun pergelangan tangan diturunkan dan iPhone terkunci, dan disimpan ke riwayat suara."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apri Conduit su Apple Watch per parlare con Hermes: la chiamata inizia subito, oppure con un tocco se disattivi Chiama all'apertura nelle impostazioni dell'app su Apple Watch. Scegli la voce nella schermata principale di Apple Watch: Gemini Live e Qwen Live funzionano su Apple Watch; GPT-Live, Grok e Local Live, il tuo server vocale, funzionano sul tuo host Hermes. Le chiamate continuano con il polso abbassato e iPhone bloccato e vengono salvate nella cronologia vocale."
+            "value" : "Apri Conduit su Apple Watch per parlare con Hermes: la chiamata inizia subito, oppure con un tocco se disattivi Chiama all'apertura nelle impostazioni dell'app su Apple Watch. Toccare una notifica non avvia alcuna chiamata, a meno che sia una chiamata da Hermes. Scegli la voce nella schermata principale di Apple Watch: Gemini Live e Qwen Live funzionano su Apple Watch; GPT-Live, Grok e Local Live, il tuo server vocale, funzionano sul tuo host Hermes. Le chiamate continuano con il polso abbassato e iPhone bloccato e vengono salvate nella cronologia vocale."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Watch で Conduit を開くと Hermes と話せます。通話はすぐに始まります。Watch の設定で「開いたら通話」をオフにすると、タップで始めます。音声は Watch のホーム画面で選べます。Gemini Live と Qwen Live は Watch 上で、GPT-Live、Grok、自分の音声サーバーを使う Local Live は Hermes ホスト上で動作します。通話は手首を下ろしても iPhone がロックされても続き、音声履歴に保存されます。"
+            "value" : "Watch で Conduit を開くと Hermes と話せます。通話はすぐに始まります。Watch の設定で「開いたら通話」をオフにすると、タップで始めます。通知をタップしても、Hermes からの通話でなければ通話は始まりません。音声は Watch のホーム画面で選べます。Gemini Live と Qwen Live は Watch 上で、GPT-Live、Grok、自分の音声サーバーを使う Local Live は Hermes ホスト上で動作します。通話は手首を下ろしても iPhone がロックされても続き、音声履歴に保存されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Watch에서 Conduit을 열어 Hermes와 대화하세요. 통화는 바로 시작되며, Watch 설정에서 ‘열면 통화 시작’을 끄면 탭해서 시작해요. 음성은 Watch 홈 화면에서 고를 수 있어요. Gemini Live와 Qwen Live는 Watch에서, GPT-Live, Grok, 그리고 내 음성 서버를 쓰는 Local Live는 Hermes 호스트에서 실행돼요. 통화는 손목을 내리거나 iPhone이 잠겨 있어도 계속되며, 음성 기록에 저장돼요."
+            "value" : "Watch에서 Conduit을 열어 Hermes와 대화하세요. 통화는 바로 시작되며, Watch 설정에서 ‘열면 통화 시작’을 끄면 탭해서 시작해요. 알림을 탭해도 Hermes의 전화가 아니면 통화가 시작되지 않아요. 음성은 Watch 홈 화면에서 고를 수 있어요. Gemini Live와 Qwen Live는 Watch에서, GPT-Live, Grok, 그리고 내 음성 서버를 쓰는 Local Live는 Hermes 호스트에서 실행돼요. 통화는 손목을 내리거나 iPhone이 잠겨 있어도 계속되며, 음성 기록에 저장돼요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz Conduit na zegarku, aby porozmawiać z Hermesem: połączenie rozpocznie się od razu albo po stuknięciu, jeśli wyłączysz opcję „Dzwoń po otwarciu” w ustawieniach zegarka. Głos wybierzesz na ekranie głównym zegarka: Gemini Live i Qwen Live działają na zegarku; GPT-Live, Grok i Local Live, Twój własny serwer mowy, działają na Twoim hoście Hermes. Połączenia trwają dalej po opuszczeniu nadgarstka i zablokowaniu iPhone’a i są zapisywane w historii głosowej."
+            "value" : "Otwórz Conduit na zegarku, aby porozmawiać z Hermesem: połączenie rozpocznie się od razu albo po stuknięciu, jeśli wyłączysz opcję „Dzwoń po otwarciu” w ustawieniach zegarka. Stuknięcie powiadomienia nie rozpoczyna połączenia, chyba że to połączenie od Hermesa. Głos wybierzesz na ekranie głównym zegarka: Gemini Live i Qwen Live działają na zegarku; GPT-Live, Grok i Local Live, Twój własny serwer mowy, działają na Twoim hoście Hermes. Połączenia trwają dalej po opuszczeniu nadgarstka i zablokowaniu iPhone’a i są zapisywane w historii głosowej."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abra o Conduit no Watch para falar com o Hermes: a chamada começa na hora, ou com um toque se você desativar Chamada ao abrir nos ajustes do Watch. Escolha a voz na tela inicial do Watch: o Gemini Live e o Qwen Live rodam no Watch; o GPT-Live, o Grok e o Local Live, seu próprio servidor de voz, rodam no seu host Hermes. As chamadas continuam com o pulso abaixado e o iPhone bloqueado, e são salvas no histórico de voz."
+            "value" : "Abra o Conduit no Watch para falar com o Hermes: a chamada começa na hora, ou com um toque se você desativar Chamada ao abrir nos ajustes do Watch. Tocar em uma notificação não inicia chamada, a menos que seja uma chamada do Hermes. Escolha a voz na tela inicial do Watch: o Gemini Live e o Qwen Live rodam no Watch; o GPT-Live, o Grok e o Local Live, seu próprio servidor de voz, rodam no seu host Hermes. As chamadas continuam com o pulso abaixado e o iPhone bloqueado, e são salvas no histórico de voz."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Откройте Conduit на часах, чтобы поговорить с Hermes: звонок начнётся сразу или по касанию, если выключить «Звонок при открытии» в настройках часов. Голос выбирается на главном экране часов: Gemini Live и Qwen Live работают на часах, а GPT-Live, Grok и Local Live (ваш собственный речевой сервер) — на вашем хосте Hermes. Звонки продолжаются, даже когда рука опущена, а iPhone заблокирован, и сохраняются в истории голосовых разговоров."
+            "value" : "Откройте Conduit на часах, чтобы поговорить с Hermes: звонок начнётся сразу или по касанию, если выключить «Звонок при открытии» в настройках часов. Касание уведомления не начинает звонок, если это не звонок от Hermes. Голос выбирается на главном экране часов: Gemini Live и Qwen Live работают на часах, а GPT-Live, Grok и Local Live (ваш собственный речевой сервер) — на вашем хосте Hermes. Звонки продолжаются, даже когда рука опущена, а iPhone заблокирован, и сохраняются в истории голосовых разговоров."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hermes ile konuşmak için Watch'unuzda Conduit'i açın: Arama hemen başlar ya da Watch'un ayarlarında Açılışta ara seçeneğini kapatırsanız bir dokunuşla başlar. Sesi Watch'un ana ekranında seçin: Gemini Live ve Qwen Live Watch'ta çalışır; GPT-Live, Grok ve kendi konuşma sunucunuzu kullanan Local Live, Hermes ana makinenizde çalışır. Aramalar bileğiniz aşağıdayken ve iPhone'unuz kilitliyken de devam eder ve ses geçmişine kaydedilir."
+            "value" : "Hermes ile konuşmak için Watch'unuzda Conduit'i açın: Arama hemen başlar ya da Watch'un ayarlarında Açılışta ara seçeneğini kapatırsanız bir dokunuşla başlar. Bir bildirime dokunmak, Hermes'ten gelen bir arama değilse arama başlatmaz. Sesi Watch'un ana ekranında seçin: Gemini Live ve Qwen Live Watch'ta çalışır; GPT-Live, Grok ve kendi konuşma sunucunuzu kullanan Local Live, Hermes ana makinenizde çalışır. Aramalar bileğiniz aşağıdayken ve iPhone'unuz kilitliyken de devam eder ve ses geçmişine kaydedilir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 Watch 上打开 Conduit 即可与 Hermes 交谈：通话会立刻开始；若在 Watch 的设置中关闭“打开即通话”，则需轻点开始。可在 Watch 的主屏幕上选择语音：Gemini Live 和 Qwen Live 在 Watch 上运行；GPT-Live、Grok 以及使用你自己语音服务器的 Local Live 在你的 Hermes 主机上运行。即使放下手腕、iPhone 锁定，通话也会继续，并会保存到语音记录中。"
+            "value" : "在 Watch 上打开 Conduit 即可与 Hermes 交谈：通话会立刻开始；若在 Watch 的设置中关闭“打开即通话”，则需轻点开始。轻点通知不会开始通话，除非是 Hermes 的来电。可在 Watch 的主屏幕上选择语音：Gemini Live 和 Qwen Live 在 Watch 上运行；GPT-Live、Grok 以及使用你自己语音服务器的 Local Live 在你的 Hermes 主机上运行。即使放下手腕、iPhone 锁定，通话也会继续，并会保存到语音记录中。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 Apple Watch 上打開 Conduit 即可與 Hermes 交談：通話會立即開始；若你在 Apple Watch 的設定中關閉「打開即通話」，則點一下即可開始。可在 Apple Watch 的主畫面上選擇語音：Gemini Live 和 Qwen Live 在 Apple Watch 上執行；GPT-Live、Grok 以及使用你自己語音伺服器的 Local Live 在你的 Hermes 主機上執行。即使放下手腕、iPhone 已鎖定，通話仍會繼續，並會儲存到語音記錄中。"
+            "value" : "在 Apple Watch 上打開 Conduit 即可與 Hermes 交談：通話會立即開始；若你在 Apple Watch 的設定中關閉「打開即通話」，則點一下即可開始。點一下通知不會開始通話，除非是 Hermes 的來電。可在 Apple Watch 的主畫面上選擇語音：Gemini Live 和 Qwen Live 在 Apple Watch 上執行；GPT-Live、Grok 以及使用你自己語音伺服器的 Local Live 在你的 Hermes 主機上執行。即使放下手腕、iPhone 已鎖定，通話仍會繼續，並會儲存到語音記錄中。"
           }
         }
       }
@@ -116543,6 +116871,88 @@
         }
       }
     },
+    "Put back" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurücklegen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devolver"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remettre"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kembalikan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimetti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元に戻す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "되돌리기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przywróć"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devolver"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вернуть"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geri koy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放回"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放回"
+          }
+        }
+      }
+    },
     "Question" : {
       "localizations" : {
         "de" : {
@@ -126759,6 +127169,88 @@
         }
       }
     },
+    "Ring about approvals just before they expire" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Freigaben erst kurz vor Ablauf anrufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamar por aprobaciones justo antes de que caduquen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appeler pour une approbation juste avant son expiration"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telepon soal persetujuan sesaat sebelum kedaluwarsa"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiama per le approvazioni poco prima che scadano"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認の電話は期限切れの直前にする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "승인 전화는 만료 직전에 걸기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dzwoń w sprawie zgód tuż przed ich wygaśnięciem"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligar sobre aprovações pouco antes de expirarem"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонить об одобрениях незадолго до их истечения"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar için süresi dolmadan hemen önce ara"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "批准请求即将过期时再来电"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "核准即將逾期時再來電"
+          }
+        }
+      }
+    },
     "Ring like a phone call" : {
       "localizations" : {
         "de" : {
@@ -130900,7 +131392,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Job planifié"
+            "value" : "Tâche planifiée"
           }
         },
         "id" : {
@@ -130982,7 +131474,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jobs planifiés"
+            "value" : "Tâches planifiées"
           }
         },
         "id" : {
@@ -148618,170 +149110,6 @@
         }
       }
     },
-    "Stored only on this device, not in your Hermes profile. Choose which surface Conduit opens to and whether it preserves your exact reading position or follows the newest conversation." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur auf diesem Gerät gespeichert, nicht in deinem Hermes-Profil. Wähle, welche Ansicht Conduit öffnet und ob deine genaue Leseposition erhalten bleibt oder der neuesten Unterhaltung gefolgt wird."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se guarda solo en este dispositivo, no en tu perfil de Hermes. Elige en qué pantalla se abre Conduit y si conserva tu posición exacta de lectura o sigue la conversación más reciente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistré uniquement sur cet appareil, pas dans votre profil Hermes. Choisissez l'écran sur lequel Conduit s'ouvre et s'il conserve votre position de lecture exacte ou suit la conversation la plus récente."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hanya disimpan di perangkat ini, bukan di profil Hermes Anda. Pilih tampilan yang dibuka Conduit dan apakah Conduit mempertahankan posisi baca Anda secara persis atau mengikuti percakapan terbaru."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salvato solo su questo dispositivo, non nel tuo profilo Hermes. Scegli su quale schermata si apre Conduit e se mantiene la tua esatta posizione di lettura o segue la conversazione più recente."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermesプロファイルではなく、このデバイスにのみ保存されます。Conduitを開いたときに表示する画面と、読んでいた位置を正確に保持するか最新のチャットに移動するかを選択できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 프로필이 아닌 이 기기에만 저장돼요. Conduit이 열릴 때 표시할 화면과, 정확한 읽기 위치를 유지할지 최신 대화를 따라갈지 선택하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Przechowywane tylko na tym urządzeniu, nie w Twoim profilu Hermes. Wybierz, od którego widoku startuje Conduit i czy zachowuje dokładne miejsce czytania, czy przechodzi do najnowszej rozmowy."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Armazenado apenas neste aparelho, não no seu perfil do Hermes. Escolha em qual tela o Conduit abre e se ele mantém sua posição exata de leitura ou acompanha a conversa mais recente."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Хранится только на этом устройстве, а не в вашем профиле Hermes. Выберите, на каком экране открывается Conduit и сохраняет ли он точную позицию чтения или прокручивает к новым сообщениям."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes profilinizde değil, yalnızca bu cihazda saklanır. Conduit'in hangi ekranla açılacağını ve tam okuma konumunuzu mu koruyacağını yoksa en yeni konuşmayı mı izleyeceğini seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅存储在此设备上，不存入你的 Hermes 配置档案。可选择 Conduit 打开时进入的界面，以及是精确保留阅读位置，还是跟随最新对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只儲存在此裝置上，不會存入你的 Hermes 設定檔。選擇 Conduit 打開時顯示的畫面，以及要精確保留你的閱讀位置，還是跟隨最新的對話。"
-          }
-        }
-      }
-    },
-    "Stored only on this device, not in your Hermes profile. If iOS closes Conduit while you're away, it reopens a chat when you come back. If you swipe Conduit away, it opens on Chats. Choose whether that chat is the one you left, at your exact reading position, or the newest conversation." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur auf diesem Gerät gespeichert, nicht in deinem Hermes-Profil. Schließt iOS Conduit, während du weg bist, öffnet es bei deiner Rückkehr wieder einen Chat. Wischst du Conduit selbst weg, öffnet es die Chat-Liste. Wähle, ob das der Chat ist, den du verlassen hast, an deiner genauen Leseposition, oder die neueste Unterhaltung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se guarda solo en este dispositivo, no en tu perfil de Hermes. Si iOS cierra Conduit mientras no estás, al volver se abre de nuevo un chat. Si cierras Conduit deslizando, se abre en Chats. Elige si ese chat es el que dejaste, en tu posición exacta de lectura, o la conversación más reciente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistré uniquement sur cet appareil, pas dans votre profil Hermes. Si iOS ferme Conduit pendant votre absence, il rouvre une discussion à votre retour. Si vous fermez Conduit d'un balayage, il s'ouvre sur Discussions. Choisissez si cette discussion est celle que vous avez quittée, à votre position de lecture exacte, ou la conversation la plus récente."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hanya disimpan di perangkat ini, bukan di profil Hermes Anda. Jika iOS menutup Conduit saat Anda pergi, Conduit membuka kembali sebuah chat saat Anda kembali. Jika Anda menggeser Conduit keluar, Conduit terbuka di Chat. Pilih apakah chat itu adalah yang Anda tinggalkan, di posisi baca persis Anda, atau percakapan terbaru."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salvato solo su questo dispositivo, non nel tuo profilo Hermes. Se iOS chiude Conduit mentre sei via, al tuo ritorno riapre una chat. Se chiudi Conduit con uno swipe, si apre su Chat. Scegli se quella chat è quella che hai lasciato, alla tua esatta posizione di lettura, o la conversazione più recente."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermesプロファイルではなく、このデバイスにのみ保存されます。離れている間にiOSがConduitを終了した場合、戻ったときにチャットを再び開きます。Conduitをスワイプして終了した場合は、チャット一覧で開きます。そのチャットを、離れたときのチャットの正確な読書位置にするか、最新のチャットにするかを選択できます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes 프로필이 아닌 이 기기에만 저장됩니다. 자리를 비운 사이 iOS가 Conduit을 종료하면 돌아왔을 때 채팅을 다시 엽니다. Conduit을 직접 쓸어 올려 종료하면 채팅 목록으로 열립니다. 그 채팅을 떠났던 채팅의 정확한 읽기 위치로 할지, 최신 대화로 할지 선택하세요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zapisywane tylko na tym urządzeniu, nie w Twoim profilu Hermes. Jeśli iOS zamknie Conduit podczas Twojej nieobecności, po powrocie otworzy on ponownie czat. Jeśli zamkniesz Conduit przesunięciem, otworzy się lista Czaty. Wybierz, czy ma to być czat, który opuściłeś, w dokładnym miejscu czytania, czy najnowsza rozmowa."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Armazenado apenas neste dispositivo, não no seu perfil do Hermes. Se o iOS fechar o Conduit enquanto você estiver fora, ele reabre uma conversa quando você voltar. Se você fechar o Conduit deslizando, ele abre em Chats. Escolha se essa conversa é a que você deixou, na sua posição exata de leitura, ou a conversa mais recente."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Хранится только на этом устройстве, а не в вашем профиле Hermes. Если iOS закроет Conduit, пока вас нет, при возвращении он снова откроет чат. Если вы смахнёте Conduit сами, он откроется в списке чатов. Выберите, будет ли это чат, который вы покинули, на точном месте чтения, или новейший разговор."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hermes profilinde değil, yalnızca bu cihazda saklanır. Siz yokken iOS Conduit'i kapatırsa, döndüğünüzde bir sohbeti yeniden açar. Conduit'i kaydırarak kapatırsanız Sohbetler'de açılır. Bu sohbetin, tam okuma konumunuzla bıraktığınız sohbet mi yoksa en yeni konuşma mı olacağını seçin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅存储在此设备上，不在你的 Hermes 配置中。如果 iOS 在你离开时关闭了 Conduit，你回来时它会重新打开一个聊天。如果你自己滑动关闭 Conduit，它会打开“聊天”列表。选择这个聊天是你离开时的那个（保留确切阅读位置），还是最新对话。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅儲存在此裝置上，不在你的 Hermes 設定檔中。如果 iOS 在你離開時關閉了 Conduit，你回來時它會重新開啟一個聊天。如果你自己滑動關閉 Conduit，它會開啟「聊天」列表。選擇這個聊天是你離開時的那個（保留確切閱讀位置），還是最新對話。"
-          }
-        }
-      }
-    },
     "Streams speech as it is generated" : {
       "localizations" : {
         "de" : {
@@ -162002,6 +162330,94 @@
         }
       }
     },
+    "Thinking (setting)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachdenken"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thinking"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pensamiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réflexion"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berpikir"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pensiero"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "생각"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Myślenie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raciocínio"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Размышления"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düşünme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思考"
+          }
+        }
+      }
+    },
     "This Hermes can't pause delegation, or Conduit isn't connected." : {
       "localizations" : {
         "de" : {
@@ -164649,7 +165065,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce job ne s'est pas encore exécuté."
+            "value" : "Cette tâche ne s'est pas encore exécutée."
           }
         },
         "id" : {
@@ -184400,6 +184816,94 @@
         }
       }
     },
+    "With Hermes, a voice message goes as soon as you send it, and Hermes writes the words when it arrives." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Hermes geht eine Sprachnachricht sofort raus, wenn du sie sendest, und Hermes schreibt die Worte beim Eintreffen auf."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Hermes, a voice message goes as soon as you send it, and Hermes writes the words when it arrives."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Hermes, un mensaje de voz sale en cuanto lo envías y Hermes escribe las palabras cuando llega."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec Hermes, un message vocal part dès que vous l’envoyez, et Hermes en écrit les mots à son arrivée."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dengan Hermes, pesan suara terkirim begitu Anda mengirimnya, dan Hermes menuliskan kata-katanya saat pesan tiba."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Hermes, un messaggio vocale parte appena lo invii e Hermes ne scrive le parole quando arriva."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesでは、ボイスメッセージは送信するとすぐに届き、届いた時点でHermesが文字に起こします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes를 사용하면 음성 메시지가 보내는 즉시 전송되고, 도착하면 Hermes가 내용을 글로 옮깁니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z Hermesem wiadomość głosowa wychodzi od razu po wysłaniu, a Hermes zapisuje słowa, gdy dotrze."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com o Hermes, uma mensagem de voz vai assim que você a envia, e o Hermes escreve as palavras quando ela chega."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "С Hermes голосовое сообщение уходит сразу после отправки, а слова Hermes записывает, когда оно приходит."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ile sesli mesaj, gönderdiğiniz anda gider ve ulaştığında sözcükleri Hermes yazar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Hermes 时，语音消息会立即发出，送达后由 Hermes 写成文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Hermes 時，語音訊息會立即送出，送達後由 Hermes 寫成文字。"
+          }
+        }
+      }
+    },
     "With Pulse and its memory on, it brings up their birthdays two weeks ahead, the day before and on the day." : {
       "localizations" : {
         "de" : {
@@ -189104,6 +189608,182 @@
         }
       }
     },
+    "Reopen this chat and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne diesen Chat erneut und versuche es noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen this chat and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a abrir este chat e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rouvrez cette discussion et réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka kembali obrolan ini dan coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riapri questa chat e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットを開き直して、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅을 다시 열고 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz ponownie ten czat i spróbuj jeszcze raz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reabra esta conversa e tente novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте этот чат заново и повторите попытку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbeti yeniden açıp tekrar deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重新打开此聊天并重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請重新開啟此聊天並再試一次。"
+          }
+        }
+      }
+    },
+    "Hermes can’t find this reply. Try a newer reply." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes findet diese Antwort nicht. Versuche es mit einer neueren Antwort."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes can’t find this reply. Try a newer reply."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes no encuentra esta respuesta. Prueba con una más reciente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes ne trouve pas cette réponse. Essayez une réponse plus récente."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes tidak dapat menemukan balasan ini. Coba balasan yang lebih baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes non trova questa risposta. Prova con una più recente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この返信は Hermes で見つかりません。新しい返信でお試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes에서 이 답변을 찾을 수 없습니다. 더 최근 답변에 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes nie może znaleźć tej odpowiedzi. Spróbuj z nowszą odpowiedzią."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes não encontra esta resposta. Tente uma mais recente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes не может найти этот ответ. Попробуйте более новый ответ."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes bu yanıtı bulamıyor. Daha yeni bir yanıt deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 找不到此回复。请尝试更新的回复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 找不到此回覆。請嘗試較新的回覆。"
+          }
+        }
+      }
+    },
     "Your reaction wasn't saved. %@" : {
       "localizations" : {
         "de" : {
@@ -189680,88 +190360,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的語音伺服器拒絕了通話：%@"
-          }
-        }
-      }
-    },
-    "Your spoken words and Hermes' replies will appear here." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine gesprochenen Worte und die Antworten von Hermes erscheinen hier."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aquí aparecerán tus palabras habladas y las respuestas de Hermes."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vos paroles et les réponses d'Hermes apparaîtront ici."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ucapan Anda dan balasan Hermes akan muncul di sini."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le tue parole e le risposte di Hermes appariranno qui."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "あなたの発言とHermesの返答がここに表示されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "내가 말한 내용과 Hermes의 답장이 여기에 표시돼요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tutaj pojawią się Twoje wypowiedzi i odpowiedzi Hermesa."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suas palavras faladas e as respostas do Hermes aparecerão aqui."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Здесь появятся ваши слова и ответы Hermes."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Söyledikleriniz ve Hermes'in yanıtları burada görünecek."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你说的内容和 Hermes 的回复将显示在这里。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你說的話和 Hermes 的回覆會顯示在這裡。"
           }
         }
       }
@@ -233952,6 +234550,1966 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法儲存捷徑。"
+          }
+        }
+      }
+    },
+    "Gallery view" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Galerieansicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista de galería"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vue galerie"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilan galeri"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista galleria"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ギャラリー表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "갤러리 보기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widok galerii"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visualização em galeria"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Галерея"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Galeri görünümü"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画廊视图"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圖庫顯示方式"
+          }
+        }
+      }
+    },
+    "List view" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listenansicht"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista de lista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vue liste"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilan daftar"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista elenco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リスト表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목록 보기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widok listy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visualização em lista"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Список"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste görünümü"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表视图"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表顯示方式"
+          }
+        }
+      }
+    },
+    "Stored only on this device, not in your Hermes profile. If iOS closes Conduit while you're away, it reopens a chat when you come back. If you swipe Conduit away, it opens on Chats. Choose whether that chat is the one you left, at your exact reading position, the newest conversation, or a new chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur auf diesem Gerät gespeichert, nicht in deinem Hermes-Profil. Schließt iOS Conduit, während du weg bist, öffnet es bei deiner Rückkehr wieder einen Chat. Wischst du Conduit selbst weg, öffnet es die Chat-Liste. Wähle, ob das der Chat ist, den du verlassen hast, an deiner genauen Leseposition, die neueste Unterhaltung oder ein neuer Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se guarda solo en este dispositivo, no en tu perfil de Hermes. Si iOS cierra Conduit mientras no estás, al volver se abre de nuevo un chat. Si cierras Conduit deslizando, se abre en Chats. Elige si ese chat es el que dejaste, en tu posición exacta de lectura, la conversación más reciente o un chat nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistré uniquement sur cet appareil, pas dans votre profil Hermes. Si iOS ferme Conduit pendant votre absence, il rouvre une discussion à votre retour. Si vous fermez Conduit d'un balayage, il s'ouvre sur Discussions. Choisissez si cette discussion est celle que vous avez quittée, à votre position de lecture exacte, la conversation la plus récente ou une nouvelle discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hanya disimpan di perangkat ini, bukan di profil Hermes Anda. Jika iOS menutup Conduit saat Anda pergi, Conduit membuka kembali sebuah chat saat Anda kembali. Jika Anda menggeser Conduit keluar, Conduit terbuka di Chat. Pilih apakah chat itu adalah yang Anda tinggalkan, di posisi baca persis Anda, percakapan terbaru, atau chat baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvato solo su questo dispositivo, non nel tuo profilo Hermes. Se iOS chiude Conduit mentre sei via, al tuo ritorno riapre una chat. Se chiudi Conduit con uno swipe, si apre su Chat. Scegli se quella chat è quella che hai lasciato, alla tua esatta posizione di lettura, la conversazione più recente o una nuova chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesプロファイルではなく、このデバイスにのみ保存されます。離れている間にiOSがConduitを終了した場合、戻ったときにチャットを再び開きます。Conduitをスワイプして終了した場合は、チャット一覧で開きます。そのチャットを、離れたときのチャットの正確な読書位置にするか、最新のチャットにするか、新しいチャットにするかを選択できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 프로필이 아닌 이 기기에만 저장됩니다. 자리를 비운 사이 iOS가 Conduit을 종료하면 돌아왔을 때 채팅을 다시 엽니다. Conduit을 직접 쓸어 올려 종료하면 채팅 목록으로 열립니다. 그 채팅을 떠났던 채팅의 정확한 읽기 위치로 할지, 최신 대화로 할지, 새 채팅으로 할지 선택하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisywane tylko na tym urządzeniu, nie w Twoim profilu Hermes. Jeśli iOS zamknie Conduit podczas Twojej nieobecności, po powrocie otworzy on ponownie czat. Jeśli zamkniesz Conduit przesunięciem, otworzy się lista Czaty. Wybierz, czy ma to być czat, który opuściłeś, w dokładnym miejscu czytania, najnowsza rozmowa, czy nowy czat."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Armazenado apenas neste dispositivo, não no seu perfil do Hermes. Se o iOS fechar o Conduit enquanto você estiver fora, ele reabre uma conversa quando você voltar. Se você fechar o Conduit deslizando, ele abre em Chats. Escolha se essa conversa é a que você deixou, na sua posição exata de leitura, a conversa mais recente ou uma nova conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хранится только на этом устройстве, а не в вашем профиле Hermes. Если iOS закроет Conduit, пока вас нет, при возвращении он снова откроет чат. Если вы смахнёте Conduit сами, он откроется в списке чатов. Выберите, будет ли это чат, который вы покинули, на точном месте чтения, новейший разговор или новый чат."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes profilinde değil, yalnızca bu cihazda saklanır. Siz yokken iOS Conduit'i kapatırsa, döndüğünüzde bir sohbeti yeniden açar. Conduit'i kaydırarak kapatırsanız Sohbetler'de açılır. Bu sohbetin, tam okuma konumunuzla bıraktığınız sohbet mi, en yeni konuşma mı yoksa yeni bir sohbet mi olacağını seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅存储在此设备上，不在你的 Hermes 配置中。如果 iOS 在你离开时关闭了 Conduit，你回来时它会重新打开一个聊天。如果你自己滑动关闭 Conduit，它会打开“聊天”列表。选择这个聊天是你离开时的那个（保留确切阅读位置）、最新对话，还是新聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅儲存在此裝置上，不在你的 Hermes 設定檔中。如果 iOS 在你離開時關閉了 Conduit，你回來時它會重新開啟一個聊天。如果你自己滑動關閉 Conduit，它會開啟「聊天」列表。選擇這個聊天是你離開時的那個（保留確切閱讀位置）、最新對話，還是新聊天。"
+          }
+        }
+      }
+    },
+    "Stored only on this device, not in your Hermes profile. Choose which surface Conduit opens to and whether it preserves your exact reading position, follows the newest conversation, or starts a new chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur auf diesem Gerät gespeichert, nicht in deinem Hermes-Profil. Wähle, welche Ansicht Conduit öffnet und ob deine genaue Leseposition erhalten bleibt, der neuesten Unterhaltung gefolgt oder ein neuer Chat gestartet wird."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se guarda solo en este dispositivo, no en tu perfil de Hermes. Elige en qué pantalla se abre Conduit y si conserva tu posición exacta de lectura, sigue la conversación más reciente o empieza un chat nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistré uniquement sur cet appareil, pas dans votre profil Hermes. Choisissez l'écran sur lequel Conduit s'ouvre et s'il conserve votre position de lecture exacte, suit la conversation la plus récente ou commence une nouvelle discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hanya disimpan di perangkat ini, bukan di profil Hermes Anda. Pilih tampilan yang dibuka Conduit dan apakah Conduit mempertahankan posisi baca Anda secara persis, mengikuti percakapan terbaru, atau memulai chat baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvato solo su questo dispositivo, non nel tuo profilo Hermes. Scegli su quale schermata si apre Conduit e se mantiene la tua esatta posizione di lettura, segue la conversazione più recente o inizia una nuova chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesプロファイルではなく、このデバイスにのみ保存されます。Conduitを開いたときに表示する画面と、読んでいた位置を正確に保持するか、最新のチャットに移動するか、新しいチャットを始めるかを選択できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 프로필이 아닌 이 기기에만 저장돼요. Conduit이 열릴 때 표시할 화면과, 정확한 읽기 위치를 유지할지, 최신 대화를 따라갈지, 새 채팅을 시작할지 선택하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przechowywane tylko na tym urządzeniu, nie w Twoim profilu Hermes. Wybierz, od którego widoku startuje Conduit i czy zachowuje dokładne miejsce czytania, przechodzi do najnowszej rozmowy, czy zaczyna nowy czat."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Armazenado apenas neste aparelho, não no seu perfil do Hermes. Escolha em qual tela o Conduit abre e se ele mantém sua posição exata de leitura, acompanha a conversa mais recente ou inicia uma nova conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хранится только на этом устройстве, а не в вашем профиле Hermes. Выберите, на каком экране открывается Conduit и сохраняет ли он точную позицию чтения, переходит к новейшему разговору или начинает новый чат."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes profilinizde değil, yalnızca bu cihazda saklanır. Conduit'in hangi ekranla açılacağını ve tam okuma konumunuzu mu koruyacağını, en yeni konuşmayı mı izleyeceğini yoksa yeni bir sohbet mi başlatacağını seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅存储在此设备上，不存入你的 Hermes 配置档案。可选择 Conduit 打开时进入的界面，以及是精确保留阅读位置、跟随最新对话，还是开始新聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只儲存在此裝置上，不會存入你的 Hermes 設定檔。選擇 Conduit 打開時顯示的畫面，以及要精確保留你的閱讀位置、跟隨最新的對話，還是開始新聊天。"
+          }
+        }
+      }
+    },
+    "Choose whether Conduit preserves your exact reading position, follows the newest conversation, or starts a new chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle, ob Conduit deine genaue Leseposition beibehält, der neuesten Unterhaltung folgt oder einen neuen Chat startet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige si Conduit conserva tu posición exacta de lectura, sigue la conversación más reciente o empieza un chat nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez si Conduit conserve votre position de lecture exacte, suit la conversation la plus récente ou commence une nouvelle discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pilih apakah Conduit mempertahankan posisi baca Anda secara persis, mengikuti percakapan terbaru, atau memulai chat baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli se Conduit mantiene la tua esatta posizione di lettura, segue la conversazione più recente o inizia una nuova chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読んでいた位置を正確に保持するか、最新のチャットに移動するか、新しいチャットを始めるかを選択します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit이 정확한 읽기 위치를 유지할지, 최신 대화를 따라갈지, 새 채팅을 시작할지 선택하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz, czy Conduit zachowuje dokładne miejsce czytania, przechodzi do najnowszej rozmowy, czy zaczyna nowy czat."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha se o Conduit mantém sua posição exata de leitura, acompanha a conversa mais recente ou inicia uma nova conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите, сохраняет ли Conduit точную позицию чтения, переходит к новейшему разговору или начинает новый чат."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit'in tam okuma konumunuzu mu koruyacağını, en yeni konuşmayı mı izleyeceğini yoksa yeni bir sohbet mi başlatacağını seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择 Conduit 是精确保留阅读位置、跟随最新对话，还是开始新聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇 Conduit 要精確保留你的閱讀位置、跟隨最新的對話，還是開始新聊天。"
+          }
+        }
+      }
+    },
+    "Standard" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estándar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standar"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "표준"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standardowo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Padrão"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стандартно"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standart"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
+        }
+      }
+    },
+    "recently" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kürzlich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hace poco"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "récemment"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "baru-baru ini"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "di recente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niedawno"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recentemente"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "недавно"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yakın zamanda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
+          }
+        }
+      }
+    },
+    "Updated %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiert %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizada %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mise à jour %@"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diperbarui %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornata %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업데이트됨 %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaktualizowano %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizado %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновлено %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncellendi %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新于 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新於 %@"
+          }
+        }
+      }
+    },
+    "Workstreams" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workstreams"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workstreams"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flujos de trabajo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flux de travail"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alur kerja"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flussi di lavoro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークストリーム"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업 스트림"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wątki pracy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fluxos de trabalho"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Рабочие потоки"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İş akışları"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作流"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作流程"
+          }
+        }
+      }
+    },
+    "%@ finished" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist fertig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ finished"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ terminó"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est terminé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ selesai"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ completato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が完了"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 완료"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: zakończono"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ concluído"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: завершено"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tamamlandı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已完成"
+          }
+        }
+      }
+    },
+    "Endpoint" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endpunkt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endpoint"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Point de terminaison"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endpoint"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endpoint"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エンドポイント"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "엔드포인트"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Punkt końcowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endpoint"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Конечная точка"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uç nokta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "端點"
+          }
+        }
+      }
+    },
+    "Use It Anyway" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usarlo de todos modos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’utiliser quand même"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tetap gunakan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usalo comunque"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "それでも使う"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그래도 사용"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj mimo to"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar mesmo assim"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё равно использовать"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yine de kullan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍然使用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍然使用"
+          }
+        }
+      }
+    },
+    "Tool step haptics" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haptik bei Werkzeugschritten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vibración en cada paso de herramienta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retour haptique à chaque étape d’outil"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haptik langkah alat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feedback aptico per i passaggi degli strumenti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ツール実行ごとの触覚フィードバック"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "도구 단계 햅틱"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haptyka kroków narzędzi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vibração a cada etapa de ferramenta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отклик на шаги инструментов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Araç adımı titreşimi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具步骤触感反馈"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具步驟觸覺回饋"
+          }
+        }
+      }
+    },
+    "A soft tap for each tool step while a reply is written. The start and end of a reply are felt either way." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein leichtes Tippen bei jedem Werkzeugschritt, während eine Antwort entsteht. Beginn und Ende einer Antwort spürst du in jedem Fall."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un toque suave en cada paso de herramienta mientras se escribe una respuesta. El inicio y el final de la respuesta se sienten de todos modos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une légère tape à chaque étape d’outil pendant la rédaction d’une réponse. Le début et la fin d’une réponse se ressentent dans tous les cas."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ketukan halus untuk setiap langkah alat saat balasan ditulis. Awal dan akhir balasan tetap terasa."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un tocco leggero a ogni passaggio di uno strumento mentre viene scritta una risposta. L’inizio e la fine di una risposta si avvertono comunque."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信の作成中、ツールの実行ごとに軽くタップします。返信の開始と終了は、どちらの設定でも伝わります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답장을 작성하는 동안 도구 단계마다 가볍게 진동합니다. 답장의 시작과 끝은 설정과 관계없이 느껴집니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delikatne stuknięcie przy każdym kroku narzędzia podczas pisania odpowiedzi. Początek i koniec odpowiedzi poczujesz w obu przypadkach."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um toque suave a cada etapa de ferramenta enquanto uma resposta é escrita. O início e o fim da resposta são sentidos de qualquer forma."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Лёгкий отклик на каждый шаг инструмента, пока пишется ответ. Начало и конец ответа ощущаются в любом случае."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt yazılırken her araç adımında hafif bir dokunuş. Yanıtın başı ve sonu her durumda hissedilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复生成期间，每个工具步骤轻触一下。无论开启与否，回复的开始和结束都会有触感。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆產生期間，每個工具步驟輕觸一下。無論是否開啟，回覆的開始和結束都會有觸覺回饋。"
+          }
+        }
+      }
+    },
+    "Every day" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Tag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les jours"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setiap hari"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni giorno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎日"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매일"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codziennie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos os dias"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый день"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her gün"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天"
+          }
+        }
+      }
+    },
+    "Every hour" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Stunde"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada hora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les heures"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setiap jam"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni ora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎時"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매시간"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co godzinę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A cada hora"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый час"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her saat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小時"
+          }
+        }
+      }
+    },
+    "Every %lld days" : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Alle %lld Tag"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Alle %lld Tage"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Every %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Every %lld days"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cada %lld día"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cada %lld de días"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cada %lld días"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Tous les %lld jour"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Tous les %lld de jours"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Tous les %lld jours"
+                }
+              }
+            }
+          }
+        },
+        "id" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Setiap %lld hari"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ogni %lld giorno"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ogni %lld di giorni"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ogni %lld giorni"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld日ごと"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld일마다"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Co %lld dzień"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Co %lld dni"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Co %lld dni"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Co %lld dnia"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A cada %lld dia"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A cada %lld de dias"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A cada %lld dias"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Каждый %lld день"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Каждые %lld дня"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Каждые %lld дней"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Каждые %lld дня"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Her %lld günde bir"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Her %lld günde bir"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "每 %lld 天"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "每 %lld 天"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Every %lld hours" : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Alle %lld Stunde"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Alle %lld Stunden"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Every %lld hour"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Every %lld hours"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cada %lld hora"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cada %lld de horas"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Cada %lld horas"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Toutes les %lld heure"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Toutes les %lld d'heures"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Toutes les %lld heures"
+                }
+              }
+            }
+          }
+        },
+        "id" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Setiap %lld jam"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ogni %lld ora"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ogni %lld di ore"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ogni %lld ore"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld時間ごと"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld시간마다"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Co %lld godzinę"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Co %lld godziny"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Co %lld godzin"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Co %lld godziny"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A cada %lld hora"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A cada %lld de horas"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A cada %lld horas"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Каждый %lld час"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Каждые %lld часа"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Каждые %lld часов"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Каждые %lld часа"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Her %lld saatte bir"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Her %lld saatte bir"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "每 %lld 小时"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "每 %lld 小時"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Repeats" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederholung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repetición"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Répétition"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengulangan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripetizione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繰り返し"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "반복"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powtarzanie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repetição"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повтор"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重複"
           }
         }
       }

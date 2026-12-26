@@ -71,6 +71,7 @@ extension AppState {
             shownBot.projectsRead = (profile, ObjectIdentifier(client), Date())
             supportsProjects = true
             projectsLoadFailed = false
+            projectsLastReadFailed = false
             return true
         } catch {
             guard generation == shownBot.projectsRequestGeneration,
@@ -80,11 +81,13 @@ extension AppState {
             if UserFacingError.isCancellation(error) { return false }
             guard isProjectsUnavailable(error) else {
                 projectsLoadFailed = projects.isEmpty
+                projectsLastReadFailed = true
                 return false
             }
             projects = []
             supportsProjects = false
             projectsLoadFailed = false
+            projectsLastReadFailed = false
             return false
         }
     }
@@ -150,8 +153,31 @@ extension AppState {
         case failed(String?)
     }
 
+    /// The dashboard and profile a New Project form opened on: the
+    /// project is made there or not at all, so a switch that lands while
+    /// the form is open (Projects over a far face switches dashboards,
+    /// #5175) never sends its name, folders and idea to another Hermes.
+    struct ProjectCreateScope: Equatable {
+        let dashboard: UUID?
+        let profile: String
+    }
+
+    var projectCreateScope: ProjectCreateScope {
+        ProjectCreateScope(dashboard: activeDashboardID, profile: activeProfile)
+    }
+
+    /// The form's dashboard or profile is no longer the one in use.
+    func projectCreateScopeMoved(_ scope: ProjectCreateScope) -> Bool {
+        scope.dashboard != activeDashboardID || !profilesMatch(scope.profile, activeProfile)
+    }
+
+    static var projectCreateScopeMovedMessage: String {
+        AppLocalization.string("Conduit switched to another dashboard or profile after this form opened, so the project wasn’t made. Open New Project again to make it there.", table: .chat)
+    }
+
     @discardableResult
-    func createProject(name: String, folders: [String], idea: String) async -> ProjectCreateOutcome {
+    func createProject(name: String, folders: [String], idea: String, openedOn scope: ProjectCreateScope? = nil) async -> ProjectCreateOutcome {
+        if let scope, projectCreateScopeMoved(scope) { return .failed(Self.projectCreateScopeMovedMessage) }
         guard let client, supportsProjects else { return .failed(nil) }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let uniqueFolders = folders.reduce(into: [String]()) { result, folder in
@@ -165,10 +191,15 @@ extension AppState {
         // Checked again on Hermes' list as it is now: another device may
         // have made the same project since the list was read, and Hermes
         // would take a second one. A list that didn't come in checks nothing.
-        guard await loadProjects(using: client, profile: profile) else {
+        let listed = await loadProjects(using: client, profile: profile)
+        // A switch that landed meanwhile says so, rather than a failed read.
+        if let scope, projectCreateScopeMoved(scope) { return .failed(Self.projectCreateScopeMovedMessage) }
+        guard listed else {
             return .failed(AppLocalization.string("Couldn’t check Hermes’ projects. Try again."))
         }
-        guard profile == activeProfile, self.client === client else { return .failed(nil) }
+        guard profile == activeProfile, dashboard == activeDashboardID, self.client === client else {
+            return .failed(scope == nil ? nil : Self.projectCreateScopeMovedMessage)
+        }
         if let problem = projectCreationProblem(name: trimmedName, folders: uniqueFolders) { return .failed(problem) }
         let knownIDs = Set(projects.map(\.id))
         // The idea goes to the first folder of a project that was made.

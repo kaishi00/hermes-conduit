@@ -20,8 +20,15 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   the chats a guest had with their bots; revoking can delete a Private guest's chats too.
   There is nothing else to delete, so account deletion doesn't apply.
 - **What a guest can reach.** Only the bots in their invite, through the
-  owner's Hermes. The join card says the bots run on the owner's computer, so
-  the owner can read what the guest sends, even in a private chat.
+  owner's Hermes. The join card says to join only if you trust who runs
+  Hermes, that the host administrator can still read messages and files their
+  machine processes, even in Private chats, and that a hosted AI model's
+  provider may also process what the guest sends.
+- **Classic calls.** Select a shared bot, tap Call, then confirm. Microphone
+  and speech permissions are for local recognition. Only the resulting text
+  goes to the shared bot, like a guest chat. Replies are spoken locally.
+  A compatible host and on-device speech support are required. End call
+  stops audio; Stop cancels a running reply. No provider account is needed.
 - **Pictures, files and voice messages.** A guest can send pictures,
   documents and voice messages (up to 10 a message, 16 MB each) and see what
   the bot sends back. Everything goes to the owner's own Hermes through its
@@ -31,6 +38,11 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   Files are never touched), and everything is deleted on Leave or Revoke.
 - **Notifications.** Off until the guest turns them on in Settings >
   Notifications; each push is sealed for that device only.
+- **Reminders.** A guest can ask a shared bot to remind them of something. The
+  owner's plugin keeps the words and the time and sends them to that guest's
+  own devices; the guest sees, pauses and deletes them in Reminders. Leave or
+  Revoke deletes them. The app sends its time zone with a message for this,
+  and never its location.
 - **Trying it.** An invite is good for one join within 24 hours, so there's
   no standing code to put here. When a build that changes guest access goes
   to review, make an invite on `dshtest` (Bots > a bot's menu > Share with a

@@ -41,6 +41,15 @@ class VerdictTests(unittest.TestCase):
             self.assertFalse(passed, (plan, needed))
             self.assertIn("smoke", reason)
 
+    def test_a_forks_pr_held_from_the_mac_fails_and_says_what_it_waits_for(self):
+        passed, reason = ci_gate.verdict("success", "skipped", "success", "held")
+        self.assertFalse(passed)
+        self.assertEqual(reason, ci_gate.HELD)
+        self.assertIn("run-review", reason)
+        # A failure of its own is still named beside it.
+        _passed, reason = ci_gate.verdict("success", "skipped", "failure", "held")
+        self.assertIn("self-test", reason)
+
     def test_smoke_not_needed_still_fails_a_failed_smoke(self):
         passed, _reason = ci_gate.verdict("success", "failure", "success", "false")
         self.assertFalse(passed)

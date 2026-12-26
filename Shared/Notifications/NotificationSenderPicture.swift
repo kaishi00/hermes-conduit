@@ -1,3 +1,4 @@
+import CryptoKit
 import Intents
 import UserNotifications
 
@@ -22,17 +23,7 @@ enum NotificationSenderPicture {
     ) {
         guard let sender, let picture else { return completion(content) }
         let image = INImage(imageData: picture)
-        let handle = INPersonHandle(value: sender.handle, type: .unknown)
-        let person = INPerson(
-            personHandle: handle,
-            nameComponents: nil,
-            displayName: sender.displayName,
-            image: image,
-            contactIdentifier: nil,
-            customIdentifier: sender.handle,
-            isMe: false,
-            suggestionType: .none
-        )
+        let person = Self.person(for: sender, picture: picture, image: image)
         let intent = INSendMessageIntent(
             recipients: recipients(of: sender, bot: person),
             outgoingMessageType: .outgoingMessageText,
@@ -54,6 +45,32 @@ enum NotificationSenderPicture {
             else { return completion(content) }
             completion(mutable)
         }
+    }
+
+    /// The bot as iOS knows it. iOS may go on drawing the face it already
+    /// has for a person, so one known by its profile alone kept its old
+    /// picture on notifications after a change (issue 5198): a new picture
+    /// makes a new person. The conversation's id doesn't move with it, so
+    /// the chat's notifications stay together.
+    static func person(for sender: NotificationAvatars.Sender, picture: Data, image: INImage?) -> INPerson {
+        let id = personID(for: sender, picture: picture)
+        return INPerson(
+            personHandle: INPersonHandle(value: id, type: .unknown),
+            nameComponents: nil,
+            displayName: sender.displayName,
+            image: image,
+            contactIdentifier: nil,
+            customIdentifier: id,
+            isMe: false,
+            suggestionType: .none
+        )
+    }
+
+    /// The sender's handle with its picture's digest: the same for the same
+    /// picture, in the extension and the app.
+    static func personID(for sender: NotificationAvatars.Sender, picture: Data) -> String {
+        let digest = SHA256.hash(data: picture).prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "\(sender.handle)#\(digest)"
     }
 
     /// Who the message goes to. iOS shows the conversation's name (the

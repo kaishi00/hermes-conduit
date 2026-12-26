@@ -208,6 +208,9 @@ struct V2ShellContext: Equatable {
     @EqualityIgnored var dropQueuedProfilePick: () -> Void = {}
     /// Opens Chats filtered to Scheduled, where cron runs are listed.
     @EqualityIgnored var showScheduledRuns: () -> Void = {}
+    /// Pushes a project's page over the Chats list, only while nothing is
+    /// pushed there yet: Projects opening the only project it lists.
+    @EqualityIgnored var openOnlyProject: (ProjectSummary) -> Void = { _ in }
     var values = Values()
 
     var contentFaded: Bool {
@@ -591,11 +594,14 @@ final class V2ShownUpdates: ObservableObject {
             }
     }
 
-    /// The saved settings the pages held (`V2HeldPage`) and followed live
-    /// (`V2LiveUpdates`) read through their updates: the Artifacts list's,
-    /// which the tab's page and a chat's panel both draw, so a toggle in
-    /// one redraws the other.
-    static let pageDefaultsKeys = [ArtifactsClient.showMissingKey]
+    /// Settings shared by held tabs and live sheets or panels.
+    static let compactPagesKey = "conduit.livePages.list"
+    static let pageDefaultsKeys = [ArtifactsClient.showMissingKey, compactPagesKey]
+
+    var compactPages: Bool {
+        get { defaults.bool(forKey: Self.compactPagesKey) }
+        set { set(newValue, forKey: Self.compactPagesKey) }
+    }
 
     /// Saves one of the list's settings and redraws it at once, shown, or
     /// once it shows: a key it doesn't watch too, so a host that left a
@@ -1147,7 +1153,10 @@ struct V2Shell: View {
                     guard chatPanelWantsFoldHalf != wants else { return }
                     withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { chatPanelWantsFoldHalf = wants }
                 }
-                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, statusStripIsTrailing: strip?.edge == .trailing, isPickingProfile: isPickingProfile)))
+                .environment(\.v2Shell, V2ShellContext(pickProfile: { pickProfile($0) }, pickProfileLeavingAll: { pickProfile($0, leavesAll: true) }, dropQueuedProfilePick: { queuedProfilePick = V2QueuedProfilePick() }, showScheduledRuns: showScheduledRuns, openOnlyProject: { project in
+                    guard selectedTab == .chats, chatsPath.isEmpty else { return }
+                    chatsPath.append(.project(project))
+                }, values: .init(contentFaded: contentFaded, contentShift: contentShift, isSplit: split, canSplit: canSplit, listBesideByFold: fold != nil, foldHalves: list.isSetAside ? fold : nil, hasStatusStrip: strip != nil, statusStripIsTrailing: strip?.edge == .trailing, isPickingProfile: isPickingProfile)))
         }
     }
 
@@ -1423,6 +1432,7 @@ struct V2Shell: View {
             .onDisappear {
                 // Sign-in replaces the shell; nothing covers the chat there.
                 appState.showSidebar = false
+                appState.chatShownBesideList = false
             }
     }
 
@@ -1517,6 +1527,9 @@ struct V2Shell: View {
                         .transition(.identity)
                 }
             }
+        }
+        .onChange(of: split && path(of: selectedTab).contains(.conversation), initial: true) { _, beside in
+            appState.chatShownBesideList = beside
         }
         // The bar floats over the screens instead of insetting them: hiding
         // it for a pushed chat then moves only the bar, not the layout of the
@@ -2954,14 +2967,16 @@ struct V2ReopenedConversation: Codable, Equatable {
     /// kept chat to be a Bot Chat, Chats any kept chat or a saved copy on
     /// screen, a room only its id. A page under the chat comes back while
     /// it's still there (a project this profile lists, Pulse while it
-    /// shows); one that isn't is left out.
+    /// shows); one that isn't is left out. A launch that opens a new chat
+    /// shows it in Chats, whichever chat it was, and with no page under it.
     static func launch(
         stored: String,
         lastChat: SessionReference.Kind?,
         hasSavedCopy: Bool,
         projects: [ProjectSummary],
         showsPulse: Bool,
-        showsInbox: Bool = false
+        showsInbox: Bool = false,
+        opensNewChat: Bool = false
     ) -> Launch? {
         guard !stored.isEmpty,
               let kept = try? JSONDecoder().decode(V2ReopenedConversation.self, from: Data(stored.utf8)),
@@ -2983,6 +2998,7 @@ struct V2ReopenedConversation: Codable, Equatable {
             let roomTab: V2Tab = (tab == .inbox && !showsInbox) ? .chats : tab
             return Launch(tab: roomTab, path: under, roomID: roomID)
         }
+        if opensNewChat { return Launch(tab: .chats, path: [.conversation]) }
         switch tab {
         case .bots:
             guard lastChat == .bot else { return nil }

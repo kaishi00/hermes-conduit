@@ -92,8 +92,8 @@ final class MediaPreviewPresenter {
         var didPresent = false
         /// Where the preview zooms in from and back to; see `show`.
         var transitionAnchor: UIView?
-        /// A video's preview holds the iPhone's turning while it's up
-        /// (issue 4641); `endTurning` lets it go once.
+        /// The preview holds the iPhone's turning while it's up (issues
+        /// 4641, 5184); `endTurning` lets it go once.
         private(set) var turnsWithPhone = false
 
         init(url: URL, title: String, ownedDirectory: URL?) {
@@ -131,8 +131,9 @@ final class MediaPreviewPresenter {
             }
         }
 
-        /// A video turns with the phone while its preview is up, so a wide
-        /// one can fill it; anything else keeps the app's portrait.
+        /// A video, a picture or a document turns with the phone while its
+        /// preview is up, so a wide one can fill it; a sound keeps the
+        /// app's portrait.
         @MainActor
         func beginTurning() {
             guard !turnsWithPhone, MediaPreviewPresenter.turnsWithPhone(url) else { return }
@@ -489,18 +490,7 @@ final class MediaPreviewPresenter {
         return presented
     }
 
-    static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .filter { $0.session.role == .windowApplication }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController, !presented.isBeingDismissed {
-            top = presented
-        }
-        return top
-    }
+    static func topViewController() -> UIViewController? { WindowInUse.topViewController }
 
     // MARK: - Content policy
 
@@ -512,12 +502,16 @@ final class MediaPreviewPresenter {
         "application/xml", "application/x-webarchive", "multipart/related"
     ]
 
-    /// Whether a preview plays a video, which turns with an iPhone
-    /// (issue 4641): by its extension, as a chat's card names it, or by its
-    /// type for a movie format the card doesn't list.
+    /// Whether a preview turns with an iPhone: everything with something to
+    /// see (videos issue 4641, pictures and documents issue 5184), so all
+    /// but a sound, told by its extension, as a chat's card names it, or by
+    /// its type for a sound format the card doesn't list.
     nonisolated static func turnsWithPhone(_ url: URL) -> Bool {
-        if GatewayMediaKind(path: url.lastPathComponent) == .video { return true }
-        return UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
+        switch GatewayMediaKind(path: url.lastPathComponent) {
+        case .audio: return false
+        case .image, .video: return true
+        case .document: return UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) != true
+        }
     }
 
     /// False for content Quick Look would render as a web page.

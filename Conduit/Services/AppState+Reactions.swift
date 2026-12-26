@@ -86,16 +86,80 @@ extension AppState {
         }
         Haptics.light()
 
+        var runtime = sessionId
+        var context = composerSubmissionContext()
+        var retried = false
+        let scope = botScopeProfile(forSessionIDs: [sessionId], workspaceProfile: activeProfile) ?? activeProfile
+        // Freeze the stored identity before the first await. The index omits
+        // self mappings and the catalog can still name the pre-resume runtime.
+        func listed(_ id: String) -> SessionSummary? {
+            (sessions + cronSessions).first {
+                ($0.id == id || $0.alternateIds.contains(id)) && sessionBelongsToProfile($0, profile: scope)
+            }
+        }
+        func durable(_ id: String) -> String? {
+            conversationIdentityIndex.durableID(forRuntime: id, profile: scope) ?? listed(id)?.storedSessionId
+        }
+        var confirmed = durable(sessionId)
+        let original = listed(sessionId)?.id ?? sessionId
+        func ownsReaction() -> Bool {
+            guard composerSubmissionOwnershipIsCurrent(context), let active = activeSessionId,
+                  (botScopeProfile(forSessionIDs: [active], workspaceProfile: activeProfile) ?? activeProfile) == scope,
+                  active != runtime || isCurrentComposerSubmission(context) else { return false }
+            // A runtime-only catalog row can learn its stored id during the
+            // write. Admit that first pairing, never replace a known binding.
+            if confirmed == nil, let row = listed(sessionId),
+               row.id == original || row.alternateIds.contains(original) {
+                confirmed = row.storedSessionId
+            }
+            let owner = durable(active) ?? listed(active)?.id ?? active
+            return owner == (confirmed ?? original)
+        }
+        func missing(_ error: Error) -> Bool {
+            guard let refusal = error as? RpcError else { return false }
+            return refusal.code == 4001 && (
+                (refusal.reason ?? refusal.message) == "not_found"
+                    || (refusal.reason == nil && refusal.message.lowercased() == "session not found")
+            )
+        }
+        func save(_ id: String) async throws -> MessageReactionResult {
+            if let sender = messageReactionSender { return try await sender(id, target, emoji) }
+            guard let client else { throw HermesError.notConnected }
+            return try await client.reactToMessage(sessionId: id, target: target, emoji: emoji)
+        }
         do {
             let result: MessageReactionResult
-            if let sender = messageReactionSender {
-                result = try await sender(sessionId, target, emoji)
-            } else if let client {
-                result = try await client.reactToMessage(sessionId: sessionId, target: target, emoji: emoji)
-            } else {
-                throw HermesError.notConnected
+            do {
+                result = try await save(runtime)
+            } catch {
+                // A timeout could mean the toggle landed. Only retry a definite refusal.
+                guard missing(error), let client, !isBusy, ownsReaction(), let active = activeSessionId,
+                      shownChat.reactionRequestGenerations[messageId] == generation else { throw error }
+                if active != runtime {
+                    // A sibling tap already confirmed a replacement for this chat.
+                    runtime = active
+                } else {
+                    runtime = try await recoverChatRuntime(
+                        client: client, sessionID: sessionId, context: context, originalError: error,
+                        stillWanted: { snapshot in
+                            // A compact rebind doesn't restore live turns or decisions.
+                            snapshot.running != true && snapshot.pendingApprovalPayload == nil
+                                && snapshot.promptApprovalPayloads.isEmpty && snapshot.pendingClarify == nil
+                                && snapshot.pendingInputPrompts.isEmpty && snapshot.pendingConnectionPayload == nil
+                                && !self.isBusy && self.activeSessionId == sessionId && ownsReaction()
+                                && self.shownChat.reactionRequestGenerations[messageId] == generation
+                        }
+                    )
+                }
+                context = composerSubmissionContext()
+                // A moving newest reply cannot be retried, even if the text matches.
+                guard case .row = target,
+                      let row = messages.first(where: { $0.id == messageId && $0.historyCommentary == nil }),
+                      reactionTarget(for: row) == target else { throw error }
+                retried = true
+                result = try await save(runtime)
             }
-            guard activeSessionId == sessionId,
+            guard ownsReaction(),
                   shownChat.reactionRequestGenerations[messageId] == generation,
                   let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
             // "Newest assistant row" is resolved when Hermes handles the
@@ -120,7 +184,7 @@ extension AppState {
             messages[current].rowId = result.rowId
             messages[current].reactions = result.reactions
         } catch {
-            guard activeSessionId == sessionId,
+            guard ownsReaction(),
                   shownChat.reactionRequestGenerations[messageId] == generation,
                   let current = messages.firstIndex(where: { $0.id == messageId && $0.historyCommentary == nil }) else { return }
             // Put back only the user's own reaction: an agent reaction that
@@ -129,7 +193,13 @@ extension AppState {
                 messages[current].reactions,
                 withUserReaction: previous.first(where: \.isFromUser)
             )
-            errorMessage = AppLocalization.string("Your reaction wasn't saved. \(UserFacingError.message(for: error))")
+            // Even after a compact resume a newest-only row has no address.
+            // Reopen to load its saved id before another tap, not a moving target.
+            let reason = missing(error)
+                ? (retried ? AppLocalization.string("Hermes can’t find this reply. Try a newer reply.")
+                    : AppLocalization.string("Reopen this chat and try again."))
+                : UserFacingError.message(for: error)
+            errorMessage = AppLocalization.string("Your reaction wasn't saved. \(reason)")
         }
     }
 

@@ -413,7 +413,7 @@ struct KanbanTaskDetailView: View {
                     .foldAwareDetents([.medium])
             }
             .sheet(isPresented: $showModelSheet) {
-                KanbanModelOverrideSheet(value: $modelOverrideDraft)
+                KanbanModelOverrideSheet(value: $modelOverrideDraft, profile: displayedTask?.assignee)
                     .environment(store)
                     .environmentObject(appState)
                     .foldAwareDetents([.medium, .large])

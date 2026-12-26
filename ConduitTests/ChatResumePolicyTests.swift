@@ -207,6 +207,7 @@ final class ChatResumePolicyTests: XCTestCase {
     func testResumeBehaviorPresentationCopyIsStable() {
         XCTAssertEqual(ChatResumeBehavior.continueWhereLeftOff.title, "Continue where I left off")
         XCTAssertEqual(ChatResumeBehavior.latestActivity.title, "Jump to latest activity")
+        XCTAssertEqual(ChatResumeBehavior.newChat.title, "New chat")
     }
 
     func testPersistedAnchorSurvivesWhenTargetExists() {

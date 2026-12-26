@@ -25,6 +25,8 @@ final class PinnedRepliesTests: XCTestCase {
 
     func testExcerptFoldsWhitespaceAndCaps() {
         XCTAssertEqual(PinnedReply.excerpt(of: "  1. First\n\n2.  Second\t"), "1. First 2. Second")
+        XCTAssertEqual(PinnedReply.excerpt(of: "Here:\n```ui\n<Card title=\"Bagels\">\n</Card>\n```"), "Here: 🗂 Bagels",
+                       "a card the reply wrote is its title")
         let long = String(repeating: "a", count: PinnedReply.excerptLength + 50)
         XCTAssertEqual(PinnedReply.excerpt(of: long).count, PinnedReply.excerptLength)
     }

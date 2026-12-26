@@ -45,9 +45,15 @@ struct OfflineCachedMessage: Codable, Equatable {
     /// before it was kept have none.
     let rowId: Int?
     let historyCommentary: ChatMessage.HistoryCommentary?
+    let aside: ChatMessage.Aside?
+    let turnDuration: TimeInterval?
     /// A finished-agents notice's results (issue 1553). Rows saved before
     /// it was kept have none and show the plain notice.
     let delegationReport: DelegationReport?
+    /// A user row's submission evidence (InboundDMAuthor), so a row Hermes
+    /// sends again unchanged equals the one drawn from the copy. Rows saved
+    /// before it was kept have none, and stay unlabelled.
+    let operatorSubmitted: Bool?
 
     static let storableRoles: Set<MessageRole> = [.user, .assistant, .reasoning, .system, .tool]
 
@@ -69,7 +75,10 @@ struct OfflineCachedMessage: Codable, Equatable {
         stepDuration = message.stepDuration
         rowId = message.rowId
         historyCommentary = message.historyCommentary
+        aside = message.aside
+        turnDuration = message.turnDuration
         delegationReport = message.delegationReport
+        operatorSubmitted = message.operatorSubmitted
     }
 
     var chatMessage: ChatMessage {
@@ -90,8 +99,11 @@ struct OfflineCachedMessage: Codable, Equatable {
             reactions: reactions ?? []
         )
         message.historyCommentary = historyCommentary
+        message.aside = aside
         message.stepDuration = stepDuration
+        message.turnDuration = turnDuration
         message.delegationReport = delegationReport
+        message.operatorSubmitted = operatorSubmitted
         return message
     }
 }
@@ -147,9 +159,63 @@ struct OfflineCachedSession: Codable, Equatable, Identifiable {
         // Rows written before aliases were recorded decode with none.
         aliases = try container.decodeIfPresent([String].self, forKey: .aliases) ?? []
     }
+}
 
-    func matches(_ identities: Set<String>) -> Bool {
-        identities.contains(id) || !identities.isDisjoint(with: aliases)
+/// Which saved rows a chat's ids name. A row can list another chat's id
+/// among its aliases (a rebound runtime id, a stale one), so an alias names
+/// a row only when no row has it as its own id and one chat alone lists it
+/// (issue 5285).
+enum SavedRowIdentity {
+    /// The indices of the `rows` that `ids` name.
+    static func rows<Row>(
+        namedBy ids: Set<String>,
+        in rows: [Row],
+        chat: (Row) -> String,
+        ownIDs: (Row) -> [String],
+        aliases: (Row) -> [String]
+    ) -> Set<Int> {
+        let owned = Set(rows.flatMap(ownIDs))
+        var named = Set(rows.indices.filter { !ids.isDisjoint(with: ownIDs(rows[$0])) })
+        for alias in ids.subtracting(owned) {
+            let listing = rows.indices.filter { aliases(rows[$0]).contains(alias) }
+            if Set(listing.map { chat(rows[$0]) }).count == 1 { named.formUnion(listing) }
+        }
+        return named
+    }
+
+    /// The one row of a chat known by `activeID` and by `identities`, which
+    /// can hold another chat's id too: the row whose own id is the active
+    /// one, else the only one that lists it, else a row with any of them as
+    /// its own, else one that lists any.
+    static func row<Row>(
+        of activeID: String?,
+        identities: Set<String>,
+        in rows: [Row],
+        ownIDs: (Row) -> [String],
+        aliases: (Row) -> [String]
+    ) -> Row? {
+        if let activeID {
+            if let own = rows.first(where: { ownIDs($0).contains(activeID) }) { return own }
+            let listing = rows.filter { aliases($0).contains(activeID) }
+            if listing.count == 1 { return listing[0] }
+        }
+        return rows.first { !identities.isDisjoint(with: ownIDs($0)) }
+            ?? rows.first { !identities.isDisjoint(with: aliases($0)) }
+    }
+
+    static func sessions(namedBy ids: Set<String>, in sessions: [OfflineCachedSession]) -> [OfflineCachedSession] {
+        rows(namedBy: ids, in: sessions, chat: \.id, ownIDs: { [$0.id] }, aliases: \.aliases)
+            .sorted().map { sessions[$0] }
+    }
+
+    static func summaryIDs(namedBy ids: Set<String>, in rows: [SessionSummary]) -> Set<String> {
+        Set(self.rows(
+            namedBy: ids,
+            in: rows,
+            chat: \.durableKey,
+            ownIDs: { [$0.id, $0.storedSessionId].compactMap { $0 } },
+            aliases: \.alternateIds
+        ).map { rows[$0].id })
     }
 }
 
@@ -202,12 +268,17 @@ struct OfflineCachedTranscriptEntry: Codable, Equatable {
     /// Its file's size, for the scope's budget. Copies saved before it was
     /// kept have none, and count by their file's size on the disk.
     var bytes: Int?
+    /// A bot's workstream, which the Chats list leaves out: it shows at its
+    /// own open, and never as the chat a launch picks. Nil for any other,
+    /// and for copies saved before workstreams kept one.
+    var isWorkstream: Bool?
 
-    init(_ transcript: OfflineCachedTranscript, bytes: Int? = nil) {
+    init(_ transcript: OfflineCachedTranscript, bytes: Int? = nil, isWorkstream: Bool? = nil) {
         sessionID = transcript.sessionID
         title = transcript.title
         savedAt = transcript.savedAt
         self.bytes = bytes
+        self.isWorkstream = isWorkstream
     }
 }
 
@@ -227,6 +298,14 @@ struct OfflineChatSnapshot: Codable, Equatable {
 
     func transcript(for sessionID: String) -> OfflineCachedTranscriptEntry? {
         transcripts.first { $0.sessionID == sessionID }
+    }
+
+    /// The copy a launch with nothing to resume shows: the chat opened last,
+    /// or the newest one kept once that is gone, never a workstream.
+    var launchTranscript: OfflineCachedTranscriptEntry? {
+        let last = lastSessionID.flatMap(transcript(for:))
+        return last.flatMap { $0.isWorkstream == true ? nil : $0 }
+            ?? transcripts.first { $0.isWorkstream != true }
     }
 }
 
@@ -400,6 +479,32 @@ struct OfflineChatPresentation: Equatable {
 
     var isBackgroundReply = false
 
+    /// The rows are the page of its history an open drew while Hermes still
+    /// resumes the chat (`presentHistoryPageWhileOpening`), not a copy the
+    /// phone had. A resume that is refused takes them down.
+    var isHistoryPage = false
+
+    /// The picked chat's open couldn't reach Hermes: this copy is the chat
+    /// until the reconnect resumes it in place, or Hermes refuses it.
+    var waitsForHermes = false
+
+    /// Hermes answered, but couldn't restore the picked chat for now: this
+    /// copy stays under the Couldn't-restore pill, whose Retry opens the
+    /// chat again. A later refusal takes it down.
+    var keptForRetry = false
+
+    /// Back under the offline banner until the reconnect.
+    mutating func waitForHermes() {
+        waitsForHermes = true
+        keptForRetry = false
+    }
+
+    /// Under the pill, no longer waiting for the reconnect.
+    mutating func keepForRetry() {
+        waitsForHermes = false
+        keptForRetry = true
+    }
+
     var isPickedChat: Bool { picked != nil }
 
     /// The chat the composer types into while this is on screen: the saved
@@ -415,7 +520,9 @@ struct OfflineChatPresentation: Equatable {
         if let durable = picked?.durableSessionID { ids.insert(durable) }
         if let sessionID = displayedTranscript?.sessionID {
             ids.insert(sessionID)
-            if let row = snapshot.sessions.first(where: { $0.matches([sessionID]) }) {
+            if let row = SavedRowIdentity.row(
+                of: sessionID, identities: [sessionID], in: snapshot.sessions, ownIDs: { [$0.id] }, aliases: \.aliases
+            ) {
                 ids.insert(row.id)
                 ids.formUnion(row.aliases)
             }
@@ -813,10 +920,18 @@ final class OfflineChatCacheStore {
     /// The transcript is keyed by the conversation's DURABLE id — the same
     /// key as its saved session-list row — so the sidebar always lines up
     /// with it: `sessionID` when the caller resolved it from the live
-    /// catalog, otherwise the saved row matching any of `identities`. With
-    /// neither, nothing is written. Older transcripts stored under the
-    /// conversation's other identities are dropped. An empty storable
-    /// transcript records nothing.
+    /// catalog, otherwise the saved row of `activeID` or any of
+    /// `identities`. With neither, nothing is written. Older transcripts
+    /// stored under the conversation's other identities are dropped, but not
+    /// one that is another chat's: with `listsEveryChat` false (older pages
+    /// still load) a saved row the live list doesn't have may be one. An
+    /// empty storable transcript records nothing.
+    ///
+    /// `keepingCopySavedSince`: rows read before then don't take the place
+    /// of a copy saved since (a chat opened and left while they were read).
+    /// `keepingLongerCopy`: nor do rows fewer than a copy they'd replace has,
+    /// under any of its ids (a long chat's newest page, all a resume brought);
+    /// that copy goes under `sessionID`.
     ///
     /// Only the rows are taken on the caller; resolving, encoding and the
     /// files happen on the store's queue when it writes asynchronously.
@@ -824,11 +939,16 @@ final class OfflineChatCacheStore {
         dashboardID: UUID,
         profile: String,
         sessionID: String?,
+        activeID: String? = nil,
         identities: Set<String> = [],
         title: String,
         messages: [ChatMessage],
         sessions: [SessionSummary],
+        listsEveryChat: Bool = true,
         becomesLastOpened: Bool = true,
+        isWorkstream: Bool = false,
+        keepingCopySavedSince asked: Date? = nil,
+        keepingLongerCopy keepsLonger: Bool = false,
         now: Date = Date()
     ) {
         let rows = Self.keptRows(of: messages)
@@ -841,15 +961,24 @@ final class OfflineChatCacheStore {
             let catalogRows = sessions
                 .filter { $0.source != .cron && !$0.isArchived }
                 .map(OfflineCachedSession.init)
+            let activeListed = activeID.map { id in
+                sessions.contains { $0.id == id || $0.storedSessionId == id }
+            } ?? true
             recordRows(
                 rows,
                 dashboardID: dashboardID,
                 profile: profile,
                 sessionID: sessionID,
+                activeID: activeID,
+                activeListed: activeListed,
                 identities: identities,
                 title: title,
                 catalogRows: catalogRows,
+                listsEveryChat: listsEveryChat,
                 becomesLastOpened: becomesLastOpened,
+                isWorkstream: isWorkstream,
+                asked: asked,
+                keepsLonger: keepsLonger,
                 now: now
             )
         }
@@ -860,10 +989,16 @@ final class OfflineChatCacheStore {
         dashboardID: UUID,
         profile: String,
         sessionID: String?,
+        activeID: String?,
+        activeListed: Bool,
         identities: Set<String>,
         title: String,
         catalogRows: [OfflineCachedSession],
-        becomesLastOpened: Bool = true,
+        listsEveryChat: Bool,
+        becomesLastOpened: Bool,
+        isWorkstream: Bool,
+        asked: Date?,
+        keepsLonger: Bool,
         now: Date
     ) {
         var snapshot = load(dashboardID: dashboardID, profile: profile)
@@ -873,23 +1008,60 @@ final class OfflineChatCacheStore {
         // Resolve against the FULL catalog (or the saved list when the live
         // one is empty), before any cap can drop the conversation's row.
         let resolutionRows = catalogRows.isEmpty ? snapshot.sessions : catalogRows
-        guard let sessionID = sessionID
-            ?? resolutionRows.first(where: { $0.matches(allIdentities) })?.id else { return }
+        // Before the whole list is in, a chat it doesn't have yet is saved
+        // under its own saved row, not under one that only lists its id.
+        // A saved row keeps the id the chat went by on screen among its
+        // aliases.
+        let unlisted = listsEveryChat || activeListed ? nil : SavedRowIdentity.row(
+            of: activeID,
+            identities: [],
+            in: snapshot.sessions.filter { saved in !catalogRows.contains { $0.id == saved.id } },
+            ownIDs: { [$0.id] },
+            aliases: \.aliases
+        )?.id
+        guard let sessionID = unlisted ?? sessionID
+            ?? SavedRowIdentity.row(
+                of: activeID, identities: allIdentities, in: resolutionRows, ownIDs: { [$0.id] }, aliases: \.aliases
+            )?.id else { return }
+        let kept = snapshot.transcript(for: sessionID)
+        if let asked, let kept, kept.savedAt >= asked { return }
         if let row = snapshot.sessions.first(where: { $0.id == sessionID }) {
             allIdentities.formUnion(row.aliases)
         }
-        let entry: OfflineCachedTranscriptEntry
+        // An id another chat's row has as its own is that chat's, whatever
+        // this one lists: its copy stays (issue 5285).
+        let otherChats = resolutionRows + (listsEveryChat ? [] : snapshot.sessions)
+        allIdentities.subtract(otherChats.lazy.map(\.id).filter { $0 != sessionID })
+        let replaces: (OfflineCachedTranscriptEntry) -> Bool = {
+            $0.sessionID == sessionID || allIdentities.contains($0.sessionID)
+        }
+        var rows = rows
+        var savedAt = now
+        if keepsLonger {
+            let longer = snapshot.transcripts.filter(replaces).compactMap {
+                loadTranscript($0.sessionID, dashboardID: dashboardID, profile: profile)
+            }.filter { $0.messages.count > rows.count }
+            guard !longer.contains(where: { $0.sessionID == sessionID }) else { return }
+            if let newest = longer.max(by: { $0.savedAt < $1.savedAt }) {
+                // Kept under another of its ids: it moves to this one, which
+                // the chat's next open asks for, as old as it was.
+                rows = newest.messages
+                savedAt = newest.savedAt
+            }
+        }
+        var entry: OfflineCachedTranscriptEntry
         if let unchanged = unchangedEntry(snapshot, sessionID: sessionID, title: title, rows: rows, now: now,
                                           dashboardID: dashboardID, profile: profile) {
             entry = unchanged
         } else {
-            let transcript = OfflineCachedTranscript(sessionID: sessionID, title: title, savedAt: now, messages: rows)
+            let transcript = OfflineCachedTranscript(sessionID: sessionID, title: title, savedAt: savedAt, messages: rows)
             // Its rows land first, so the index never lists a copy that isn't there.
             guard let bytes = write(transcript, dashboardID: dashboardID, profile: profile) else { return }
             entry = OfflineCachedTranscriptEntry(transcript, bytes: bytes)
         }
+        entry.isWorkstream = isWorkstream ? true : kept?.isWorkstream
         let saved = snapshot
-        snapshot.transcripts.removeAll { $0.sessionID == sessionID || allIdentities.contains($0.sessionID) }
+        snapshot.transcripts.removeAll(where: replaces)
         snapshot.transcripts.insert(entry, at: 0)
         snapshot.transcripts = boundedTranscripts(snapshot.transcripts, dashboardID: dashboardID, profile: profile)
         if !catalogRows.isEmpty {
@@ -981,18 +1153,16 @@ final class OfflineChatCacheStore {
         if let snapshot {
             // An alternate id may itself own a different saved transcript.
             // Only an otherwise unclaimed, unambiguous alias can route a clear.
-            let owned = Set(snapshot.sessions.map(\.id))
-            for alias in identities.subtracting(owned) {
-                let matches = snapshot.sessions.filter { $0.aliases.contains(alias) }
-                if matches.count == 1, let row = matches.first { targets.insert(row.id) }
-            }
+            targets.formUnion(SavedRowIdentity.sessions(namedBy: identities, in: snapshot.sessions).map(\.id))
         }
         var indexChanged = false
         for sessionID in targets {
             guard let updated = loadTranscript(sessionID, dashboardID: dashboardID, profile: profile)?.removingRows(ids, replacement: replacement) else { continue }
             guard let bytes = write(updated, dashboardID: dashboardID, profile: profile) else { continue }
             if var current = snapshot, let index = current.transcripts.firstIndex(where: { $0.sessionID == sessionID }) {
-                current.transcripts[index] = OfflineCachedTranscriptEntry(updated, bytes: bytes)
+                current.transcripts[index] = OfflineCachedTranscriptEntry(
+                    updated, bytes: bytes, isWorkstream: current.transcripts[index].isWorkstream
+                )
                 snapshot = current
                 indexChanged = true
             }
@@ -1004,9 +1174,10 @@ final class OfflineChatCacheStore {
     }
 
     /// A deleted conversation leaves the scope: its saved rows under any of
-    /// `sessionIDs` (or a saved row's aliases), its row in the saved session
-    /// list and the saved Chats list, and its place as the chat a launch
-    /// opens to. The index is rewritten before the files go, as `record`
+    /// `sessionIDs` (or the aliases of the saved row they name), its row in
+    /// the saved session list and the saved Chats list, and its place as the
+    /// chat a launch opens to. Another chat whose row only lists one of those
+    /// ids keeps its own (issue 5285). The index is rewritten before the files go, as `record`
     /// does, so it never lists a copy that isn't there.
     func removeTranscripts(sessionIDs: Set<String>, dashboardID: UUID, profile: String) {
         performAndWait {
@@ -1019,15 +1190,14 @@ final class OfflineChatCacheStore {
         let ids = sessionIDs.filter { !$0.isEmpty }
         guard !ids.isEmpty else { return }
         if var snapshot = load(dashboardID: dashboardID, profile: profile) {
-            var allIdentities = ids
-            for row in snapshot.sessions where row.matches(ids) {
-                allIdentities.insert(row.id)
-                allIdentities.formUnion(row.aliases)
-            }
+            let deleted = SavedRowIdentity.sessions(namedBy: ids, in: snapshot.sessions)
+            let deletedRowIDs = Set(deleted.map(\.id))
+            let allIdentities = ids.union(deletedRowIDs).union(deleted.flatMap(\.aliases))
+                .subtracting(snapshot.sessions.map(\.id).filter { !deletedRowIDs.contains($0) })
             snapshot.transcripts.removeAll { allIdentities.contains($0.sessionID) }
-            snapshot.sessions.removeAll { $0.matches(allIdentities) }
+            snapshot.sessions.removeAll { deletedRowIDs.contains($0.id) }
             if let last = snapshot.lastSessionID, allIdentities.contains(last) {
-                snapshot.lastSessionID = snapshot.transcripts.first?.sessionID
+                snapshot.lastSessionID = snapshot.launchTranscript?.sessionID
             }
             if write(snapshot, dashboardID: dashboardID, profile: profile) {
                 removeUnlistedTranscripts(snapshot, dashboardID: dashboardID, profile: profile)
@@ -1041,14 +1211,15 @@ final class OfflineChatCacheStore {
             removeLastOpenedAnswers(about: ids, dashboardID: dashboardID, profile: profile)
         }
         if var list = loadChatList(dashboardID: dashboardID, profile: profile) {
-            let isDeleted: (SessionSummary) -> Bool = { !ids.isDisjoint(with: $0.nestingIDs) }
+            let deletedRowIDs = SavedRowIdentity.summaryIDs(namedBy: ids, in: list.sessions + list.cronSessions)
+            let isDeleted: (SessionSummary) -> Bool = { deletedRowIDs.contains($0.id) }
             guard list.sessions.contains(where: isDeleted) || list.cronSessions.contains(where: isDeleted) else { return }
-            let removedRows = (list.sessions + list.cronSessions).filter(isDeleted)
-            let removedRowIDs = Set(removedRows.map(\.id))
-            let removedNestingIDs = Set(removedRows.flatMap(\.nestingIDs))
+            var removedNestingIDs = Set((list.sessions + list.cronSessions).filter(isDeleted).flatMap(\.nestingIDs))
             list.sessions.removeAll(where: isDeleted)
             list.cronSessions.removeAll(where: isDeleted)
-            list.pinnedRowIDs.removeAll { removedRowIDs.contains($0) }
+            // A tag under an id a chat that stays answers to is that chat's.
+            removedNestingIDs.subtract((list.sessions + list.cronSessions).flatMap(\.nestingIDs))
+            list.pinnedRowIDs.removeAll { deletedRowIDs.contains($0) }
             list.voiceTags = list.voiceTags.filter { !removedNestingIDs.contains($0.key) }
             let url = chatListFileURL(dashboardID: dashboardID, profile: profile)
             keepInMemory(list, in: \.keptChatLists, at: url)
@@ -1472,6 +1643,17 @@ final class OfflineChatCacheStore {
                 keptAnswerBytes[url] = bytes
                 trimKeptAnswersLocked()
             }
+        }
+    }
+
+    /// Drops the answer kept for one route: what it was about is gone.
+    func removeAnswer(_ route: String, dashboardID: UUID, profile: String) {
+        let url = keptAnswerFileURL(route, dashboardID: dashboardID, profile: profile)
+        // Waited for, as the other removals are: a look at it meanwhile
+        // would read the file back into memory.
+        performAndWait {
+            memoryLock.withLock { forgetAnswerLocked(url) }
+            try? fileManager.removeItem(at: url)
         }
     }
 

@@ -18,7 +18,10 @@ import WebKit
 extension AppState {
     // MARK: - Chat support surfaces
 
-    func requestChatScrollToLatest() {
+    /// `leavingComposer`: the row of a message the person just sent from the
+    /// composer, which leaves it on screen (SentBubbleDrip).
+    func requestChatScrollToLatest(leavingComposer row: String? = nil) {
+        composerDeparture = row.map { SentBubbleDeparture(row: $0) }
         chatScrollRequest &+= 1
     }
 
@@ -387,6 +390,7 @@ extension AppState {
         if let speechOutput { voiceSpeechOutputChoice = speechOutput }
         readAloudGatewayBridge = bridge
         voiceCapabilitySnapshot = snapshot
+        voiceCapabilityProfile = activeProfile
         self.isVoiceEnabled = isVoiceEnabled
         if let transcriptionMode { voiceTranscriptionMode = transcriptionMode }
         if let appleSpeechAvailability { self.appleSpeechAvailability = appleSpeechAvailability }

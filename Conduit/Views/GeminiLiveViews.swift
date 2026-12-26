@@ -43,6 +43,7 @@ struct GeminiLiveSettingsModel {
     var setThinking: (GeminiLiveThinking) -> Void = { _ in }
     var memory: Bool = false
     var setMemory: (Bool) -> Void = { _ in }
+    var watchMemoryPending: Bool = false
     var personality: Bool = false
     var setPersonality: (Bool) -> Void = { _ in }
     /// Save calls to the Hermes host's session history (Sessions > Voice).
@@ -191,7 +192,7 @@ struct GeminiLiveSettingsSection: View {
                             model.setThinking(chosen)
                         }
                     ) {
-                        Text("Thinking").foregroundStyle(.secondary)
+                        Text(AppLocalization.string("Thinking (setting)")).foregroundStyle(.secondary)
                     }
                     Text(AppLocalization.string("Lets Gemini think before it answers, so it hands more of your requests to Hermes and does better at tasks with several steps. Higher levels think longer, so replies take a little longer to start. Off answers fastest. Applies to the next conversation.", table: .voice))
                         .scaledFont(.caption)
@@ -207,6 +208,11 @@ struct GeminiLiveSettingsSection: View {
                 Text(model.provider == .qwenLive ? AppLocalization.string("Qwen gets what your Hermes agent remembers about you, from whichever memory Hermes is set up with, and can search it for more. That memory is sent to Alibaba Cloud with the conversation. Applies to the next conversation.", table: .voice) : AppLocalization.string("Gemini gets what your Hermes agent remembers about you, from whichever memory Hermes is set up with, and can search it for more. That memory is sent to Google with the conversation. Applies to the next conversation.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
+                if model.watchMemoryPending {
+                    Text(AppLocalization.string("Turning off memory for a Watch call is pending sync.", table: .voice))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Use Hermes personality", isOn: Binding(
                     get: { personality },
                     set: { requested in
@@ -347,6 +353,15 @@ struct GeminiLiveVoiceSheet: View {
                 guard let mode = controller.awaitingConsent else { return }
                 appState.setLiveVoiceConsent(true, for: mode)
                 onRetry()
+            },
+            onDeclineConsent: {
+                guard let mode = controller.awaitingConsent else {
+                    onClose()
+                    return
+                }
+                Task { @MainActor in
+                    await appState.declineLiveVoiceConsent(for: mode)
+                }
             }
         )
         // The status and new turns change without focus moving.
@@ -979,6 +994,8 @@ struct VoiceReplyModelSettingsSection: View {
     var pageIsChecking = false
     /// A helper model's own heading and words; nil for Voice replies.
     var helper: HelperModelSlot?
+    /// The coordination helper's: its own words, and the models that suit it.
+    var job: HelperModelJob?
     @State private var picks = VoiceReplyModelPicks()
     @State private var providers: [ProviderInfo] = []
     @State private var providersFailed = false
@@ -993,7 +1010,7 @@ struct VoiceReplyModelSettingsSection: View {
             let shown = picks.shown(onHelperPage: helper != nil)
             if shown != .hidden {
                 ConduitSettingsSection(
-                    title: helper?.title ?? AppLocalization.string("Voice replies"),
+                    title: job?.title ?? helper?.title ?? AppLocalization.string("Voice replies"),
                     symbol: helper?.symbol ?? "waveform.circle",
                     tint: .conduitAura
                 ) {
@@ -1009,7 +1026,7 @@ struct VoiceReplyModelSettingsSection: View {
                             .scaledFont(.subheadline).foregroundStyle(.secondary)
                     }
                     if let helper {
-                        Text(verbatim: helper.caption)
+                        Text(verbatim: job?.caption ?? helper.caption)
                             .scaledFont(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1046,7 +1063,7 @@ struct VoiceReplyModelSettingsSection: View {
         let followTitle = helper?.followTitle ?? AppLocalization.string("Same as chats")
         let inherits = picks.reasoning == VoiceReplyModelPicks.inheritReasoning
         TaggedModelChooserLink(
-            pageTitle: helper?.title ?? AppLocalization.string("Voice replies"),
+            pageTitle: job?.title ?? helper?.title ?? AppLocalization.string("Voice replies"),
             defaultTitle: followTitle,
             choice: TaggedModelChoice(defaultTag: VoiceReplyModelPicks.sameAsChats, selection: picks.selection),
             catalog: ModelChooserCatalog(providers: providers, loaded: !providers.isEmpty || modelsAnswered, answered: modelsAnswered, failed: providersFailed || picks.readFailed),
@@ -1070,6 +1087,14 @@ struct VoiceReplyModelSettingsSection: View {
             ModelCatalogPlaceholder(state: .failed) { Task { await tryAgain() } }
         }
         warnings
+        if let job {
+            HelperModelSuggestions(
+                providers: providers, use: job.use,
+                choice: TaggedModelChoice(defaultTag: VoiceReplyModelPicks.sameAsChats, selection: picks.selection),
+                disabled: pickersWait || !modelsAnswered,
+                onSelect: { picks.selection = $0 }
+            )
+        }
     }
 
     /// Hermes' refusal, Use It Anyway and the endpoint, under the row and
@@ -1084,7 +1109,7 @@ struct VoiceReplyModelSettingsSection: View {
         if picks.confirmable != nil {
             // Hermes' price check asked first: the user can
             // choose the model anyway.
-            Button(AppLocalization.string("Use It Anyway", table: .voice)) { confirm() }
+            Button(AppLocalization.string("Use It Anyway")) { confirm() }
                 .scaledFont(.subheadline.weight(.semibold))
                 .tint(.conduitAccent)
                 .disabled(picks.writing)

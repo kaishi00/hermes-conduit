@@ -98,10 +98,6 @@ final class CodeSession: ObservableObject {
     @Published private var shortcuts: CodeShortcuts {
         didSet {
             guard shortcuts != oldValue else { return }
-            if let visit = host.temporaryVisit {
-                visit.shortcuts[shortcutKey] = shortcuts
-                return
-            }
             guard let defaults else { return }
             if shortcuts == CodeShortcuts() { defaults.removeObject(forKey: shortcutKey) }
             else if let data = try? JSONEncoder().encode(shortcuts) { defaults.set(data, forKey: shortcutKey) }
@@ -111,12 +107,15 @@ final class CodeSession: ObservableObject {
     init(host: CodeHost, resuming shell: CodeShell? = nil, defaults: UserDefaults? = nil) {
         folderPage = shell == nil
         self.host = host
-        self.defaults = host.temporaryVisit == nil ? defaults : nil
+        self.defaults = defaults
         let key = host.shortcutScope
         shortcutKey = key
-        shortcuts = host.temporaryVisit?.shortcuts[key] ?? self.defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(CodeShortcuts.self, from: $0) }
-            ?? CodeShortcuts()
+        shortcuts = Self.saved(key, in: defaults)
         if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
+    }
+
+    private static func saved(_ key: String, in defaults: UserDefaults?) -> CodeShortcuts {
+        defaults?.data(forKey: key).flatMap { try? JSONDecoder().decode(CodeShortcuts.self, from: $0) } ?? CodeShortcuts()
     }
 
     func pinned(_ row: CodeShell) -> Bool { shortcuts.pinned.contains(CodeShortcuts.digest(row.id)) }
@@ -161,12 +160,8 @@ final class CodeSession: ObservableObject {
         if active {
             // A retained chat page can share a folder with Resume Terminal.
             // Pick up edits made there before recording another visit.
-            if let visit = host.temporaryVisit {
-                shortcuts = visit.shortcuts[shortcutKey] ?? CodeShortcuts()
-            } else if let defaults {
-                let saved = defaults.data(forKey: shortcutKey).flatMap {
-                    try? JSONDecoder().decode(CodeShortcuts.self, from: $0)
-                } ?? CodeShortcuts()
+            if let defaults {
+                let saved = Self.saved(shortcutKey, in: defaults)
                 if shortcuts != saved { shortcuts = saved }
             }
             // The resumed viewer can hide a tab while its folder page is

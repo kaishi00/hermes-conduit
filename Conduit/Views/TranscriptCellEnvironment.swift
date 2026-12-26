@@ -25,11 +25,16 @@ struct TranscriptCellEnvironment: Equatable {
         "textSelectionTint",
         "markupDrawsInPlace",
         "markdownReferences",
+        "markdownTapsCardsOnly",
         "chatPinReplyAction",
+        "chatQuoteSourceID",
         "richChecklistContext",
         "richChecklistInChat",
         "richCardActions",
         "richCardHostDashboard",
+        // The kept pane sets it on its own rows (chatRowsBeside), which
+        // draw outside the transcript; a transcript row's is nil.
+        "chatRowsKeptChat",
         // The call screen's control row sets it for its own buttons; no
         // transcript row reads it.
         "liveVoiceCallButtonSlotWidth",
@@ -43,6 +48,11 @@ struct TranscriptCellEnvironment: Equatable {
         // cards; no transcript row reads them.
         "settingsLanding",
         "settingsScroll",
+        // A card a reply made sets drawnCard over itself; the other two are
+        // set only on the copy its picture is drawn from.
+        "drawnCard",
+        "cardPicture",
+        "pictureLoads",
     ]
 
     // Conduit's

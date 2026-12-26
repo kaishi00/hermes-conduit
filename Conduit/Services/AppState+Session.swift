@@ -512,7 +512,10 @@ extension AppState {
         deferringOlderPages: Bool = false,
         joinsReadInFlight: Bool = false,
         listedChange: (_ changed: Bool) -> Void = { _ in },
-        listedNewestPageOnly: (_ olderPagesDeferred: Bool) -> Void = { _ in }
+        cronFollowsTheTap: Bool = false,
+        cronWaitsAfterFailure: Bool = false,
+        listedNewestPageOnly: (_ olderPagesDeferred: Bool) -> Void = { _ in },
+        listedBeforeCron: (_ cronDeferred: Bool) -> Void = { _ in }
     ) async -> Bool {
         if let requiredViewportTransitionGeneration,
            !chatViewportTransitionIsCurrent(generation: requiredViewportTransitionGeneration) {
@@ -547,7 +550,9 @@ extension AppState {
                     forceRefresh: forceRefresh,
                     deferringOlderPages: deferringOlderPages,
                     yieldsToNewerReads: yieldsToNewerReads,
-                    joinsReadInFlight: joinsReadInFlight
+                    joinsReadInFlight: joinsReadInFlight,
+                    cronFollowsTheTap: cronFollowsTheTap,
+                    cronWaitsAfterFailure: cronWaitsAfterFailure
                 )
                 loadedSessions = catalogLoad.sessions
                 olderPagesDeferred = catalogLoad.olderPagesDeferred
@@ -600,6 +605,7 @@ extension AppState {
             }
             listedChange(listChanged)
             listedNewestPageOnly(olderPagesDeferred)
+            listedBeforeCron(dashboardLoad?.cronDeferred ?? false)
             if listedSessions != sessions { sessions = listedSessions }
             if listedCron != cronSessions { cronSessions = listedCron }
             catalogCommitOwner = owner
@@ -1163,6 +1169,25 @@ extension AppState {
         return created
     }
 
+    /// The Retry on the chat's restore pill. Rows of the live chat stay
+    /// where they are while it is read again, as a refresh reads it: a full
+    /// open would clear them, and the older ones Load earlier brought in.
+    /// Only a saved copy opens again from the start.
+    func retryOpenChatRead() {
+        guard let sessionId = activeSessionId else { return }
+        if showsOfflineChatCopy || messages.isEmpty {
+            // On the chat's own runtime: another combined dashboard's chat
+            // opens on its Hermes, never the screen's. A Bot Chat opens in
+            // its bot's profile, as the bot's own tap does.
+            onChatRuntimeNow {
+                let botProfile = botScopeProfile(forSessionIDs: [sessionId], workspaceProfile: activeProfile)
+                _ = requestOpenSession(sessionId, conversationProfile: botProfile)
+            }
+        } else {
+            Task { await self.refreshActiveSession() }
+        }
+    }
+
     /// Re-resume the currently visible conversation. This uses the same
     /// snapshot/event buffering path as foreground recovery, so a refresh
     /// during a turn cannot leave the composer with stale busy state.
@@ -1187,8 +1212,13 @@ extension AppState {
         let transitionGeneration = beginExplicitChatViewportTransition(navigates: false)
         markChatViewportReplacement()
         isChatRefreshing = true
+        shownChat.waitingSendOwedRead = false
         defer {
             isChatRefreshing = false
+            if shownChat.waitingSendOwedRead {
+                shownChat.waitingSendOwedRead = false
+                readFailedChatForWaitingSend()
+            }
             // A turn that ended while this read may have been read before
             // its reply was stored.
             runHeldTurnEndRead()
@@ -1246,6 +1276,7 @@ extension AppState {
         // Another combined dashboard's chat opened in place isn't this
         // dashboard's selection: a launch or a switch here never resumes it.
         guard actingOnRuntimeOnScreen else {
+            if id != nil { chatResumeCoordinator.noteChatOpen() }
             if let title { activeSessionTitle = title }
             return
         }

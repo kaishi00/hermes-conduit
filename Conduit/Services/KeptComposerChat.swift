@@ -78,6 +78,8 @@ final class KeptComposerChat: ComposerChat {
     /// Its files still going up: "Sending…", as a send checking Hermes.
     var composerSendIsChecking: Bool { state.keptSendStagesFiles }
 
+    var composerFilesInterrupt: Bool { appState?.keptChatFilesInterrupt(chat) ?? false }
+
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
         guard chatIsConnected else { return .unavailable }
         // No other message while a send's files go up; Stop only for the
@@ -92,7 +94,8 @@ final class KeptComposerChat: ComposerChat {
         return state.turnState.composerAction(
             hasText: hasText,
             hasAttachments: hasAttachments,
-            busyInputMode: appState?.keptChatBusyInputMode(chat) ?? .queue
+            busyInputMode: appState?.keptChatBusyInputMode(chat) ?? .queue,
+            filesInterrupt: composerFilesInterrupt
         )
     }
 
@@ -206,6 +209,16 @@ final class KeptComposerChat: ComposerChat {
     }
     var planAlertOnScreen: PlanAlertShown? {
         appState?.planAlert(dashboardID: chat.dashboardID, profile: chat.profile, provider: state.followedRuntime.provider)
+    }
+    /// Its model's levels, as its own dashboard's catalog was last read.
+    var reasoningLevelsOnScreen: [ReasoningEffortLevel] {
+        guard let appState, appState.narrowsReasoning else { return ReasoningEffortLevel.allCases }
+        return appState.reasoningLevels(
+            dashboardID: chat.dashboardID,
+            profile: appState.keptChatRunsIn(chat),
+            provider: state.followedRuntime.provider,
+            model: state.followedRuntime.model
+        )
     }
     func refreshContextUsage() async -> ContextBreakdown? { nil }
     /// Typing clears the box's notice, as on screen.

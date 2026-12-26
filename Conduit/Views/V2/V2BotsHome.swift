@@ -2027,9 +2027,9 @@ struct BotStatusPill: View {
 }
 
 /// A bot's overview: who it is, its chat a tap away, its work (the Work
-/// panel's list) and what its chats produced. From Bots Home's pill, and
-/// from the line under a Bot Chat's title on a phone, where Chat just
-/// closes it.
+/// panel's list) and what its chats produced. From Bots Home's pill, and on
+/// a phone from All in the bar over the composer of its Bot Chat, where Chat
+/// just closes it, or of a workstream's chat, where Chat goes to the Bot Chat.
 struct BotOverviewSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2494,11 +2494,7 @@ struct BotZoomDestination: ViewModifier {
     @State private var landedSource: String?
 
     func body(content: Content) -> some View {
-        // A workstream opened from the Bot Chat shows in the same pushed
-        // screen: it counts as its bot's, so the zoom holds through the
-        // visit and Back still shrinks the Bot Chat home. A transition
-        // changed on a pushed screen leaves Back with no animation.
-        let open = appState.botZoomOpenKey ?? appState.botZoomKey(forBot: appState.activeWorkstream?.profile)
+        let open = appState.botZoomOpenKey
         let armed = route == .conversation && fromHome && !reduceMotion ? appState.botZoom.source(open: open) : nil
         let held = reduceMotion ? nil : landedSource.flatMap { source in
             open?.caseInsensitiveCompare(source) == .orderedSame ? source : nil
@@ -2620,9 +2616,13 @@ extension AppState {
     }
 
     /// What the Bots stack's zoom takes as open: the room over the chat,
-    /// else the open Bot Chat's portrait key.
+    /// else the portrait key of the bot whose Bot Chat or workstream is
+    /// open. Both show in one pushed screen and Back leaves it from either,
+    /// so a workstream counts as its bot's: the zoom holds through it, and
+    /// one opened from the bot's overview has landed too. A transition
+    /// changed on a pushed screen leaves Back with no animation.
     var botZoomOpenKey: String? {
-        botZoomRoomKey ?? botZoomKey(forBot: chatBotChatProfile)
+        botZoomRoomKey ?? botZoomKey(forBot: chatBotChatProfile ?? activeWorkstream?.profile)
     }
 }
 

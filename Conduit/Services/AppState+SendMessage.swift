@@ -66,6 +66,7 @@ extension AppState {
         attachments: [Attachment],
         context: ComposerSubmissionContext,
         queued: Bool,
+        stopping: String?,
         optimisticRowID: String,
         error: Error,
         voiceTurn: Bool,
@@ -76,7 +77,9 @@ extension AppState {
         messages.removeAll { $0.id == optimisticRowID }
         guard let recovered = await recoverComposerSubmission(using: context),
               isCurrentComposerSubmission(recovered),
-              chatSyncErrorMessage == nil else {
+              chatSyncErrorMessage == nil,
+              // A restore that failed under the pill puts no line up.
+              !openChatOpenFailed else {
             // The resume didn't take: the refusal shows, as any failed send
             // does, unless the person has left the chat meanwhile. It takes
             // the place of the resume's own "Failed to restore" line on
@@ -88,7 +91,7 @@ extension AppState {
             return false
         }
         return await sendMessage(
-            text, attachments: attachments, context: recovered, queued: queued,
+            text, attachments: attachments, context: recovered, queued: queued, stopping: stopping,
             afterReplacingLostChat: true, afterResumingStoredChat: true,
             voiceTurn: voiceTurn, turnSurface: turnSurface
         )
@@ -96,11 +99,18 @@ extension AppState {
 
     /// `queued` is Queue (#842): Hermes keeps the message as the next turn
     /// while one runs. That turn's reply goes on streaming meanwhile.
+    /// `interrupts`, with `queued` and files: the turn running now is
+    /// stopped once Hermes has the message, which goes next. Where Hermes
+    /// can't, or the turn shouldn't be (`HermesClient.interruptibleAdmission`,
+    /// a compaction), it's a Queue send. `stopping` is the turn a first try
+    /// named: sent again in the chat opened anew, it never stops a later one.
     func sendMessage(
         _ text: String,
         attachments: [Attachment] = [],
         context: ComposerSubmissionContext? = nil,
         queued: Bool = false,
+        interrupts: Bool = false,
+        stopping named: String? = nil,
         preservesRunningTurn: Bool = false,
         afterReplacingLostChat: Bool = false,
         afterResumingStoredChat: Bool = false,
@@ -111,7 +121,7 @@ extension AppState {
         // opened in place acts there (AppState+FarChat.swift).
         if let done = await onChatRuntime(unreachable: false, {
             await self.sendMessage(
-                text, attachments: attachments, context: context, queued: queued,
+                text, attachments: attachments, context: context, queued: queued, interrupts: interrupts, stopping: named,
                 preservesRunningTurn: preservesRunningTurn,
                 afterReplacingLostChat: afterReplacingLostChat, afterResumingStoredChat: afterResumingStoredChat,
                 voiceTurn: voiceTurn, turnSurface: turnSurface
@@ -222,7 +232,10 @@ extension AppState {
         if errorMessage != nil { errorMessage = nil }
         sendFailureShown = nil
         messages.append(userMessage)
-        requestChatScrollToLatest()
+        // Not sent again after a lost runtime (its first try left already),
+        // nor one on its way to the queue's dock.
+        let leavesComposer = SentBubbleDeparture.isUnderWay && !afterReplacingLostChat && !(queued && turnState.isRunning)
+        requestChatScrollToLatest(leavingComposer: leavesComposer ? userMessage.id : nil)
         cacheMessagePresentation(for: [sessionId])
         if !joinsRunningTurn { clearStreamingText() }
         // This send begins a turn of its own (none running, so never a
@@ -238,6 +251,11 @@ extension AppState {
         // Images this send staged, taken back if it fails (stageAttachments).
         var stagedImagePaths: [String] = []
         var fileReferences: [String] = []
+        // Named before the upload: a turn that begins during it runs on.
+        var stopping = named
+        if interrupts, !isCompressingActiveSession {
+            stopping = await client.interruptibleAdmission(sessionId, profile: presentationProfile(for: sessionId))
+        }
         let stagingStartedAt = Date()
         do {
             (fileReferences, stagedImagePaths) = try await stageAttachments(
@@ -259,7 +277,7 @@ extension AppState {
             if !afterResumingStoredChat, !afterReplacingLostChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendAfterResumingStoredChat(
                     text, attachments: attachments, context: submissionContext, queued: queued,
-                    optimisticRowID: userMessage.id, error: error,
+                    stopping: stopping, optimisticRowID: userMessage.id, error: error,
                     voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
             }
@@ -273,14 +291,18 @@ extension AppState {
 
         // The bubble keeps the typed text; Hermes gets the files' references
         // ahead of it.
-        let promptText = Self.promptText(outboundText, fileReferences: fileReferences)
+        var promptText = Self.promptText(outboundText, fileReferences: fileReferences)
+        // A voice message Hermes writes out and sends itself (issue 5291)
+        // takes along where it was sent from: its words aren't here yet.
+        let unwrittenVoice = attachments.first { $0.voiceSeconds != nil }
         // Where in Conduit this was sent from, for its turn's line (#888).
         let surfaceReportedOn = activeDashboardID
-        let surfaceReport = reportTurnSurface(
-            turnSurface ?? messageTurnSurface(spoken: voiceTurn),
-            runtimeSessionID: sessionId,
-            text: promptText
-        )
+        let reportSurface = { (text: String) in
+            self.reportTurnSurface(
+                turnSurface ?? self.messageTurnSurface(spoken: voiceTurn), runtimeSessionID: sessionId, text: text
+            )
+        }
+        var surfaceReport = unwrittenVoice == nil ? reportSurface(promptText) : nil
         await locationShare?.value
         await surfaceReport?.value
         // Events that arrive while prompt.submit is in flight are held for
@@ -293,9 +315,47 @@ extension AppState {
         let preSendRevision = shownChat.turnLifecycleEvidence.revision
         let promptSentAt = Date()
         let receipt = HermesClient.PromptReceipt()
+        if stopping != nil {
+            receipt.rowID = userMessage.id
+            authorityQueue.nextUp = receipt
+        }
         do {
+            var arrived: VoiceMessageArrival.Sent?
+            if let voice = unwrittenVoice, let seconds = voice.voiceSeconds {
+                arrived = try await sendVoiceMessageOnArrival(
+                    seconds: seconds, reference: fileReferences.first, sessionID: sessionId, client: client,
+                    busy: chatBusyInputMode
+                )
+                let written: String
+                if let arrived {
+                    written = arrived.bubbleText
+                    receipt.noteAdmission(arrived.admissionID)
+                } else {
+                    // Hermes didn't send it: it goes from here, as a message
+                    // to a Hermes that can't write it out does.
+                    // Without all of its words, what was heard as it was
+                    // recorded goes; another Hermes never gets its audio.
+                    let words = activeDashboardID == surfaceReportedOn && activeProfile == submissionContext.profile
+                        ? await transcribeVoiceMessage(atAttachment: voice) : ""
+                    written = VoiceMessage.promptText(
+                        duration: seconds, transcript: words.isEmpty ? voice.voiceHeard ?? "" : words, complete: !words.isEmpty
+                    )
+                    promptText = Self.promptText(written, fileReferences: fileReferences)
+                    surfaceReport = activeDashboardID == surfaceReportedOn ? reportSurface(promptText) : nil
+                    await surfaceReport?.value
+                }
+                if !written.isEmpty, let row = messages.firstIndex(where: { $0.id == userMessage.id }) {
+                    messages[row].content = written
+                    if arrived?.tookWordsAlone == true { messages[row].attachments = nil }
+                }
+            }
             let outcome: PromptSubmissionOutcome
-            if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
+            if let arrived {
+                // The authority names a turn's place in line, not whether it
+                // waits: only one behind a running turn is held.
+                outcome = arrived.outcome == .queued && client.speaksSessionAuthority && !joinsRunningTurn
+                    ? .accepted : arrived.outcome
+            } else if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
                 outcome = try await sendQueuedPrompt(client, sessionId, promptText)
             } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
                 outcome = try await sendPrompt(client, sessionId, promptText)
@@ -304,6 +364,7 @@ extension AppState {
                     sessionId, text: promptText, surface: surface,
                     voiceTurn: voiceTurn,
                     queued: queued,
+                    stopping: stopping,
                     titlePreview: PastedText.titlePreview(in: attachments), receipt: receipt
                 )
             }
@@ -419,7 +480,12 @@ extension AppState {
                     } else if let admission = receipt.admissionID {
                         // `hermes dashboard` forwarded it behind a turn the
                         // gateway runs: it waits in the dock (Eric, 2026-11-27).
-                        holdForwardedSend(admissionID: admission, rowID: userMessage.id, text: userMessage.content, sessionID: sessionId)
+                        holdForwardedSend(
+                            admissionID: admission, rowID: userMessage.id,
+                            // A voice message's row has its words by now.
+                            text: messages.first { $0.id == userMessage.id }?.content ?? userMessage.content,
+                            sessionID: sessionId
+                        )
                     }
                 case .redirected:
                     // Hermes replaces/corrects the current live model request;
@@ -493,7 +559,7 @@ extension AppState {
             if !afterResumingStoredChat, !afterReplacingLostChat, HermesClient.isSessionNotFoundError(error) {
                 return await resendAfterResumingStoredChat(
                     text, attachments: attachments, context: submissionContext, queued: queued,
-                    optimisticRowID: userMessage.id, error: error,
+                    stopping: stopping, optimisticRowID: userMessage.id, error: error,
                     voiceTurn: voiceTurn, turnSurface: turnSurface
                 )
             }
@@ -703,6 +769,9 @@ extension AppState {
                     noteChatOwnedElsewhere(
                         refusal, sessionID: sessionId, knownSessionIDs: submissionSessionIDs, refusedText: text
                     )
+                } else if error is VoiceMessageArrival.UnconfirmedError {
+                    // It may have gone, so it doesn't say it failed.
+                    showSendFailure(error.localizedDescription)
                 } else {
                     showSendFailure(AppLocalization.string("Failed to send: \(UserFacingError.message(for: error))"))
                 }
@@ -1074,6 +1143,8 @@ extension AppState {
         HermesClient.forgetUnansweredSubmission(submissionID, for: requestedSessionID)
         switch row.status {
         case .queued, .unknown:
+            // Its bubble goes to the dock, so the dock shows it at once.
+            if authorityQueue.nextUp?.submissionID == submissionID { authorityQueue.nextUp = nil }
             // Waiting, or cut off: the dock shows it (a cut-off one on its
             // card, whose Resend sends the words again), never the transcript too.
             // Its turn already started (the start came during this read):
