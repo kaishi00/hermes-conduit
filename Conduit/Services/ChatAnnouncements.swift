@@ -65,16 +65,21 @@ extension AppState {
     /// all of them end up there. A card said once stays said.
     func announceWaits() {
         guard actingOnChatOnScreen else { return }
-        // An approval without an id is known by its words: once it's settled,
-        // the same command asked again is another wait.
+        let waits = messages.compactMap { message in
+            ChatAnnouncement.waiting(message).map { (id: message.waitID, words: $0) }
+        }
+        // An approval without an id is known by its words: once none like it
+        // waits, the same command asked again is another wait. Its settled
+        // card stays above the new one.
+        let waiting = Set(waits.map(\.id))
         for message in messages where message.approval?.requestId == nil {
-            if let approval = message.approval, approval.status == .approved || approval.status == .rejected || approval.status == .expired {
+            guard let approval = message.approval, !waiting.contains(message.waitID) else { continue }
+            if approval.status == .approved || approval.status == .rejected || approval.status == .expired {
                 announcedWaits.remove(message.waitID)
             }
         }
-        for message in messages {
-            guard let words = ChatAnnouncement.waiting(message), !announcedWaits.contains(message.waitID) else { continue }
-            if sayInChat(words) { announcedWaits.insert(message.waitID) }
+        for wait in waits where !announcedWaits.contains(wait.id) {
+            if sayInChat(wait.words) { announcedWaits.insert(wait.id) }
         }
     }
 
@@ -157,8 +162,10 @@ struct OpenChatAnnouncer: ViewModifier {
 
 extension View {
     /// Says a card's error as it comes: it's drawn below the button pressed.
-    func announcesError(_ error: String?) -> some View {
-        onChange(of: error) { _, now in
+    /// `alreadyThere`: one that came while the view was away too. Not for a
+    /// chat's rows, whose old errors would be said as they scroll in.
+    func announcesError(_ error: String?, alreadyThere: Bool = false) -> some View {
+        onChange(of: error, initial: alreadyThere) { _, now in
             if let now, !now.isEmpty { ChatAnnouncement.post(now, first: true) }
         }
     }
