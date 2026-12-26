@@ -611,7 +611,7 @@ private struct ArtifactsList: View {
             Haptics.selection()
             toggle()
         } label: {
-            Label { title } icon: { Image(systemName: isOn ? "checkmark.circle.fill" : "circle") }
+            Label(title: { title }, icon: { Image(systemName: isOn ? "checkmark.circle.fill" : "circle") })
                 .scaledFont(.subheadline.weight(.semibold))
                 .foregroundStyle(isOn ? Color.conduitAccent : Color.primary.opacity(0.75))
                 .padding(.horizontal, 14)
