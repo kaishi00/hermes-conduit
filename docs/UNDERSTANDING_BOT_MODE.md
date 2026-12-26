@@ -140,7 +140,7 @@ Separate workstreams aren't what's new here: everything above works without the 
 - **A workstream says for itself when it's waiting or done**, and its result reaches the Bot Chat without an extra turn to retell it.
 - **Workstreams can pass each other findings directly, if you set Coordination to Automatic.** One names who should hear a finding, or a helper model picks (unless you turn that model off), and it goes to that workstream while it's still open. The model can miss things. A passed finding is information too, never permission. On Ask Me First, the default, findings go to the Bot Chat as notes for its next turn instead.
 
-**Who has it.** Conduit 2.8.0 for iPhone and iPad, on the App Store since 26 December 2026, turns it on for the Hermes it connects to. That covers every bot there that hasn't chosen for itself, unless it was already turned off for that whole Hermes. It needs plugin 0.341.0 or newer. Updating only the plugin changes nothing. Conduit for desktop 1.2.5 shows the same switch, but doesn't turn it on by itself.
+**Who has it.** Conduit 2.8.0 for iPhone and iPad, on the App Store since 26 December 2026, turns it on for the Hermes it connects to. That covers every bot there that hasn't chosen for itself, unless it was already turned off for that whole Hermes. It needs plugin 0.341.0 or newer. Updating only the plugin changes nothing. Conduit for desktop does the same in versions after 1.2.5; 1.2.5 itself shows the switch, but doesn't turn it on.
 
 **To turn it off**, or on, for one bot: **Edit Bot > Work > New Way of Working (Beta)**. That choice always wins. It's still a beta: if something breaks, [tell us](https://github.com/kaishi00/hermes-conduit/issues).
 
