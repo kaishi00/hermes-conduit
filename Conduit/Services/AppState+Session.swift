@@ -143,6 +143,16 @@ extension AppState {
             || serverCompactingSessionIDs.contains(where: { composerSessionIDsAreEquivalent($0, activeSessionId) })
     }
 
+    /// The same for a kept chat (the pane, a chat window, the Work panel's),
+    /// whose messages go to `target`, by its own dashboard's ids.
+    func isCompressing(_ chat: BackgroundChat, target: String?) -> Bool {
+        readingKeptChatRuntime(chat) {
+            compressingSessionIDs.union(serverCompactingSessionIDs).contains { id in
+                chat.sessionIDs.contains(id) || target.map { composerSessionIDsAreEquivalent(id, $0) } == true
+            }
+        }
+    }
+
     /// Newest AUTHORITATIVE live turn-lifecycle evidence. Every `setRunning`
     /// edge (sessionBusy, message start/delta, completion, interruption,
     /// error, registry-probe corrections, buffered-event replay), the
