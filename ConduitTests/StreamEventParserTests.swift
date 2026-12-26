@@ -27,7 +27,10 @@ final class StreamEventParserTests: XCTestCase {
     /// chat's own turn may be running: a background update a newer one
     /// replaced, a queued message taken back. It ended the reply on screen.
     func testAMessageWithdrawnFromTheQueueEndsNoTurn() {
-        XCTAssertNil(parse(#"{"type":"message.complete","session_id":"s1","payload":{"text":"","content":"","admission_id":"adm-2","outcome":"cancelled"}}"#))
+        guard case .queuedMessageWithdrawn("s1", "adm-2") = parse(#"{"type":"message.complete","session_id":"s1","payload":{"text":"","content":"","admission_id":"adm-2","outcome":"cancelled"}}"#) else {
+            return XCTFail("expected a withdrawn message")
+        }
+        // One put into the running reply is answered there.
         XCTAssertNil(parse(#"{"type":"message.complete","session_id":"s1","payload":{"text":"","content":"","admission_id":"adm-2","outcome":"steered"}}"#))
         // Every turn's own end still ends it: finished, silent, stopped (which
         // says `cancelled` too) and failed; and the dashboard's, with no outcome.

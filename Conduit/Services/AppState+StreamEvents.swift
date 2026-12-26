@@ -37,6 +37,8 @@ extension AppState {
         voiceBackgroundJobSupervisor.observe(event, turnFailure: turnFailure, admissionID: admissionID)
         // A Local Live call's reply streams back to the speech server.
         if isLocalLiveActive { localLiveTurns.observe(event) }
+        // Nothing in the chat ended, and its queue comes with `session.info`.
+        if case .queuedMessageWithdrawn = event { return }
         notePresentedCardEvent(event)
         if case .sessionTitle(let runtimeSessionId, let storedSessionId, let title) = event {
             let taskKey = Self.secondaryTitleRecoveryTaskKey(
@@ -453,7 +455,7 @@ extension AppState {
         case .messageStart(let sessionId), .messageDelta(let sessionId, _),
                 .reasoningDelta(let sessionId, _),
                 .messageComplete(let sessionId, _, _, _, _), .messageInterim(let sessionId, _, _),
-                .messageError(let sessionId, _),
+                .messageError(let sessionId, _), .queuedMessageWithdrawn(let sessionId, _),
                 .messageReaction(let sessionId, _, _, _),
                 .userMessage(let sessionId, _, _, _),
                 .messageInterrupted(let sessionId), .sessionBusy(let sessionId, _),
@@ -1147,7 +1149,7 @@ extension AppState {
             // TUI show it, leaving the stream and running state alone.
             appendSlashOutput(Self.sideAgentNote(kind: kind, taskId: taskId, text: text, question: question))
 
-        case .userMessage, .sessionsChanged, .sessionControl, .notice, .noticeClear:
+        case .userMessage, .sessionsChanged, .sessionControl, .notice, .noticeClear, .queuedMessageWithdrawn:
             // Handled in handleStreamEvent.
             break
 

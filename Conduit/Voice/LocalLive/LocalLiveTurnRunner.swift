@@ -81,6 +81,11 @@ final class LocalLiveTurnRunner {
     private struct Reply {
         let token = UUID()
         var runtimeID: String
+        /// What its own send was admitted as, once Hermes says.
+        let receipt = SubmissionReceipt()
+        /// Messages Hermes withdrew from the chat's queue while its send
+        /// was on its way: one may turn out to be its own.
+        var withdrawn: Set<String> = []
         /// A correction is on its way to Hermes: its marker or the reply's
         /// end can arrive before Hermes answers the redirect.
         var correcting = false
@@ -251,9 +256,14 @@ final class LocalLiveTurnRunner {
             let following = Reply(runtimeID: chat.runtimeID, profile: chat.profile)
             reply = following
             sentToken = following.token
-            switch try await backend.submit(chat, words) {
+            let submission = try await SubmissionReceipts.$current.withValue(following.receipt) {
+                try await backend.submit(chat, words)
+            }
+            switch submission {
             case .started(let runtimeID):
-                if reply?.token == following.token, !runtimeID.isEmpty { reply?.runtimeID = runtimeID }
+                guard reply?.token == following.token else { return }
+                if !runtimeID.isEmpty { reply?.runtimeID = runtimeID }
+                if let own = following.receipt.admission, reply?.withdrawn.contains(own) == true { endWithdrawnReply() }
             case .notStarted(let message):
                 if reply?.token == following.token { reply = nil }
                 say(message, to: turnID, generation: generation)
@@ -289,6 +299,13 @@ final class LocalLiveTurnRunner {
             reply = nil
             return true
         }
+    }
+
+    /// The words waited in the chat's queue and were taken back there: no
+    /// reply to them is coming.
+    private func endWithdrawnReply() {
+        reply = nil
+        finishTurn()
     }
 
     // MARK: Hermes' events
@@ -330,6 +347,10 @@ final class LocalLiveTurnRunner {
             reply = nil
             if let turn, !turn.spoke, let content { speak(content) }
             finishTurn()
+        case .queuedMessageWithdrawn(let id, let admissionID):
+            guard id == current.runtimeID else { return }
+            // Another message of the chat's says nothing about this one.
+            if current.receipt.admission == admissionID { endWithdrawnReply() } else { reply?.withdrawn.insert(admissionID) }
         case .messageInterrupted(let id):
             guard id == current.runtimeID else { return }
             if current.skipsInterruption {
