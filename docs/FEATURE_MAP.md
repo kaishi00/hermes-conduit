@@ -9951,6 +9951,36 @@ wired into the app, so not needed)
 
 **Checked:** 2026-12-08, #4218 (#4207's reviews: the ruling says what the session allows, not that other audio never moves); 2026-12-08, #4207 (the listener's session allows AirPlay, notifier issue 1349; Settings' captions, CarPlay and the Desktop app needed no change); 2026-11-14, #2459 (Start a new conversation off continues the open chat in live calls too, issue 2416; its caption); 2026-10-25, the Qwen call screen holds the listener, at #1182, carried in #1235; at #1230 (halfwidth Hangul, Jamo extensions, Bopomofo); at #1222.
 
+## Voice Control
+
+A key that works in any app on a computer: press it, speak, press it again.
+Scrolling runs at once in the app in front; any other words are asked about
+before they go to Hermes. Built from Eric's go-ahead on 2026-12-26, beside
+Talk, it clicks (see Control from Hermes) and stephenlthorn's named-button work
+in desktop#2367, which it doesn't replace.
+
+**Siblings:** Settings › Keys & Quick Ask › Voice Control (the talk key, Speech recognition, Spoken answers), its rows in Settings search and Keyboard Shortcuts · the strip that shows what was heard · scrolling, through Control from Hermes' driver and never beside a bot · Quick Ask, which sends the words to the bot it last asked and shows the answer · Hermes live dictation and its upload fallback, or Wake phrase's offline model, whose download Settings now draws in both places · calls in Conduit (Voice Control doesn't start during one) · iPhone and iPad (not applicable: iOS lets no app scroll another or listen for a key in it) · Watch and CarPlay (not applicable, same reason) · notifier (not needed: the words are an ordinary message)
+
+**Desktop app:** has it, desktop only (desktop#2582). `docs/VOICE_CONTROL.md` in hermes-conduit-desktop says what it does.
+
+**Discovery:** Hint (planned): `docs/guides/voice-control.json`.
+
+**Code**
+- Desktop: `desktop/src/main/voiceControl.ts` (the window, Escape and the yes key), `desktop/src/shared/voiceCommands.ts` (what words ask for, per language), `desktop/src/renderer/src/state/voiceControl.ts` (one press at a time), `desktop/src/renderer/src/state/voiceEars.ts` (Hermes dictation or the offline model), `desktop/src/renderer/src/components/VoiceControl.tsx`, `desktop/src/renderer/src/components/VoiceControlSettings.tsx`, `desktop/src/main/pcControl.ts` (runVoiceScroll), `desktop/src/main/hotkey.ts` (PressesOnly, a held key's repeats), `desktop/test/voiceControl.test.ts`, `desktop/test/voiceScroll.test.ts`
+
+**Rulings**
+- Off until the user picks a key. Hermes dictation is the default; the offline choice never uploads, and says so when it can't run (Eric 2026-12-26).
+- Only scrolling runs from speech without asking. A click, typing or an app's name goes nowhere but to a question about sending it to Hermes, and risky buttons stay refused until it has been tried with real screen readers (2026-12-26).
+- A question is answered by its key, a plain spoken yes or its button. Silence for a minute, Escape, a lock or another Hermes on screen is a no.
+- The strip and the answer never take the keyboard. NVDA drops announcements from a window that isn't in front (nvaccess/nvda#21290), so what matters is said with one of the computer's voices while a screen reader runs, and never by both.
+
+**Open gaps**
+- Not heard through NVDA, JAWS, Narrator or VoiceOver yet, and not run on a real Mac or Windows computer: tried on Linux (X11) with recorded speech.
+- Hold to talk, play and pause, and named buttons aren't built.
+- On Wayland the talk key may only work inside Conduit.
+
+**Checked:** 2026-12-26, #5453 (desktop#2582).
+
 ## Dictation and voice message length
 
 How long the microphone stays open for words that become text, and how much
