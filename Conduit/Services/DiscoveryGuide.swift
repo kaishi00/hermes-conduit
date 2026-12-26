@@ -105,7 +105,7 @@ enum WorkstreamsGuideRules {
 
     /// The room goes as the keyboard comes, never at the tap before it: the
     /// messages went down behind the guide, then jumped up over the keyboard.
-    /// `keyboardHasRoom` lasts until the keyboard is gone; `waited`: typing
+    /// `keyboardHasRoom` lasts until the keyboard goes; `waited`: typing
     /// for a moment, and no keyboard came.
     static func room(typing: Bool, holdsDraft: Bool, keepsFocusAfterSend: Bool, keyboardHasRoom: Bool, waited: Bool) -> Room {
         if keyboardHasRoom { return .given }

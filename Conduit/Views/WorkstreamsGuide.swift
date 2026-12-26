@@ -78,7 +78,7 @@ struct WorkstreamsGuideDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The on-screen keyboard is up, or on its way.
     @State private var keyboardIsUp = false
-    /// It came for this chat's composer, and has the guide's room until it's gone.
+    /// It came for this chat's composer, and has the guide's room until it goes.
     @State private var keyboardHasRoom = false
     @State private var waited = false
 
@@ -111,7 +111,7 @@ struct WorkstreamsGuideDock: View {
             keyboardIsUp = true
             giveRoom()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardIsUp = false
             withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { keyboardHasRoom = false }
         }
@@ -125,7 +125,8 @@ struct WorkstreamsGuideDock: View {
         }
     }
 
-    /// In the same pass as the keyboard's own room: the messages go once.
+    /// In the same pass as the keyboard's own room, as it is given back: the
+    /// messages go once.
     private func giveRoom() {
         guard keyboardIsUp, isTyping, !keyboardHasRoom, !ComposerLayout.keepsFocusAfterSend() else { return }
         withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { keyboardHasRoom = true }
@@ -204,7 +205,9 @@ private struct WorkstreamsGuideView: View {
                     .opacity(isVisible ? 1 : 0)
                     .allowsHitTesting(isVisible)
                     .accessibilityHidden(!isVisible)
-                    .transition(.opacity)
+                    // Gone at once as its room goes: it rides up with the
+                    // composer, over the messages.
+                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.08))))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("guide.workstreams")
             }

@@ -105,7 +105,7 @@ final class WorkstreamsGuideTests: XCTestCase {
     }
 
     /// The keyboard has the guide's room on a phone, from when it comes until
-    /// it's gone; where the field keeps focus, or none comes, nothing takes
+    /// it goes; where the field keeps focus, or none comes, nothing takes
     /// it, so it stays and the messages hold still.
     func testWhatTypingDoesToItsRoom() {
         func room(typing: Bool = false, draft: Bool = false, keeps: Bool = false, keyboard: Bool = false, waited: Bool = false) -> Rules.Room {
@@ -114,7 +114,7 @@ final class WorkstreamsGuideTests: XCTestCase {
         XCTAssertEqual(room(), .shown)
         XCTAssertEqual(room(typing: true), .shown, "the tap alone moves nothing")
         XCTAssertEqual(room(typing: true, keyboard: true), .given)
-        XCTAssertEqual(room(keyboard: true), .given, "not back while the keyboard is still going")
+        XCTAssertEqual(room(keyboard: true), .given, "not back before the keyboard goes")
         XCTAssertEqual(room(typing: true, waited: true), .held)
         XCTAssertEqual(room(typing: true, keeps: true), .held)
         XCTAssertEqual(room(draft: true), .draft)
