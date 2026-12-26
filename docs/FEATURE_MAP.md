@@ -13047,10 +13047,10 @@ chat opens fast (done, notifier #2028) · text that describes it (none)
 - A message a compaction keeps is stored once: its old copy never joins the archive. Hermes knows a kept row only from its own compressor, so the plugin names a context engine's (LCM-X), and Hermes checks each against its stored row; a row the engine changed keeps its original in the archive. Every compaction had stored the whole chat again, and Herta's Bot Chat, 213,000 rows for about 8,100 messages, took 20 seconds to open (Eric, 2026-12-26; notifier #2028).
 
 **Open gaps**
-- Copies stored before notifier #2028 stay in the archive, so a chat they already slow stays slow until they are taken out on its host (#PRNUM).
+- Copies stored before notifier #2028 stay in the archive, so a chat they already slow stays slow until they are taken out on its host (#5466).
 - The phone drops a summary-first merged row (summary, end marker, then the row's words) whole when Hermes sends no display text for it: its bounded head check runs before any search, so the words after the end marker are lost. The desktop, Pulse and the files list keep them. Left for the maintainer: finding the marker means scanning a possibly huge row, which the phone's check avoids on purpose (#3429).
 
-**Checked:** 2026-11-27, #3429 (Hermes' handoff kept as a reply or folded into one: hidden on the desktop and left out of Pulse and the files list, desktop#710, notifier #1132; the phone already hid it, a gap recorded for its summary-first rows); 2026-11-27, #3395 (new entry: every depth of LCM-X's summary hidden on the phone and the desktop, and left out of Pulse, work coordination and the files list, notifier #1117, desktop#674).
+**Checked:** 2026-12-26, #5466 (a context engine's kept messages stored once, notifier #2028; no app change); 2026-11-27, #3429 (Hermes' handoff kept as a reply or folded into one: hidden on the desktop and left out of Pulse and the files list, desktop#710, notifier #1132; the phone already hid it, a gap recorded for its summary-first rows); 2026-11-27, #3395 (new entry: every depth of LCM-X's summary hidden on the phone and the desktop, and left out of Pulse, work coordination and the files list, notifier #1117, desktop#674).
 
 ## Pictures in messages
 
