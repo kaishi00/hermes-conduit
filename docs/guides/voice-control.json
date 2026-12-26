@@ -1,0 +1,22 @@
+{
+  "title": "Talk to any app",
+  "level": "hint",
+  "feature": "Voice Control",
+  "benefit": "Scroll what you’re reading, or ask Hermes, without leaving the app you’re in.",
+  "discover": "In Settings > Keys & Quick Ask, and once after someone has used Quick Ask or dictation a few times.",
+  "needs": [
+    "A talk key picked",
+    "The microphone allowed",
+    "Control from Hermes on, for scrolling other apps"
+  ],
+  "success": "The app in front scrolled, or Quick Ask answered, after a spoken request.",
+  "apps": {
+    "ios": {
+      "status": "not applicable",
+      "note": "iOS lets no app scroll another or listen for a key in it."
+    },
+    "desktop": {
+      "status": "planned"
+    }
+  }
+}
