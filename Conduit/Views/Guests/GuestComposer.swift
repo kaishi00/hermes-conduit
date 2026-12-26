@@ -51,6 +51,12 @@ struct GuestComposer: View {
         return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !items.isEmpty
     }
 
+    /// The microphone is offered in an empty box only: a recording that was refused waits there, so a newer one
+    /// can't be made beside it, and the next text never takes along one the guest has replaced (issue 5441).
+    static func offersMic(draft: String, items: [GuestUploadItem], importing: Bool = false) -> Bool {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && items.isEmpty && !importing
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             if !model.unsent.isEmpty { notSent(model.unsent) }
@@ -66,7 +72,7 @@ struct GuestComposer: View {
                     }
                     .accessibilityLabel(Text(AppLocalization.string("Stop")))
                     .accessibilityIdentifier("guest.stop")
-                } else if model.takesFiles, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, uploads.items.isEmpty, importingPhotos == 0,
+                } else if model.takesFiles, Self.offersMic(draft: draft, items: uploads.items, importing: importingPhotos > 0),
                           loadingDrops == 0 || (ownsTake && recorder.phase != .idle) {
                     mic
                 } else {

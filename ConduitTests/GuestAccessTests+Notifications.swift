@@ -474,6 +474,36 @@ extension GuestAccessTests {
         XCTAssertEqual(sent?["files"]?.array?.count ?? 0, 0)
     }
 
+    /// A refused recording waits in the box, which then offers Send and no microphone: a newer one can't be made
+    /// beside it (issue 5441). Taken off, or sent after all, the box is empty and offers it again.
+    @MainActor
+    func testARefusedRecordingLeavesNoRoomForANewerOne() async throws {
+        let (model, session, mailbox) = try chatFixture(features: ["files"])
+        defer { session.stop() }
+        var refuses = true
+        mailbox.respond = { opened in
+            switch opened.kind {
+            case "guest.attach": return Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a")]))
+            case "guest.send" where refuses:
+                return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
+            default: return Self.acceptOnly(opened)
+            }
+        }
+        XCTAssertTrue(GuestComposer.offersMic(draft: " ", items: model.uploads.items))
+        let staged = await model.stage(try Self.sampleFile(10, name: "v.m4a"), name: "Voice message.m4a", voice: true, words: "Hi")
+        let recorded = try XCTUnwrap(staged)
+        let sent = await model.send("")
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.uploads.items.map(\.id), [recorded.id], "kept to send again")
+        XCTAssertFalse(GuestComposer.offersMic(draft: "", items: model.uploads.items))
+        XCTAssertTrue(GuestComposer.canSend(draft: "", items: model.uploads.items, sending: model.sending))
+        refuses = false
+        let again = await model.send("")
+        XCTAssertTrue(again)
+        XCTAssertEqual(mailbox.bodies("guest.send").last?["voice"]?["upload"]?.string, recorded.id)
+        XCTAssertTrue(GuestComposer.offersMic(draft: "", items: model.uploads.items))
+    }
+
     @MainActor
     func testAPictureOnlySendIsNotDrawnTwice() async throws {
         let (model, session, mailbox) = try chatFixture(features: ["files"])
