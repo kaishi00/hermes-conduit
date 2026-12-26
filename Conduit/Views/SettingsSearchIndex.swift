@@ -62,7 +62,7 @@ extension SettingsSearch {
         Card(page: .voice, title: .key("Voice jobs", .voice), within: [], rows: []),
         Card(page: .voice, title: .key("Hermes and your settings", .bots), within: [], rows: [.key("Let Hermes change settings")]),
         Card(page: .voice, title: .key("Dictation", .voice), within: [], rows: [.key("Engine"), .key("Voice message")], choices: [.key("Voice message"): [.key("Same as dictation", .voice)]]),
-        Card(page: .voice, title: .key("GPT-Live"), within: [], rows: [.key("Use GPT-Live for voice"), .key("Use Hermes memory"), .key("Use Hermes personality"), .key("Save calls to Sessions"), .key("Billing"), .key("Time limit per call"), .key("Calls from Hermes on the API key"), .key("Voice")], choices: [.key("Voice"): [.key("Custom voice…", .voice)]]),
+        Card(page: .voice, title: .key("GPT-Live"), within: [], rows: [.key("Use GPT-Live for voice"), .key("Use Hermes memory"), .key("Use Hermes personality"), .key("Save calls to Sessions"), .key("Billing"), .key("Calls from Hermes on the API key"), .key("Time limit per call"), .key("Voice"), .key("Calls from Hermes on Nous credits", .voice)], choices: [.key("Voice"): [.key("Custom voice…", .voice)]]),
         Card(page: .voice, title: .key("Grok Live"), within: [], rows: [.key("Use Grok Live for voice"), .key("Use Hermes memory"), .key("Use Hermes personality"), .key("Talk over it on the speaker"), .key("Save calls to Sessions")]),
         Card(page: .voice, title: .key("Live call style", .voice), within: [], rows: [.key("Greet me when a call connects"), .key("Tone"), .key("Answer length"), .key("Backchannels"), .key("Ask before sending to Hermes")]),
         Card(page: .voice, title: .key("API key"), within: [], rows: []),

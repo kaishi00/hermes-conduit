@@ -105,21 +105,24 @@ struct MarkdownText: View {
         // every answer under VoiceOver or Switch Control, which step
         // through each block's view. Voice Control can't be detected; it
         // targets controls, and the links inside a run stay targets.
+        // Plain prose is one text view, except for VoiceOver when it has
+        // headings: only a view of its own can be one.
+        let selectableText = voiceOverEnabled && rendering.blocks.contains(where: \.isHeading) ? nil : rendering.selectableText
         let proseRuns = joinsProseRuns
             && !voiceOverEnabled
             && !switchControlEnabled
             && !isStreaming
             && newestCharacterOpacities.isEmpty
-            && rendering.selectableText == nil
+            && selectableText == nil
             && !rendering.needsRichBounding
             ? rendering.proseRuns
             : []
-        let selectionSegments = rendering.selectableText == nil
+        let selectionSegments = selectableText == nil
             ? MarkdownSelectionSegmentPlan.descriptors(for: rendering.blocks, joiningRuns: proseRuns)
             : []
 
         Group {
-            if let baseText = rendering.selectableText {
+            if let baseText = selectableText {
                 SelectableTextView(
                     attributedText: MarkdownSelectionFormatter.applyingTrailingCharacterOpacities(
                         newestCharacterOpacities,
@@ -962,6 +965,13 @@ enum MarkdownHeading {
     }
 }
 
+private extension MarkdownBlock {
+    var isHeading: Bool {
+        if case .heading = self { return true }
+        return false
+    }
+}
+
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
     let blockIndex: Int
@@ -1000,7 +1010,8 @@ struct MarkdownBlockView: View {
                 font: headingFont(level),
                 selectionCoordinator: selectionCoordinator,
                 selectionSegment: blockDescriptor,
-                trailingCharacterOpacities: newestCharacterOpacities
+                trailingCharacterOpacities: newestCharacterOpacities,
+                isHeading: true
             )
                 .padding(.top, level <= 2 ? 6 : 2)
 
@@ -1556,6 +1567,7 @@ private struct InlineMarkdown: View {
     var selectionCoordinator: MarkdownSelectionCoordinator?
     var selectionSegment: MarkdownSelectionSegmentDescriptor?
     var trailingCharacterOpacities: [Double] = []
+    var isHeading = false
     @Environment(\.markdownReferences) private var references
     @Environment(\.chatTextSize) private var chatTextSize
 
@@ -1587,6 +1599,7 @@ private struct InlineMarkdown: View {
             selectionCoordinator: selectionCoordinator,
             selectionSegment: selectionSegment
         )
+        .heading(isHeading)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

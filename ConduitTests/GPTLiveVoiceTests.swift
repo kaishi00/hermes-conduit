@@ -30,6 +30,9 @@ final class FakeGPTLiveClient: GPTLiveSessionProviding {
     var onSessionRequest: (() -> Void)?
     private(set) var greetings: [String?] = []
     private(set) var callOpenings: [Bool] = []
+    private(set) var released: [GPTLiveRelease] = []
+
+    func release(_ call: GPTLiveRelease) { released.append(call) }
 
     func availability() async throws -> GPTLiveAvailability { try availabilityResult.get() }
 
@@ -6500,6 +6503,269 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(fake.cancelled, ["rt-1"], "the job is still cancelled on Hermes")
         XCTAssertEqual(second.appended.count, before, "\(second.appended.map(\.text))")
         controller.stop()
+    }
+}
+
+// MARK: - Billing: Nous credits
+
+@MainActor
+extension HermesVoiceGatewayTimeoutTests {
+    private static let nousAnswer: [String: Any] = [
+        "ok": true, "auth": "nous", "briefing_applied": true, "session": ["id": "sess_1"],
+        "transport": ["type": "webrtc", "sdp": "v=0 answer"],
+    ]
+
+    func testGPTLiveOnNousCreditsNamesItsStartAndReleasesItUnderTheSameProfile() async throws {
+        var profile = "work"
+        var requests: [(path: String, body: [String: Any]?)] = []
+        let client = GPTLiveClient(profile: { profile }, billing: { .nous }, request: { path, _, body, _ in
+            requests.append((path, body))
+            return Self.nousAnswer
+        })
+        let answer = try await client.createSession(offer: "v=0 offer", history: [])
+        XCTAssertEqual(answer.billing, .nous)
+        XCTAssertEqual(requests.first?.body?["billing"] as? String, "nous")
+        let release = try XCTUnwrap(answer.release)
+        XCTAssertEqual(requests.first?.body?["start_id"] as? String, release.id)
+
+        profile = "home"
+        client.release(release)
+        await settle()
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.last?.body?["release_id"] as? String, release.id)
+        XCTAssertTrue(requests.last?.path.contains("/gpt-live/release") == true)
+        XCTAssertTrue(requests.last?.path.contains("profile=work") == true, "The profile the call started on")
+    }
+
+    func testGPTLiveOnNousCreditsIsClosedWhenItsAnswerNeverArrivesOrNamesAnotherPath() async {
+        for (reply, expected) in [(nil, nil), (["auth": "subscription"], GPTLiveClientError.notNous("subscription"))] as [([String: Any]?, GPTLiveClientError?)] {
+            var bodies: [[String: Any]?] = []
+            let client = GPTLiveClient(billing: { .nous }, request: { path, _, body, _ in
+                bodies.append(body)
+                if path.contains("/gpt-live/release") { return ["ok": true] }
+                guard let reply else { throw URLError(.networkConnectionLost) }
+                return Self.nousAnswer.merging(reply) { $1 }
+            })
+            do {
+                _ = try await client.createSession(offer: "v=0 offer", history: [])
+                XCTFail("No call without the host confirming Nous credits")
+            } catch {
+                if let expected { XCTAssertEqual(error as? GPTLiveClientError, expected) }
+            }
+            await settle()
+            XCTAssertEqual(bodies.count, 2)
+            XCTAssertEqual(bodies.last??["release_id"] as? String, bodies.first??["start_id"] as? String)
+        }
+    }
+
+    func testGPTLiveReleasesItsNousCallOnTheHostItStartedOnOnce() async throws {
+        var onScreen = "first"
+        var asked: [String] = []
+        let client = GPTLiveClient(billing: { .nous }, pinnedRequest: {
+            let host = onScreen
+            return { _, _, _, _ in asked.append(host); return ["ok": true] }
+        }, request: { _, _, _, _ in Self.nousAnswer })
+        let release = try await client.createSession(offer: "v=0 offer", history: []).release
+        onScreen = "second"
+        client.release(try XCTUnwrap(release))
+        client.release(try XCTUnwrap(release))
+        await settle()
+        XCTAssertEqual(asked, ["first"])
+    }
+
+    func testGPTLiveSendsAReleaseAgainWhenTheNetworkWasGone() async throws {
+        let delays = GPTLiveClient.releaseRetryDelays
+        GPTLiveClient.releaseRetryDelays = [.zero, .milliseconds(1), .milliseconds(1), .milliseconds(1)]
+        defer { GPTLiveClient.releaseRetryDelays = delays }
+        var tries = 0
+        let client = GPTLiveClient(billing: { .nous }, request: { path, _, _, _ in
+            guard path.contains("/gpt-live/release") else { return Self.nousAnswer }
+            tries += 1
+            if tries < 3 { throw URLError(.notConnectedToInternet) }
+            return ["ok": true, "outcome": "closed"]
+        })
+        let release = try await client.createSession(offer: "v=0 offer", history: []).release
+        client.release(try XCTUnwrap(release))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(tries, 3, "Until it arrives, and not after")
+    }
+
+    func testGPTLiveOnTheOtherPathsHasNothingToRelease() async throws {
+        for billing in [GPTLiveBilling.subscription, .api] {
+            var bodies: [[String: Any]?] = []
+            let client = GPTLiveClient(billing: { billing }, request: { _, _, body, _ in
+                bodies.append(body)
+                return Self.nousAnswer.merging(["auth": billing.rawValue]) { $1 }
+            })
+            let answer = try await client.createSession(offer: "v=0 offer", history: [])
+            XCTAssertNil(answer.release)
+            XCTAssertNil(bodies.first??["start_id"])
+            XCTAssertThrowsError(try GPTLiveClient.answer(from: Self.nousAnswer, billing: billing), "Never a Nous call it didn't ask for")
+        }
+    }
+
+    func testGPTLiveNousAvailabilityIsReadFromItsOwnStatusBlock() {
+        var status: [String: Any] = ["ok": true, "auth": "subscription", "available": true, "model": "gpt-live-1-codex"]
+        XCTAssertFalse(GPTLiveClient.availability(from: status, billing: .nous).isAvailable, "A plugin without the nous block")
+        status["nous"] = ["auth": "nous", "enabled": false, "available": false, "reason": "It is off"]
+        XCTAssertEqual(GPTLiveClient.availability(from: status, billing: .nous), .unavailable(reason: "It is off"))
+        status["nous"] = ["auth": "nous", "available": true, "model": "gpt-live-1.2", "voice": "cedar"]
+        status["available"] = false
+        XCTAssertEqual(GPTLiveClient.availability(from: status, billing: .nous), .available(model: "gpt-live-1.2", voice: "cedar"))
+        XCTAssertFalse(GPTLiveClient.availability(from: status).isAvailable, "The subscription keeps its own verdict")
+    }
+
+    func testGPTLiveSessionReleasesItsNousCallOnceHoweverItEnds() async {
+        let release = GPTLiveRelease(id: "start-1", path: "/release")
+        let answer = GPTLiveSessionAnswer(sessionID: "sess_1", sdp: "v=0 answer", briefingApplied: true, billing: .nous, release: release)
+        let client = FakeGPTLiveClient()
+        client.answerResult = .success(answer)
+        let (session, peer) = makeGPTSession(client: client)
+        session.start()
+        await settle()
+        XCTAssertEqual(session.billing, .nous)
+        XCTAssertEqual(session.dialect, .ga)
+        peer.deliver(["type": "session.started", "session": ["id": "sess_1"]])
+        XCTAssertEqual(client.released, [], "Open for as long as the call runs")
+        session.stop()
+        session.stop()
+        XCTAssertEqual(client.released, [release])
+        XCTAssertEqual(peer.sent.last?["type"] as? String, "session.close")
+
+        // Hung up while the host was still starting it.
+        let early = FakeGPTLiveClient()
+        early.answerResult = .success(answer)
+        let (connecting, _) = makeGPTSession(client: early)
+        early.onSessionRequest = { connecting.stop() }
+        connecting.start()
+        await settle()
+        XCTAssertEqual(early.released, [release])
+    }
+
+    func testAWatchCallGoesOnOnlyOnTheBillingItsGrantNamed() throws {
+        func started(_ extra: [String: Any]) throws -> WatchAudioBridgeWire.Started {
+            let base: [String: Any] = ["type": "started", "engine": "gpt_live", "events": "ga", "briefing_applied": true]
+            let object = base.merging(extra) { $1 }
+            guard case .started(let info)? = WatchAudioBridgeWire.control(try JSONSerialization.data(withJSONObject: object)) else {
+                XCTFail("The started control didn't decode")
+                throw CancellationError()
+            }
+            return info
+        }
+        let nous = try started(["billing": "nous"])
+        XCTAssertEqual(nous.confirmedBilling(granted: "nous"), .nous)
+        XCTAssertNil(nous.confirmedBilling(granted: nil), "Never Nous credits nobody chose")
+        XCTAssertFalse(nous.sendsBriefing, "The session took it as instructions")
+        let plan = try started([:])
+        XCTAssertEqual(plan.confirmedBilling(granted: nil), .subscription, "An older plugin names none")
+        XCTAssertEqual(plan.confirmedBilling(granted: "subscription"), .subscription)
+        XCTAssertNil(plan.confirmedBilling(granted: "nous"))
+        XCTAssertTrue(plan.sendsBriefing, "Codex's GA endpoint drops the request's")
+    }
+
+    func testAWatchGrantForAnotherBillingIsNeverUsed() {
+        func grant(_ billing: String?) -> WatchVoiceWire.AudioBridge {
+            WatchVoiceWire.AudioBridge(url: "wss://relay.example.test/a", version: 1, engines: ["gpt_live"], billing: billing)
+        }
+        XCTAssertFalse(grant("nous").pays(with: .subscription), "Never Nous credits for the ChatGPT plan")
+        XCTAssertFalse(grant("subscription").pays(with: .nous))
+        XCTAssertFalse(grant(nil).pays(with: .nous), "An older plugin would use the ChatGPT plan")
+        XCTAssertTrue(grant(nil).pays(with: .subscription), "An older plugin names none")
+        XCTAssertTrue(grant("subscription").pays(with: .subscription))
+        XCTAssertTrue(grant("nous").pays(with: .nous))
+    }
+
+    func testTheWatchGrantNamesNousCreditsAndTheirLimitOnly() async throws {
+        var bodies: [[String: Any]?] = []
+        let client = WatchToolGrantClient(request: { _, _, body, _ in
+            bodies.append(body)
+            return ["ok": true, "grant_id": "g", "relay_url": "https://relay.example.test", "key": "k", "watch_key": "w",
+                    "tools": ["web_search"], "max_calls": 5,
+                    "audio": ["url": "wss://relay.example.test/a", "version": 1, "engines": ["gpt_live"], "billing": "nous"]]
+        })
+        let grant = try await client.grant(tools: ["web_search"], profile: "default", audio: true, audioBilling: .nous, audioLimitMinutes: 20)
+        XCTAssertEqual(grant.audio?.billing, "nous")
+        XCTAssertEqual(bodies.last??["audio_billing"] as? String, "nous")
+        XCTAssertEqual(bodies.last??["audio_limit_minutes"] as? Int, 20)
+        _ = try await client.grant(tools: ["web_search"], profile: "default", audio: true, audioLimitMinutes: 20)
+        XCTAssertNil(bodies.last??["audio_billing"], "The subscription's grant is asked for as before")
+        XCTAssertNil(bodies.last??["audio_limit_minutes"])
+    }
+}
+
+@MainActor
+extension VoiceConversationControllerTests {
+    func testGPTLiveNousCallEndsItselfAtItsTimeLimit() async throws {
+        let (controller, session, _, _) = makeGPTController(clock: Date.init)
+        controller.apiCallLimit = { .milliseconds(50) }
+        await controller.start()
+        session.billing = .nous
+        session.becomeReady()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(controller.phase, .ending)
+        XCTAssertEqual(controller.limitNote?.contains("Nous"), true)
+        controller.stop()
+    }
+}
+
+@MainActor
+extension AppStateVoiceCapabilityTests {
+    func testTheWatchRingsByTheCheckOfTheBillingThatWouldAnswer() {
+        let saved = PushNotificationService.shared.watchCallVoices
+        defer { PushNotificationService.shared.updateWatchCallVoices(saved) }
+        PushNotificationService.shared.updateWatchCallVoices(WatchCallVoices())
+        let appState = makeGPTLiveAppState()
+        var rings: Bool { PushNotificationService.shared.watchCallVoices.rings(engine: "gptLive") }
+        appState.setGPTLiveBilling(.nous)
+        // Calls from Hermes stay on the ChatGPT plan until allowed.
+        appState.noteWatchGPTLive(ready: false, on: .subscription)
+        appState.noteWatchGPTLive(ready: true, on: .nous)
+        XCTAssertFalse(rings, "Nous credits being ready doesn't let the ChatGPT plan answer")
+        appState.noteWatchGPTLive(ready: true, on: .subscription)
+        appState.noteWatchGPTLive(ready: false, on: .nous)
+        XCTAssertTrue(rings)
+
+        appState.setGPTLiveNousHermesCalls(true)
+        appState.noteWatchGPTLive(ready: false, on: .nous)
+        XCTAssertFalse(rings, "Now Nous credits answer")
+        appState.noteWatchGPTLive(ready: true, on: .api)
+        XCTAssertFalse(rings, "The Watch never uses the API key")
+        appState.noteWatchGPTLive(ready: true, on: .nous)
+        XCTAssertTrue(rings)
+    }
+
+    func testGPTLiveNousCreditsAreChosenPerProfileForThePhoneAndTheWatch() {
+        let appState = makeGPTLiveAppState()
+        let profile = appState.activeProfile
+        XCTAssertEqual(appState.watchGPTLiveBilling(profile: profile), .subscription)
+        appState.setGPTLiveBilling(.api)
+        appState.setGPTLiveAPIHermesCalls(true)
+        XCTAssertEqual(appState.watchGPTLiveBilling(profile: profile), .subscription, "The Watch never uses the API key")
+
+        appState.setGPTLiveBilling(.nous)
+        appState.setGPTLiveAPIVoice("marin")
+        appState.setGPTLiveNousVoice("gleam")
+        XCTAssertEqual(appState.gptLiveCallBilling, .nous)
+        XCTAssertEqual(appState.gptLiveCallVoice, "gleam")
+        XCTAssertEqual(appState.watchGPTLiveBilling(profile: profile), .nous)
+
+        // A reconnect stays on what its call started on.
+        appState.gptLiveStartedBilling = .nous
+        appState.setGPTLiveBilling(.subscription)
+        XCTAssertEqual(appState.gptLiveCallBilling, .nous)
+        XCTAssertEqual(appState.gptLiveCallVoice, "gleam")
+        appState.closeGPTLiveConversation()
+        XCTAssertEqual(appState.gptLiveCallBilling, .subscription, "The next call uses the new choice")
+        appState.setGPTLiveBilling(.nous)
+
+        // The yes given for the API key's calls from Hermes isn't one for these.
+        appState.pendingHermesCall = HermesCallOpening(kind: .done, title: "Build", result: nil, reason: nil, sessionIDs: [])
+        XCTAssertEqual(appState.gptLiveCallBilling, .subscription)
+        XCTAssertEqual(appState.watchGPTLiveBilling(profile: profile, hermesCall: true), .subscription)
+        appState.setGPTLiveNousHermesCalls(true)
+        XCTAssertEqual(appState.gptLiveCallBilling, .nous)
+        XCTAssertEqual(appState.watchGPTLiveBilling(profile: profile, hermesCall: true), .nous)
+        appState.pendingHermesCall = nil
     }
 }
 

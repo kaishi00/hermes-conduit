@@ -6367,6 +6367,41 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    /// desktop#2568: a standalone dashboard's Hermes leaves `open_requests`
+    /// out when nothing is open. A question asked while the resume was on
+    /// its way is newer than it, and the session authority's resume says
+    /// what's open in `prompts` instead.
+    func testAStandaloneResumeWithoutOpenRequestsSaysNoneIsOpen() async throws {
+        for authority in [false, true] {
+            ReplayCursors.shared.removeAll()
+            let (client, socket) = try await connectedClientForServerRequests()
+            var before = socket.sentTexts.count
+            try await deliverFrame(["jsonrpc": "2.0", "method": "event", "params": [
+                "type": "gateway.ready", "payload": ["session_authority": authority]
+            ]], to: socket)
+            // Its answer to the ready (client.capabilities).
+            await waitForSends(before + 1, on: socket)
+            try await deliverFrame(["jsonrpc": "2.0", "id": "srq-d1d1d1d1d1d1", "method": "clarify",
+                                    "params": ["session_id": "runtime-1", "question": "First?", "choices": ["a"]]], to: socket)
+            // Delivered only once the question before it has been read.
+            try await deliverFrame(["jsonrpc": "2.0", "method": "event", "params": ["type": "status.update", "payload": [String: Any]()]], to: socket)
+            before = socket.sentTexts.count
+            let openTask = Task<SessionResumeResult, Error> { try await client.openSession("runtime-1") }
+            await waitForSends(before + 1, on: socket)
+            let frame = try sentFrame(socket)
+            XCTAssertEqual(frame["method"] as? String, "session.resume")
+            let id = try XCTUnwrap(frame["id"] as? Int)
+            try await deliverFrame(["jsonrpc": "2.0", "id": "srq-d2d2d2d2d2d2", "method": "clarify",
+                                    "params": ["session_id": "runtime-1", "question": "Second?", "choices": ["b"]]], to: socket)
+            try await deliverFrame(["jsonrpc": "2.0", "id": id, "result": [
+                "session_id": "runtime-1", "running": true, "messages": [Any](), "info": [String: Any]()
+            ]], to: socket)
+            let result = try await awaitResult(of: openTask, "the session.resume response")
+            XCTAssertEqual(result.standaloneOpenRequestIDs, authority ? nil : ["srq-d2d2d2d2d2d2"])
+            client.disconnect()
+        }
+    }
+
     func testIsServerRequestIDRecognisesOnlyServerRequestIDs() async throws {
         let (client, _) = try await connectedClientForServerRequests()
         XCTAssertFalse(client.isServerRequestID("req-1"))

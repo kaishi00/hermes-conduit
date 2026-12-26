@@ -2852,6 +2852,9 @@ final class AppState: ObservableObject {
     /// on the host's search backend, read when it starts.
     var gptLiveWebLookUps = false
 
+    /// What the GPT-Live call under way started on, for its reconnects.
+    var gptLiveStartedBilling: GPTLiveBilling?
+
     /// The active GPT-Live call's configured automatic recall budget (ms).
     var gptLiveAutomaticMemoryTimeoutMilliseconds: Int {
         gptLiveMemoryContext?.automaticRecallTimeoutMilliseconds
@@ -2884,6 +2887,7 @@ final class AppState: ObservableObject {
                 // A reconnect after a drop (issue 3874) gives the new
                 // session the call so far, after the chat it was seeded with.
                 let seed = self?.liveVoiceResumeContext
+                if let self, self.gptLiveStartedBilling == nil { self.gptLiveStartedBilling = self.gptLiveCallBilling }
                 let history = recap.map { VoiceResumeContext.reconnecting(seed: seed, call: $0).gptLiveHistory }
                 let session = GPTLiveSession(
                     client: client,
@@ -2911,6 +2915,7 @@ final class AppState: ObservableObject {
                 guard let self else { return try await client.availability() }
                 self.beginGPTLiveMemorySetup()
                 let setup = self.gptLiveMemorySetup
+                self.gptLiveStartedBilling = nil
                 self.gptLivePersonality = nil
                 self.gptLiveWebLookUps = false
                 let status = try await self.availabilityAsCallSpeaker({ $0.isAvailable }) {
@@ -3973,6 +3978,16 @@ final class AppState: ObservableObject {
     }
     var responseHapticConclusionTask: Task<Void, Never>?
     var responseHaptics = ResponseHapticState()
+    /// Replies that ended in the open chat, for its screen to say with
+    /// VoiceOver (ChatAnnouncements.swift).
+    let finishedReplies = PassthroughSubject<FinishedReply, Never>()
+    /// The requests VoiceOver was told of, by id: Hermes sends one again.
+    var announcedWaits: Set<String> = []
+    /// Says a card that waits, ahead of what VoiceOver is saying; false when
+    /// nobody was there to hear it. Tests listen here.
+    var sayInChat: @MainActor (String) -> Bool = { ChatAnnouncement.post($0, first: true) }
+    /// The replies already told of, by row: Hermes can repeat a completion.
+    var toldReplies: Set<String> = []
     var scenePhaseTask: Task<Void, Never>?
     var scenePhaseAttemptID: UUID?
     /// Keeps the chat socket answering Hermes' pings for a short while

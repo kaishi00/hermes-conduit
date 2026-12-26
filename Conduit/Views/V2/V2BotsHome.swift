@@ -2136,6 +2136,7 @@ struct BotOverviewSheet: View {
                 switch shown {
                 case .work:
                     BotWorkPanel(work: work, profile: profile, farDashboardID: farDashboardID, onClose: onClose, showsHeader: false, onWillOpen: onWillOpenWork)
+                        .environment(\.isInSheetOverChat, true)
                 case .holds:
                     BotHoldsList(profile: profile, botName: botName, farDashboardID: farDashboardID)
                 case .artifacts:

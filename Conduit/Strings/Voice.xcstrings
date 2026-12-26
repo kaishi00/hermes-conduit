@@ -56626,6 +56626,1150 @@
           }
         }
       }
+    },
+    "Nous credits · billed per second" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous-Guthaben · Abrechnung pro Sekunde"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous credits · billed per second"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créditos de Nous · cobro por segundo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crédits Nous · facturés à la seconde"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kredit Nous · ditagih per detik"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crediti Nous · addebito al secondo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nousクレジット・秒単位で課金"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous 크레딧 · 초당 과금"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kredyty Nous · rozliczenie za sekundę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créditos da Nous · cobrança por segundo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кредиты Nous · посекундная оплата"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous kredileri · saniye başına ücretlendirilir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous 额度 · 按秒计费"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous 點數 · 按秒計費"
+          }
+        }
+      }
+    },
+    "GPT-Live · Nous credits" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · Nous-Guthaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · Nous credits"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · créditos de Nous"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · crédits Nous"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · kredit Nous"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · crediti Nous"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live・Nousクレジット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · Nous 크레딧"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · kredyty Nous"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · créditos da Nous"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · кредиты Nous"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · Nous kredileri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · Nous 额度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live · Nous 點數"
+          }
+        }
+      }
+    },
+    "Hermes did not start GPT-Live on Nous credits, so Conduit did not connect." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes hat GPT-Live nicht über das Nous-Guthaben gestartet, daher hat Conduit keine Verbindung hergestellt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes did not start GPT-Live on Nous credits, so Conduit did not connect."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes no inició GPT-Live con los créditos de Nous, así que Conduit no se conectó."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes n'a pas démarré GPT-Live avec les crédits Nous : Conduit ne s'est donc pas connecté."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes tidak memulai GPT-Live dengan kredit Nous, jadi Conduit tidak terhubung."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes non ha avviato GPT-Live con i crediti Nous, quindi Conduit non si è connesso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HermesがNousクレジットでGPT-Liveを開始しなかったため、Conduitは接続しませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 Nous 크레딧으로 GPT-Live를 시작하지 않아서 Conduit이 연결하지 않았어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes nie uruchomił GPT-Live z kredytami Nous, więc Conduit nie nawiązał połączenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes não iniciou o GPT-Live com os créditos da Nous, então o Conduit não se conectou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes не запустил GPT-Live на кредитах Nous, поэтому Conduit не подключился."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, GPT-Live'ı Nous kredileriyle başlatmadı; bu nedenle Conduit bağlanmadı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 没有使用 Nous 额度启动 GPT-Live，因此 Conduit 没有连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 沒有使用 Nous 點數啟動 GPT-Live，因此 Conduit 沒有連線。"
+          }
+        }
+      }
+    },
+    "Hermes did not start GPT-Live on Nous credits, so Conduit did not connect. Update the Hermes notifier plugin." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes hat GPT-Live nicht über das Nous-Guthaben gestartet, daher hat Conduit keine Verbindung hergestellt. Aktualisiere das Hermes-Notifier-Plug-in."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes did not start GPT-Live on Nous credits, so Conduit did not connect. Update the Hermes notifier plugin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes no inició GPT-Live con los créditos de Nous, así que Conduit no se conectó. Actualiza el plugin de notificaciones de Hermes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes n'a pas démarré GPT-Live avec les crédits Nous : Conduit ne s'est donc pas connecté. Mettez à jour le plugin de notification Hermes."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes tidak memulai GPT-Live dengan kredit Nous, jadi Conduit tidak terhubung. Perbarui plugin notifier Hermes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes non ha avviato GPT-Live con i crediti Nous, quindi Conduit non si è connesso. Aggiorna il plugin di notifica di Hermes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HermesがNousクレジットでGPT-Liveを開始しなかったため、Conduitは接続しませんでした。Hermes通知プラグインをアップデートしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 Nous 크레딧으로 GPT-Live를 시작하지 않아서 Conduit이 연결하지 않았어요. Hermes 알림 플러그인을 업데이트하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes nie uruchomił GPT-Live z kredytami Nous, więc Conduit nie nawiązał połączenia. Zaktualizuj wtyczkę powiadomień Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes não iniciou o GPT-Live com os créditos da Nous, então o Conduit não se conectou. Atualize o plugin notificador do Hermes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes не запустил GPT-Live на кредитах Nous, поэтому Conduit не подключился. Обновите плагин уведомлений Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, GPT-Live'ı Nous kredileriyle başlatmadı; bu nedenle Conduit bağlanmadı. Hermes bildirim eklentisini güncelleyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 没有使用 Nous 额度启动 GPT-Live，因此 Conduit 没有连接。请更新 Hermes 通知插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 沒有使用 Nous 點數啟動 GPT-Live，因此 Conduit 沒有連線。請更新 Hermes 通知外掛程式。"
+          }
+        }
+      }
+    },
+    "GPT-Live on Nous credits needs a newer Hermes notifier plugin." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live mit Nous-Guthaben braucht ein neueres Hermes-Notifier-Plug-in."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live on Nous credits needs a newer Hermes notifier plugin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live con créditos de Nous necesita un plugin de notificaciones de Hermes más reciente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live avec les crédits Nous nécessite un plugin de notification Hermes plus récent."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live dengan kredit Nous memerlukan plugin notifier Hermes yang lebih baru."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live con i crediti Nous richiede un plugin di notifica di Hermes più recente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NousクレジットでGPT-Liveを使うには、より新しいHermes通知プラグインが必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous 크레딧으로 GPT-Live를 쓰려면 더 새로운 Hermes 알림 플러그인이 필요해요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live z kredytami Nous wymaga nowszej wtyczki powiadomień Hermes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O GPT-Live com créditos da Nous precisa de um plugin notificador do Hermes mais recente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для GPT-Live на кредитах Nous нужен более новый плагин уведомлений Hermes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous kredileriyle GPT-Live için daha yeni bir Hermes bildirim eklentisi gerekir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 Nous 额度使用 GPT-Live 需要更新版本的 Hermes 通知插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過 Nous 點數使用 GPT-Live 需要較新版本的 Hermes 通知外掛程式。"
+          }
+        }
+      }
+    },
+    "This call reached its time limit on Nous credits." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Anruf hat sein Zeitlimit für das Nous-Guthaben erreicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This call reached its time limit on Nous credits."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta llamada alcanzó su límite de tiempo con los créditos de Nous."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appel a atteint sa limite de durée sur les crédits Nous."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan ini telah mencapai batas waktunya pada kredit Nous."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chiamata ha raggiunto il limite di tempo sui crediti Nous."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この通話はNousクレジットでの制限時間に達しました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 통화가 Nous 크레딧 사용 시간 제한에 도달했어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To połączenie osiągnęło limit czasu na kredytach Nous."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta chamada atingiu o limite de tempo nos créditos da Nous."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот звонок достиг лимита времени для кредитов Nous."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu arama Nous kredilerindeki süre sınırına ulaştı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次通话已达到 Nous 额度的时长上限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這通通話已達到 Nous 點數的時間上限。"
+          }
+        }
+      }
+    },
+    "Bill GPT-Live to Nous credits?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live über das Nous-Guthaben abrechnen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bill GPT-Live to Nous credits?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cobrar GPT-Live a los créditos de Nous?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Facturer GPT-Live sur les crédits Nous ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tagihkan GPT-Live ke kredit Nous?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Addebitare GPT-Live sui crediti Nous?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-LiveをNousクレジットに課金しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live를 Nous 크레딧으로 과금할까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozliczać GPT-Live z kredytów Nous?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cobrar o GPT-Live nos créditos da Nous?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оплачивать GPT-Live кредитами Nous?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live Nous kredilerinden ücretlendirilsin mi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要用 Nous 额度支付 GPT-Live 吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要用 Nous 點數支付 GPT-Live 嗎？"
+          }
+        }
+      }
+    },
+    "Use Nous credits" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous-Guthaben verwenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Nous credits"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar los créditos de Nous"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser les crédits Nous"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gunakan kredit Nous"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa i crediti Nous"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nousクレジットを使う"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous 크레딧 사용"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj kredytów Nous"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar os créditos da Nous"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использовать кредиты Nous"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous kredilerini kullan"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Nous 额度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Nous 點數"
+          }
+        }
+      }
+    },
+    "GPT-Live calls will use the Nous credits of the account your Hermes server is signed in to, billed per second of call time, separately from any ChatGPT plan. Your Hermes server has to allow it too (voice.gpt_live.conduit_nous_billing in the profile's config)." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live-Anrufe nutzen dann das Nous-Guthaben des Kontos, mit dem dein Hermes-Server angemeldet ist, abgerechnet pro Gesprächssekunde, getrennt von jedem ChatGPT-Abo. Dein Hermes-Server muss es ebenfalls erlauben (voice.gpt_live.conduit_nous_billing in der Konfiguration des Profils)."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live calls will use the Nous credits of the account your Hermes server is signed in to, billed per second of call time, separately from any ChatGPT plan. Your Hermes server has to allow it too (voice.gpt_live.conduit_nous_billing in the profile's config)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las llamadas de GPT-Live usarán los créditos de Nous de la cuenta con la que inició sesión tu servidor Hermes, cobrados por segundo de llamada, aparte de cualquier plan de ChatGPT. Tu servidor Hermes también tiene que permitirlo (voice.gpt_live.conduit_nous_billing en la configuración del perfil)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les appels GPT-Live utiliseront les crédits Nous du compte auquel votre serveur Hermes est connecté, facturés à la seconde d'appel, en dehors de tout forfait ChatGPT. Votre serveur Hermes doit aussi l'autoriser (voice.gpt_live.conduit_nous_billing dans la configuration du profil)."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan GPT-Live akan memakai kredit Nous dari akun yang dipakai server Hermes Anda untuk masuk, ditagih per detik panggilan, terpisah dari paket ChatGPT mana pun. Server Hermes Anda juga harus mengizinkannya (voice.gpt_live.conduit_nous_billing di konfigurasi profil)."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chiamate GPT-Live useranno i crediti Nous dell'account con cui il tuo server Hermes ha effettuato l'accesso, addebitati per ogni secondo di chiamata, separatamente da qualsiasi piano ChatGPT. Anche il tuo server Hermes deve consentirlo (voice.gpt_live.conduit_nous_billing nella configurazione del profilo)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Liveの通話に、HermesサーバがサインインしているアカウントのNousクレジットを使います。通話時間1秒ごとに課金され、ChatGPTプランとは別です。Hermesサーバ側でも許可が必要です（プロファイルの設定のvoice.gpt_live.conduit_nous_billing）。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live 통화에 Hermes 서버가 로그인한 계정의 Nous 크레딧을 사용해요. 통화 시간 1초마다 과금되며 ChatGPT 요금제와는 별도예요. Hermes 서버에서도 허용해야 해요(프로필 설정의 voice.gpt_live.conduit_nous_billing)."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączenia GPT-Live będą korzystać z kredytów Nous konta, na które zalogowany jest Twój serwer Hermes, rozliczanych za każdą sekundę połączenia, osobno od planu ChatGPT. Twój serwer Hermes też musi na to pozwolić (voice.gpt_live.conduit_nous_billing w konfiguracji profilu)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As chamadas do GPT-Live vão usar os créditos da Nous da conta em que seu servidor Hermes está conectado, cobrados por segundo de chamada, à parte de qualquer plano do ChatGPT. Seu servidor Hermes também precisa permitir isso (voice.gpt_live.conduit_nous_billing na configuração do perfil)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонки GPT-Live будут использовать кредиты Nous аккаунта, в который вошёл ваш сервер Hermes, с посекундной оплатой, отдельно от любого тарифа ChatGPT. Сервер Hermes тоже должен это разрешить (voice.gpt_live.conduit_nous_billing в конфигурации профиля)."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live aramaları, Hermes sunucunuzun giriş yaptığı hesabın Nous kredilerini kullanacak; arama süresinin her saniyesi için, ChatGPT planlarından ayrı olarak ücretlendirilir. Hermes sunucunuzun da buna izin vermesi gerekir (profil yapılandırmasında voice.gpt_live.conduit_nous_billing)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live 通话将使用 Hermes 服务器所登录账号的 Nous 额度，按通话秒数计费，与任何 ChatGPT 套餐分开。Hermes 服务器也必须允许（配置文件设置中的 voice.gpt_live.conduit_nous_billing）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live 通話將使用你的 Hermes 伺服器所登入帳號的 Nous 點數，按通話秒數計費，與任何 ChatGPT 方案分開。你的 Hermes 伺服器也必須允許（設定檔設定中的 voice.gpt_live.conduit_nous_billing）。"
+          }
+        }
+      }
+    },
+    "Bills the Nous credits of the account your Hermes server is signed in to, per second of call time, on the iPhone and Apple Watch. The call screen shows what a call is billed to. A failed call never moves to another billing." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechnet über das Nous-Guthaben des Kontos, mit dem dein Hermes-Server angemeldet ist, pro Gesprächssekunde ab, auf dem iPhone und der Apple Watch. Der Anrufbildschirm zeigt, worüber ein Anruf abgerechnet wird. Ein fehlgeschlagener Anruf wechselt nie zu einer anderen Abrechnung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bills the Nous credits of the account your Hermes server is signed in to, per second of call time, on the iPhone and Apple Watch. The call screen shows what a call is billed to. A failed call never moves to another billing."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se cobra a los créditos de Nous de la cuenta con la que inició sesión tu servidor Hermes, por segundo de llamada, en el iPhone y el Apple Watch. La pantalla de llamada muestra a qué se cobra. Una llamada fallida nunca pasa a otra forma de cobro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Facturé sur les crédits Nous du compte auquel votre serveur Hermes est connecté, à la seconde d'appel, sur l'iPhone et l'Apple Watch. L'écran d'appel indique ce qui est facturé. Un appel échoué ne passe jamais à une autre facturation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ditagihkan ke kredit Nous dari akun yang dipakai server Hermes Anda untuk masuk, per detik panggilan, di iPhone dan Apple Watch. Layar panggilan menunjukkan apa yang ditagih. Panggilan yang gagal tidak pernah pindah ke penagihan lain."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Addebitato sui crediti Nous dell'account con cui il tuo server Hermes ha effettuato l'accesso, per ogni secondo di chiamata, su iPhone e Apple Watch. La schermata della chiamata mostra su cosa è addebitata. Una chiamata non riuscita non passa mai a un altro addebito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HermesサーバがサインインしているアカウントのNousクレジットに、通話時間1秒ごとに課金されます。iPhoneとApple Watchの通話が対象です。何に課金されているかは通話画面に表示されます。失敗した通話が別の課金方法に切り替わることはありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 서버가 로그인한 계정의 Nous 크레딧으로 통화 시간 1초마다 과금돼요. iPhone과 Apple Watch 통화에 적용돼요. 통화 화면에 무엇으로 과금되는지 표시돼요. 실패한 통화가 다른 과금 방식으로 넘어가지 않아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozliczane z kredytów Nous konta, na które zalogowany jest Twój serwer Hermes, za każdą sekundę połączenia, na iPhonie i Apple Watch. Ekran połączenia pokazuje, z czego jest rozliczane. Nieudane połączenie nigdy nie przechodzi na inne rozliczenie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cobra os créditos da Nous da conta em que seu servidor Hermes está conectado, por segundo de chamada, no iPhone e no Apple Watch. A tela da chamada mostra de onde ela é cobrada. Uma chamada que falha nunca passa para outra cobrança."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оплачивается кредитами Nous аккаунта, в который вошёл ваш сервер Hermes, за каждую секунду звонка, на iPhone и Apple Watch. На экране звонка видно, чем он оплачивается. Неудавшийся звонок никогда не переходит на другой способ оплаты."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes sunucunuzun giriş yaptığı hesabın Nous kredilerinden, arama süresinin her saniyesi için ücretlendirilir; iPhone ve Apple Watch için geçerlidir. Arama ekranı neyin ücretlendirildiğini gösterir. Başarısız bir arama asla başka bir ücretlendirmeye geçmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按通话秒数从 Hermes 服务器所登录账号的 Nous 额度扣费，适用于 iPhone 和 Apple Watch。通话界面会显示通话的计费方式。失败的通话绝不会转用其他计费方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按通話秒數從你的 Hermes 伺服器所登入帳號的 Nous 點數扣費，適用於 iPhone 和 Apple Watch。通話畫面會顯示通話的計費方式。失敗的通話絕不會改用其他計費方式。"
+          }
+        }
+      }
+    },
+    "The voice GPT-Live speaks with on Nous credits. Server default uses voice.gpt_live.voice in the profile's config. Applies to the next conversation." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Stimme, mit der GPT-Live über das Nous-Guthaben spricht. Serverstandard verwendet voice.gpt_live.voice in der Konfiguration des Profils. Gilt ab dem nächsten Gespräch."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The voice GPT-Live speaks with on Nous credits. Server default uses voice.gpt_live.voice in the profile's config. Applies to the next conversation."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voz con la que habla GPT-Live con los créditos de Nous. Predeterminado del servidor usa voice.gpt_live.voice en la configuración del perfil. Se aplica desde la próxima conversación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voix de GPT-Live sur les crédits Nous. Par défaut du serveur utilise voice.gpt_live.voice dans la configuration du profil. S'applique à la prochaine conversation."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suara yang dipakai GPT-Live pada kredit Nous. Default server memakai voice.gpt_live.voice di konfigurasi profil. Berlaku mulai percakapan berikutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La voce con cui parla GPT-Live sui crediti Nous. Predefinito del server usa voice.gpt_live.voice nella configurazione del profilo. Vale dalla prossima conversazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NousクレジットでGPT-Liveが話す声です。「サーバのデフォルト」はプロファイルの設定のvoice.gpt_live.voiceを使います。次の会話から適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous 크레딧으로 통화할 때 GPT-Live가 말하는 목소리예요. 서버 기본값은 프로필 설정의 voice.gpt_live.voice를 사용해요. 다음 대화부터 적용돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Głos, którym GPT-Live mówi na kredytach Nous. Według serwera używa voice.gpt_live.voice z konfiguracji profilu. Obowiązuje od następnej rozmowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A voz com que o GPT-Live fala nos créditos da Nous. Padrão do servidor usa voice.gpt_live.voice na configuração do perfil. Vale a partir da próxima conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Голос, которым GPT-Live говорит на кредитах Nous. «Как на сервере» использует voice.gpt_live.voice из конфигурации профиля. Применяется со следующего разговора."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live'ın Nous kredilerinde konuştuğu ses. Sunucu varsayılanı, profil yapılandırmasındaki voice.gpt_live.voice ayarını kullanır. Sonraki konuşmadan itibaren geçerlidir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live 使用 Nous 额度时说话的声音。“服务器默认”使用配置文件设置中的 voice.gpt_live.voice。从下一次对话开始生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPT-Live 使用 Nous 點數時說話的聲音。「伺服器預設」使用設定檔設定中的 voice.gpt_live.voice。從下一次對話開始套用。"
+          }
+        }
+      }
+    },
+    "A call on Nous credits says goodbye and ends when it reaches this limit." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Anruf über das Nous-Guthaben verabschiedet sich und endet, wenn er dieses Limit erreicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A call on Nous credits says goodbye and ends when it reaches this limit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una llamada con los créditos de Nous se despide y termina cuando llega a este límite."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un appel sur les crédits Nous dit au revoir et se termine quand il atteint cette limite."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan dengan kredit Nous mengucapkan salam penutup lalu berakhir saat mencapai batas ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una chiamata sui crediti Nous saluta e termina quando raggiunge questo limite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nousクレジットでの通話は、この制限に達するとあいさつをして終了します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous 크레딧 통화는 이 제한에 도달하면 인사하고 종료돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączenie na kredytach Nous żegna się i kończy, gdy osiągnie ten limit."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma chamada nos créditos da Nous se despede e termina quando atinge este limite."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонок на кредитах Nous прощается и завершается, когда достигает этого лимита."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous kredileriyle yapılan bir arama bu sınıra ulaştığında vedalaşır ve sona erer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Nous 额度的通话达到此上限时会道别并结束。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Nous 點數的通話達到此上限時會道別並結束。"
+          }
+        }
+      }
+    },
+    "Calls from Hermes on Nous credits" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anrufe von Hermes über das Nous-Guthaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calls from Hermes on Nous credits"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamadas de Hermes con los créditos de Nous"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appels d'Hermes sur les crédits Nous"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panggilan dari Hermes dengan kredit Nous"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiamate da Hermes sui crediti Nous"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HermesからのNousクレジットでの通話"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes의 전화에 Nous 크레딧 사용"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączenia od Hermesa na kredytach Nous"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamadas do Hermes nos créditos da Nous"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Звонки от Hermes на кредитах Nous"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes'in aramaları Nous kredileriyle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 来电使用 Nous 额度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes 來電使用 Nous 點數"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

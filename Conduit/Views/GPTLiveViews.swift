@@ -24,18 +24,25 @@ struct GPTLiveSettingsModel {
     /// Save calls to the Hermes host's session history (Sessions > Voice).
     var saveCalls: Bool = true
     var setSaveCalls: (Bool) -> Void = { _ in }
-    /// Who pays for calls (#559). Settings asks before choosing the API key.
+    /// Who pays for calls (#559). Settings asks before choosing the API key
+    /// or Nous credits.
     var billing: GPTLiveBilling = .subscription
     var setBilling: (GPTLiveBilling) -> Void = { _ in }
     /// The API key's voice; nil is the voice set on the Hermes server.
     var apiVoice: String? = nil
     var setAPIVoice: (String?) -> Void = { _ in }
-    /// Minutes an API-key call may run; 0 is no limit.
+    /// The voice on Nous credits; nil is the voice set on the Hermes server.
+    var nousVoice: String? = nil
+    var setNousVoice: (String?) -> Void = { _ in }
+    /// Minutes an API-key or Nous-credits call may run; 0 is no limit.
     var apiMaxMinutes: Int = GPTLiveAPICallLimit.defaultMinutes
     var setAPIMaxMinutes: (Int) -> Void = { _ in }
     /// Whether calls Hermes places may run on the API key.
     var apiHermesCalls: Bool = false
     var setAPIHermesCalls: (Bool) -> Void = { _ in }
+    /// Whether calls Hermes places may run on Nous credits.
+    var nousHermesCalls: Bool = false
+    var setNousHermesCalls: (Bool) -> Void = { _ in }
     /// The status line as its last check of this billing said, kept on the
     /// phone (#1533).
     var keptStatus: LiveVoiceStatusLine? = nil
@@ -142,6 +149,10 @@ struct GPTLiveSettingsSection: View {
     @State private var apiHermesCalls: Bool
     /// The API key was picked and waits for the user to confirm the cost.
     @State private var confirmingAPIBilling = false
+    @State private var nousVoice: String
+    @State private var nousHermesCalls: Bool
+    /// Nous credits were picked and wait for the same.
+    @State private var confirmingNousBilling = false
     @State private var status: String?
     @State private var isAvailable: Bool?
     @State private var isChecking = false
@@ -160,6 +171,8 @@ struct GPTLiveSettingsSection: View {
         _apiVoice = State(initialValue: model.apiVoice ?? "")
         _apiMaxMinutes = State(initialValue: model.apiMaxMinutes)
         _apiHermesCalls = State(initialValue: model.apiHermesCalls)
+        _nousVoice = State(initialValue: model.nousVoice ?? "")
+        _nousHermesCalls = State(initialValue: model.nousHermesCalls)
         _status = State(initialValue: model.keptStatus?.text)
         _isAvailable = State(initialValue: model.keptStatus?.isAvailable)
     }
@@ -168,11 +181,14 @@ struct GPTLiveSettingsSection: View {
         GPTLiveBilling.allCases.map { (id: $0, title: $0.badge) }
     }
 
-    private var apiVoiceChoices: [(id: String, title: String)] {
+    private var apiVoiceChoices: [(id: String, title: String)] { publicVoiceChoices(current: apiVoice) }
+
+    /// The public GPT-Live API's voices, which Nous credits use too.
+    private func publicVoiceChoices(current: String) -> [(id: String, title: String)] {
         var choices = [(id: "", title: AppLocalization.string("Server default", table: .voice))]
         choices += GPTLiveVoice.apiNames.map { (id: $0, title: GPTLiveVoice.displayName($0)) }
-        if !apiVoice.isEmpty, !GPTLiveVoice.isCustom(apiVoice), !GPTLiveVoice.apiNames.contains(apiVoice) {
-            choices.append((id: apiVoice, title: apiVoice))
+        if !current.isEmpty, !GPTLiveVoice.isCustom(current), !GPTLiveVoice.apiNames.contains(current) {
+            choices.append((id: current, title: current))
         }
         return choices
     }
@@ -190,12 +206,12 @@ struct GPTLiveSettingsSection: View {
 
     private func selectBilling(_ requested: GPTLiveBilling) {
         guard requested != billing else { return }
-        if requested == .api {
-            // Never without saying what it costs.
-            confirmingAPIBilling = true
-            return
+        switch requested {
+        case .subscription: applyBilling(.subscription)
+        // Never without saying what it costs.
+        case .api: confirmingAPIBilling = true
+        case .nous: confirmingNousBilling = true
         }
-        applyBilling(.subscription)
     }
 
     private func applyBilling(_ chosen: GPTLiveBilling) {
@@ -254,7 +270,8 @@ struct GPTLiveSettingsSection: View {
                 .disabled(isChecking)
                 .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.14))
                 billingSettings
-                if billing == .subscription {
+                switch billing {
+                case .subscription:
                     GPTLiveVoicePicker(voice: voice, choices: voiceChoices) { chosen in
                         voice = chosen
                         model.setVoice(chosen.isEmpty ? nil : chosen)
@@ -267,8 +284,10 @@ struct GPTLiveSettingsSection: View {
                     Text(AppLocalization.string("Haetsal and Hanul are ChatGPT's Korean voices. Like the others, they speak the call's language. If your ChatGPT plan doesn't offer a voice, the call won't start.", table: .voice))
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
-                } else {
+                case .api:
                     apiSettings
+                case .nous:
+                    nousSettings
                 }
                 Toggle("Use Hermes memory", isOn: Binding(
                     get: { memory },
@@ -313,6 +332,12 @@ struct GPTLiveSettingsSection: View {
         } message: {
             Text("GPT-Live calls will use your Hermes server's OpenAI API key, which OpenAI bills per minute of call time, separately from any ChatGPT plan. Your Hermes server has to allow it too (voice.gpt_live.conduit_api_billing in the profile's config).")
         }
+        .alert(AppLocalization.string("Bill GPT-Live to Nous credits?", table: .voice), isPresented: $confirmingNousBilling) {
+            Button(AppLocalization.string("Use Nous credits", table: .voice)) { applyBilling(.nous) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(AppLocalization.string("GPT-Live calls will use the Nous credits of the account your Hermes server is signed in to, billed per second of call time, separately from any ChatGPT plan. Your Hermes server has to allow it too (voice.gpt_live.conduit_nous_billing in the profile's config).", table: .voice))
+        }
         .task { if enabled { await check() } }
         .onChange(of: model.enabled) { _, newValue in enabled = newValue }
         .onChange(of: model.voice) { _, newValue in voice = newValue ?? "" }
@@ -332,18 +357,26 @@ struct GPTLiveSettingsSection: View {
         .onChange(of: model.apiVoice) { _, newValue in apiVoice = newValue ?? "" }
         .onChange(of: model.apiMaxMinutes) { _, newValue in apiMaxMinutes = newValue }
         .onChange(of: model.apiHermesCalls) { _, newValue in apiHermesCalls = newValue }
+        .onChange(of: model.nousVoice) { _, newValue in nousVoice = newValue ?? "" }
+        .onChange(of: model.nousHermesCalls) { _, newValue in nousHermesCalls = newValue }
     }
 
-    /// Who pays: the ChatGPT plan, or the API key after a confirmation.
+    /// Who pays: the ChatGPT plan, or the API key or Nous credits after a
+    /// confirmation.
     @ViewBuilder private var billingSettings: some View {
         ConduitMenuPicker(value: billing, choices: billingChoices, onSelect: selectBilling) {
             Text("Billing").foregroundStyle(.secondary)
         }
-        if billing == .api {
+        switch billing {
+        case .api:
             Text("Bills your Hermes server's OpenAI API key per minute of call time, separately from any ChatGPT plan. The call screen shows which one a call is on.")
                 .scaledFont(.caption)
                 .foregroundStyle(.orange)
-        } else {
+        case .nous:
+            Text(AppLocalization.string("Bills the Nous credits of the account your Hermes server is signed in to, per second of call time, on the iPhone and Apple Watch. The call screen shows what a call is billed to. A failed call never moves to another billing.", table: .voice))
+                .scaledFont(.caption)
+                .foregroundStyle(.orange)
+        case .subscription:
             Text("Bills the ChatGPT subscription your Hermes server is signed in to. A call never moves to the API key on its own.")
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
@@ -360,16 +393,7 @@ struct GPTLiveSettingsSection: View {
         Text("The voice GPT-Live speaks with on the API key. Server default uses voice.gpt_live.voice in the profile's config. Applies to the next conversation.")
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
-        ConduitMenuPicker(
-            value: apiMaxMinutes,
-            choices: limitChoices,
-            onSelect: { chosen in
-                apiMaxMinutes = chosen
-                model.setAPIMaxMinutes(chosen)
-            }
-        ) {
-            Text("Time limit per call").foregroundStyle(.secondary)
-        }
+        limitPicker
         Text("An API-key call says goodbye and ends when it reaches this limit.")
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
@@ -385,6 +409,60 @@ struct GPTLiveSettingsSection: View {
             .foregroundStyle(.secondary)
     }
 
+    private var limitPicker: some View {
+        ConduitMenuPicker(
+            value: apiMaxMinutes,
+            choices: limitChoices,
+            onSelect: { chosen in
+                apiMaxMinutes = chosen
+                model.setAPIMaxMinutes(chosen)
+            }
+        ) {
+            Text("Time limit per call").foregroundStyle(.secondary)
+        }
+    }
+
+    /// Nous credits' own voice and Hermes calls, and the time limit they
+    /// share with the API key. No custom voices: those belong to an OpenAI
+    /// account.
+    @ViewBuilder private var nousSettings: some View {
+        ConduitMenuPicker(value: nousVoice, choices: publicVoiceChoices(current: nousVoice), onSelect: { chosen in
+            nousVoice = chosen
+            model.setNousVoice(chosen.isEmpty ? nil : chosen)
+            if status != nil { Task { await check() } }
+        }) {
+            Text("Voice").foregroundStyle(.secondary)
+        }
+        .accessibilityIdentifier("voice.gpt.nous-voice")
+        Text(AppLocalization.string("The voice GPT-Live speaks with on Nous credits. Server default uses voice.gpt_live.voice in the profile's config. Applies to the next conversation.", table: .voice))
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+        limitPicker
+        Text(AppLocalization.string("A call on Nous credits says goodbye and ends when it reaches this limit.", table: .voice))
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+        Toggle(AppLocalization.string("Calls from Hermes on Nous credits", table: .voice), isOn: Binding(
+            get: { nousHermesCalls },
+            set: { requested in
+                nousHermesCalls = requested
+                model.setNousHermesCalls(requested)
+            }
+        ))
+        .accessibilityIdentifier("voice.gpt.nous-hermes-calls")
+        Text("When Hermes calls you, the call uses the ChatGPT subscription unless this is on.")
+            .scaledFont(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    /// The voice picked for a billing; empty is the server's.
+    private func pickedVoice(_ billing: GPTLiveBilling) -> String {
+        switch billing {
+        case .subscription: return voice
+        case .api: return apiVoice
+        case .nous: return nousVoice
+        }
+    }
+
     private func check() async {
         guard !isChecking else { return }
         isChecking = true
@@ -398,7 +476,7 @@ struct GPTLiveSettingsSection: View {
             let line: String?
             switch availability {
             // The host reports its own voice; a voice chosen here overrides it.
-            case .available(let modelName, let hostVoice?) where (asked == .api ? apiVoice : voice).isEmpty:
+            case .available(let modelName, let hostVoice?) where pickedVoice(asked).isEmpty:
                 line = AppLocalization.string("Available (\(modelName), voice \(hostVoice))", table: .voice)
             // The host answers for its own voice; a custom one can run on
             // another model, so none is named.

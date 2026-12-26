@@ -168,7 +168,8 @@ struct VoiceProfilePreferences: Codable, Equatable {
     /// Whether GPT-Live speaks as the profile's SOUL.md persona. Nil is off.
     var gptLivePersonality: Bool? = nil
     /// Who pays for GPT-Live calls. Nil is the ChatGPT subscription; the
-    /// API key is only ever chosen in Settings, after a confirmation.
+    /// API key and Nous credits are only ever chosen in Settings, after a
+    /// confirmation.
     var gptLiveBilling: GPTLiveBilling? = nil
     /// GPT-Live's voice on the API key ("marin", "cedar"…), which has its
     /// own voices. Nil is the host's (voice.gpt_live.voice).
@@ -176,7 +177,13 @@ struct VoiceProfilePreferences: Codable, Equatable {
     /// Whether a call Hermes places (#449) may run on the API key. Nil is
     /// off: such calls use the ChatGPT subscription.
     var gptLiveAPIHermesCalls: Bool? = nil
-    /// Minutes an API-key call may run before it ends itself. Nil is
+    /// GPT-Live's voice on Nous credits, from the API key's names. Nil is
+    /// the host's (voice.gpt_live.voice).
+    var gptLiveNousVoice: String? = nil
+    /// Whether a call Hermes places may run on Nous credits: its own yes,
+    /// never the API key's. Nil is off.
+    var gptLiveNousHermesCalls: Bool? = nil
+    /// Minutes an API-key or Nous-credits call may run before it ends itself. Nil is
     /// `GPTLiveAPICallLimit.defaultMinutes`; 0 is no limit.
     var gptLiveAPIMaxMinutes: Int? = nil
 
@@ -306,6 +313,8 @@ struct VoiceProfilePreferences: Codable, Equatable {
         gptLiveBilling = (try? container.decodeIfPresent(GPTLiveBilling.self, forKey: .gptLiveBilling)) ?? nil
         gptLiveAPIVoice = (try? container.decodeIfPresent(String.self, forKey: .gptLiveAPIVoice)) ?? nil
         gptLiveAPIHermesCalls = (try? container.decodeIfPresent(Bool.self, forKey: .gptLiveAPIHermesCalls)) ?? nil
+        gptLiveNousVoice = (try? container.decodeIfPresent(String.self, forKey: .gptLiveNousVoice)) ?? nil
+        gptLiveNousHermesCalls = (try? container.decodeIfPresent(Bool.self, forKey: .gptLiveNousHermesCalls)) ?? nil
         gptLiveAPIMaxMinutes = (try? container.decodeIfPresent(Int.self, forKey: .gptLiveAPIMaxMinutes)) ?? nil
         grokLiveEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .grokLiveEnabled)) ?? false
         grokLiveMemory = (try? container.decodeIfPresent(Bool.self, forKey: .grokLiveMemory)) ?? nil
@@ -524,7 +533,7 @@ struct GeminiLiveVoice: Equatable, Identifiable {
     }
 }
 
-/// How long an API-key GPT-Live call may run (#559).
+/// How long a GPT-Live call billed by its length may run (#559).
 enum GPTLiveAPICallLimit {
     static let defaultMinutes = 20
     /// The longest limit Conduit honours; anything above is a stored value

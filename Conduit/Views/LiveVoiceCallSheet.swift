@@ -608,17 +608,17 @@ struct LiveVoiceCallSheet: View {
     }
 }
 
-/// Who pays for a GPT-Live call. The API key stands out in attention amber: it is
-/// billed per minute, unlike the ChatGPT plan.
+/// Who pays for a GPT-Live call. The API key and Nous credits stand out in attention
+/// amber: they are billed by call time, unlike the ChatGPT plan.
 struct LiveVoiceBillingBadge: View {
     let billing: GPTLiveBilling
 
     var body: some View {
-        let tint: Color = billing == .api ? .conduitAttention : .secondary
+        let tint: Color = billing.isMetered ? .conduitAttention : .secondary
         Label {
             Text(verbatim: billing.badge)
         } icon: {
-            Image(systemName: billing == .api ? "creditcard" : "person.crop.circle")
+            Image(systemName: billing.isMetered ? "creditcard" : "person.crop.circle")
         }
         .scaledFont(.caption.weight(.semibold))
         .foregroundStyle(tint)

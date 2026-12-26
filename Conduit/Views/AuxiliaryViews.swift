@@ -755,15 +755,7 @@ struct SettingsView: View {
                         setEnabled: { appState.setGPTLiveEnabled($0) },
                         checkAvailability: { billing in
                             do {
-                                let status = try await appState.gptLiveClient.availability(billing: billing)
-                                // The Watch's GPT-Live is always the subscription's: an API-key
-                                // check says nothing about it.
-                                await MainActor.run {
-                                    if billing == .subscription {
-                                        appState.noteWatchCallVoice(.gptLive, ready: status.isAvailable)
-                                    }
-                                }
-                                return .success(status)
+                                return .success(try await appState.checkGPTLive(billing))
                             } catch {
                                 return .failure(error)
                             }
@@ -790,10 +782,14 @@ struct SettingsView: View {
                             guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == snapshot.dashboardID else { return }
                             appState.setGPTLiveAPIVoice(voice)
                         },
+                        nousVoice: appState.gptLiveNousVoice,
+                        setNousVoice: { appState.setGPTLiveNousVoice($0) },
                         apiMaxMinutes: appState.gptLiveAPIMaxMinutes,
                         setAPIMaxMinutes: { appState.setGPTLiveAPIMaxMinutes($0) },
                         apiHermesCalls: appState.gptLiveAPIHermesCalls,
                         setAPIHermesCalls: { appState.setGPTLiveAPIHermesCalls($0) },
+                        nousHermesCalls: appState.gptLiveNousHermesCalls,
+                        setNousHermesCalls: { appState.setGPTLiveNousHermesCalls($0) },
                         keptStatus: appState.keptLiveVoiceStatus(.gptLive),
                         keepStatus: appState.gptLiveStatusKeeper()
                     ),
@@ -1887,6 +1883,7 @@ struct ChatSettingsDetail: View {
         .init(key: ToolCardsOpenMode.settingKey, label: AppLocalization.string("Open tool cards", table: .settings), help: AppLocalization.string("Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them.", table: .settings), control: .labeledOptions([(value: ToolCardsOpenMode.always.rawValue, label: AppLocalization.string("Always")), (value: ToolCardsOpenMode.running.rawValue, label: AppLocalization.string("While running", table: .settings)), (value: ToolCardsOpenMode.never.rawValue, label: AppLocalization.string("When I open them", table: .settings))], defaultValue: ToolCardsOpenMode.running.rawValue)),
         .init(key: ProfileDisplayPreferences.foldNotesConfigKey, label: AppLocalization.string("Fold progress notes", table: .settings), help: AppLocalization.string("Folds what Hermes says while it works, with its steps, into one row that shows how long it worked. The reply stays out. Open tool cards decides when the row opens.", table: .settings), control: .toggle(defaultValue: false)),
         .init(key: ProfileDisplayPreferences.proactiveBoardsConfigKey, label: AppLocalization.string("Proactive boards", table: .settings), help: AppLocalization.string("Hermes draws a board or a diagram without being asked when a picture makes an answer easier to understand, like how a system fits together or the steps of a process. The explanation stays in its reply. Off, it draws only when you ask or an answer would be hard to read without one. Needs a Conduit plugin update.", table: .settings), control: .toggle(defaultValue: false)),
+        .init(key: ProfileDisplayPreferences.wholeRepliesConfigKey, label: AppLocalization.string("Read finished replies in full", table: .settings), help: AppLocalization.string("On, VoiceOver reads each finished reply. Off, it only says that the reply is ready.", table: .settings), control: .toggle(defaultValue: true)),
         .init(key: "display.memory_notifications", label: AppLocalization.string("Self-improvement updates", table: .settings), help: AppLocalization.string("Choose whether Conduit follows Hermes, always shows, or never shows maintenance updates.", table: .settings), control: .labeledOptions([(value: "default", label: AppLocalization.string("Use Hermes default", table: .settings)), (value: "on", label: AppLocalization.string("Always show", table: .settings)), (value: "off", label: AppLocalization.string("Never show", table: .settings))], defaultValue: "default")),
         .init(key: "agent.image_input_mode", label: AppLocalization.string("Image attachments", table: .settings), help: AppLocalization.string("How Hermes supplies images to a model.", table: .settings), control: .options(["auto", "native", "text"], defaultValue: "auto")),
         .init(key: "sessions.auto_archive", label: AppLocalization.string("Auto-archive stale chats", table: .settings), help: AppLocalization.string("Archive chats nobody has touched for a while. Pinned chats stay, and nothing is deleted.", table: .settings), control: .toggle(defaultValue: false), requiresSchema: true),

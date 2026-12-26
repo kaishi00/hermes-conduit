@@ -259,9 +259,29 @@ enum WatchAudioBridgeWire {
         /// couldn't seed (with `briefingApplied`), which the Watch appends
         /// after the start as the iPhone does (issues 4342, 4846).
         var briefingRest: String? = nil
+        /// GPT-Live: who the host says pays for the session, when it isn't
+        /// the subscription (a `GPTLiveBilling`).
+        var billing: String? = nil
 
         /// The event set a GPT-Live session on this start speaks.
-        var gptLiveDialect: GPTLiveProtocol.Dialect { GPTLiveProtocol.Dialect(.subscription, gaEvents: gaEvents) }
+        var gptLiveDialect: GPTLiveProtocol.Dialect {
+            GPTLiveProtocol.Dialect(billing.flatMap(GPTLiveBilling.init(rawValue:)) ?? .subscription, gaEvents: gaEvents)
+        }
+
+        /// Whether the Watch gives the briefing itself: always on Codex's GA
+        /// endpoint, which drops the request's whatever the host says, and
+        /// not on Nous credits, whose session took it as instructions.
+        var sendsBriefing: Bool {
+            gaEvents && !(billing == GPTLiveBilling.nous.rawValue && briefingApplied)
+        }
+
+        /// The billing the call may go on with: `granted`, as the iPhone
+        /// told the host, or nil when the host started on another.
+        func confirmedBilling(granted: String?) -> GPTLiveBilling? {
+            let subscription = GPTLiveBilling.subscription.rawValue
+            guard (billing ?? subscription) == (granted ?? subscription) else { return nil }
+            return GPTLiveBilling(rawValue: billing ?? subscription)
+        }
     }
 
     /// Whether the Watch sends its own opening turn (a call Hermes placed
@@ -286,6 +306,9 @@ enum WatchAudioBridgeWire {
     /// The host's refusal of a hello past the grant's streams: the call
     /// can't reconnect on this grant, so it ends rather than retrying.
     static let streamsSpent = "streams_spent"
+    /// The call on Nous credits reached the user's time limit: over, however
+    /// many streams are left.
+    static let timeLimit = "time_limit"
 
     static func control(_ plain: Data) -> Control? {
         guard let object = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
@@ -304,7 +327,8 @@ enum WatchAudioBridgeWire {
                 voiceInstructions: (object["voice_instructions"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
                 briefingRest: object["briefing_applied"] as? Bool == true
                     ? (object["briefing_rest"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                    : nil
+                    : nil,
+                billing: object["billing"] as? String
             ))
         case "ended":
             return .ended(reason: object["reason"] as? String)
@@ -420,5 +444,13 @@ struct WatchCallApprovals {
     mutating func reset(_ approvals: inout [WatchJobAnswer.Approval]) {
         settled = []
         approvals.removeAll { $0.isCallRequest }
+    }
+}
+
+extension WatchVoiceWire.AudioBridge {
+    /// Whether the host's grant is for `billing`: one that names none (an
+    /// older plugin's) is for the subscription.
+    func pays(with billing: GPTLiveBilling) -> Bool {
+        (self.billing ?? GPTLiveBilling.subscription.rawValue) == billing.rawValue
     }
 }
