@@ -445,6 +445,10 @@ enum StreamEvent {
     /// delivered as `message.interim` (`response_previewed` /
     /// `response_reused`), so it adds no new text.
     case messageComplete(sessionId: String, messageId: String?, content: String?, reasoning: String?, alreadyShown: Bool = false)
+    /// A message waiting in the chat's queue was taken back and won't run
+    /// (StreamEventParser.isWithdrawnFromQueue). No turn's end: only a
+    /// call's request that is that very message hears of it.
+    case queuedMessageWithdrawn(sessionId: String, admissionID: String)
     /// `message.interim`: assistant commentary (text beside tool calls, or an
     /// answer before a verification nudge) sealed as its own row.
     /// `alreadyStreamed` means its text already arrived as deltas.
@@ -3173,7 +3177,7 @@ final class HermesClient: ObservableObject {
                        askingGeneration: Self.exactIntValue(event["execution_generation"]))
         case "message.start":
             authorityRunningSessions.formUnion(ids)
-        case "message.complete":
+        case "message.complete" where !StreamEventParser.isWithdrawnFromQueue(event):
             // The authority ends every turn with it, a failed one included
             // (its error card rides on it, run_turn_runner); it sends no
             // turn-ending `error` event.
