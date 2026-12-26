@@ -367,6 +367,10 @@ enum GPTLiveProtocol {
             self.endPhrases = endPhrases
         }
 
+        /// Whether a handoff waits for the rest of the user's words: only
+        /// they put the quiet moment off.
+        var holdsHandoff: Bool { !held.isEmpty }
+
         var hasOpenUserTurn: Bool { userText != nil }
         var hasOpenAssistantTurn: Bool { assistantText != nil }
 
@@ -396,7 +400,11 @@ enum GPTLiveProtocol {
                 // A spent tail must not be folded into a fresh follow-up when the
                 // phone's longer user-quiet timer fires. Keep unspent questions open.
                 if !fragment.isEmpty { tailUntil = nil }
-                let done = keepsUserTurnAcrossAssistantSpeech && !(isDelegatedTail && !fragment.isEmpty) ? [] : closeUserTurn()
+                // Transcription runs behind the audio: "Hang" stays open for
+                // its "up" while the model talks, on the Watch too.
+                let goesOn = holdsHandoff && userText.map { VoiceSpokenCommands.mayGoOnToHangUp($0, endPhrases: endPhrases) } == true
+                let keeps = goesOn || keepsUserTurnAcrossAssistantSpeech && !(isDelegatedTail && !fragment.isEmpty)
+                let done = keeps ? [] : closeUserTurn()
                 if assistantText == nil { assistantText = "" }
                 assistantText?.append(fragment)
                 return done + [event]

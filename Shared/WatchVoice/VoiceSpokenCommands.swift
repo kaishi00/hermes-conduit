@@ -153,14 +153,16 @@ enum VoiceSpokenCommands {
     }
 
     /// Whether the last words of a turn already handed over end the call: a
-    /// goodbye of its own after a finished sentence, else what they make of
-    /// the words before them ("Please don't" … "hang up.").
+    /// goodbye of its own, after a finished sentence or begun as a new one
+    /// ("Check the weather" … "Goodbye."), else what they make of the words
+    /// before them ("Please don't" … "hang up.").
     static func tailEndsCall(_ tail: String, after before: String, endPhrases: [String]) -> Bool {
-        asksToEndCall(endsASentence(before) ? tail : before + " " + tail, endPhrases: endPhrases)
+        let own = endsASentence(before) || tail.first(where: \.isLetter)?.isUppercase == true
+        return asksToEndCall(own ? tail : before + " " + tail, endPhrases: endPhrases)
     }
 
     private static func endsASentence(_ text: String) -> Bool {
-        text.last { !$0.isWhitespace }.map { ".!?\u{3002}\u{FF01}\u{FF1F}\u{2026}".contains($0) } ?? true
+        text.last { !$0.isWhitespace }.map { ".!?\u{3002}\u{FF01}\u{FF1F}\u{061F}\u{2026}".contains($0) } ?? true
     }
 
     /// "End call:" at the very start of a GPT-Live delegation: the model,
@@ -210,6 +212,39 @@ enum VoiceSpokenCommands {
             result.append(trimmed)
         }
         return result
+    }
+}
+
+/// The words a handoff took on a call whose handoffs close the user's turn
+/// (the GA events): ones begun soon after finish them, also when the model
+/// spoke in between ("Please don't" … "Sure." … "hang up."), since
+/// transcription runs behind the audio. The iPhone and the Watch share it.
+struct LiveHandedOverWords {
+    static let window: TimeInterval = 5
+    private var last: (text: String, at: TimeInterval)?
+    private var before: String?
+    private var begun = false
+
+    mutating func took(_ text: String, at time: TimeInterval) {
+        last = (text, time)
+    }
+
+    /// The user speaks: only a turn's first words say what it follows.
+    mutating func heard(at time: TimeInterval) {
+        guard !begun else { return }
+        begun = true
+        before = last.flatMap { time - $0.at <= Self.window ? $0.text : nil }
+        last = nil
+    }
+
+    /// Their turn is over: the words it finishes, or nil for one of its own.
+    mutating func finish(at time: TimeInterval) -> String? {
+        heard(at: time)
+        defer {
+            before = nil
+            begun = false
+        }
+        return before
     }
 }
 

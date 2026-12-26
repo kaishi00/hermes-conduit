@@ -126,9 +126,25 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
             XCTAssertFalse(VoiceSpokenCommands.mayGoOnToHangUp(open, endPhrases: phrases), open)
         }
         for (before, tail, ends) in [("Please don't", " hang up.", false), ("Tell Sam", " goodbye.", false), ("End the", " call.", true),
-                                     ("What's the weather?", " Goodbye.", true), ("Hang up", " the laundry.", false)] {
+                                     ("What's the weather?", " Goodbye.", true), ("Hang up", " the laundry.", false),
+                                     ("Check the weather", " Goodbye.", true)] {
             XCTAssertEqual(VoiceSpokenCommands.tailEndsCall(tail, after: before, endPhrases: phrases), ends, before + tail)
         }
+    }
+
+    /// What follows a handoff belongs to the words it took for a few
+    /// seconds, whether or not the model spoke in between.
+    func testWordsBegunSoonAfterAHandoffFinishTheOnesItTook() {
+        var words = LiveHandedOverWords()
+        XCTAssertNil(words.finish(at: 1))
+        words.took("Please don't", at: 2)
+        words.heard(at: 6)
+        words.heard(at: 20)
+        XCTAssertEqual(words.finish(at: 23), "Please don't", "counted from when they began, not when they ended")
+        XCTAssertNil(words.finish(at: 24), "once")
+        words.took("Check the weather", at: 30)
+        words.heard(at: 35.1)
+        XCTAssertNil(words.finish(at: 36))
     }
 
     /// The wait the iPhone's and the Watch's GPT-Live calls share.

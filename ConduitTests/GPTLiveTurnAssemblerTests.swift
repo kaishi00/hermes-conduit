@@ -48,6 +48,18 @@ final class GPTLiveTurnAssemblerTests: XCTestCase {
         XCTAssertEqual(watch.receive(.outputTranscript("Bye!"), now: 2), [
             .turnDone(role: "user", transcript: "Hang up."), first, .outputTranscript("Bye!")])
 
+        // The model talking over the rest doesn't cut it off.
+        var over = GPTLiveProtocol.TurnAssembler(endPhrases: ["goodbye"])
+        _ = over.receive(.inputTranscript("Hang"), now: 1)
+        _ = over.receive(first, now: 1.1)
+        XCTAssertEqual(over.receive(.outputTranscript("Okay,"), now: 1.2), [.outputTranscript("Okay,")])
+        XCTAssertTrue(over.holdsHandoff)
+        XCTAssertEqual(over.receive(.inputTranscript(" up."), now: 1.3), [
+            .turnDone(role: "assistant", transcript: "Okay,"), .inputTranscript(" up.")])
+        XCTAssertEqual(over.flush(), .turnDone(role: "user", transcript: "Hang up."))
+        XCTAssertEqual(over.takeHeld(), [first])
+        XCTAssertFalse(over.holdsHandoff)
+
         // Finished sentences, other words, and a call whose end phrases are
         // off hand over at once, as before.
         for (words, phrases) in [("Hang up.", ["goodbye"]), ("Check the weather", ["goodbye"]), ("Hang up", [])] {

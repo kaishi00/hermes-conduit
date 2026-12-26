@@ -18,11 +18,21 @@ final class GuestLiveSettings: ObservableObject {
         let before = changes
         reads += 1
         let mine = reads
-        let read = try? await client.live(bots: bots)
+        var now: [String: GuestLiveSetting] = [:]
+        do {
+            now = try await client.live(bots: bots) ?? [:]
+        } catch let error where !Self.answered(error) {
+            return  // the host wasn't reached: what it said last stays
+        } catch {}
         guard !Task.isCancelled, mine == reads else { return }
-        var now = read ?? [:]
         for bot in bots where changes[bot] != before[bot] { now[bot] = settings[bot] }
         settings = now
+    }
+
+    /// Whether the host refused, as one without this route does, rather than wasn't reached.
+    private static func answered(_ error: Error) -> Bool {
+        if case DashboardTicketBridgeError.http = error { return true }
+        return error is GuestsError
     }
 
     func set(_ bot: String, _ on: Bool, client: GuestsClient) async {

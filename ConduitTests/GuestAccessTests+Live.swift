@@ -474,6 +474,10 @@ extension GuestAccessTests {
         stub.answer = { _, _, _ in throw URLError(.notConnectedToInternet) }
         await live.set("furina", true, client: stub.client)
         XCTAssertEqual(live.error?.contains("We don't know"), true, live.error ?? "")
+        let shown = live.settings
+        XCTAssertFalse(shown.isEmpty)
+        await live.load(["furina"], client: stub.client)
+        XCTAssertEqual(live.settings, shown, "a host that isn't reached doesn't take the switch away")
 
         stub.answer = { _, _, _ in throw GuestsRouteStub.refusal("not_found", status: 404) }
         await live.load(["furina"], client: stub.client)

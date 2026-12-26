@@ -247,6 +247,7 @@ final class WatchBridgeCallModel: ObservableObject {
     /// stands: its final decides, as on the phone ("Hang up… the laundry"),
     /// or its wait when none comes.
     private var heldHandoffs = LiveHeldHandoffs()
+    private var handedOver = LiveHandedOverWords()
     private var assistantLine = ""
     /// Builds the turns the GA events don't end themselves (issue 2236),
     /// and when its open turn last grew, for `tick` to end a quiet one.
@@ -680,6 +681,7 @@ final class WatchBridgeCallModel: ObservableObject {
         started = nil
         admission.reconnect()
         heldHandoffs = LiveHeldHandoffs()
+        handedOver = LiveHandedOverWords()
         if openLineDelegated {
             userLine = ""
             openLineDelegated = false
@@ -973,7 +975,8 @@ final class WatchBridgeCallModel: ObservableObject {
         }
         for assembled in turns.receive(event) { handleEngineEvent(assembled) }
         switch event {
-        case .inputTranscript, .outputTranscript: turnGrewAt = now
+        case .inputTranscript: turnGrewAt = now
+        case .outputTranscript: if !turns.holdsHandoff { turnGrewAt = now }
         default: if !turns.hasOpenTurn { turnGrewAt = nil }
         }
     }
@@ -985,6 +988,8 @@ final class WatchBridgeCallModel: ObservableObject {
         turnGrewAt = nil
         guard let done = turns.flush() else { return }
         for event in [done] + turns.takeHeld() { handleEngineEvent(event) }
+        // What the model said over the user's words is a turn of its own.
+        if turns.hasOpenTurn { turnGrewAt = time }
     }
 
     private func handleEngineEvent(_ event: GPTLiveProtocol.ServerEvent) {
@@ -996,8 +1001,9 @@ final class WatchBridgeCallModel: ObservableObject {
             lastUserWords = now
             admission.speechStarted(at: now)
         case .inputTranscript(let words):
-            if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, admission.input(at: now) {
-                openLineDelegated = true
+            if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                handedOver.heard(at: now)
+                if admission.input(at: now) { openLineDelegated = true }
             }
             userLine += words
             caption = String(userLine.suffix(120))
@@ -1033,10 +1039,7 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             // A held handoff needs the words an empty final leaves out.
             let line = role == "user" && !heldHandoffs.isEmpty ? said.trimmingCharacters(in: .whitespacesAndNewlines) : text
-            // With the GA events, a line begun right after a delegation ends
-            // the one it was made on ("Please don't" … "hang up.").
-            let before = role == "user" && openLineDelegated && started?.gptLiveDialect == .ga
-                ? transcript.last(where: { $0.role == .user })?.text : nil
+            let before = role == "user" ? handedOver.finish(at: now) : nil
             if !line.isEmpty {
                 transcript.append(.init(role: role == "user" ? .user : .assistant, text: line, at: Date()))
                 caption = String(line.suffix(120))
@@ -1394,6 +1397,7 @@ final class WatchBridgeCallModel: ObservableObject {
         delegationUserLines[id] = userLinesDropped + lines.filter { $0.role == .user }.count
         let userWords = lines.filter { $0.role == .user && !$0.handled }.map(\.text).joined(separator: " ")
         guard continuation || !userWords.isEmpty else { return }
+        if started?.gptLiveDialect == .ga, !userWords.isEmpty { handedOver.took(userWords, at: now) }
         let grounded = WatchBridgeDelegation.groundedItem(itemText, userWords: userWords)
         let request = WatchBridgeDelegation.request(itemText: grounded, lines: lines)
         let ownWords = WatchBridgeDelegation.requestWords(itemText: grounded, userWords: userWords)
@@ -1414,7 +1418,8 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             return
         }
-        guard !request.isEmpty else {
+        // "Hang", and nothing after it: the start of a hang-up is no request.
+        guard !request.isEmpty, !VoiceSpokenCommands.startsAHangUp(userWords, endPhrases: endPhrases) else {
             answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
             return
         }
@@ -2372,6 +2377,7 @@ final class WatchBridgeCallModel: ObservableObject {
         endPhrases = []
         goodbyeHeardAt = nil
         heldHandoffs = LiveHeldHandoffs()
+        handedOver = LiveHandedOverWords()
         pendingSends = []
         workClaim = LiveWorkClaim()
         unsaidNews = [:]

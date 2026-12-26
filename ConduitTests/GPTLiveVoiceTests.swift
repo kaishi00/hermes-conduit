@@ -3773,7 +3773,8 @@ extension VoiceConversationControllerTests {
     /// Issue 5431: on an API key a delegation closes the user's turn, so
     /// its last words come after it.
     func testGPTLiveAPIKeyLastWordsAreReadWithTheOnesHandedOver() async {
-        for (first, last, ends) in [("Please don't", " hang up.", false), ("What's the weather?", " Goodbye.", true)] {
+        for (first, last, ends) in [("Please don't", " hang up.", false), ("What's the weather?", " Goodbye.", true),
+                                    ("Check the weather", " Goodbye.", true)] {
             let (controller, session, _, _) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
             session.dialect = .ga
             await controller.start()
@@ -3781,6 +3782,9 @@ extension VoiceConversationControllerTests {
             session.onEvent?(.inputTranscript(first))
             session.onEvent?(.turnDone(role: "user", transcript: first))
             session.onEvent?(.delegation(id: "del_1", text: ""))
+            // The model speaking in between changes nothing.
+            session.onEvent?(.outputTranscript("Sure."))
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Sure."))
             session.onEvent?(.inputTranscript(last))
             session.onEvent?(.turnDone(role: "user", transcript: last))
             XCTAssertEqual(controller.phase == .ending, ends, first + last)
@@ -3788,8 +3792,24 @@ extension VoiceConversationControllerTests {
         }
     }
 
-    /// A request in one drop and a goodbye in the next: the goodbye counts.
-    func testGPTLiveGoodbyeSaidInASecondDropEndsTheCall() async {
+    /// "Hang" with nothing after it is neither a request nor a hang-up.
+    func testGPTLiveHangByItselfIsNeverSentToHermes() async {
+        let (controller, session, _, backend) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+        session.dialect = .ga
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.inputTranscript("Hang"))
+        session.onEvent?(.turnDone(role: "user", transcript: "Hang"))
+        session.onEvent?(.delegation(id: "del_1", text: ""))
+        await settle(10)
+        XCTAssertTrue(backend.submissions.isEmpty)
+        XCTAssertNotEqual(controller.phase, .ending)
+        XCTAssertTrue(session.speakable.contains { $0.text == WatchBridgeDelegation.noRequest })
+        controller.stop()
+    }
+
+    /// A request in one drop and a goodbye in the next: both count.
+    func testGPTLiveGoodbyeSaidInASecondDropEndsTheCallOnceTheRequestIsAnswered() async {
         let sessions = (0..<3).map { _ in FakeGPTLiveSessionControl() }
         let transcriber = GatedLiveCallGapTranscriber()
         let controller = makeDroppingGPTController(sessions, speakLine: { _ in }, endPhrases: ["goodbye"], clock: Date.init)
@@ -3811,9 +3831,11 @@ extension VoiceConversationControllerTests {
         sessions[2].becomeReady()
         await settle(until: { transcriber.waiting == 2 })
         transcriber.answer(1, "Goodbye.")
-        await settle(until: { controller.phase == .ending })
+        await settle(until: { !sessions[2].speakable.isEmpty })
+        XCTAssertTrue(sessions[2].speakable.first?.text.contains("Take the next exit.") == true, "the request still goes")
+        XCTAssertNotEqual(controller.phase, .ending)
+        sessions[2].onEvent?(.turnDone(role: "assistant", transcript: "Will do. Bye!"))
         XCTAssertEqual(controller.phase, .ending)
-        XCTAssertTrue(sessions[2].speakable.isEmpty, "never told it's back")
         controller.stop()
     }
 
