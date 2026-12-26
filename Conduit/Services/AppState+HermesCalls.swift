@@ -199,6 +199,10 @@ extension AppState {
             shareWatchCallVoices()
             return
         }
+        // Answering a call from Hermes can be billed to something else than
+        // the user's own calls: the Watch rings by that path's check.
+        let own = watchGPTLiveBilling(profile: handsFreeProfile)
+        let answering = watchGPTLiveBilling(profile: handsFreeProfile, hermesCall: true)
         async let gemini = watchCallVoiceCheck(.geminiLive)
         async let qwen = watchCallVoiceCheck(.qwenLive)
         async let gpt = watchCallVoiceCheck(.gptLive)
@@ -207,19 +211,19 @@ extension AppState {
         let checks: [(WatchCallVoices.Voice, Bool?)] = [
             (.geminiLive, await gemini), (.qwenLive, await qwen), (.gptLive, await gpt), (.grokLive, await grok), (.localLive, await localLive),
         ]
-        // Answering a call from Hermes can be billed to something else than
-        // the user's own calls: the Watch rings by that path's check.
-        let answering = watchGPTLiveBilling(profile: handsFreeProfile, hermesCall: true)
-        let answersApart = answering != watchGPTLiveBilling(profile: handsFreeProfile)
+        let answersApart = answering != own
         let answers = answersApart ? await watchGPTLiveCheck(answering, profile: handsFreeProfile) : nil
         // Another server or profile by now: these say nothing about it.
         guard scope == hermesCallsKey(profile: handsFreeProfile) else { return }
+        // Another billing by now: its own refresh says what GPT-Live can do.
+        let sameBilling = own == watchGPTLiveBilling(profile: handsFreeProfile)
+            && answering == watchGPTLiveBilling(profile: handsFreeProfile, hermesCall: true)
         var voices = PushNotificationService.shared.watchCallVoices
         // A check that failed (the host out of reach) keeps the last answer.
-        for case let (voice, ready?) in checks {
+        for case let (voice, ready?) in checks where voice != .gptLive || sameBilling {
             voices.note(voice, ready: ready, scope: scope)
         }
-        if !answersApart || answers != nil { voices.note(.gptLive, answersCalls: answers, scope: scope) }
+        if sameBilling, !answersApart || answers != nil { voices.note(.gptLive, answersCalls: answers, scope: scope) }
         PushNotificationService.shared.updateWatchCallVoices(voices)
         shareWatchCallVoices()
     }

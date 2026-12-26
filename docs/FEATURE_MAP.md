@@ -925,7 +925,7 @@ text: docs/VOICE_SETTINGS.md
 
 **Rulings**
 - Nous credits are a third choice of their own, never a stand-in: a call says which credits it uses everywhere, the Watch included (Eric 2026-12-25). `voice.gpt_live.auth: nous` in Hermes allows them for Conduit but never moves a call that asked for another billing, an older Conduit's included.
-- The host answers with the billing it used (`auth`), and Conduit drops a call whose answer names another, before any audio. The Watch does the same against its grant, which the iPhone refuses when the host didn't repeat the billing.
+- The host answers with the billing it used (`auth`), and Conduit drops a call whose answer names another, before any audio. The Watch does the same against its grant, which the iPhone refuses when it is for any other billing than the one chosen, the ChatGPT plan included (a grant that names none is an older plugin's, for that plan).
 - Nous bills until its gateway closes the session, so every way a session ends releases it: hang-up, a drop before the reconnect, a failed start, and a hang-up before the host answered (Conduit names the start, `start_id`). The host closes the Watch's itself, and ends that call at the time limit.
 - A release that doesn't reach the host is sent again for some seconds, to the server the call started on; the gateway's sweep settles one that never does.
 - A reconnect stays on the billing its call started on, whatever was picked meanwhile.

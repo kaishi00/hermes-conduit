@@ -723,10 +723,10 @@ final class WatchDirectBroker {
                     ?? PluginUpdateAsk.text(AppLocalization.string("Hermes couldn't open GPT-Live for the Watch. Update the Conduit notifier plugin and the push relay.", table: .watchCarPlay),
                                          lead: AppLocalization.string("Hermes couldn't open GPT-Live for the Watch.", table: .watchCarPlay)))
             }
-            // A plugin that doesn't know the billing would run the call on the
-            // subscription: never, once another was chosen.
-            guard plan.billing == .subscription || audio.billing == plan.billing.rawValue else {
-                throw WatchDirectPrepareError(GPTLiveClientError.notNous(audio.billing).errorDescription ?? "")
+            // Never on a billing the user didn't choose, whichever it is.
+            guard audio.pays(with: plan.billing) else {
+                let refusal: GPTLiveClientError = plan.billing == .nous ? .notNous(audio.billing) : .notSubscription(audio.billing)
+                throw WatchDirectPrepareError(refusal.errorDescription ?? "")
             }
             if !audio.engines.contains(engine) {
                 try await prepareRuntime(id, profile: plan.connection.profile)

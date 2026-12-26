@@ -264,7 +264,9 @@ enum WatchAudioBridgeWire {
         var billing: String? = nil
 
         /// The event set a GPT-Live session on this start speaks.
-        var gptLiveDialect: GPTLiveProtocol.Dialect { GPTLiveProtocol.Dialect(.subscription, gaEvents: gaEvents) }
+        var gptLiveDialect: GPTLiveProtocol.Dialect {
+            GPTLiveProtocol.Dialect(billing.flatMap(GPTLiveBilling.init(rawValue:)) ?? .subscription, gaEvents: gaEvents)
+        }
 
         /// Whether the Watch gives the briefing itself: always on Codex's GA
         /// endpoint, which drops the request's whatever the host says, and
@@ -442,5 +444,13 @@ struct WatchCallApprovals {
     mutating func reset(_ approvals: inout [WatchJobAnswer.Approval]) {
         settled = []
         approvals.removeAll { $0.isCallRequest }
+    }
+}
+
+extension WatchVoiceWire.AudioBridge {
+    /// Whether the host's grant is for `billing`: one that names none (an
+    /// older plugin's) is for the subscription.
+    func pays(with billing: GPTLiveBilling) -> Bool {
+        (self.billing ?? GPTLiveBilling.subscription.rawValue) == billing.rawValue
     }
 }

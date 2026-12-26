@@ -6663,6 +6663,18 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(plan.sendsBriefing, "Codex's GA endpoint drops the request's")
     }
 
+    func testAWatchGrantForAnotherBillingIsNeverUsed() {
+        func grant(_ billing: String?) -> WatchVoiceWire.AudioBridge {
+            WatchVoiceWire.AudioBridge(url: "wss://relay.example.test/a", version: 1, engines: ["gpt_live"], billing: billing)
+        }
+        XCTAssertFalse(grant("nous").pays(with: .subscription), "Never Nous credits for the ChatGPT plan")
+        XCTAssertFalse(grant("subscription").pays(with: .nous))
+        XCTAssertFalse(grant(nil).pays(with: .nous), "An older plugin would use the ChatGPT plan")
+        XCTAssertTrue(grant(nil).pays(with: .subscription), "An older plugin names none")
+        XCTAssertTrue(grant("subscription").pays(with: .subscription))
+        XCTAssertTrue(grant("nous").pays(with: .nous))
+    }
+
     func testTheWatchGrantNamesNousCreditsAndTheirLimitOnly() async throws {
         var bodies: [[String: Any]?] = []
         let client = WatchToolGrantClient(request: { _, _, body, _ in
@@ -6698,6 +6710,30 @@ extension VoiceConversationControllerTests {
 
 @MainActor
 extension AppStateVoiceCapabilityTests {
+    func testTheWatchRingsByTheCheckOfTheBillingThatWouldAnswer() {
+        let saved = PushNotificationService.shared.watchCallVoices
+        defer { PushNotificationService.shared.updateWatchCallVoices(saved) }
+        PushNotificationService.shared.updateWatchCallVoices(WatchCallVoices())
+        let appState = makeGPTLiveAppState()
+        var rings: Bool { PushNotificationService.shared.watchCallVoices.rings(engine: "gptLive") }
+        appState.setGPTLiveBilling(.nous)
+        // Calls from Hermes stay on the ChatGPT plan until allowed.
+        appState.noteWatchGPTLive(ready: false, on: .subscription)
+        appState.noteWatchGPTLive(ready: true, on: .nous)
+        XCTAssertFalse(rings, "Nous credits being ready doesn't let the ChatGPT plan answer")
+        appState.noteWatchGPTLive(ready: true, on: .subscription)
+        appState.noteWatchGPTLive(ready: false, on: .nous)
+        XCTAssertTrue(rings)
+
+        appState.setGPTLiveNousHermesCalls(true)
+        appState.noteWatchGPTLive(ready: false, on: .nous)
+        XCTAssertFalse(rings, "Now Nous credits answer")
+        appState.noteWatchGPTLive(ready: true, on: .api)
+        XCTAssertFalse(rings, "The Watch never uses the API key")
+        appState.noteWatchGPTLive(ready: true, on: .nous)
+        XCTAssertTrue(rings)
+    }
+
     func testGPTLiveNousCreditsAreChosenPerProfileForThePhoneAndTheWatch() {
         let appState = makeGPTLiveAppState()
         let profile = appState.activeProfile

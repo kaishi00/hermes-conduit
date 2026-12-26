@@ -146,6 +146,22 @@ extension AppState {
         }
     }
 
+    /// Settings' check of GPT-Live on `billing`. The Watch hears of it only
+    /// when it was this profile's: a call under way is asked about on its
+    /// own profile and dashboard, and either can be switched meanwhile.
+    func checkGPTLive(_ billing: GPTLiveBilling) async throws -> GPTLiveAvailability {
+        let profile = activeProfile
+        let dashboard = activeDashboardID
+        let isOwn = voiceCallSpeakerProfile == profile && callDashboardOffScreen == nil
+        let status = try await gptLiveClient.availability(billing: billing)
+        if isOwn, activeDashboardID == dashboard {
+            // The Watch's GPT-Live never runs on the API key: a check of a
+            // path it doesn't use says nothing about it.
+            noteWatchGPTLive(ready: status.isAvailable, on: billing, profile: profile)
+        }
+        return status
+    }
+
     /// A check of GPT-Live on `billing`, for the Watch: its own calls and
     /// the calls from Hermes it answers can be billed differently, and
     /// each is known by its own path's check.
