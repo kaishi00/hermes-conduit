@@ -1016,6 +1016,47 @@ extension ChatTypographyTests {
         XCTAssertGreaterThan(size.height, 44, "taller than the one-line 44 pt target")
     }
 
+    /// Where the strip shows less than 250 pt (a phone's composer beside the
+    /// call button), a whole message wraps to what shows, so no line of it
+    /// runs under the ⋯ menu.
+    @MainActor
+    func testAWholeMessageWrapsToTheWidthTheStripShows() async throws {
+        XCTAssertEqual(PredictiveRow.replyWidth(visibleWidth: nil), 250)
+        XCTAssertEqual(PredictiveRow.replyWidth(visibleWidth: 600), 250)
+        XCTAssertEqual(PredictiveRow.replyWidth(visibleWidth: 247), 215)
+
+        let repliesWere = UserDefaults.standard.object(forKey: Predictive.repliesKey)
+        defer { UserDefaults.standard.set(repliesWere, forKey: Predictive.repliesKey) }
+        UserDefaults.standard.set(true, forKey: Predictive.repliesKey)
+        let defaults = makeScratchDefaults("PredictiveStripWidthTests")
+        let state = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        let store = PredictiveStore()
+        let anchor = PredictiveStore.Anchor(sessionID: "s1", messageID: "a1")
+        store.setScreen(anchor)
+        store.showReplies([.init(text: "Update the kitchen shopping list to include coffee, then check the calendar for Saturday morning — can you do it?", p: 0.8)], for: anchor)
+
+        // The real strip, as wide as an iPhone's composer beside the call button.
+        let host = UIHostingController(rootView: PredictiveRow(store: store, appState: state).frame(width: 291))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func scrollView(in view: UIView) -> UIScrollView? {
+            (view as? UIScrollView) ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+        }
+        try await waitUntil {
+            host.view.layoutIfNeeded()
+            guard let strip = scrollView(in: host.view), strip.contentSize.width > 0 else { return false }
+            return strip.contentSize.width <= strip.bounds.width + 0.5
+        }
+        let strip = try XCTUnwrap(scrollView(in: host.view))
+        XCTAssertLessThan(strip.bounds.width, 282, "narrower than 250 pt of words and their padding")
+    }
+
     /// The strip follows the two switches and steps aside for a staged
     /// attachment with no draft (#1990), as the row did.
     @MainActor
