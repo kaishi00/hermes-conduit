@@ -477,6 +477,7 @@ struct ChatView: View {
         }
         .chatFoldDeck(foldDeck)
         .animation(ConduitMotion.ease(reduceMotion: composerReduceMotion), value: cardInDeckID)
+        .background { DeckCardErrors(cardInDeck: cardInDeckID) }
         // ⌘. stops the reply, as the composer's Stop does, a draft in the
         // field or not. Only the chat on screen: a hidden tab keeps its
         // screens mounted, split Settings covers the chat without taking it
@@ -512,7 +513,6 @@ struct ChatView: View {
             // out of it its own height, scrolling past the maximum.
             ScrollView {
                 ChatWaitingCard(message: message)
-                    .environment(\.isCardInDeck, true)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { deckCardHeight = $0 }
@@ -529,7 +529,6 @@ struct ChatView: View {
                     .fill(.background)
                     .opacity(foldDeck == nil ? 1 : 0)
             }
-            .onDisappear { appState.cardLeftDeck(id) }
             .id(id)
             .transition(.opacity)
         }
@@ -5117,7 +5116,7 @@ struct ClarifyCard: View {
                             ? { answer in appState.answerInComposer(expiredQuestion: question.question, answer: answer) }
                             : nil
                     )
-                    .announcesError(question.error, key: "\(message.id)|\(question.id)")
+                    .announcesError(question.error, key: ChatMessage.questionErrorKey(card: message.id, question: question.id))
                 }
 
                 if showsForm {

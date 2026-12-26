@@ -103,7 +103,8 @@ def hidden_buttons(source: str) -> list[int]:
                 above.pop()
                 break
         for text in lines[at + 1:]:
-            if text.strip() and indent(text) < depth:
+            # The next view's actions aren't this one's.
+            if text.strip() and (indent(text) < depth or indent(text) == depth and not text.strip().startswith((".", "}", ")"))):
                 break
             below.append(text)
         chain = "\n".join(above + below)
@@ -135,6 +136,7 @@ class HiddenButtons(unittest.TestCase):
         )
         self.assertEqual(hidden_buttons(hidden), [4])
         self.assertEqual(hidden_buttons(hidden + "        .accessibilityAction { retry() }\n"), [])
+        self.assertEqual(hidden_buttons(hidden + "        Text(other).accessibilityAction { unrelated() }\n"), [4])
         whole = "        Button { open() } label: {\n            Image(name)\n        }\n        .accessibilityElement(children: .ignore)\n"
         self.assertEqual(hidden_buttons(whole), [])
 

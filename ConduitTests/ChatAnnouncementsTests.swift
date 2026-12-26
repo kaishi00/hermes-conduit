@@ -177,22 +177,22 @@ final class ChatAnnouncementsTests: XCTestCase {
         XCTAssertEqual(said.count, 1)
     }
 
-    /// Sent again from a Duo's deck, the card leaves it with its error gone;
-    /// unfolded, it leaves with the error said and still showing.
-    func testACardThatLeavesTheDeckForgetsOnlyAnErrorThatIsGone() {
-        let appState = makeAppState()
-        var failed = approval("a5", status: .error)
-        failed.error = "It wasn't sent."
-        appState.messages = [ChatMessage(id: "card", role: .approval, content: "", timestamp: "1", approval: failed)]
-        appState.sayError("It wasn't sent.", key: "card")
-        appState.cardLeftDeck("card")
-        appState.sayError("It wasn't sent.", key: "card")
-        XCTAssertEqual(said.count, 1)
-        appState.messages[0].approval?.status = .submitting
-        appState.messages[0].approval?.error = nil
-        appState.cardLeftDeck("card")
-        appState.sayError("It wasn't sent.", key: "card")
-        XCTAssertEqual(said.count, 2)
+    /// What watches a card answered in a Duo's deck knows its errors by the
+    /// keys the card has, and before there are any.
+    func testACardsErrorsHaveTheKeysItSaysThemBy() {
+        var failed = approval("a5", status: .expired)
+        failed.error = "This approval is no longer active."
+        let card = ChatMessage(id: "card", role: .approval, content: "", timestamp: "1", approval: failed)
+        XCTAssertEqual(card.cardErrors, [.init(id: "card", words: "This approval is no longer active.")])
+
+        var asked = question("q5")
+        let before = ChatMessage(id: "ask", role: .clarify, content: "", timestamp: "1", clarify: asked)
+        asked.questions[0].error = "It wasn't sent."
+        let after = ChatMessage(id: "ask", role: .clarify, content: "", timestamp: "1", clarify: asked)
+        let key = ChatMessage.questionErrorKey(card: "ask", question: "day")
+        XCTAssertEqual(before.cardErrors, [.init(id: "ask", words: nil), .init(id: key, words: nil)])
+        XCTAssertEqual(after.cardErrors, [.init(id: "ask", words: nil), .init(id: key, words: "It wasn't sent.")])
+        XCTAssertEqual(ChatMessage(id: "r", role: .assistant, content: "Hi", timestamp: "1").cardErrors, [])
     }
 
     func testAWorkstreamsRefusalIsOneErrorForThePanelAndItsBarAndTheNextIsAnother() {
@@ -203,9 +203,10 @@ final class ChatAnnouncementsTests: XCTestCase {
         // Drawn again, it stays the one it was.
         work.setRefusal("W1 is still running.", profile: "furina", ref: "W1")
         XCTAssertEqual(work.refusalKey("furina"), first)
-        for shown in [work.refusal("furina"), work.refusal("furina", ref: "W1")] {
-            if let shown { appState.sayError(shown, key: work.refusalKey("furina")) }
-        }
+        XCTAssertEqual(work.refusalKey("furina", ref: "W1"), first)
+        XCTAssertNotEqual(work.refusalKey("furina", ref: "W2"), first, "Another workstream's bar shows none")
+        appState.sayError("W1 is still running.", key: first)
+        appState.sayError("W1 is still running.", key: work.refusalKey("furina", ref: "W1"))
         XCTAssertEqual(said, ["W1 is still running."])
         // The next press clears it, and is refused the same way.
         work.setRefusal(nil, profile: "furina")
@@ -238,9 +239,9 @@ final class ChatAnnouncementsTests: XCTestCase {
         XCTAssertEqual(state(.fetching(0)), state(.ready(url)), "Still loading until it's drawn")
         XCTAssertFalse(state(.fetching(0)).isEmpty)
         // After a press, only an outcome with no file is said.
-        XCTAssertEqual(GuestFileWords.trouble(.failed), GuestFileWords.failed)
-        XCTAssertNil(GuestFileWords.trouble(.ready(url)))
-        XCTAssertNil(GuestFileWords.trouble(.fetching(0)))
+        XCTAssertEqual(GuestFileWords.spokenTrouble(.failed, name: "lake.png"), GuestFileWords.failed + " lake.png")
+        XCTAssertNil(GuestFileWords.spokenTrouble(.ready(url), name: "lake.png"))
+        XCTAssertNil(GuestFileWords.spokenTrouble(.fetching(0), name: "lake.png"))
     }
 
     // MARK: - Replies

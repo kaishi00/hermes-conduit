@@ -77,11 +77,24 @@ enum GuestFileWords {
         }
     }
 
-    /// Says how a press for a file ended when it brought none: the words are drawn away from
-    /// VoiceOver's cursor, or were there already.
+    /// How a press for a file ended when it brought none, and which file: VoiceOver's cursor may be elsewhere by then.
+    static func spokenTrouble(_ outcome: GuestDownloads.Outcome, name: String) -> String? {
+        trouble(outcome).map { "\($0) \(name)" }
+    }
+
+    /// Tries a file again and says it if that brought none, unless the tile or row it was pressed on has gone.
     @MainActor
-    static func sayTrouble(_ outcome: GuestDownloads.Outcome) {
-        if let words = trouble(outcome) { ChatAnnouncement.post(words, first: true) }
+    static func retry(_ file: GuestFile, _ downloads: GuestDownloads) -> Task<Void, Never> {
+        Task {
+            await downloads.fetch(file)
+            sayTrouble(file, downloads)
+        }
+    }
+
+    @MainActor
+    static func sayTrouble(_ file: GuestFile, _ downloads: GuestDownloads) {
+        guard !Task.isCancelled, let words = spokenTrouble(downloads.outcome(file), name: file.name) else { return }
+        ChatAnnouncement.post(words, first: true)
     }
 }
 
@@ -90,6 +103,7 @@ struct GuestPictureTile: View {
     @ObservedObject var downloads: GuestDownloads
     @State private var image: UIImage?
     @State private var undecodable = false
+    @State private var retrying: Task<Void, Never>?
 
     enum Press: Equatable {
         case open(URL)
@@ -121,11 +135,7 @@ struct GuestPictureTile: View {
         Button {
             switch press {
             case .open(let url): _ = MediaPreviewPresenter.shared.present(fileURL: url, title: file.name)
-            case .retry:
-                Task {
-                    await downloads.fetch(file)
-                    GuestFileWords.sayTrouble(downloads.outcome(file))
-                }
+            case .retry: retrying = GuestFileWords.retry(file, downloads)
             case nil: break
             }
         } label: {
@@ -138,6 +148,9 @@ struct GuestPictureTile: View {
         .accessibilityHint(press == .retry ? Text(AppLocalization.string("Try Again")) : Text(verbatim: ""))
         .accessibilityAddTraits(.isImage)
         .accessibilityRemoveTraits(press == nil ? .isButton : [])
+        // Nor does a keyboard stop at it then. Not `disabled`, which would dim the words.
+        .accessibilityRespondsToUserInteraction(press != nil)
+        .onDisappear { retrying?.cancel() }
     }
 
     private func tile(_ outcome: GuestDownloads.Outcome) -> some View {
@@ -193,10 +206,12 @@ struct GuestMissingPicturesTile: View {
 struct GuestSoundRow: View {
     let file: GuestFile
     @ObservedObject var downloads: GuestDownloads
+    @State private var retrying: Task<Void, Never>?
 
     var body: some View {
         let outcome = downloads.outcome(file)
-        Group {
+        // A stack, not a Group: the row goes when all of it does, not when its button turns into the wait.
+        VStack(alignment: .leading, spacing: 0) {
             switch outcome {
             case .ready(let url):
                 InlineAudioClipView(id: "guest:" + file.offer, name: file.name, filename: file.name, style: .card, opening: false,
@@ -205,12 +220,7 @@ struct GuestSoundRow: View {
             case .unavailable:
                 Text(verbatim: GuestFileWords.unavailable).scaledFont(.footnote).foregroundStyle(.secondary)
             case .failed:
-                Button(GuestFileWords.failed) {
-                    Task {
-                        await downloads.fetch(file)
-                        GuestFileWords.sayTrouble(downloads.outcome(file))
-                    }
-                }
+                Button(GuestFileWords.failed) { retrying = GuestFileWords.retry(file, downloads) }
                 .scaledFont(.footnote)
                 // Several can fail: VoiceOver says which file, too.
                 .accessibilityValue(Text(verbatim: file.name))
@@ -220,6 +230,7 @@ struct GuestSoundRow: View {
             }
         }
         .task(id: file.offer) { await downloads.fetch(file) }
+        .onDisappear { retrying?.cancel() }
     }
 }
 
@@ -286,7 +297,7 @@ struct GuestFileRow: View {
         await downloads.fetch(file)
         guard !Task.isCancelled else { return }
         if case .ready(let url) = downloads.outcome(file) { _ = MediaPreviewPresenter.shared.present(fileURL: url, title: file.name) }
-        GuestFileWords.sayTrouble(downloads.outcome(file))
+        GuestFileWords.sayTrouble(file, downloads)
     }
 }
 

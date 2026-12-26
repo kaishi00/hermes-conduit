@@ -186,9 +186,11 @@ final class BotWorkStore: ObservableObject {
         return refusal.text
     }
 
-    /// The refusal a bot's panel or bar shows, for `announcesError`.
-    func refusalKey(_ profile: String) -> String {
-        "refusal|\(refusals[profile]?.id.uuidString ?? "")"
+    /// The refusal a bot's panel or bar shows, for `announcesError`; the
+    /// same for every one that shows none.
+    func refusalKey(_ profile: String, ref: String? = nil) -> String {
+        guard refusal(profile, ref: ref) != nil else { return "refusal" }
+        return "refusal|\(refusals[profile]?.id.uuidString ?? "")"
     }
 
     func setRefusal(_ text: String?, profile: String, ref: String? = nil) {
