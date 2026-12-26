@@ -174,7 +174,7 @@ struct CapabilityUpdateSheet: View {
         CapabilitySection(title: AppLocalization.string("Plugins", table: .bots), symbol: "puzzlepiece.extension") {
             if pending.count > 1 {
                 let all = picked.count == pending.count
-                Button(all ? AppLocalization.string("Deselect All", table: .bots) : AppLocalization.string("Select All", table: .bots)) {
+                Button(all ? AppLocalization.string("Deselect All") : AppLocalization.string("Select All")) {
                     let ids = pending.map(\.id)
                     if all { unpicked.formUnion(ids) } else { unpicked.subtract(ids) }
                 }
