@@ -6584,7 +6584,8 @@ extension HermesVoiceGatewayTimeoutTests {
             if tries < 3 { throw URLError(.notConnectedToInternet) }
             return ["ok": true, "outcome": "closed"]
         })
-        client.release(try XCTUnwrap(try await client.createSession(offer: "v=0 offer", history: []).release))
+        let release = try await client.createSession(offer: "v=0 offer", history: []).release
+        client.release(try XCTUnwrap(release))
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(tries, 3, "Until it arrives, and not after")
     }
