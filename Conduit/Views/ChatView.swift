@@ -405,7 +405,7 @@ struct ChatView: View {
                 isBusy: appState.isBusy,
                 isShowing: docksShowing
             )
-            .modifier(FinishedReplyAnnouncer(isShown: docksShowing))
+            .modifier(OpenChatAnnouncer(isShown: docksShowing && !shell.isChatCovered))
             // Show reply speed: each reply's tokens per second, read for its row.
             // It draws nothing; it hangs off the background work dock only for a place
             // in this stack, so moving that dock takes the reader with it.

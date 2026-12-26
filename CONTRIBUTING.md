@@ -99,12 +99,13 @@ Everything a tap does, VoiceOver can do, and what matters is said once.
 - **Names.** Every control has one, starting with the words on it. Two that say
   the same (Approve) name what they act on. An icon alone needs
   `.accessibilityLabel`.
-- **Taps.** Use a `Button`. A tap gesture, a drag or a picture that picks
-  something needs `.accessibilityAddTraits(.isButton)` and
-  `.accessibilityAction`, `.isSelected` when it's the one chosen, or
-  `.accessibilityAdjustableAction` for a range.
-- **Said by itself.** `Services/ChatAnnouncements.swift` says a card that waits
-  in the open chat once, a finished reply once, and a card's error
+- **Taps.** Use a `Button`: VoiceOver and an iPad's keyboard both reach it. A
+  tap gesture needs `.accessibilityAddTraits(.isButton)` at least, a drag an
+  `.accessibilityAction`, and a range `.accessibilityAdjustableAction`. The one
+  chosen gets `.isSelected`.
+- **Said by itself.** `Services/ChatAnnouncements.swift` says what the open chat
+  waits on once, a finished reply once, and a card's error, only while that
+  chat is what's on screen
   (`.announcesError`). Never announce what streams or ticks, a chat's history, a
   tool's raw output, an approval's command or a secret.
 - **Headings.** A card's caption, a sheet's title and a reply's headings are

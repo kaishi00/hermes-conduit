@@ -58,51 +58,60 @@ final class ChatAnnouncementsTests: XCTestCase {
     func testAnApprovalInTheOpenChatIsSaidOnceWithoutItsCommand() throws {
         let appState = makeAppState()
         appState.applyApprovalActivity(approval("a1"), authoritative: false, commitsStreamedText: true)
-        // Hermes sends it again, and again with a resume.
-        appState.applyApprovalActivity(approval("a1"), authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
+        appState.announceWaits()
+        // A resume draws it anew.
         appState.messages = []
+        appState.announceWaits()
         appState.applyApprovalActivity(approval("a1"), authoritative: true)
+        appState.announceWaits()
         XCTAssertEqual(said.count, 1)
         let words = try XCTUnwrap(said.first)
         XCTAssertTrue(words.contains("Delete the old logs"), words)
         XCTAssertFalse(words.contains("rm -r logs"), words)
 
         appState.applyApprovalActivity(approval("a2"), authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
         XCTAssertEqual(said.count, 2, "The next approval is another wait")
     }
 
-    func testAQuestionIsSaidAndAnAnsweredCardIsNot() {
+    /// Hermes asked while Conduit was away: the rows read in hold the card
+    /// already, and the resume's own list only updates it.
+    func testAQuestionThatCameBackWithTheChatIsSaidOnce() {
         let appState = makeAppState()
-        appState.applyClarifyActivity(question("q1"), source: .streamEvent)
+        appState.messages = [ChatMessage(id: "clarify-q1", role: .clarify, content: "Which day?", timestamp: "1", clarify: question("q1"))]
+        appState.applyClarifyActivity(question("q1"), source: .authoritativeSnapshot)
+        // The turn goes on below it.
+        appState.messages += (0..<30).map { ChatMessage(id: "s\($0)", role: .system, content: "Step", timestamp: "2") }
+        appState.announceWaits()
+        appState.announceWaits()
         XCTAssertEqual(said.count, 1)
-        XCTAssertTrue(said[0].contains("Which day?"), said[0])
+        XCTAssertTrue(said.first?.contains("Which day?") == true)
+    }
+
+    func testACardWithNothingLeftToPressIsNotSaid() {
+        let appState = makeAppState()
         appState.applyApprovalActivity(approval("a3", status: .approved), authoritative: true)
-        XCTAssertEqual(said.count, 1)
-    }
-
-    func testAWaitThatComesOffScreenIsSaidOnceConduitIsBack() {
-        let appState = makeAppState()
-        appState.isSceneActive = false
-        appState.applyClarifyActivity(question("q2"), source: .streamEvent)
+        var sending = question("q2")
+        sending.questions[0].status = .submitting
+        appState.messages.append(ChatMessage(id: "clarify-q2", role: .clarify, content: "Which day?", timestamp: "1", clarify: sending))
+        appState.announceWaits()
         XCTAssertEqual(said, [])
-        appState.isSceneActive = true
-        appState.announceWaitsMissed()
-        appState.announceWaitsMissed()
-        XCTAssertEqual(said.count, 1)
     }
 
-    func testAWaitThatCameWithVoiceOverOffIsSaidOnceItIsOn() {
+    func testAWaitNobodyHeardIsSaidLater() {
         let appState = makeAppState()
         hears = false
         appState.applyApprovalActivity(approval("a4"), authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
         XCTAssertEqual(said, [])
         hears = true
-        appState.announceWaitsMissed()
-        appState.announceWaitsMissed()
+        appState.announceWaits()
+        appState.announceWaits()
         XCTAssertEqual(said.count, 1)
     }
 
-    func testTheNextCommandInACardWithoutAnIdIsSaidAndItsReplayIsNot() {
+    func testAnApprovalWithoutAnIdGoesByWhatItAsks() {
         let appState = makeAppState()
         var first = approval("unused")
         first.requestId = nil
@@ -110,11 +119,23 @@ final class ChatAnnouncementsTests: XCTestCase {
         second.command = "git push"
         second.description = "Push the branch"
         appState.applyApprovalActivity(first, authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
+        // The next command takes its card.
         appState.applyApprovalActivity(second, authoritative: false, commitsStreamedText: true)
-        appState.applyApprovalActivity(second, authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
         XCTAssertEqual(appState.messages.count, 1, "Both commands use one card")
+        // A resume gives it another row.
+        appState.messages = []
+        appState.applyApprovalActivity(second, authoritative: true)
+        appState.announceWaits()
         XCTAssertEqual(said.count, 2)
         XCTAssertTrue(said.last?.contains("Push the branch") == true)
+        // Answered, and asked again.
+        appState.messages[0].approval?.status = .approved
+        appState.announceWaits()
+        appState.applyApprovalActivity(second, authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
+        XCTAssertEqual(said.count, 3)
     }
 
     // MARK: - Replies
@@ -145,6 +166,26 @@ final class ChatAnnouncementsTests: XCTestCase {
         appState.handleStreamEvent(.messageComplete(sessionId: "s1", messageId: nil, content: "", reasoning: nil))
         appState.finalizePendingStreamingCompletion()
         XCTAssertEqual(replies, [])
+    }
+
+    /// The chat folds a reply to a teammate bot; a report after a teammate
+    /// answered this bot is the user's.
+    func testAReplyToATeammateIsNotToldAndAReportToTheUserIs() throws {
+        let appState = makeAppState()
+        let delivery = "Message from \u{1F916} Atlas (@atlas): Which shop?"
+        try XCTSkipIf(BotTeammateMessages.inbound(delivery) == nil, "The delivery's form changed")
+        appState.messages = [
+            ChatMessage(id: "u1", role: .user, content: delivery, timestamp: "1"),
+            ChatMessage(id: "r1", role: .assistant, content: "The one on Main Street.", timestamp: "2")
+        ]
+        appState.noteFinishedReply(sessionID: "s1", messageID: "r1")
+        XCTAssertEqual(replies, [])
+        appState.messages += [
+            ChatMessage(id: "u2", role: .user, content: "Thanks", timestamp: "3"),
+            ChatMessage(id: "r2", role: .assistant, content: "Atlas has it.", timestamp: "4")
+        ]
+        appState.noteFinishedReply(sessionID: "s1", messageID: "r2")
+        XCTAssertEqual(replies.map(\.messageID), ["r2"])
     }
 
     func testTheWordsOfAReply() {

@@ -680,8 +680,6 @@ extension AppState {
             }
             messages[index].content = activity.description
             messages[index].approval = activity
-            // The next command can take the card of one without an id.
-            announceWaiting(messages[index])
             return
         }
 
@@ -695,7 +693,6 @@ extension AppState {
             timestamp: Self.localTimestamp(),
             approval: activity
         ))
-        announceWaiting(messages[messages.count - 1])
     }
 
     /// How a clarification activity reached AppState. Replay defenses for the
@@ -815,7 +812,6 @@ extension AppState {
             timestamp: Self.localTimestamp(),
             clarify: activity
         ))
-        announceWaiting(messages[messages.count - 1])
     }
 
     /// Takes still-pending push-delivered cards for the same logical clarify
@@ -1013,7 +1009,6 @@ extension AppState {
             timestamp: Self.localTimestamp(),
             inputPrompt: appended
         ))
-        announceWaiting(messages[messages.count - 1])
     }
 
     /// Applies `request.cancel` for a masked input prompt: the gateway
@@ -1177,7 +1172,6 @@ extension AppState {
         )
         row.connection = appended
         messages.append(row)
-        announceWaiting(row)
         return true
     }
 

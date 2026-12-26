@@ -787,17 +787,21 @@ struct RichReviewSheet: View {
         let html = loaded?.page(decision: decision.id, option: option.id)
         return VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
-                RichReviewPreview(option: option, html: html, cssWidth: width.cssWidth, light: light)
-                    .frame(height: 360)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(Rectangle())
-                    .onTapGesture { choose(option.id, in: decision) }
-                    // The picture is what picks an option: VoiceOver says
-                    // which it is, that it can be picked and whether it is.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(verbatim: spokenOption(option)))
-                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityAction { choose(option.id, in: decision) }
+                // The picture is what picks an option, so it's a button: a
+                // keyboard reaches it, and VoiceOver says which option it
+                // is and whether it's the one picked.
+                Button {
+                    choose(option.id, in: decision)
+                } label: {
+                    RichReviewPreview(option: option, html: html, cssWidth: width.cssWidth, light: light)
+                        .frame(height: 360)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .contentShape(Rectangle())
+                        .accessibilityHidden(true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: spokenOption(option)))
+                .accessibilityAddTraits(selected ? .isSelected : [])
                 Button {
                     fullScreen = RichReviewFullPage(option: option, html: html, light: light)
                 } label: {

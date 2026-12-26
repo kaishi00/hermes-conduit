@@ -8539,7 +8539,7 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 **Discovery:** None: what is said is simply heard. Read finished replies in full is a row in Settings > Chat whose own line says what it does.
 
 **Code**
-- What is said: `Conduit/Services/ChatAnnouncements.swift` (ChatAnnouncement, announceWaiting, noteFinishedReply, FinishedReplyAnnouncer, announcesError), told by `Conduit/Services/AppState+Clarify.swift` and `Conduit/Services/AppState+StreamingText.swift`
+- What is said: `Conduit/Services/ChatAnnouncements.swift` (ChatAnnouncement, OpenChatAnnouncer, announceWaits, noteFinishedReply, announcesError), on the chat screen in `Conduit/Views/ChatView.swift`; a reply's end comes from `Conduit/Services/AppState+StreamingText.swift`
 - Setting: `Conduit/Models/Models.swift` (ProfileDisplayPreferences.readsWholeReplies, `display.conduit_read_whole_replies`), `Conduit/Views/AuxiliaryViews.swift` (ChatSettingsDetail)
 - Review options: `Conduit/Cards/RichReviewCardViews.swift` (optionPanel, markControls, RichReviewOptionTile)
 - Headings: `Conduit/Views/Components/SelectableTextView.swift` (heading), `Conduit/Views/ChatView.swift` (the cards' captions)
@@ -8548,13 +8548,15 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 **Rulings**
 - A reply is said once, when it has ended, and never as it streams. Neither are a chat's history, a step's input and output, an approval's command or anything typed into a password card.
 - The whole reply is read unless Read finished replies in full is off, which says only that it's ready. The setting is the profile's, so the phone and the computer share it.
-- A wait in the open chat is said once per request, however often Hermes sends it, and once Conduit is in front if it came meanwhile. It never moves what someone is writing.
+- A wait in the open chat is said once per request, read from the chat's rows, so a card that came live, with a resume or while Conduit was away is said alike. Only while that chat is what's on screen: not under another tab, Settings beside it, a sheet or a call; it's said once the chat is back. It never moves what someone is writing.
+- A wait goes ahead of what VoiceOver is saying; a reply waits its turn. Read replies aloud and calls speak replies themselves.
 - What is said changes no approval: what can be answered, and what an answer does, stay as they are.
 - Voice Control's names and grid are a feature of their own.
 
 **Open gaps**
 - Not yet heard on a device: the words were checked in code and tests, not with VoiceOver, NVDA, JAWS or Narrator.
 - Group rooms and a guest's chat don't announce a finished message.
+- A card's error that comes back word for word at once (a retry with no connection) isn't said again.
 
 **Checked:** 2026-12-26, #5454 (new entry, with desktop#2580).
 

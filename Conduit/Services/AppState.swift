@@ -3978,9 +3978,8 @@ final class AppState: ObservableObject {
     let finishedReplies = PassthroughSubject<FinishedReply, Never>()
     /// The requests VoiceOver was told of, by id: Hermes sends one again.
     var announcedWaits: Set<String> = []
-    /// Says a card that waits, ahead of what VoiceOver is saying. Tests
-    /// listen here.
-    /// False when nobody was there to hear it.
+    /// Says a card that waits, ahead of what VoiceOver is saying; false when
+    /// nobody was there to hear it. Tests listen here.
     var sayInChat: @MainActor (String) -> Bool = { ChatAnnouncement.post($0, first: true) }
     /// The replies already told of, by row: Hermes can repeat a completion.
     var toldReplies: Set<String> = []

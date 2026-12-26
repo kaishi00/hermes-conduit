@@ -428,6 +428,7 @@ struct BotWorkPanel: View {
         .animation(ConduitMotion.response, value: shownWorkstream?.item.sessionID)
         // Read on behind a workstream shown in its place too: its waiting
         // line follows the list.
+        .announcesError(work.refusal(profile))
         .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, inChat: showsHeader, readsAhead: showsHeader)
         // The panel going (closed, the Bot Chat left) takes its workstream
         // with it: it opens on the list next time.
@@ -2037,6 +2038,7 @@ struct WorkstreamBar: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, controls.isEmpty && refusal == nil ? 0 : 4)
+        .announcesError(refusal)
         .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, readsAhead: true)
         .onDisappear { work.setRefusal(nil, profile: profile) }
     }
