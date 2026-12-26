@@ -37,13 +37,13 @@ Both start with a fresh conversation, and both can run while you keep chatting. 
 | **What it is** | A helper working for one conversation | A session of its own on the same bot, with a name and a number (W1) |
 | **Who talks to it** | The conversation that started it, which can steer it, stop it or continue it later. It can't ask you questions | You, in its own chat, and the bot from its Bot Chat |
 | **What it's told** | The goal and context the parent writes | The instructions the bot writes, the bot's work notes and the message of yours it was answering. Not the whole Bot Chat |
-| **What comes back** | A summary, to the parent conversation | A report in its own chat, with a short update to the Bot Chat |
+| **What comes back** | A summary, to the parent conversation | A report in its own chat, with a short update to the Bot Chat, or to the group chat the work was sent from |
 | **Where you follow it** | In the conversation that started it | The Work panel: status, checklist, last result, and approvals or questions waiting on you |
 | **A follow-up days later** | Through the parent, if it continues that helper | Send it to the same workstream, finished or not |
 | **After a Hermes restart** | A running helper isn't resumed unless you turn on `delegation.auto_resume`. The parent can continue it by hand, for 48 hours by default | Sorted for you: see [restarts](#how-long-a-workstream-lasts) |
 | **Good for** | Parallel research, a second opinion, keeping bulky reading out of a chat | A job you'll come back to, or several jobs at once |
 
-They combine. A workstream can delegate, and it isn't reported as finished until its helpers' results are in. With the default setting, a Bot Chat that wants to delegate hands that work to a workstream.
+They combine. A workstream can delegate, and it isn't reported as finished until its helpers' results are in. In a Bot Chat with the default setting, delegating always goes through a workstream: the bot starts one, and that one uses the helpers. An ordinary chat delegates by itself, and so does a Bot Chat set to *Everything Here* or with workstreams off.
 
 ## The other ways to run work
 
@@ -51,7 +51,7 @@ They combine. A workstream can delegate, and it isn't reported as finished until
 | --- | --- |
 | Have one self-contained conversation | An ordinary chat |
 | Keep one ongoing conversation with a bot and hand it jobs | Its Bot Chat, with workstreams |
-| Split one task into parallel parts | Delegation |
+| Split one task into parallel parts | Delegation, from an ordinary chat or inside a workstream |
 | Get another bot's knowledge, accounts or tools | Ask that bot: see below |
 | Run something at a set time or on a schedule | [Hermes cron](https://hermes-agent.nousresearch.com/docs/user-guide/features/cron). Each run is a fresh session |
 | Pass tasks between several bots, with a lasting record, retries and review | [Hermes Kanban](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). Conduit shows the board under Tasks |
@@ -65,7 +65,7 @@ They combine. A workstream can delegate, and it isn't reported as finished until
 - **It stays when it's finished.** Its chat is kept, and a new message continues it. Putting it away (Resolve) deletes nothing, and you can reopen it.
 - **Its memory of the job isn't unlimited.** A long workstream is compressed like any Hermes chat, so keep important results in files.
 - **A restart does interrupt it.** Work running at that moment is marked interrupted. If it was only looking things up, it continues once by itself. If a step that can change something was cut off (a command, a file write, a message), it waits for you, because nobody can tell whether that step took effect. You can choose to be asked every time.
-- **Background programs it started end with Hermes.** A build or a test run has to be started again. The workstream is told what it was waiting for.
+- **Don't count on background programs surviving a restart**, such as a build or a test run. The workstream is told which ones it was waiting for, so it can check where things stand and start again only what's still needed.
 
 For something that must happen at a certain time, use cron. For a queue of tasks that is retried after a crash, use Kanban.
 
@@ -100,8 +100,8 @@ These are in **Edit Bot > Work**:
 | Setting | What it does |
 | --- | --- |
 | **Coordinate Work** | Turns workstreams off for this bot. Work already running carries on |
-| **What It Does Itself** | *Quick Things Here* (the default) does up to 5 steps in the Bot Chat before handing over. *Everything Here* starts a workstream only when the work is long or you ask. *Only Coordinates* hands over everything |
-| **Steps in One Turn** | Raises those 5 steps to 10 or 20, so fewer small jobs become workstreams |
+| **What It Does Itself** | *Quick Things Here* (the default) does up to 5 steps in the Bot Chat, or about a minute of them running, before handing over. *Everything Here* starts a workstream only when the work is long or you ask. *Only Coordinates* hands over the work itself and keeps what has to happen in the chat, such as questions to you, cards, maps and memory |
+| **Steps in One Turn** | Raises those 5 steps to 10 or 20, with more time to match, so fewer small jobs become workstreams |
 | **Running at Once** | 4 by default, from 1 to 12 |
 | **Workstream Model** | Runs workstreams on a cheaper model than the Bot Chat |
 | **Between Workstreams** | *Off* stops the helper model |
@@ -110,9 +110,9 @@ These are in **Edit Bot > Work**:
 
 ## When not to use a workstream
 
-- A quick question, or a task of a few steps. The Bot Chat does those itself.
+- A quick question, or a task of a few quick steps. The Bot Chat does those itself.
 - One conversation about one thing. Use an ordinary chat.
-- Parallel lookups for a single answer. Delegation is simpler.
+- Parallel lookups for a single answer. Ask in an ordinary chat, where the bot can delegate directly.
 - Anything on a schedule. Use cron.
 - Keeping risky work away from your files or accounts. A workstream doesn't isolate anything.
 
@@ -128,7 +128,7 @@ Separate workstreams aren't what's new here: everything above works without the 
 - **Workstreams can pass each other findings directly**, on the same terms.
 - **A workstream says for itself when it's waiting or done**, and its result reaches the Bot Chat without an extra turn to retell it.
 
-Conduit 2.8.0 and later for iPhone and iPad turns this on for the Hermes it connects to. That version wasn't on the App Store when this was written. Each bot has its own switch in Edit Bot > Work, which always wins; Conduit for desktop 1.2.5 has it too.
+Conduit 2.8.0 and later for iPhone and iPad turns this on for the Hermes it connects to. That version wasn't on the App Store when this was written. Each bot has its own switch in Edit Bot > Work, which always wins. Conduit for desktop 1.2.5 has the same switch, but doesn't turn the beta on by itself.
 
 ## More detail
 
