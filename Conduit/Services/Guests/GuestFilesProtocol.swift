@@ -24,6 +24,9 @@ enum GuestFilesProtocol {
         return day + "-" + hex
     }
 
+    /// The pictures the owner hands the model as they are; any other kind goes as JPEG.
+    static let pictureExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"]
+
     /// How many chunks a file of `size` bytes goes in: at least one.
     static func chunkCount(size: Int) -> Int {
         max(1, (size + chunkBytes - 1) / chunkBytes)
