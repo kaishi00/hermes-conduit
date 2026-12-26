@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Conduit
 
@@ -241,7 +242,7 @@ extension GuestAccessTests {
             for handedOver in [true, false] {
                 let parts = try liveParts()
                 await connect(parts)
-                said.forEach(parts.heard)
+                for piece in said { parts.heard(piece) }
                 if handedOver { parts.delegate("item_1") }
                 if ends {
                     await waitUntil("\(said) hangs up") { parts.call.phase == .over("hung_up") }
@@ -269,6 +270,10 @@ extension GuestAccessTests {
         words.heard("Hang", now: 10)
         _ = words.take()  // handed over before its last word
         words.heard(" up", now: 10.5)
+        XCTAssertTrue(words.hangUp)
+        words.heard("What's the weather?", now: 15)
+        _ = words.take()
+        words.heard("hang up", now: 16)  // right after a request was handed over
         XCTAssertTrue(words.hangUp)
         words.heard("Don't", now: 20)
         words.spoke("Shall I read it all out?")

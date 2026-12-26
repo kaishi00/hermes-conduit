@@ -37,7 +37,8 @@ struct GuestHeardWords {
             if near, !lines.isEmpty { lines[lines.count - 1] += text }
             return
         }
-        let goesOn = near && (Self.isBlank(voice) || Self.goesOn(said, with: text))
+        // What was handed over is done with: only words that plainly go on belong to it.
+        let goesOn = near && ((Self.isBlank(voice) && !lines.isEmpty) || Self.goesOn(said, with: text))
         // However long the voice talked over them: "Don't… hang up" isn't a hang-up.
         said = goesOn || (!said.isEmpty && Self.goesOn(said, with: text)) ? said + text : text
         if goesOn, !lines.isEmpty {
