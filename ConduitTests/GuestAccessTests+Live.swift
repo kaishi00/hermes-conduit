@@ -208,6 +208,27 @@ extension GuestAccessTests {
         await waitUntil("the owner is told") { parts.kinds.contains("guest.live.end") }
     }
 
+    /// The peer taking the microphone for its own offer isn't another call; one starting before the offer is ready is.
+    @MainActor
+    func testLiveCallGivesWayWhileItsOfferIsMade() async throws {
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+        let parts = try liveParts(audio: audio)
+        defer { parts.session.stop() }
+        var afterItsOwn: GuestLiveCall.Phase?
+        var leases: [VoiceAudioLease] = []
+        parts.peer.beforeOfferReturns = {
+            if let own = try? audio.acquire(.conversationCapture) { leases.append(own) }
+            afterItsOwn = parts.call.phase
+            if let other = try? audio.acquire(.conversationCapture) { leases.append(other) }
+        }
+        parts.call.start(parts.model)
+        await waitUntil("the other call ends it") { parts.call.phase == .over("replaced") }
+        XCTAssertEqual(afterItsOwn, .connecting)
+        XCTAssertEqual(leases.count, 2)
+        XCTAssertFalse(parts.kinds.contains("guest.live"), "no call was asked for")
+        leases.forEach { audio.release($0) }
+    }
+
     /// The first request's answer comes late, after a second one was refused: it still names the chat.
     @MainActor
     func testLiveCallsLateAnswerNamesTheChatAfterARefusedRequest() async throws {

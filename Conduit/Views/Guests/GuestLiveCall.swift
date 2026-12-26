@@ -187,13 +187,16 @@ final class GuestLiveCall: ObservableObject {
             self.peer = peer
             follow(peer, call, model)
             peer.setMicrophoneEnabled(!muted)
-            let offer = try await peer.makeOffer()
-            guard isOn(call) else { return }
-            // Another call starting ends this one first.
+            // Another call starting ends this one first. Before the offer is made, the first to take the
+            // microphone is this call's own peer: nobody holds it yet, and that isn't another call.
+            var offered = false
             audio.onGuestCallMustYield = { [weak self] in
-                guard let self, self.isOn(call) else { return }
+                guard let self, self.isOn(call), offered || self.audio.hasCaptureOwner else { return }
                 self.end("replaced")
             }
+            let offer = try await peer.makeOffer()
+            guard isOn(call) else { return }
+            offered = true
             asked = true
             let answer = try await session.liveStart(call: call, bot: model.bot.id, marker: marker, offer: offer)
             guard isOn(call) else { return tellOver(call, session) }
