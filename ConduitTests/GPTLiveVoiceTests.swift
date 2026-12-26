@@ -6573,6 +6573,22 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(asked, ["first"])
     }
 
+    func testGPTLiveSendsAReleaseAgainWhenTheNetworkWasGone() async throws {
+        let delays = GPTLiveClient.releaseRetryDelays
+        GPTLiveClient.releaseRetryDelays = [.zero, .milliseconds(1), .milliseconds(1), .milliseconds(1)]
+        defer { GPTLiveClient.releaseRetryDelays = delays }
+        var tries = 0
+        let client = GPTLiveClient(billing: { .nous }, request: { path, _, _, _ in
+            guard path.contains("/gpt-live/release") else { return Self.nousAnswer }
+            tries += 1
+            if tries < 3 { throw URLError(.notConnectedToInternet) }
+            return ["ok": true, "outcome": "closed"]
+        })
+        client.release(try XCTUnwrap(try await client.createSession(offer: "v=0 offer", history: []).release))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(tries, 3, "Until it arrives, and not after")
+    }
+
     func testGPTLiveOnTheOtherPathsHasNothingToRelease() async throws {
         for billing in [GPTLiveBilling.subscription, .api] {
             var bodies: [[String: Any]?] = []
@@ -6694,6 +6710,15 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(appState.gptLiveCallBilling, .nous)
         XCTAssertEqual(appState.gptLiveCallVoice, "gleam")
         XCTAssertEqual(appState.watchGPTLiveBilling(profile: profile), .nous)
+
+        // A reconnect stays on what its call started on.
+        appState.gptLiveStartedBilling = .nous
+        appState.setGPTLiveBilling(.subscription)
+        XCTAssertEqual(appState.gptLiveCallBilling, .nous)
+        XCTAssertEqual(appState.gptLiveCallVoice, "gleam")
+        appState.closeGPTLiveConversation()
+        XCTAssertEqual(appState.gptLiveCallBilling, .subscription, "The next call uses the new choice")
+        appState.setGPTLiveBilling(.nous)
 
         // The yes given for the API key's calls from Hermes isn't one for these.
         appState.pendingHermesCall = HermesCallOpening(kind: .done, title: "Build", result: nil, reason: nil, sessionIDs: [])

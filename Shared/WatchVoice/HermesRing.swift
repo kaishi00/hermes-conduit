@@ -416,7 +416,7 @@ enum HermesRingHandoff {
         switch message {
         case .directStart(_, _, let ring, _, _) where ring == ringID: return message
         case .grokStart(_, _, let ring, _) where ring == ringID: return message
-        case .bridgeStart(_, _, _, let ring, _) where ring == ringID: return message
+        case .bridgeStart(_, _, _, let ring, _, _) where ring == ringID: return message
         case .localLiveStart(_, _, let ring, _) where ring == ringID: return message
         default: return nil
         }
@@ -511,7 +511,7 @@ extension WatchVoiceWire.Message {
     var watchCallID: UInt32? {
         switch self {
         case .directStart(let id, _, _, _, _), .grokStart(let id, _, _, _), .localLiveStart(let id, _, _, _): return id
-        case .bridgeStart(let id, _, _, _, _): return id
+        case .bridgeStart(let id, _, _, _, _, _): return id
         default: return nil
         }
     }
@@ -520,7 +520,7 @@ extension WatchVoiceWire.Message {
     var watchCallRing: String? {
         switch self {
         case .directStart(_, _, let ring, _, _), .grokStart(_, _, let ring, _), .localLiveStart(_, _, let ring, _): return ring
-        case .bridgeStart(_, _, _, let ring, _): return ring
+        case .bridgeStart(_, _, _, let ring, _, _): return ring
         default: return nil
         }
     }

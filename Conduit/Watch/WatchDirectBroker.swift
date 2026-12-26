@@ -328,7 +328,7 @@ final class WatchDirectBroker {
                 self.startEnded(id, epoch: epoch)
                 end()
             }
-        case .bridgeStart(let id, let version, let engine, let ring, let profile):
+        case .bridgeStart(let id, let version, let engine, let ring, let profile, let showsBilling):
             guard version == WatchVoiceWire.version else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
@@ -344,7 +344,7 @@ final class WatchDirectBroker {
             claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchBridge.start")
             let start = memoryStart(for: id)
-            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, profile: $0, memoryStart: start) }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, showsBilling: showsBilling == true, profile: $0, memoryStart: start) }
             Task {
                 let message = await task.value
                 answer(message)
@@ -657,7 +657,7 @@ final class WatchDirectBroker {
     /// opens the host's audio bridge, with jobs for GPT-Live's delegations
     /// as the user allows and web_search for when they don't. Nothing else
     /// runs here until the call ends.
-    private func prepareBridge(_ id: UInt32, engine: String, ring: String? = nil, profile: String? = nil, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
+    private func prepareBridge(_ id: UInt32, engine: String, ring: String? = nil, showsBilling: Bool = false, profile: String? = nil, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -683,7 +683,7 @@ final class WatchDirectBroker {
         var planned: WatchDirectConnection?
         let startedOn = appState.activeDashboardID
         do {
-            let plan = try await appState.prepareWatchBridgeCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, profile: profile, memoryStart: memoryStart)
+            let plan = try await appState.prepareWatchBridgeCall(answering: ring.flatMap { HermesNativeCalls.shared.answeredOnWatch(ringID: $0) }, isAnswer: ring != nil, showsBilling: showsBilling, profile: profile, memoryStart: memoryStart)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             planned = plan.connection
             guard appState.watchConnectionIsCurrent(plan.connection) else {

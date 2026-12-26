@@ -207,6 +207,8 @@ final class GPTLiveClient: GPTLiveSessionProviding {
     static let statusPath = "/api/plugins/conduit_push/gpt-live/status"
     static let sessionPath = "/api/plugins/conduit_push/gpt-live/session"
     static let releasePath = "/api/plugins/conduit_push/gpt-live/release"
+    /// When a release that didn't reach the host is sent again.
+    static var releaseRetryDelays: [Duration] = [.zero, .seconds(2), .seconds(6), .seconds(15)]
     /// The host gives OpenAI 30 s and itself 32 s; wait a little longer so
     /// its own timeout message is the one the user sees.
     static let sessionTimeoutMilliseconds = 40_000
@@ -280,7 +282,12 @@ final class GPTLiveClient: GPTLiveSessionProviding {
         // Hanging up is often the last thing done before the phone locks.
         let end = BackgroundTaskHold.begin("conduit.gptLive.release")
         Task {
-            _ = try? await request(call.path, "POST", ["release_id": call.id], 10_000)
+            // The network that dropped the call often takes a moment to come
+            // back, and the call is billed until this arrives.
+            for delay in Self.releaseRetryDelays {
+                if delay > .zero { try? await Task.sleep(for: delay) }
+                if (try? await request(call.path, "POST", ["release_id": call.id], 10_000)) != nil { break }
+            }
             end()
         }
     }

@@ -81,14 +81,6 @@ private struct GeminiLiveBarContent: View {
         )
     }
 
-    private var name: String {
-        switch controller.billing {
-        case .api: return AppLocalization.string("GPT-Live · API key", table: .voice)
-        case .nous: return AppLocalization.string("GPT-Live · Nous credits", table: .voice)
-        case .subscription, nil: return "GPT-Live"
-        }
-    }
-
     private var status: String {
         switch controller.phase {
         case .idle: return AppLocalization.string("Not connected")
@@ -152,6 +144,14 @@ private struct GPTLiveBarContent: View {
             onToggleMute: { controller.setMicrophoneMuted(!controller.isMicrophoneMuted) },
             onEnd: appState.endMinimisedLiveVoice
         )
+    }
+
+    private var name: String {
+        switch controller.billing {
+        case .api: return AppLocalization.string("GPT-Live · API key", table: .voice)
+        case .nous: return AppLocalization.string("GPT-Live · Nous credits", table: .voice)
+        case .subscription, nil: return "GPT-Live"
+        }
     }
 
     private var status: String {

@@ -97,6 +97,7 @@ extension AppState {
         objectWillChange.send()
         preferences.gptLiveBilling = stored
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
+        Task { await refreshWatchCallVoices() }
     }
 
     /// The path the next GPT-Live call asks the host for. A call Hermes
@@ -104,6 +105,9 @@ extension AppState {
     /// path for those too: nobody is billed for a call they didn't start
     /// without having said so.
     var gptLiveCallBilling: GPTLiveBilling {
+        // A reconnect goes on with what the call started on, whatever was
+        // picked for the next one meanwhile.
+        if let gptLiveStartedBilling { return gptLiveStartedBilling }
         // The call's own profile's, a call that went on across a switch included.
         let preferences = loadCallVoicePreferences(profile: voiceCallProfile)
         return Self.gptLiveBilling(preferences, hermesCall: liveHermesCall != nil || pendingHermesCall != nil)
@@ -142,6 +146,21 @@ extension AppState {
         }
     }
 
+    /// A check of GPT-Live on `billing`, for the Watch: its own calls and
+    /// the calls from Hermes it answers can be billed differently, and
+    /// each is known by its own path's check.
+    func noteWatchGPTLive(ready: Bool, on billing: GPTLiveBilling, profile: String? = nil) {
+        let checked = profile ?? activeProfile
+        let own = watchGPTLiveBilling(profile: checked)
+        let answering = watchGPTLiveBilling(profile: checked, hermesCall: true)
+        if billing == own { noteWatchCallVoice(.gptLive, ready: ready, profile: profile) }
+        if own == answering {
+            noteWatchCallVoice(.gptLive, answersCalls: nil, profile: profile)
+        } else if billing == answering {
+            noteWatchCallVoice(.gptLive, answersCalls: ready, profile: profile)
+        }
+    }
+
     var gptLiveNousVoice: String? {
         loadVoiceProfilePreferences(profile: activeProfile).gptLiveNousVoice
     }
@@ -166,6 +185,8 @@ extension AppState {
         objectWillChange.send()
         preferences.gptLiveNousHermesCalls = stored
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
+        // Which path has to be ready for the Watch to ring changed.
+        Task { await refreshWatchCallVoices() }
     }
 
     var gptLiveAPIVoice: String? {
@@ -449,6 +470,7 @@ extension AppState {
     /// Personal text (the host's memory and persona) isn't kept around
     /// between conversations, nor once nothing presents one.
     private func dropGPTLiveHostContext() {
+        gptLiveStartedBilling = nil
         invalidateGPTLiveMemorySetup()
         gptLiveWebLookUps = false
         gptLivePersonality = nil

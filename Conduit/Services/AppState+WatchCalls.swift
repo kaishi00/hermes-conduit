@@ -188,7 +188,7 @@ extension AppState {
     /// builds the phone's: the same availability check, memory and persona
     /// lookups, answer length and style. The call has no attached chat and
     /// no resume context. `target`: the call from Hermes it answers.
-    func prepareWatchBridgeCall(answering target: ConduitNotificationTarget? = nil, profile chosen: String? = nil, memoryStart: WatchMemoryStart? = nil) async throws -> WatchBridgePlan {
+    func prepareWatchBridgeCall(answering target: ConduitNotificationTarget? = nil, isAnswer: Bool = false, showsBilling: Bool = false, profile chosen: String? = nil, memoryStart: WatchMemoryStart? = nil) async throws -> WatchBridgePlan {
         let start = memoryStart ?? watchMemoryStart
         if isSceneActive, !PhoneScenePresence.isInForeground {
             isSceneActive = false
@@ -201,6 +201,13 @@ extension AppState {
         let connection = watchDirectConnection(answering: target, chosen: chosen)
         let profile = connection.profile
         let preferences = loadVoiceProfilePreferences(profile: profile)
+        // An answered ring is Hermes' call even when this iPhone no longer
+        // knows which one it was.
+        let billing = watchGPTLiveBilling(profile: profile, hermesCall: isAnswer || target != nil)
+        // Never on credits the Watch can't name to the user.
+        guard billing == .subscription || showsBilling else {
+            throw WatchDirectPrepareError(WatchVoiceStartFailure.versionMismatch)
+        }
         let hostContext = makeLiveTokenClient(provider: .gemini) { profile }
         let permission = WatchCallMemory(app: self, owner: connection, mode: .gptLive, start: start)
         let wantsPersonality = preferences.gptLivePersonality ?? false
@@ -209,12 +216,8 @@ extension AppState {
         async let hermesCallLookup = watchHermesCallOpening(for: target)
         async let waitingLookup = watchHermesCallWaiting(for: target, approvals: false)
         async let askedLookup = liveAskedQuestionsInstructionsReading(profile: profile)
-        let billing = watchGPTLiveBilling(profile: profile, hermesCall: target != nil)
         let status = try await makeGPTLiveClient { profile }.availability(billing: billing)
-        // A call from Hermes may use another path than the user's own.
-        if billing == watchGPTLiveBilling(profile: profile) {
-            noteWatchCallVoice(.gptLive, ready: status.isAvailable, profile: profile)
-        }
+        noteWatchGPTLive(ready: status.isAvailable, on: billing, profile: profile)
         guard status.isAvailable else {
             // The reason is worded for the active host's plugin.
             guard watchConnectionIsCurrent(connection) else {

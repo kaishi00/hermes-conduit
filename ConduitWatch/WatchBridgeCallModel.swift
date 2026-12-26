@@ -537,7 +537,7 @@ final class WatchBridgeCallModel: ObservableObject {
     // MARK: The call from the iPhone
 
     static func startRequest(callID: UInt32, ring: String?, profile: String? = nil) -> WatchVoiceWire.Message {
-        .bridgeStart(callID: callID, version: WatchVoiceWire.version, engine: engine, ring: ring, profile: profile)
+        .bridgeStart(callID: callID, version: WatchVoiceWire.version, engine: engine, ring: ring, profile: profile, showsBilling: true)
     }
 
     private func requestSession() {
@@ -909,7 +909,7 @@ final class WatchBridgeCallModel: ObservableObject {
             // The host seeded the start of a briefing too long for the
             // session; the rest (the profile's voice instructions among it)
             // follows, as on the iPhone (issues 4342, 4846).
-            if !info.gaEvents, let rest = info.briefingRest {
+            if !info.sendsBriefing, let rest = info.briefingRest {
                 for message in GPTLiveProtocol.contextAppendMessages(rest, channel: .instructions, dialect: info.gptLiveDialect) {
                     sendEvent(message, counted: false)
                 }

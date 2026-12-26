@@ -927,12 +927,17 @@ text: docs/VOICE_SETTINGS.md
 - Nous credits are a third choice of their own, never a stand-in: a call says which credits it uses everywhere, the Watch included (Eric 2026-12-25). `voice.gpt_live.auth: nous` in Hermes allows them for Conduit but never moves a call that asked for another billing, an older Conduit's included.
 - The host answers with the billing it used (`auth`), and Conduit drops a call whose answer names another, before any audio. The Watch does the same against its grant, which the iPhone refuses when the host didn't repeat the billing.
 - Nous bills until its gateway closes the session, so every way a session ends releases it: hang-up, a drop before the reconnect, a failed start, and a hang-up before the host answered (Conduit names the start, `start_id`). The host closes the Watch's itself, and ends that call at the time limit.
+- A release that doesn't reach the host is sent again for some seconds, to the server the call started on; the gateway's sweep settles one that never does.
+- A reconnect stays on the billing its call started on, whatever was picked meanwhile.
+- An older Watch app, which can't name the billing, is refused on Nous credits and asked to update. The Watch rings for Hermes by the check of the path that would answer (`WatchCallVoices.answersKey`), which can differ from the user's own calls'.
 - A yes to calls from Hermes on the API key is not one for Nous credits. An unreadable stored billing is the ChatGPT plan.
 - Guests stay on the API key: the host holds and ends their calls over OpenAI's socket to the call, which the Nous gateway doesn't offer.
 
 **Open gaps**
 - No paid call on Nous credits was made from Conduit: the host half ran against Hermes' own login and gateway code with a stand-in gateway. The contributor reports one real call with his version (notifier #2004).
 - CarPlay's call screen doesn't name the billing, for the API key either; the phone's does.
+- A call that reconnects right at its time limit can run on for the new session's start (seconds) before it ends, on the API key too.
+- A Watch call whose first connection fails on the host uses up one of the day's Nous calls, and its second try another.
 
 **Checked:** 2026-12-26, #5447 (added: Nous credits, with notifier #2012 carrying @chrisluersen's #2004, and desktop#2578).
 

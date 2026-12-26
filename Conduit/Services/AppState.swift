@@ -2852,6 +2852,9 @@ final class AppState: ObservableObject {
     /// on the host's search backend, read when it starts.
     var gptLiveWebLookUps = false
 
+    /// What the GPT-Live call under way started on, for its reconnects.
+    var gptLiveStartedBilling: GPTLiveBilling?
+
     /// The active GPT-Live call's configured automatic recall budget (ms).
     var gptLiveAutomaticMemoryTimeoutMilliseconds: Int {
         gptLiveMemoryContext?.automaticRecallTimeoutMilliseconds
@@ -2884,6 +2887,7 @@ final class AppState: ObservableObject {
                 // A reconnect after a drop (issue 3874) gives the new
                 // session the call so far, after the chat it was seeded with.
                 let seed = self?.liveVoiceResumeContext
+                if let self, self.gptLiveStartedBilling == nil { self.gptLiveStartedBilling = self.gptLiveCallBilling }
                 let history = recap.map { VoiceResumeContext.reconnecting(seed: seed, call: $0).gptLiveHistory }
                 let session = GPTLiveSession(
                     client: client,
@@ -2911,6 +2915,7 @@ final class AppState: ObservableObject {
                 guard let self else { return try await client.availability() }
                 self.beginGPTLiveMemorySetup()
                 let setup = self.gptLiveMemorySetup
+                self.gptLiveStartedBilling = nil
                 self.gptLivePersonality = nil
                 self.gptLiveWebLookUps = false
                 let status = try await self.availabilityAsCallSpeaker({ $0.isAvailable }) {

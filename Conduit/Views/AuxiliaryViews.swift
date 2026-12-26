@@ -758,11 +758,7 @@ struct SettingsView: View {
                                 let status = try await appState.gptLiveClient.availability(billing: billing)
                                 // The Watch's GPT-Live never runs on the API key: a check of
                                 // a path it doesn't use says nothing about it.
-                                await MainActor.run {
-                                    if billing == appState.watchGPTLiveBilling(profile: appState.activeProfile) {
-                                        appState.noteWatchCallVoice(.gptLive, ready: status.isAvailable)
-                                    }
-                                }
+                                await MainActor.run { appState.noteWatchGPTLive(ready: status.isAvailable, on: billing) }
                                 return .success(status)
                             } catch {
                                 return .failure(error)

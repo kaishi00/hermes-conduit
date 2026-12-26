@@ -207,6 +207,11 @@ extension AppState {
         let checks: [(WatchCallVoices.Voice, Bool?)] = [
             (.geminiLive, await gemini), (.qwenLive, await qwen), (.gptLive, await gpt), (.grokLive, await grok), (.localLive, await localLive),
         ]
+        // Answering a call from Hermes can be billed to something else than
+        // the user's own calls: the Watch rings by that path's check.
+        let answering = watchGPTLiveBilling(profile: handsFreeProfile, hermesCall: true)
+        let answersApart = answering != watchGPTLiveBilling(profile: handsFreeProfile)
+        let answers = answersApart ? await watchGPTLiveCheck(answering, profile: handsFreeProfile) : nil
         // Another server or profile by now: these say nothing about it.
         guard scope == hermesCallsKey(profile: handsFreeProfile) else { return }
         var voices = PushNotificationService.shared.watchCallVoices
@@ -214,6 +219,7 @@ extension AppState {
         for case let (voice, ready?) in checks {
             voices.note(voice, ready: ready, scope: scope)
         }
+        if !answersApart || answers != nil { voices.note(.gptLive, answersCalls: answers, scope: scope) }
         PushNotificationService.shared.updateWatchCallVoices(voices)
         shareWatchCallVoices()
     }
@@ -241,6 +247,16 @@ extension AppState {
     /// a Watch call's start) for `profile` (nil: the active one). Kept only
     /// for the profile the Watch's calls start on.
     func noteWatchCallVoice(_ voice: WatchCallVoices.Voice, ready: Bool, profile: String? = nil) {
+        updateWatchCallVoices(for: profile) { $0.note(voice, ready: ready, scope: $1) }
+    }
+
+    /// Whether `voice` can answer calls from Hermes, when that differs
+    /// from starting one; nil when it doesn't.
+    func noteWatchCallVoice(_ voice: WatchCallVoices.Voice, answersCalls: Bool?, profile: String? = nil) {
+        updateWatchCallVoices(for: profile) { $0.note(voice, answersCalls: answersCalls, scope: $1) }
+    }
+
+    private func updateWatchCallVoices(for profile: String?, _ change: (inout WatchCallVoices, _ scope: String) -> Void) {
         // A Watch call to another combined dashboard's bot prepares in that
         // dashboard's scope; its voices aren't the Watch's, and sharing from
         // there would send the Watch that dashboard's context.
@@ -248,9 +264,13 @@ extension AppState {
         let profile = profile ?? activeProfile
         guard profilesMatch(profile, handsFreeProfile) else { return }
         var voices = PushNotificationService.shared.watchCallVoices
-        voices.note(voice, ready: ready, scope: hermesCallsKey(profile: handsFreeProfile))
+        change(&voices, hermesCallsKey(profile: handsFreeProfile))
         PushNotificationService.shared.updateWatchCallVoices(voices)
         shareWatchCallVoices()
+    }
+
+    private func watchGPTLiveCheck(_ billing: GPTLiveBilling, profile: String) async -> Bool? {
+        (try? await makeGPTLiveClient { profile }.availability(billing: billing))?.isAvailable
     }
 
     private func watchCallVoiceCheck(_ voice: WatchCallVoices.Voice) async -> Bool? {
@@ -259,8 +279,7 @@ extension AppState {
         case .geminiLive: return (try? await makeLiveTokenClient(provider: .gemini) { profile }.availability())?.isAvailable
         case .qwenLive: return (try? await makeLiveTokenClient(provider: .qwen) { profile }.availability())?.isAvailable
         case .gptLive:
-            let billing = watchGPTLiveBilling(profile: profile)
-            return (try? await makeGPTLiveClient { profile }.availability(billing: billing))?.isAvailable
+            return await watchGPTLiveCheck(watchGPTLiveBilling(profile: profile), profile: profile)
         case .grokLive: return (try? await makeGrokLiveClient { profile }.availability())?.isAvailable
         // The phone's Local Live check: the host's speech server and key.
         case .localLive: return (try? await makeLocalLiveClient { profile }.status())?.available

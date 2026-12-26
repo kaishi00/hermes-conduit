@@ -383,8 +383,9 @@ enum WatchVoiceWire {
         /// jobs of `carryJobsFrom` (the call's grant with jobs) to it.
         case directGrant(callID: UInt32, carryJobsFrom: String? = nil)
         /// A Watch call through the host's audio bridge (GPT-Live) wants
-        /// its grant and briefing.
-        case bridgeStart(callID: UInt32, version: Int, engine: String, ring: String? = nil, profile: String? = nil)
+        /// its grant and briefing. `showsBilling`: its call screen says who
+        /// pays; an older Watch's doesn't, so its call never uses credits.
+        case bridgeStart(callID: UInt32, version: Int, engine: String, ring: String? = nil, profile: String? = nil, showsBilling: Bool? = nil)
         /// A Watch call to Grok wants its setup and the grant that opens
         /// the host's audio bridge.
         case grokStart(callID: UInt32, version: Int, ring: String? = nil, profile: String? = nil)
