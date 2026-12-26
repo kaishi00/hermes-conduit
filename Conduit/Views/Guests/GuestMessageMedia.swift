@@ -111,7 +111,7 @@ struct GuestPictureTile: View {
         .task(id: file.offer) { await downloads.fetch(file) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: file.name))
-        .accessibilityAddTraits(.isImage)
+        .accessibilityAddTraits([.isImage, .isButton])
     }
 }
 

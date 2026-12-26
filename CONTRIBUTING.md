@@ -92,6 +92,32 @@ them before pushing:
     python3 scripts/plan-tests.py validate --repo-root . --baseline scripts/test-timings.json
     CONDUIT_CI_SKIP_BASH_WRAPPER_TESTS=1 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 
+## VoiceOver and keyboard
+
+Everything a tap does, VoiceOver can do, and what matters is said once.
+
+- **Names.** Every control has one, starting with the words on it. Two that say
+  the same (Approve) name what they act on. An icon alone needs
+  `.accessibilityLabel`.
+- **Taps.** Use a `Button`: VoiceOver and an iPad's keyboard both reach it. A
+  tap gesture needs `.accessibilityAddTraits(.isButton)` at least, a drag an
+  `.accessibilityAction`, and a range `.accessibilityAdjustableAction`. The one
+  chosen gets `.isSelected`.
+- **Said by itself.** `Services/ChatAnnouncements.swift` says what the open chat
+  waits on once, a finished reply once, and a card's error, only while that
+  chat is what's on screen
+  (`.announcesError`). Never announce what streams or ticks, a chat's history, a
+  tool's raw output, an approval's command or a secret.
+- **Headings.** A card's caption, a sheet's title and a reply's headings are
+  headings, so VoiceOver can go from one to the next.
+- **Focus.** Move VoiceOver only for something the user just asked for, never
+  while they write.
+
+`scripts/tests/test_accessibility_source_contract.py` checks part of this on
+every PR. The app's own tests (`ChatAnnouncementsTests`,
+`AccessibilityLabelAuditTests`) run nightly, not on a PR. Neither hears
+anything: a PR says it was heard only if someone listened, and on which device.
+
 ## Fork PRs
 
 Open a PR from a fork as a draft, and mark it ready when you've finished

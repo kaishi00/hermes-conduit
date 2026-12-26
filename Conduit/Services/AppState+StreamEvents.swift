@@ -941,6 +941,7 @@ extension AppState {
             setRunning(false)
             // A follow-up that failed wrote nothing to tag.
             predictiveTurnEnded(sessionId: streamSessionId)
+            noteFailedReply(sessionID: streamSessionId)
             notifyVoiceAssistant(.failed(sessionID: streamSessionId, message: message))
 
         case .messageInterrupted:

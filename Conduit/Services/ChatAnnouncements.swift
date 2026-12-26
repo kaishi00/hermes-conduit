@@ -1,0 +1,202 @@
+//
+//  ChatAnnouncements.swift
+//  Conduit
+//
+//  What VoiceOver says of the open chat by itself: once that Hermes waits on
+//  the user there, and once a finished reply. The Needs you banner leaves the
+//  open chat out, as its card is in it, which only someone who sees the card
+//  knows. Nothing is said as a reply streams, of a chat's history, or of a
+//  step's input and output.
+//
+
+import Combine
+import SwiftUI
+import UIKit
+
+enum ChatAnnouncement {
+    /// A card Hermes waits on, in the words it shows: never what a password
+    /// card is typed with, nor an approval's command.
+    static func waiting(_ message: ChatMessage) -> String? {
+        if let approval = message.approval, approval.status == .pending {
+            let what = ApprovalDisplayText.revealingHidden(HermesApprovalText.description(approval.description))
+            return [AppLocalization.string("Hermes needs your OK."), what].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        if let clarify = message.clarify, clarify.needsAnswer {
+            return AppLocalization.string("Hermes asks: \(clarify.displayQuestion)")
+        }
+        if let prompt = message.inputPrompt, prompt.status == .pending { return prompt.title }
+        if let connection = message.connection, connection.needsUser { return ConnectionActivity.transcriptLine(connection) }
+        return nil
+    }
+
+    /// A finished reply: whole, or only that it's there (Settings > Chat, or
+    /// a reply with nothing to say, a picture alone).
+    static func reply(_ text: String, from name: String, whole: Bool) -> String {
+        let words = whole ? VoiceReadBack.plainSpeech(text) : ""
+        guard words.isEmpty else { return "\(name): \(words)" }
+        return AppLocalization.string("\(name)’s reply is ready.", table: .chat)
+    }
+
+    /// A wait goes ahead of what VoiceOver is saying; a reply waits its turn.
+    /// False with VoiceOver off.
+    @MainActor
+    @discardableResult
+    static func post(_ words: String, first: Bool = false) -> Bool {
+        guard UIAccessibility.isVoiceOverRunning else { return false }
+        var said = AttributedString(words)
+        said.accessibilitySpeechAnnouncementPriority = first ? .high : .low
+        AccessibilityNotification.Announcement(said).post()
+        return true
+    }
+}
+
+/// A reply that ended in the open chat, for the screen that shows it.
+struct FinishedReply: Equatable {
+    let sessionID: String
+    let messageID: String
+    let text: String
+    /// The turn ended on an error, which its card explains.
+    let failed: Bool
+}
+
+extension AppState {
+    /// Says each card the open chat waits on that wasn't said yet, read from
+    /// its rows: a card comes live, with a resume or from the saved copy, and
+    /// all of them end up there. A card said once stays said.
+    func announceWaits() {
+        guard actingOnChatOnScreen else { return }
+        let waits = messages.compactMap { message in
+            ChatAnnouncement.waiting(message).map { (id: message.waitID, words: $0) }
+        }
+        // An approval without an id is known by its words: once none like it
+        // waits, the same command asked again is another wait. Its settled
+        // card stays above the new one.
+        let waiting = Set(waits.map(\.id))
+        for message in messages where message.approval?.requestId == nil {
+            guard let approval = message.approval, !waiting.contains(message.waitID) else { continue }
+            if approval.status == .approved || approval.status == .rejected || approval.status == .expired {
+                announcedWaits.remove(message.waitID)
+            }
+        }
+        for wait in waits where !announcedWaits.contains(wait.id) {
+            if sayInChat(wait.words) { announcedWaits.insert(wait.id) }
+        }
+    }
+
+    /// An approval without an id was just asked: a new wait, also when the
+    /// same command was said and settled a moment ago.
+    func noteAskedAnew(_ approval: ChatMessage) {
+        announcedWaits.remove(approval.waitID)
+    }
+
+    /// Tells the chat's screen that a reply ended, once.
+    func noteFinishedReply(sessionID: String, messageID: String) {
+        guard actingOnChatOnScreen, let message = messages.last(where: { $0.id == messageID }), message.isAssistantReply else { return }
+        // A reply to a teammate bot, which the chat folds away.
+        guard BotTeammateMessages.teammateReplies(in: messages)[messageID] == nil else { return }
+        guard toldReplies.insert("\(sessionID)|\(messageID)").inserted else { return }
+        finishedReplies.send(FinishedReply(sessionID: sessionID, messageID: messageID, text: message.content,
+                                           failed: message.turnFailure != nil))
+    }
+
+    /// The turn ended on an error of the gateway's, with no reply of its own.
+    func noteFailedReply(sessionID: String) {
+        guard actingOnChatOnScreen else { return }
+        finishedReplies.send(FinishedReply(sessionID: sessionID, messageID: "", text: "", failed: true))
+    }
+}
+
+private extension ChatMessage {
+    /// The request a card is for: its row's own id changes as it's drawn
+    /// again. An older Hermes' approval has none, and the next command can
+    /// take its card, so it goes by what it asks.
+    var waitID: String {
+        if let approval, approval.requestId == nil { return "\(approval.sessionId)|\(approval.command)|\(approval.description)" }
+        return approval?.requestId ?? clarify?.requestId ?? inputPrompt?.requestId ?? connection?.opID ?? id
+    }
+}
+
+/// Says what the open chat waits on and each reply that ends, while that chat
+/// is what's on screen: not from under another tab, Settings beside it, a
+/// sheet or a call, which speaks for itself. A wait is said once it's back.
+struct OpenChatAnnouncer: ViewModifier {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverIsOn
+    /// The app is active and the chat shows.
+    let isShown: Bool
+
+    private static let looksEvery = Duration.milliseconds(700)
+
+    /// While a connection is on its way back, a card may have been answered
+    /// elsewhere meanwhile.
+    private var maySayWaits: Bool {
+        voiceOverIsOn && isShown && !appState.isVoiceCallInProgress && !appState.chatIsRecoveringConnection
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: maySayWaits) {
+                guard maySayWaits else { return }
+                // Only with VoiceOver on. A look, not an event: a card can
+                // come under a sheet, which tells nobody as it closes.
+                var seen: (chat: String?, revision: UInt64)?
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: Self.looksEvery)
+                    guard !Task.isCancelled else { return }
+                    let now = (chat: appState.activeSessionId, revision: appState.chatTranscriptRevision)
+                    if let seen, seen == now { continue }
+                    guard KeyboardCommands.nothingInFront else { continue }
+                    seen = now
+                    appState.announceWaits()
+                }
+            }
+            .onReceive(appState.finishedReplies) { reply in
+                guard isShown, voiceOverIsOn, !appState.isVoiceCallInProgress, KeyboardCommands.nothingInFront else { return }
+                // An error's own words are the provider's; its card says what to do.
+                if reply.failed {
+                    ChatAnnouncement.post(AppLocalization.string("The reply didn't finish.", table: .chat))
+                    return
+                }
+                // Read replies aloud reads it, or an earlier one is being read.
+                guard !(ReadRepliesAloud.isOn(appState.appDefaults) && appState.readAloudUnavailableReason == nil) else { return }
+                switch appState.messageReadAloudController.state {
+                case .preparing, .playing: return
+                case .idle, .failed: break
+                }
+                ChatAnnouncement.post(ChatAnnouncement.reply(
+                    reply.text, from: appState.conversationAgentIdentity.name,
+                    whole: appState.chatDisplayPreferences.readsWholeReplies))
+            }
+    }
+}
+
+private struct ErrorAnnouncer: ViewModifier {
+    let error: String?
+    let alreadyThere: Bool
+    @Environment(\.v2Shell) private var shell
+    @Environment(\.isInSheetOverChat) private var isInSheet
+
+    func body(content: Content) -> some View {
+        content.onChange(of: error, initial: alreadyThere) { _, now in
+            guard let now, !now.isEmpty, shell.chatTakesKeys, isInSheet || KeyboardCommands.nothingInFront else { return }
+            ChatAnnouncement.post(now, first: true)
+        }
+    }
+}
+
+extension View {
+    /// Says a card's error as it comes: it's drawn below the button pressed.
+    /// Not from under another tab, Settings or a sheet; a sheet that has such
+    /// cards of its own sets `isInSheetOverChat`.
+    /// `alreadyThere`: one that came while the view was away too. Not for a
+    /// chat's rows, whose old errors would be said as they scroll in.
+    func announcesError(_ error: String?, alreadyThere: Bool = false) -> some View {
+        modifier(ErrorAnnouncer(error: error, alreadyThere: alreadyThere))
+    }
+}
+
+extension EnvironmentValues {
+    /// These cards are in a sheet (a call's, a bot's overview), not in the
+    /// chat under it, which has the same ones.
+    @Entry var isInSheetOverChat = false
+}
