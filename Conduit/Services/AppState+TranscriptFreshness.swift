@@ -86,6 +86,7 @@ extension AppState {
     func resetTranscriptLifecycleEvidence() {
         transcriptFreshnessIsStale = false
         shownChat.chatUpdateRead = nil
+        shownChat.chatUpdateTailCheck = nil
         shownChat.locallyOwnedInFlightTurn = nil
         shownChat.persistedOrderingFrontier = PersistedOrderingFrontier()
         shownChat.pendingLocalOrderingDebt = nil
@@ -425,10 +426,11 @@ extension AppState {
         // must follow the active conversation, not the dashboard default.
         let profile = openedHistory?.profile ?? persistedTailProfile(for: requestedSessionID)
         let tailReadStartedAt = Date()
-        let outcome = await foregroundPersistedTailOutcome(
+        let outcome = await readChatUpdateTail(
             sessionId: historySessionID,
             profile: profile,
-            using: bridge
+            using: bridge,
+            reconciliationToken: token
         )
         // In the timeline: this read decides whether a return over the
         // socket that held leaves the chat as it is or opens it again.
@@ -826,7 +828,7 @@ extension AppState {
         lifecycleLog.notice(
             "submitComposer: pre-send persisted evidence unresolved (freshness or local ordering debt); one bounded retry session=\(sessionId, privacy: .private(mask: .hash))"
         )
-        let outcome = await foregroundPersistedTailOutcome(
+        let outcome = await readChatUpdateTail(
             sessionId: sessionId,
             profile: profile,
             using: bridge

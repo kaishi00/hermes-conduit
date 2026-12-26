@@ -2657,8 +2657,9 @@ extension AppState {
             // it was a failed restore of this chat (issue 2025: the error
             // stayed over a chat that came back on the next try).
             if settled {
-                // A compact resume can succeed without reading the kept rows.
-                if !keepsRowsOnScreen, !turnState.isRunning, turnState != .unsupportedGateway {
+                // An idle event replayed over a busy (or ambiguous) snapshot
+                // didn't read the finished tail. Kept rows aren't proof either.
+                if !keepsRowsOnScreen, result.snapshot.running == false, turnState == .idle {
                     noteChatUpdateRead()
                 }
                 chatErrorBehindRoom = nil

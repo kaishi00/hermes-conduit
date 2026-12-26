@@ -196,6 +196,7 @@ final class ChatState {
     /// resume/reconcile hydration (`applyChatResume`).
     var transcriptFreshnessIsStale = false
     var chatUpdateRead: ChatUpdateStatus.Read?
+    var chatUpdateTailCheck: ChatUpdateStatus.TailCheck?
     var pendingLocalOrderingDebt: AppState.PendingLocalOrderingDebt?
     var locallyOwnedInFlightTurn: AppState.LocallyOwnedInFlightTurn?
     var persistedOrderingFrontier = AppState.PersistedOrderingFrontier()

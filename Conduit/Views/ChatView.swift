@@ -134,16 +134,12 @@ struct ChatView: View {
               !appState.chatRowsOnScreen.isEmpty else { return .hidden }
         let failure: ChatUpdateStatus? = showsOfflineBanner ? .offline
             : appState.showsChatRestorePill ? .restoreFailed : nil
-        // A failed return check can leave that chat's background copy up.
-        // Its presence alone doesn't mean a read is still on its way.
         let stale = appState.savedCopyIsTheOpenChats && appState.transcriptFreshnessIsStale
-        let copyIsWaiting = showsOfflineCopy && !(stale && appState.offlineChatPresentation?.isBackgroundReply == true)
         return .resolve(
             reportedFailure: failure,
             hasOtherStatus: (appState.savedCopyIsTheOpenChats && appState.openChatOpenFailed && !appState.isChatRefreshing)
                 || appState.chatOnScreenIsBusy,
-            checking: copyIsWaiting || appState.liveChatIsOnItsWay
-                || (appState.chatIsConnected && (appState.isChatRefreshing || appState.reconciliation != nil)),
+            checking: appState.chatUpdateIsChecking(conversation: drawnScrollSessionKey),
             stale: stale,
             confirmedUntil: confirmedUntil
         )
