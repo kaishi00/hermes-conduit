@@ -56,6 +56,15 @@ struct V2ComposerTypingKey: PreferenceKey {
     }
 }
 
+/// Words wait in the composer with nobody typing: a guide over it leaves
+/// them alone (WorkstreamsGuide).
+struct V2ComposerDraftKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 /// A Bot Chat and its workstreams show in one pushed screen (the
 /// conversation in the Bots stack), so going between them pushes nothing:
 /// the screen slides the new chat's transcript in instead, a workstream from
@@ -1291,6 +1300,12 @@ private struct V2ConversationMenu: View {
                         Label(AppLocalization.string("Bot's Screen", table: .chat), systemImage: "display")
                     }
                     .disabled(!appState.chatIsConnected)
+                }
+                // The Workstreams guide, whenever it's wanted again.
+                if appState.workstreamsGuidePlace != nil {
+                    Button { DiscoveryGuides.shared.ask() } label: {
+                        Label(WorkstreamsGuideDock.menuTitle, systemImage: "sparkles")
+                    }
                 }
                 if let session = appState.chatOnScreenSessionSummary {
                     Section {
