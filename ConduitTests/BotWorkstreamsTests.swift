@@ -681,7 +681,7 @@ extension BotModeTests {
             XCTAssertNil(snapshot.capacity)
             XCTAssertNil(snapshot.freeText)
             XCTAssertEqual(snapshot.workingCount, 1)
-            XCTAssertGreaterThan(snapshot.waitingCount, 0, "a wait is still one")
+            XCTAssertEqual(snapshot.waitingCount, 1, "a wait is still one, and never more than hold a place")
         }
         // Whole numbers only: neither a yes nor a half is a count.
         for odd in [true, 1.5, "1"] as [Any] {
@@ -737,6 +737,10 @@ extension BotModeTests {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
         XCTAssertEqual(snapshot.freeText, "11 free · 1 unclear")
         XCTAssertNotNil(snapshot.stripText)
+        // A saved list names none, so its line would lead to "No work yet".
+        var kept = snapshot
+        kept.isKept = true
+        XCTAssertNil(kept.stripText)
     }
 
     /// On Bots Home a bot whose workstreams only wait is still, with no

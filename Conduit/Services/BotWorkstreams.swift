@@ -698,8 +698,16 @@ struct BotWorkSnapshot: Equatable {
         workingCount = ((counts["at_work"] ?? counts["working"]) as? NSNumber)?.intValue ?? 0
         capacity = BotWorkCapacity(response["capacity"] as? [String: Any])
         // Apart from the free count, which may not add up: a wait is still one.
-        let waits = BotWorkCapacity.count((response["capacity"] as? [String: Any])?["waiting"])
-        waitingCount = !tellsWaits ? 0 : waits ?? items.filter { !$0.isClosed && $0.isHeldUp }.count
+        // The plugin's number unless it says more wait than hold a place; then the rows that say so.
+        let row = response["capacity"] as? [String: Any]
+        let held = BotWorkCapacity.count(row?["held"]) ?? .max
+        if !tellsWaits {
+            waitingCount = 0
+        } else if let waits = BotWorkCapacity.count(row?["waiting"]), waits <= held {
+            waitingCount = waits
+        } else {
+            waitingCount = items.filter { !$0.isClosed && $0.isHeldUp }.count
+        }
         questionCount = max(0, (counts["questions"] as? NSNumber)?.intValue ?? 0)
         needsYouCount = ((counts["needs_you"] as? NSNumber)?.intValue ?? 0) + questionCount
         readyCount = (counts["ready"] as? NSNumber)?.intValue ?? 0
@@ -835,7 +843,7 @@ struct BotWorkSnapshot: Equatable {
         // Resolved work alone still opens the panel, for its Resolved list,
         // and so do processes running with no workstream (issue 4125).
         // One whose records can't be read isn't listed, only counted.
-        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 || backgroundCount > 0 || (capacity?.unclearCount ?? 0) > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
+        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 || backgroundCount > 0 || (freeText != nil && (capacity?.unclearCount ?? 0) > 0) { return AppLocalization.string("Work (workstreams)", table: .bots) }
         if !parts.isEmpty, let freeText { parts.append(freeText) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
