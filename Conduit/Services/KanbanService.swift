@@ -10,9 +10,50 @@ protocol DashboardJSONRequester: AnyObject {
         timeoutMilliseconds: Int,
         maxResponseBytes: Int
     ) async throws -> [String: Any]
+
+    /// The same, asking `beforeSend` right before it goes out: a request can
+    /// wait for the dashboard's page to load first.
+    func requestJSON(
+        path: String,
+        method: String,
+        body: [String: Any]?,
+        timeoutMilliseconds: Int,
+        maxResponseBytes: Int,
+        beforeSend: @escaping @MainActor @Sendable () throws -> Void
+    ) async throws -> [String: Any]
 }
 
-extension DashboardTicketBridge: DashboardJSONRequester {}
+extension DashboardJSONRequester {
+    func requestJSON(
+        path: String,
+        method: String,
+        body: [String: Any]?,
+        timeoutMilliseconds: Int,
+        maxResponseBytes: Int,
+        beforeSend: @escaping @MainActor @Sendable () throws -> Void
+    ) async throws -> [String: Any] {
+        try beforeSend()
+        return try await requestJSON(
+            path: path, method: method, body: body, timeoutMilliseconds: timeoutMilliseconds, maxResponseBytes: maxResponseBytes
+        )
+    }
+}
+
+extension DashboardTicketBridge: DashboardJSONRequester {
+    func requestJSON(
+        path: String,
+        method: String,
+        body: [String: Any]?,
+        timeoutMilliseconds: Int,
+        maxResponseBytes: Int,
+        beforeSend: @escaping @MainActor @Sendable () throws -> Void
+    ) async throws -> [String: Any] {
+        try await requestJSON(
+            path: path, method: method, body: body, timeoutMilliseconds: timeoutMilliseconds, maxResponseBytes: maxResponseBytes,
+            readsOnly: false, beforeSend: beforeSend
+        )
+    }
+}
 
 /// A requester that can also stream a dashboard file to disk (a task's
 /// attachment), signed the way its JSON requests are.

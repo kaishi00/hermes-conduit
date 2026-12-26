@@ -210,6 +210,10 @@ final class CapabilitiesStore {
     /// Bumped on every profile or dashboard switch: work started before it
     /// commits nothing. An editor keeps the one it read under.
     @ObservationIgnored private(set) var generation = 0
+    /// Whether the dashboard and bot it was pointed at are still the ones
+    /// open. Only its page points it at the next ones, so an update that goes
+    /// on after the page closed can't tell from `generation` (#5445).
+    @ObservationIgnored private var isOpen: @MainActor () -> Bool = { true }
     /// Bumped by every load of a list and every change made to it here: a
     /// load commits only if nothing newer touched its list meanwhile, so a
     /// refresh that answers late can't bring back an older list or undo a
@@ -244,8 +248,10 @@ final class CapabilitiesStore {
         profile: String,
         answers: KeptAnswers? = nil,
         dashboardAnswers: KeptAnswers? = nil,
-        plugins pluginManager: PluginManager? = nil
+        plugins pluginManager: PluginManager? = nil,
+        isOpen: @escaping @MainActor () -> Bool = { true }
     ) {
+        self.isOpen = isOpen
         self.requester = requester
         self.pluginManager = pluginManager
         self.profile = profile
@@ -396,17 +402,19 @@ final class CapabilitiesStore {
                 method: method,
                 body: body,
                 timeoutMilliseconds: timeout,
-                maxResponseBytes: DataURLLimits.maxJSONResponseBytes
+                maxResponseBytes: DataURLLimits.maxJSONResponseBytes,
+                // Still waiting, behind another save or for the dashboard's
+                // page, when another bot or dashboard opened: never sent.
+                beforeSend: { [weak self] in
+                    guard let token else { return }
+                    guard let self, token == self.generation, self.isOpen() else { throw CancellationError() }
+                }
             )
         }
         // A backend, connector or install change makes Hermes rewrite the
         // profile config: in turn with every other config save.
         guard Self.writesProfileConfig(method: method, path: path) else { return try await send() }
-        return try await ProfileConfigWriteQueue.runThrowing {
-            // Still waiting when another bot or dashboard opened: never sent.
-            if let token, token != self.generation { throw CancellationError() }
-            return try await send()
-        }
+        return try await ProfileConfigWriteQueue.runThrowing { try await send() }
     }
 
     /// Writes Hermes keeps in the profile config. Keys (`/api/env`),
@@ -693,15 +701,25 @@ final class CapabilitiesStore {
     @discardableResult
     func updateHubSkills() async -> Bool {
         let token = generation
-        skillsUpdate = .running
-        defer {
-            // Check for Updates was opened on this update, with no answer
-            // from the hub to show once it's over.
-            if token == generation, hubCheckAwaitsUpdate {
-                hubCheckAwaitsUpdate = false
-                if hubSkillUpdates == nil { Task { await self.checkHubSkillUpdates() } }
+        let finished = await runHubSkillsUpdate()
+        // Check for Updates was opened on this update: what the hub said
+        // before it is out of date now, and Hermes may have left some.
+        if token == generation, hubCheckAwaitsUpdate, isOpen() {
+            hubCheckAwaitsUpdate = false
+            hubSkillUpdates = .checking
+            Task {
+                guard token == self.generation else { return }
+                await self.checkHubSkillUpdates()
+                guard token == self.generation else { return }
+                self.hubSkillsUpdateFinished = finished
             }
         }
+        return finished
+    }
+
+    private func runHubSkillsUpdate() async -> Bool {
+        let token = generation
+        skillsUpdate = .running
         do {
             let started = try await request(scoped("/api/skills/hub/update"), method: "POST", body: scopedBody([:]), timeout: 45_000, onlyIn: token)
             // `skills-update` is the fixed action name Hermes' update route
@@ -725,8 +743,8 @@ final class CapabilitiesStore {
             }
             return true
         } catch {
-            guard token == generation, !(error is CancellationError) else { return false }
-            skillsUpdate = .failed(UserFacingError.message(for: error))
+            guard token == generation else { return false }
+            skillsUpdate = error is CancellationError ? nil : .failed(UserFacingError.message(for: error))
             return false
         }
     }
@@ -764,6 +782,11 @@ final class CapabilitiesStore {
     var updatesRunning: Bool {
         skillsUpdate == .running || pluginUpdatesRunning || pluginUpdateRuns.values.contains(.running)
     }
+
+    /// A plugin change waits for the gateway's restart, which is offered once
+    /// nothing is on its way: it would cut off the rest of a batch, or an
+    /// update, install or removal from a plugin's own page.
+    var offersPluginRestart: Bool { pluginsNeedRestart && !updatesRunning && pluginBusy.isEmpty }
 
     var checkingForUpdates: Bool { hubSkillUpdates == .checking || pluginCheck == .checking }
 
@@ -844,8 +867,11 @@ final class CapabilitiesStore {
     func updateAllHubSkills(generation pressed: Int? = nil) async -> Bool {
         let token = pressed ?? generation
         guard token == generation, skillsUpdate != .running else { return false }
-        let finished = await updateHubSkills()
+        let finished = await runHubSkillsUpdate()
         guard token == generation else { return false }
+        // This check answers a sheet opened again meanwhile, too.
+        hubCheckAwaitsUpdate = false
+        guard isOpen() else { return false }
         await checkHubSkillUpdates()
         guard token == generation else { return false }
         hubSkillsUpdateFinished = finished
@@ -1705,6 +1731,9 @@ final class CapabilitiesStore {
         return { [weak self] action, profile, params in
             let response = try await ProfileConfigWriteQueue.runThrowing {
                 guard let self, token == self.generation else { throw CancellationError() }
+                // An update stops with its bot. A switch, install or removal
+                // pressed before the page closed still goes to the bot it was for.
+                guard action != "update" || self.isOpen() else { throw CancellationError() }
                 return try await pluginManager(action, profile, params)
             }
             if response["ok"] as? Bool == false, !(action == "update" && response["consent_required"] as? Bool == true) {
