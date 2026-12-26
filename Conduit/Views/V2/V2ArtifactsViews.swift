@@ -411,7 +411,7 @@ private struct ArtifactsList: View {
                                       select: (offersRemove || offersDelete) && showsFeed ? { startSelecting(nil) } : nil))
         .sheet(item: $deletion) { deletion in
             ArtifactDeleteSheet(deletion: deletion, savedWithoutCopy: { file in
-                savedItem(file.item).map { $0.keptPath == nil } ?? false
+                ArtifactPinsClient.savedWithoutCopy(file.item, in: savedRows)
             }, delete: { Task { await deleteChecked() } }, close: { self.deletion = nil })
         }
         .alert(
@@ -1272,6 +1272,8 @@ private struct ArtifactsList: View {
         do {
             let files = try await appState.artifactRemovalClient(on: asked.dashboard)
                 .check(targets) { $0.otherProfile ?? own }
+            // The sheet says which of them Saved keeps no copy of.
+            if offersSaved, savedKey?.sameStores(as: currentSavedKey) != true { await reloadSaved() }
             guard deletion?.id == asked.id else { return }
             deletion?.files = files
         } catch {

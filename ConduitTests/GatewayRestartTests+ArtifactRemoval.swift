@@ -178,6 +178,19 @@ extension GatewayRestartTests {
         XCTAssertNotEqual(key, showing, "the toggle reads the list again")
     }
 
+    /// The warning before a delete finds a pin whichever chat it was saved
+    /// from, in any profile read, and stays quiet for one with a copy.
+    func testTheDeleteWarnsOfASavedFileWithoutACopyFromAnotherChat() throws {
+        let here = try removalItem("/w/a", ["session_id": "s2"])
+        let pin = try removalItem("/w/a", ["session_id": "s1"])
+        var kept = pin
+        kept.keptPath = "/kept/a"
+        XCTAssertTrue(ArtifactPinsClient.savedWithoutCopy(here, in: [nil, [pin]]))
+        XCTAssertFalse(ArtifactPinsClient.savedWithoutCopy(here, in: [[kept], nil]))
+        XCTAssertFalse(ArtifactPinsClient.savedWithoutCopy(try removalItem("/w/b"), in: [[pin]]))
+        XCTAssertFalse(ArtifactPinsClient.savedWithoutCopy(here, in: []))
+    }
+
     func testARowSaysWhetherItWasRemovedAndKeepsTheHostsAddress() throws {
         XCTAssertTrue(try removalItem("/w/a", ["removed": true]).isRemoved)
         XCTAssertFalse(try removalItem("/w/a").isRemoved)
