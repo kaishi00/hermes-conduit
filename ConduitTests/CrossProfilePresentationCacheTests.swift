@@ -827,6 +827,25 @@ extension CrossProfilePresentationCacheTests {
         XCTAssertEqual(counts.mints, 0, "no ticket is minted")
     }
 
+    /// Code's tabs, pins and saved commands belong to the account signed in.
+    /// Coming back to a kept dashboard signs in nobody, so they are still there.
+    func testCodeKeepsItsAccountAcrossAReturnToAKeptDashboard() async throws {
+        let operations = switchLifecycleOperations(workCatalog: []) { _ in [] }
+        let (appState, mac, vps, outgoing, _) = try await combinedDashboards(operations: operations)
+        appState.client = nil   // handed to connect, as a kept one is
+        await appState.connect(with: HermesConnection(baseUrl: mac.normalizedURL, ticket: "saved-ticket"),
+                               reusing: outgoing, codeSignIn: .password("alice"))
+        let account = try XCTUnwrap(appState.codeResumeOwner?.account)
+
+        await appState.switchDashboard(to: vps.id)
+        XCTAssertTrue(appState.keptDashboardRuntimes[mac.id]?.client === outgoing)
+        XCTAssertNotEqual(appState.codeResumeOwner?.account, account)
+        await appState.switchDashboard(to: mac.id)
+
+        XCTAssertTrue(appState.client === outgoing, "the kept client is taken up again")
+        XCTAssertEqual(appState.codeResumeOwner?.account, account)
+    }
+
     /// Desktop#1427 review: a far row's VoiceOver hint asks whether the chat
     /// opens in place without handing its kept socket to another profile while
     /// the row draws; the mutating handoff still runs only on a tap.

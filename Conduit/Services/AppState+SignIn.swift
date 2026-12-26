@@ -239,7 +239,8 @@ extension AppState {
             if let scopedDashboardID {
                 authenticatedConnection.commitCookies(dashboardID: scopedDashboardID)
             }
-            await connect(with: HermesConnection(baseUrl: credentials.baseURL, ticket: authenticatedConnection.ticket), profile: activeProfile)
+            await connect(with: HermesConnection(baseUrl: credentials.baseURL, ticket: authenticatedConnection.ticket),
+                          profile: activeProfile, codeSignIn: .password(credentials.username))
         } catch is CancellationError {
             // A superseded connect owns the flow from here; fall back to the
             // login screen silently — but only if THIS restore still owns
@@ -522,6 +523,7 @@ extension AppState {
     func prepareInteractiveSignIn(dashboardID: UUID?) {
         guard let dashboardID else { return }
         wipeOfflineChatCache(dashboardID: dashboardID)
+        CodeAccounts(defaults: defaults).signInStarted(dashboardID)
     }
 
     /// Opens sign-in from the offline copy. The copy leaves the screen (and

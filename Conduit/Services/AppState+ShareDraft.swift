@@ -13,7 +13,8 @@
 //  lands in the composer instead.
 //
 //  A draft with no dashboard of its own (shared before Conduit listed any
-//  chats) goes to the only dashboard, or the user picks one.
+//  chats) goes to the only dashboard, or the user picks one. One for a bot
+//  someone shares with this device is GuestApp's (AppState+GuestShareDraft).
 //
 
 import Foundation
@@ -52,6 +53,11 @@ extension AppState {
             megabytes: AttachmentSizeLimit.clampedMegabytes(stored),
             to: shareDraftSettingsDefaultsOverride ?? ShareDraftSettings.groupDefaults
         )
+        ShareDraftSettings.publishApp(
+            hasDashboard: !savedDashboardRegistry.dashboards.isEmpty,
+            language: UserDefaults.standard.string(forKey: AppLanguageStore.defaultsKey),
+            to: shareDraftSettingsDefaultsOverride ?? ShareDraftSettings.groupDefaults
+        )
     }
 
     // MARK: Picking up
@@ -61,6 +67,7 @@ extension AppState {
     /// (until they expire); a draft already handed to the composer, or one
     /// the user put off, is skipped.
     func pickUpSharedDrafts(now: Date = Date()) {
+        pickUpGuestDrafts(now: now)
         guard sharedDraftLaunch == nil, !isDeliveringSharedDraft, sharedDraftChoice == nil,
               isSceneActive, !showLogin, !isVoiceCallInProgress,
               let inbox = shareDraftInbox,
@@ -68,7 +75,7 @@ extension AppState {
         let inComposer = Set(composerRestoreRequests.compactMap(\.sharedDraftID))
         setAsideSharedDraftThatStoppedConduit(in: inbox)
         guard let next = inbox.pending(now: now).first(where: {
-            !inComposer.contains($0.envelope.id) && !postponedSharedDraftIDs.contains($0.envelope.id)
+            $0.envelope.guest == nil && !inComposer.contains($0.envelope.id) && !postponedSharedDraftIDs.contains($0.envelope.id)
         }) else { return }
         let envelope = next.envelope
         if let workspace = envelope.workspace, savedDashboardRegistry.dashboard(with: workspace.dashboardID) != nil {
@@ -128,9 +135,10 @@ extension AppState {
         pruneSharedDraftNotifications()
     }
 
-    private func removeSharedDraft(_ id: UUID) {
+    func removeSharedDraft(_ id: UUID) {
         shareDraftInbox?.remove(id: id)
         sharedDraftOpeningEnded(id)
+        sharedDraftOpeningEnded(id, key: Self.guestDraftOpeningKey)
         UNUserNotificationCenter.current().removeDeliveredNotifications(
             withIdentifiers: [ShareDraftInbox.notificationIdentifierPrefix + id.uuidString]
         )
@@ -195,24 +203,26 @@ extension AppState {
 
     /// Marks the draft as opening in this run, until it reaches the
     /// composer, is sent, or is left in the inbox cleanly.
-    func noteSharedDraftOpening(_ id: UUID) {
-        defaults.set(["draft": id.uuidString, "run": sharedDraftRunID.uuidString], forKey: Self.sharedDraftOpeningKey)
+    func noteSharedDraftOpening(_ id: UUID, key: String = AppState.sharedDraftOpeningKey) {
+        defaults.set(["draft": id.uuidString, "run": sharedDraftRunID.uuidString], forKey: key)
     }
 
     /// The draft is no longer opening: the mark goes, if it is this one's.
-    func sharedDraftOpeningEnded(_ id: UUID) {
-        guard let mark = defaults.dictionary(forKey: Self.sharedDraftOpeningKey) as? [String: String],
+    func sharedDraftOpeningEnded(_ id: UUID, key: String = AppState.sharedDraftOpeningKey) {
+        guard let mark = defaults.dictionary(forKey: key) as? [String: String],
               mark["draft"] == id.uuidString else { return }
-        defaults.removeObject(forKey: Self.sharedDraftOpeningKey)
+        defaults.removeObject(forKey: key)
     }
 
     /// Going to the background: whatever this run was opening is left
     /// cleanly (still being copied, or waiting for its composer), so iOS
     /// ending the suspended app doesn't make it look like the cause.
     func endThisRunsSharedDraftOpening() {
-        guard let mark = defaults.dictionary(forKey: Self.sharedDraftOpeningKey) as? [String: String],
-              mark["run"] == sharedDraftRunID.uuidString else { return }
-        defaults.removeObject(forKey: Self.sharedDraftOpeningKey)
+        for key in [Self.sharedDraftOpeningKey, Self.guestDraftOpeningKey] {
+            guard let mark = defaults.dictionary(forKey: key) as? [String: String],
+                  mark["run"] == sharedDraftRunID.uuidString else { continue }
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// A draft an earlier run was opening when it stopped (the app hung and
@@ -221,16 +231,27 @@ extension AppState {
     /// leaves the inbox and the user is told, so they can share it again.
     /// Nothing is sent and nothing lands in a composer.
     func setAsideSharedDraftThatStoppedConduit(in inbox: ShareDraftInbox) {
-        guard let mark = defaults.dictionary(forKey: Self.sharedDraftOpeningKey) as? [String: String] else { return }
-        guard mark["run"] != sharedDraftRunID.uuidString else { return }
-        defaults.removeObject(forKey: Self.sharedDraftOpeningKey)
-        guard let id = mark["draft"].flatMap(UUID.init(uuidString:)), inbox.pending(id: id) != nil else { return }
-        removeSharedDraft(id)
-        let message = AppLocalization.string("Conduit stopped while opening what you shared from another app, so it let that go. Share it again if you still need it.")
+        guard letGoOfDraftThatStoppedConduit(in: inbox, key: Self.sharedDraftOpeningKey) else { return }
+        let message = Self.sharedDraftStoppedConduitMessage
         errorMessage = message
         // The composer shows errorMessage only while it's locked, and the
         // V2 lists cover it, so a notice says it too.
         if V2ShellPreference.isOn { showNotice(message, systemImage: "exclamationmark.circle") }
+    }
+
+    static var sharedDraftStoppedConduitMessage: String {
+        AppLocalization.string("Conduit stopped while opening what you shared from another app, so it let that go. Share it again if you still need it.")
+    }
+
+    /// Removes the draft an earlier run's mark under `key` names. True when
+    /// there was one, for its owner to say so.
+    func letGoOfDraftThatStoppedConduit(in inbox: ShareDraftInbox, key: String) -> Bool {
+        guard let mark = defaults.dictionary(forKey: key) as? [String: String],
+              mark["run"] != sharedDraftRunID.uuidString else { return false }
+        defaults.removeObject(forKey: key)
+        guard let id = mark["draft"].flatMap(UUID.init(uuidString:)), inbox.pending(id: id) != nil else { return false }
+        removeSharedDraft(id)
+        return true
     }
 
     // MARK: Delivering

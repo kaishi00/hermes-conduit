@@ -232,6 +232,8 @@ extension AppState {
         forgetPulseHome(of: id)
         forgetPulseFoldedBriefs(of: id)
         forgetDashboardLists(dashboardID: id)
+        CodeAccounts(defaults: defaults).forget(id)
+        CodeCommandStore.forget(id)
         // Its bots' own window backgrounds and pictures (desktop#1265).
         ConduitBackgroundStore.shared.forgetDashboard(id)
     }

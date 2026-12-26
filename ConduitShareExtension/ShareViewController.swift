@@ -5,7 +5,8 @@
 //  Conduit's entry in the share sheet (#812). It reads what was shared,
 //  lets the user pick what Hermes should do and a recent chat or a new one,
 //  and leaves a draft in the App Group for Conduit to show in that chat's
-//  composer, or, for Sort it out and Remember it, to send in a new chat. It
+//  composer, or, for Sort it out and Remember it, to send in a new chat. A
+//  bot someone shares with this device can be picked instead. It
 //  never talks to Hermes itself and holds no credentials.
 //
 //  A share extension can't open its app: NSExtensionContext.open(_:) is
@@ -28,7 +29,10 @@ final class ShareViewController: UIViewController {
         let model = ShareDraftModel(
             snapshot: WidgetSnapshotStore.production?.read(),
             inbox: ShareDraftInbox.production,
-            composerLimitMegabytes: ShareDraftSettings.composerLimit()
+            composerLimitMegabytes: ShareDraftSettings.composerLimit(),
+            guests: GuestShareTargets.read(),
+            hasDashboard: ShareDraftSettings.hasDashboard(),
+            appLanguage: ShareDraftSettings.appLanguage()
         )
         model.onFinish = { [weak self] outcome in self?.finish(outcome) }
         self.model = model
