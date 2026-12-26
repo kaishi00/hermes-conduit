@@ -21,7 +21,7 @@ struct ChatRestorePill: View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
                 .scaledFont(.caption.weight(.semibold))
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(Color.red)
                 .accessibilityHidden(true)
             Text(message)
                 .scaledFont(.caption.weight(.medium))

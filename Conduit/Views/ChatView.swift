@@ -116,6 +116,39 @@ struct ChatView: View {
             && (!appState.chatIsConnected || appState.copyWaitsWithNothingComing)
     }
 
+    private var chatUpdateDeadline: ContinuousClock.Instant? {
+        guard !showsOfflineCopy, appState.chatIsConnected else { return nil }
+        return appState.chatOnScreen.chatUpdateRead?.deadline(
+            dashboard: appState.composerOwnerDashboardID,
+            conversation: drawnOrFallbackScrollSessionKey
+        )
+    }
+
+    private func chatUpdateStatus(confirmedUntil: ContinuousClock.Instant?) -> ChatUpdateStatus {
+        guard scenePhase == .active, shell.isTabActive, !shell.isChatCovered,
+              !appState.showSidebar || shell.hasChatBeside,
+              appState.botChatComingOverAnother == nil,
+              coverFade == nil || appState.botChatCoverBot == nil,
+              !appState.showsPendingNewChat,
+              !appState.chatScreenAwaitsAnotherChat || appState.chatOnItsWayShowsItsCopy,
+              !appState.chatRowsOnScreen.isEmpty else { return .hidden }
+        let failure: ChatUpdateStatus? = showsOfflineBanner ? .offline
+            : appState.showsChatRestorePill ? .restoreFailed : nil
+        // A failed return check can leave that chat's background copy up.
+        // Its presence alone doesn't mean a read is still on its way.
+        let stale = appState.savedCopyIsTheOpenChats && appState.transcriptFreshnessIsStale
+        let copyIsWaiting = showsOfflineCopy && !(stale && appState.offlineChatPresentation?.isBackgroundReply == true)
+        return .resolve(
+            reportedFailure: failure,
+            hasOtherStatus: (appState.savedCopyIsTheOpenChats && appState.openChatOpenFailed && !appState.isChatRefreshing)
+                || appState.chatOnScreenIsBusy,
+            checking: copyIsWaiting || appState.liveChatIsOnItsWay
+                || (appState.chatIsConnected && (appState.isChatRefreshing || appState.reconciliation != nil)),
+            stale: stale,
+            confirmedUntil: confirmedUntil
+        )
+    }
+
     /// A message sent while this chat was on its way, waiting below its
     /// rows, the saved copy's too. A New Chat shows its own.
     private var livePendingComposerSend: PendingComposerSend? {
@@ -834,6 +867,10 @@ struct ChatView: View {
                 jumpToLatest: { requestLatest(animated: true) },
                 followingChanged: {
                     scrollEventRouter.saveChatScrollPosition(for: renderedScrollSessionKey)
+                },
+                chatUpdate: {
+                    let deadline = chatUpdateDeadline
+                    return (chatUpdateStatus(confirmedUntil: deadline), deadline)
                 }
             )
         }
@@ -1460,6 +1497,9 @@ private struct ChatJumpControls: View {
     let jumpToQuestion: @MainActor (String) -> Void
     let jumpToLatest: @MainActor () -> Void
     let followingChanged: @MainActor () -> Void
+    // Resolve the status here, so its observed facts don't invalidate the transcript view.
+    let chatUpdate: @MainActor () -> (ChatUpdateStatus, ContinuousClock.Instant?)
+    @State private var expiredDeadline: ContinuousClock.Instant? = nil
 
     private var jumpIcon: String {
         switch pendingKind {
@@ -1490,6 +1530,8 @@ private struct ChatJumpControls: View {
         let hasPendingClarify = pendingClarifyMessageID != nil
             && inputs.visibilityTrackedMessageID == pendingClarifyMessageID
             && inputs.isVisibilityTrackedMessageOffscreen
+        let (status, updateDeadline) = chatUpdate()
+        let update = status == .confirmed && expiredDeadline == updateDeadline ? .hidden : status
         ZStack(alignment: .bottom) {
             // Keeps the onChange below in place while no button shows.
             Color.clear.frame(width: 0, height: 0)
@@ -1529,11 +1571,17 @@ private struct ChatJumpControls: View {
                     cornerRadius: 22,
                     tint: (hasPendingClarify ? Color.orange : Color.conduitAccent).opacity(0.14)
                 )
+                .overlay {
+                    if !hasPendingClarify, update != .hidden {
+                        ChatUpdateMark(status: update, isRing: true)
+                    }
+                }
                 .accessibilityLabel(
                     hasPendingClarify
                         ? jumpAccessibilityLabel
                         : AppLocalization.string("Scroll to latest message")
                 )
+                .accessibilityValue(Text(verbatim: hasPendingClarify ? "" : update.spoken))
                 .modifier(OptionalAccessibilityHint(
                     hint: hasPendingClarify && pendingKind == .question
                         ? AppLocalization.string("Scrolls to the pending question in the conversation", table: .chat)
@@ -1541,7 +1589,16 @@ private struct ChatJumpControls: View {
                 ))
                 .padding(.horizontal, 18)
                 .padding(.bottom, 14)
+            } else if update.showsGlyph {
+                ChatUpdateMark(status: update)
+                    .padding(.bottom, 2)
             }
+        }
+        .task(id: updateDeadline) {
+            guard let updateDeadline else { return }
+            try? await ContinuousClock().sleep(until: updateDeadline, tolerance: .zero)
+            guard !Task.isCancelled else { return }
+            expiredDeadline = updateDeadline
         }
         .onChange(of: inputs.isFollowingLatest) { _, _ in followingChanged() }
     }

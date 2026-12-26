@@ -49,7 +49,7 @@ struct OfflineChatBanner: View {
             Image(systemName: "icloud.slash")
                 .scaledFont(.subheadline.weight(.semibold))
                 .conduitFixedGlyph()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(showsCopy ? Color.red : Color.secondary)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
