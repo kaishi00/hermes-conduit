@@ -21,9 +21,7 @@ final class WorkstreamsGuideTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        window?.isHidden = true
-        window?.rootViewController = nil
-        window = nil
+        closeChat()
         DiscoveryGuides.shared.resetForTesting()
         TipQueue.shared.setGuideOpen(false)
         defaults.removePersistentDomain(forName: suite)
@@ -182,6 +180,8 @@ final class WorkstreamsGuideTests: XCTestCase {
         appState.botWork.set(try snapshot(work))
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // The chat before it goes first, its guide with it.
+        closeChat()
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = style
         let host = UIHostingController(rootView: DormancyHarnessEnvironment.applying(
@@ -192,6 +192,15 @@ final class WorkstreamsGuideTests: XCTestCase {
         self.window = window
         XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) { scene.activationState == .foregroundActive })
         return appState
+    }
+
+    private func closeChat() {
+        guard let old = window else { return }
+        old.isHidden = true
+        old.rootViewController = nil
+        window = nil
+        wait(0.5)
+        TipQueue.shared.setGuideOpen(false)
     }
 
     func wait(_ seconds: TimeInterval, until done: () -> Bool = { false }) {

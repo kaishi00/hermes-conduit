@@ -656,7 +656,10 @@ struct ChatView: View {
         // deck found no room under the crease and took itself down.
         .readsChatFoldDeck($foldDeck, laptop: $foldLaptop)
         .onPreferenceChange(V2ComposerTypingKey.self) { typing in
-            withAnimation(ConduitMotion.ease(reduceMotion: composerReduceMotion)) {
+            // A guide over the composer gives its room to the keyboard.
+            let motion = DiscoveryGuides.shared.isOpen
+                ? ConduitMotion.withKeyboard(reduceMotion: composerReduceMotion) : ConduitMotion.ease(reduceMotion: composerReduceMotion)
+            withAnimation(motion) {
                 composerTyping = typing
             }
         }

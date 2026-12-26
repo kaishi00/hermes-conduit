@@ -166,7 +166,7 @@ private struct WorkstreamsGuideView: View {
                     .accessibilityIdentifier("guide.workstreams")
             }
         }
-        .animation(animation, value: isVisible)
+        .animation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion), value: isVisible)
         .animation(animation, value: step)
         .onAppear(perform: takeUp)
         .onDisappear(perform: leave)
@@ -179,7 +179,10 @@ private struct WorkstreamsGuideView: View {
         .onChange(of: isVisible && (step == .teaser || step == .place) && !typeSize.isAccessibilitySize, initial: true) { _, shows in
             guides.showsDrawing = shows
         }
-        .onChange(of: isVisible && step != nil) { _, shows in TipQueue.shared.setGuideOpen(shows) }
+        .onChange(of: isVisible && step != nil) { _, shows in
+            guides.isOpen = shows
+            TipQueue.shared.setGuideOpen(shows)
+        }
         .task(id: mayOffer) { await offer() }
         .onChange(of: offers && mayOffer) { _, ready in tellQueue(ready) }
         .onChange(of: toldQueue && TipQueue.shared.shows(WorkstreamsGuide.id)) { _, turn in
@@ -232,6 +235,7 @@ private struct WorkstreamsGuideView: View {
     private func leave() {
         tellQueue(false)
         TipQueue.shared.setGuideOpen(false)
+        guides.isOpen = false
         guides.showsDrawing = false
     }
 

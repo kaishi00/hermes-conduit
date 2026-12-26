@@ -129,6 +129,8 @@ final class DiscoveryGuides {
     private(set) var progress: WorkstreamsGuideProgress?
     /// Asked for from the chat's menu; each time its own.
     private(set) var asked: UUID?
+    /// It stands in the chat, its words with it.
+    @ObservationIgnored var isOpen = false
     /// Its drawing stands where the bot's own bar does.
     var showsDrawing = false
     /// The bot a session's guide leads to: its chat takes up there.
@@ -170,6 +172,7 @@ final class DiscoveryGuides {
         defaults.removeObject(forKey: Self.doneKey)
         isDone = false
         leadsTo = nil
+        isOpen = false
         showsDrawing = false
     }
 
