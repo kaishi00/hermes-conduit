@@ -70,7 +70,7 @@ final class KeptComposerChat: ComposerChat {
     var chatIsConnected: Bool { appState?.keptChatTakesMessages(chat) ?? false }
     /// Its own context and model, as its events last said.
     var chatRuntimeState: RuntimeState { state.followedRuntime }
-    var isCompressingActiveSession: Bool { false }
+    var isCompressingActiveSession: Bool { appState?.isCompressing(chat, target: activeSessionId) ?? false }
     var composerIsEnabled: Bool { chatIsConnected && state.turnState.acceptsComposerActions }
     var composerWaitsForChat: Bool { false }
     var composerWaitsForResync: Bool { false }
