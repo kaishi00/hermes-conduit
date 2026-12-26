@@ -150,6 +150,47 @@ final class SentBubbleDripTests: XCTestCase {
         XCTAssertNil(cell.layer.animation(forKey: SentBubbleFlight.awayKey), "the message itself shows")
     }
 
+    private final class PlayingCell: UIView {
+        var onLayout: (() -> Void)?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let played = onLayout
+            onLayout = nil
+            played?()
+        }
+    }
+
+    /// Laying the row out can run the transcript's pass, which plays the
+    /// message waiting for it: one bubble leaves the composer, not two.
+    func testAMessageItsOwnLayoutPlaysLeavesOnce() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let transcript = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        let cell = PlayingCell(frame: CGRect(x: 0, y: 300, width: 390, height: 60))
+        let mark = SentBubbleMark.Mark(frame: CGRect(x: 200, y: 8, width: 170, height: 44))
+        let composer = UIView(frame: CGRect(x: 16, y: 730, width: 358, height: 52))
+        cell.addSubview(mark)
+        transcript.addSubview(cell)
+        window.addSubview(transcript)
+        window.addSubview(composer)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        XCTAssertTrue(
+            PerformanceFixtureWait.eventually(pumpingLayoutOf: window) { scene.activationState == .foregroundActive },
+            "the app must be in front to draw frames"
+        )
+
+        let player = SentBubbleDripPlayer()
+        defer { player.stop() }
+        cell.onLayout = { player.play(cell: cell, origin: composer, in: transcript, reduceMotion: false) }
+        cell.setNeedsLayout()
+        XCTAssertTrue(player.play(cell: cell, origin: composer, in: transcript, reduceMotion: false))
+        XCTAssertNil(cell.onLayout, "its layout played it")
+        player.perform(NSSelectorFromString("draw:"), with: try XCTUnwrap(player.link))
+        XCTAssertEqual(composer.subviews.count, 1, "one picture on the composer")
+    }
+
     func testOnlyThisPhonesOwnRowsCarryAMark() {
         XCTAssertTrue(SentBubbleMark.isLocal("local-1766600000.1"))
         XCTAssertFalse(SentBubbleMark.isLocal("8841"))
