@@ -636,3 +636,16 @@ extension GuestAccessTests {
         return CGImageDestinationFinalize(target) ? data as Data : nil
     }
 }
+
+// Check branch only: what main does, under the names the new tests call.
+extension GuestShareTargets {
+    static func names(from defaults: UserDefaults) -> [String: String] { [:] }
+}
+extension SharedBotCatalog {
+    static func entity(id: String, in listed: [SharedBotEntity], names: [String: String]) -> SharedBotEntity? { entity(id: id, in: listed) }
+}
+extension GuestComposer {
+    static func offersMic(draft: String, items: [GuestUploadItem]) -> Bool {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && items.isEmpty
+    }
+}

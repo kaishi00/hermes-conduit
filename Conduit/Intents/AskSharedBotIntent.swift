@@ -28,7 +28,7 @@ struct SharedBotEntity: AppEntity, Identifiable, Hashable {
     /// The bot, not which sharing of it: a saved shortcut names a bot, and gets fresh words each
     /// run. `guest.share` holds one run to the sharing it began with. An inbox id has no "|"; a
     /// bot's id may.
-    var id: String { GuestShareTargets.nameKey(guest) }
+    var id: String { guest.owner + "|" + guest.bot }
 
     var displayRepresentation: DisplayRepresentation {
         let image = DisplayRepresentation.Image(systemName: "person.crop.circle")
@@ -67,13 +67,12 @@ enum SharedBotCatalog {
     }
 
     /// The bot a saved id names. One no longer shared keeps its identity, so running the shortcut
-    /// says so instead of asking for another bot, and the name it had (`names`) while its owner
-    /// still shares others.
-    static func entity(id: String, in listed: [SharedBotEntity], names: [String: String] = [:]) -> SharedBotEntity? {
+    /// says so instead of asking for another bot.
+    static func entity(id: String, in listed: [SharedBotEntity]) -> SharedBotEntity? {
         if let found = listed.first(where: { $0.id == id }) { return found }
         guard let bar = id.firstIndex(of: "|") else { return nil }
         let guest = ShareDraftGuest(owner: String(id[..<bar]), bot: String(id[id.index(after: bar)...]))
-        return guest.isValid ? SharedBotEntity(guest: guest, name: names[id] ?? guest.bot, ownerName: nil) : nil
+        return guest.isValid ? SharedBotEntity(guest: guest, name: guest.bot, ownerName: nil) : nil
     }
 
     static func current() -> [SharedBotEntity] {
@@ -83,8 +82,8 @@ enum SharedBotCatalog {
 
 struct SharedBotEntityQuery: EntityStringQuery {
     func entities(for identifiers: [SharedBotEntity.ID]) async throws -> [SharedBotEntity] {
-        let listed = SharedBotCatalog.current(), names = GuestShareTargets.names()
-        return identifiers.compactMap { SharedBotCatalog.entity(id: $0, in: listed, names: names) }
+        let listed = SharedBotCatalog.current()
+        return identifiers.compactMap { SharedBotCatalog.entity(id: $0, in: listed) }
     }
 
     func entities(matching string: String) async throws -> [SharedBotEntity] {

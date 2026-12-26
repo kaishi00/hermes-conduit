@@ -771,12 +771,6 @@ final class OfflineChatCacheStore {
         }
     }
 
-    /// Whether a conversation still has its copy, without reading it: one
-    /// look at the disk. A copy just recorded may not be there yet.
-    func hasTranscript(_ sessionID: String, dashboardID: UUID, profile: String) -> Bool {
-        fileManager.fileExists(atPath: transcriptFileURL(sessionID, dashboardID: dashboardID, profile: profile).path)
-    }
-
     /// `loadTranscript` off the main thread (issue 1826): a copy kept in
     /// memory, or a store that works on its caller (tests), answers at once;
     /// any other is read and decoded on the store's queue and handed to

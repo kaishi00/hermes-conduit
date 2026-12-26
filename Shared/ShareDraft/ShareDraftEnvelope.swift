@@ -156,10 +156,6 @@ struct ShareDraftAttachment: Codable, Equatable {
 
 struct ShareDraftEnvelope: Codable, Equatable {
     static let currentSchemaVersion = 1
-    /// A shared bot's draft. A Conduit from before those reads version 1 only,
-    /// and would open such a draft on the person's own dashboard: it refuses
-    /// this one. Build 316 wrote them as version 1, so that still reads.
-    static let guestSchemaVersion = 2
 
     let schemaVersion: Int
     let id: UUID
@@ -188,7 +184,7 @@ struct ShareDraftEnvelope: Codable, Equatable {
         action: ShareDraftAction = .chat,
         guest: ShareDraftGuest? = nil
     ) {
-        schemaVersion = guest == nil ? Self.currentSchemaVersion : Self.guestSchemaVersion
+        schemaVersion = Self.currentSchemaVersion
         self.id = id
         self.createdAt = createdAt
         self.workspace = workspace
@@ -201,7 +197,7 @@ struct ShareDraftEnvelope: Codable, Equatable {
 
     /// The rules a draft must keep to be picked up at all.
     var isValid: Bool {
-        guard schemaVersion == (guest == nil ? Self.currentSchemaVersion : Self.guestSchemaVersion),
+        guard schemaVersion == Self.currentSchemaVersion,
               workspace.map(\.isValid) ?? true,
               text.count <= ShareDraftLimits.maximumTextCharacters,
               text.utf8.count <= ShareDraftLimits.maximumTextBytes,
@@ -236,8 +232,7 @@ struct ShareDraftEnvelope: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let version = try values.decode(Int.self, forKey: .schemaVersion)
-        let guest = try values.decodeIfPresent(ShareDraftGuest.self, forKey: .guest)
-        guard version == Self.currentSchemaVersion || (version == Self.guestSchemaVersion && guest != nil) else {
+        guard version == Self.currentSchemaVersion else {
             throw DecodingError.dataCorruptedError(forKey: .schemaVersion, in: values, debugDescription: "Unsupported shared draft schema")
         }
         self.init(
@@ -248,7 +243,7 @@ struct ShareDraftEnvelope: Codable, Equatable {
             text: try values.decode(String.self, forKey: .text),
             attachments: try values.decode([ShareDraftAttachment].self, forKey: .attachments),
             action: try values.decodeIfPresent(ShareDraftAction.self, forKey: .action) ?? .chat,
-            guest: guest
+            guest: try values.decodeIfPresent(ShareDraftGuest.self, forKey: .guest)
         )
         guard isValid else {
             throw DecodingError.dataCorruptedError(forKey: .attachments, in: values, debugDescription: "Invalid shared draft")

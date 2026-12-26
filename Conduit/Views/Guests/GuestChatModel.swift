@@ -197,16 +197,8 @@ final class GuestChatModel: ObservableObject {
         chat == nil && (!unsentFiles.isEmpty || !unsent.isEmpty || !boxWords.isEmpty)
     }
 
-    /// Thrown away: a photo or file still loading for it isn't kept once it arrives.
-    private var discarded = false
-
-    /// Throws away what was never sent: files, and words. Nothing more is taken for it.
+    /// Throws away what was never sent: files, and words.
     func discardDraft() {
-        discarded = true
-        clearDraft()
-    }
-
-    private func clearDraft() {
         uploads.finished(unsentFiles)
         takeUnsent()
         boxWords = ""
@@ -800,16 +792,10 @@ final class GuestChatModel: ObservableObject {
     @discardableResult
     func stage(_ url: URL, name: String, voice: Bool = false, words: String? = nil) async -> GuestUploadItem? {
         // Left or revoked while a picker or the camera was open: its folder is gone and stays gone.
-        guard session.isLive, !discarded else { return nil }
+        guard session.isLive else { return nil }
         do {
             notice = nil
-            let item = try await uploads.stage(url, name: name, voice: voice, words: words)
-            // Thrown away while it was copied.
-            guard !discarded else {
-                uploads.remove(item.id)
-                return nil
-            }
-            return item
+            return try await uploads.stage(url, name: name, voice: voice, words: words)
         } catch let error as GuestUploadError {
             notice = Self.fileRefusal(error, bot: bot.name)
         } catch {
@@ -822,7 +808,7 @@ final class GuestChatModel: ObservableObject {
     /// where this owner takes a guest's files, by the same limits as a picked one; otherwise
     /// left out, and the notice says why.
     func takeLongPaste(_ text: String) -> LongPasteOutcome {
-        guard session.isLive, !discarded else { return .refused }
+        guard session.isLive else { return .refused }
         guard takesFiles else {
             notice = PastedText.noFilesMessage
             return .refused
@@ -846,7 +832,7 @@ final class GuestChatModel: ObservableObject {
     /// words back for the box. The notice says to read it over, or what was left out and why.
     func takeShared(files: [(url: URL?, name: String)], text: String) async -> String {
         // What an earlier opening of this same share left (a quit, a send that failed once closed).
-        clearDraft()
+        discardDraft()
         var left: [String] = []
         func leaveOut(_ why: String?) {
             if let why, !left.contains(why) { left.append(why) }
@@ -866,9 +852,8 @@ final class GuestChatModel: ObservableObject {
             }
         }
         var words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // As the box measures it: longer than it takes goes as a file. An owner who takes none still gets
-        // words that fit a message, though they're slow to draw (emoji count twice in the box).
-        if words.utf16.count > GuestSession.maxText, takesFiles || words.unicodeScalars.count > GuestSession.maxText {
+        // As the box measures it: longer than it takes goes as a file.
+        if words.utf16.count > GuestSession.maxText {
             if case .refused = takeLongPaste(words) { leaveOut(notice) }
             words = ""
         }
