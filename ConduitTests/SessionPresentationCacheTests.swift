@@ -2943,6 +2943,22 @@ final class SessionPresentationCacheTests: XCTestCase {
             snapshot: SessionRuntimeSnapshot(object: [:])
         ))
         XCTAssertTrue(appState.messages.contains { $0.clarify?.requestId == "req-kept" })
+
+        // A standalone dashboard's Hermes speaks for the requests it sent
+        // itself, and for no other card (desktop#2568).
+        cache.save([card("srq-answered", .pending), card("srq-open", .pending), card("srq-sending", .submitting), card("req-kept", .pending), card(relayID, .pending)],
+                   profile: profile, sessionIDs: [sessionId])
+        let unknown = SessionResumeResult(sessionId: sessionId, messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
+        appState.applyChatResume(unknown)
+        XCTAssertTrue(appState.messages.contains { $0.clarify?.requestId == "srq-answered" }, "nothing said which are open")
+        var listed = unknown
+        listed.standaloneOpenRequestIDs = ["srq-open"]
+        appState.applyChatResume(listed)
+        XCTAssertFalse(appState.messages.contains { $0.clarify?.requestId == "srq-answered" })
+        XCTAssertTrue(Set(appState.messages.compactMap(\.clarify?.requestId)).isSuperset(of: ["srq-open", "srq-sending", "req-kept", relayID]))
+        let left = cache.storedPendingDecisionKeys(profile: profile, sessionIDs: [sessionId])
+        XCTAssertFalse(left.contains("clarify:srq-answered"))
+        XCTAssertTrue(left.isSuperset(of: ["clarify:srq-open", "clarify:srq-sending", "clarify:req-kept", "clarify:\(relayID)"]))
     }
 
     /// The session authority's resume carries no `pending_approval`: an
