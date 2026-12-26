@@ -306,7 +306,12 @@ extension AppState {
                         transcriptMatchesSession(persisted, requestedSessionId: target, resumedSessionId: $0)
                     }) == true
             else { throw refusal }
-            return compact.carrying(persisted.messages)
+            return SessionResumeResult(
+                sessionId: compact.sessionId,
+                storedSessionId: compact.storedSessionId,
+                messages: persisted.messages,
+                snapshot: compact.snapshot
+            )
         }
     }
 

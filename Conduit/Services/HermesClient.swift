@@ -718,23 +718,10 @@ struct SessionResumeResult {
     var storedSessionId: String? = nil
     let messages: [ChatMessage]
     let snapshot: SessionRuntimeSnapshot
-    /// A standalone dashboard's Hermes (no session authority): the server
-    /// requests (`srq-…`) still open in the chat. It leaves `open_requests`
-    /// out of a resume when none is, and has since it first sent these
-    /// requests, so there no list means none. Nil on the session authority,
-    /// whose `prompts` say it (`openClarifyRequestIDs`), and while unknown.
     var standaloneOpenRequestIDs: Set<String>? = nil
 
-    /// The same answer over other rows (Hermes' stored ones, or those on
-    /// screen), with everything else it said kept.
     func carrying(_ rows: [ChatMessage]) -> SessionResumeResult {
-        SessionResumeResult(
-            sessionId: sessionId,
-            storedSessionId: storedSessionId,
-            messages: rows,
-            snapshot: snapshot,
-            standaloneOpenRequestIDs: standaloneOpenRequestIDs
-        )
+        SessionResumeResult(sessionId: sessionId, storedSessionId: storedSessionId, messages: rows, snapshot: snapshot)
     }
 }
 
@@ -3897,17 +3884,8 @@ final class HermesClient: ObservableObject {
         omitMessages: Bool,
         profile: String? = nil
     ) async throws -> SessionResumeResult {
-        let heldBefore = openServerRequestIDs
         let object = try await resumeSessionObject(sessionId, omitMessages: omitMessages, profile: profile)
-        var result = resumeResult(from: object, sessionId: sessionId)
-        // Known only from the socket that asked: one handed on meanwhile
-        // takes its requests along.
-        if hasReadGatewayReady, !speaksSessionAuthority, socketHolder === self, object["prompts"] == nil {
-            // One asked while the resume was on its way is newer than it.
-            result.standaloneOpenRequestIDs = openServerRequestIDs.subtracting(heldBefore)
-                .union(Self.openRequestIDs(in: object["open_requests"]))
-        }
-        return result
+        return resumeResult(from: object, sessionId: sessionId)
     }
 
     /// Hermes' live reconnect (what Hermes Desktop's `client.hello` does):

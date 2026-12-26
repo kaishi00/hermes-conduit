@@ -584,15 +584,6 @@ struct ClarifyActivity: Codable, Equatable {
         !requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix)
     }
 
-    /// How Hermes names the requests it sends its clients itself.
-    static let serverRequestPrefix = "srq-"
-
-    /// Whether the question came as one of those requests: any Hermes that
-    /// sends them also lists the ones still open in a resume.
-    var isAServerRequest: Bool {
-        requestId.hasPrefix(Self.serverRequestPrefix)
-    }
-
     /// The card's user-facing state. A partially active batch can have an
     /// expired sibling while another question still accepts an answer.
     var presentationStatus: Status {
