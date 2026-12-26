@@ -300,6 +300,20 @@ struct WorkspaceSearchResult: Equatable {
     var names: [WorkspaceEntry]
     var matches: [WorkspaceSearchMatch]
     var truncated: Bool
+
+    /// The most names, and the most files with matching lines, one search
+    /// lists (the plugin's SEARCH_MAX_RESULTS).
+    static let mostListed = 200
+
+    /// What to say of a search that stopped early, nil for a whole one.
+    /// Only a full list is one a narrower search would shorten; with less,
+    /// or nothing, part of the folder was never read.
+    var partialNote: String? {
+        guard truncated else { return nil }
+        return max(names.count, matches.count) >= Self.mostListed
+            ? AppLocalization.string("Showing the first matches. Search for something more specific to find the rest.")
+            : AppLocalization.string("This folder is too large to search in full. There may be matches deeper inside.")
+    }
 }
 
 extension WorkspaceEntry {

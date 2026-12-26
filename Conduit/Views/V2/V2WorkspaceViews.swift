@@ -567,7 +567,8 @@ struct WorkspaceFolderView: View {
                 unavailable(title: Text("Couldn't search this folder"), detail: Text(verbatim: error),
                             symbol: "exclamationmark.triangle")
             } else if result.names.isEmpty, result.matches.isEmpty {
-                unavailable(title: Text("No Results"), detail: Text("Nothing in this folder matches."),
+                unavailable(title: Text("No Results"),
+                            detail: result.partialNote.map { Text(verbatim: $0) } ?? Text("Nothing in this folder matches."),
                             symbol: "magnifyingglass")
             } else {
                 if !result.names.isEmpty {
@@ -586,8 +587,8 @@ struct WorkspaceFolderView: View {
                         }
                     }
                 }
-                if result.truncated {
-                    Text("Showing the first matches. Search for something more specific to find the rest.")
+                if let note = result.partialNote {
+                    Text(verbatim: note)
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                         .padding(.top, 12)
