@@ -803,6 +803,11 @@ struct AgentPluginRow: Equatable, Identifiable {
         return String(last)
     }
 
+    /// Conduit's own plugin, under its manifest name or the folder it was
+    /// cloned into.
+    static let conduitPluginNames: Set<String> = ["conduit_push", "hermes-conduit-notifier"]
+    var isConduitPlugin: Bool { Self.conduitPluginNames.contains(name) || Self.conduitPluginNames.contains(folderName) }
+
     /// User-installed plugins (from Git or the catalog) can be updated.
     var canUpdate: Bool { canUpdateGit || canRemove }
 

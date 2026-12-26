@@ -231,6 +231,10 @@ struct HubSkillUpdate: Identifiable, Equatable {
 
     var id: String { identifier.isEmpty ? name : identifier }
 
+    /// From a catalog a plugin brings (`plugin.<source>:<item>`): Hermes'
+    /// update run leaves it out and asks for a review of its own.
+    var needsHermesReview: Bool { identifier.hasPrefix("plugin.") && identifier.contains(":") }
+
     init?(_ row: Any) {
         guard let row = row as? [String: Any] else { return nil }
         let name = (row["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

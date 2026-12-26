@@ -548,8 +548,7 @@ struct NotifierPluginStatus: Equatable {
     /// folder it was cloned into. Nil when the answer has no list.
     static func hostCopy(inPluginsHub response: [String: Any]) -> HostCopy? {
         guard response["plugins"] is [Any] else { return nil }
-        let names: Set<String> = ["conduit_push", "hermes-conduit-notifier"]
-        guard let row = AgentPluginRow.list(from: response).first(where: { names.contains($0.name) || names.contains($0.folderName) }) else {
+        guard let row = AgentPluginRow.list(from: response).first(where: \.isConduitPlugin) else {
             return .missing
         }
         return isOlder(row.version, than: capabilitiesVersion) ? .old : .notServed
