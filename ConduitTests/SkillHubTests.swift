@@ -369,6 +369,8 @@ final class SkillHubTests: XCTestCase {
         while store.hubSkillUpdates == .checking, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
         guard case .found(let rows) = store.hubSkillUpdates else { return XCTFail("the hub is asked once its update is over") }
         XCTAssertEqual(rows.map(\.name), ["mine"])
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertTrue(store.hubSkillsUpdateFinished, "it says Hermes left this one as it was")
         XCTAssertEqual(requester.paths.filter { $0.hasPrefix("/api/skills/hub/updates") }.count, 2)
 
         // Not asked for meanwhile: the Skills tab's own update asks nothing more.
@@ -453,6 +455,48 @@ final class SkillHubTests: XCTestCase {
         await update.value
         XCTAssertFalse(requester.paths.contains("plugins.manage update"), "\(requester.paths)")
         XCTAssertTrue(store.pluginUpdateRuns.isEmpty)
+    }
+
+    func testAHubUpdateWaitingForTheDashboardsPageIsNotSentOnceAnotherBotIsOpen() async {
+        let requester = SkillHubRequester(responses: ["/api/skills/hub/update": ["ok": true, "name": "skills-update"]])
+        var open = true
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage, isOpen: { open })
+        requester.whilePageLoads = { open = false }
+        await store.updateAllHubSkills()
+        XCTAssertTrue(requester.paths.isEmpty, "\(requester.paths)")
+        XCTAssertNil(store.skillsUpdate)
+    }
+
+    func testASwitchPressedBeforeThePageClosedStillGoesToItsBot() async throws {
+        let requester = SkillHubRequester(responses: [
+            "plugins.manage check": Self.pluginCheck,
+            "plugins.manage toggle": ["ok": true]
+        ])
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage, isOpen: { false })
+        await store.checkPluginUpdates()
+        let plugin = try found(store).updates[0].plugin
+        try? await store.setPluginEnabled(plugin, enabled: false)
+        XCTAssertEqual(requester.bodies.last { $0.path == "plugins.manage toggle" }?.body["profile"] as? String, "default")
+    }
+
+    func testTheRestartWaitsForAnUpdateFromAPluginsOwnPage() async throws {
+        let requester = SkillHubRequester(responses: ["plugins.manage check": Self.pluginCheck])
+        let store = store(requester)
+        await store.checkPluginUpdates()
+        let plugin = try found(store).updates[0].plugin
+        store.pluginsNeedRestart = true
+        XCTAssertTrue(store.offersPluginRestart)
+        var offered: Bool?
+        requester.answer = { path, _ in
+            guard path == "plugins.manage update" else { return nil }
+            offered = store.offersPluginRestart
+            return ["ok": true, "unchanged": false, "restart_required": true]
+        }
+        _ = try await store.updatePlugin(plugin)
+        XCTAssertEqual(offered, false, "a restart would cut it off")
+        XCTAssertTrue(store.offersPluginRestart)
     }
 
     func testTheRestartIsOfferedOnceNoUpdateIsOnItsWay() async throws {
@@ -558,6 +602,9 @@ private final class SkillHubRequester: DashboardJSONRequester {
     var answer: (@MainActor (_ path: String, _ body: [String: Any]?) throws -> [String: Any]?)?
     /// Runs before each answer: a test can do something else meanwhile.
     var beforeAnswering: (@MainActor (_ path: String) async -> Void)?
+    /// Runs before a request that asks its owner last of all goes out, as a
+    /// bridge waits for its page to load.
+    var whilePageLoads: (@MainActor () async -> Void)?
     private(set) var paths: [String] = []
     private(set) var bodies: [(path: String, body: [String: Any])] = []
 
@@ -574,6 +621,13 @@ private final class SkillHubRequester: DashboardJSONRequester {
             params["profile"] = profile
             return try await self.requestJSON(path: "plugins.manage \(action)", method: "RPC", body: params, timeoutMilliseconds: 0, maxResponseBytes: 0)
         }
+    }
+
+    func requestJSON(path: String, method: String, body: [String: Any]?, timeoutMilliseconds: Int, maxResponseBytes: Int,
+                     beforeSend: @escaping @MainActor @Sendable () throws -> Void) async throws -> [String: Any] {
+        await whilePageLoads?()
+        try beforeSend()
+        return try await requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeoutMilliseconds, maxResponseBytes: maxResponseBytes)
     }
 
     func requestJSON(path: String, method: String, body: [String: Any]?, timeoutMilliseconds: Int, maxResponseBytes: Int) async throws -> [String: Any] {

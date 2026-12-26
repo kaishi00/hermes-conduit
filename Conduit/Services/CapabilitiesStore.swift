@@ -402,17 +402,19 @@ final class CapabilitiesStore {
                 method: method,
                 body: body,
                 timeoutMilliseconds: timeout,
-                maxResponseBytes: DataURLLimits.maxJSONResponseBytes
+                maxResponseBytes: DataURLLimits.maxJSONResponseBytes,
+                // Still waiting, behind another save or for the dashboard's
+                // page, when another bot or dashboard opened: never sent.
+                beforeSend: { [weak self] in
+                    guard let token else { return }
+                    guard let self, token == self.generation, self.isOpen() else { throw CancellationError() }
+                }
             )
         }
         // A backend, connector or install change makes Hermes rewrite the
         // profile config: in turn with every other config save.
         guard Self.writesProfileConfig(method: method, path: path) else { return try await send() }
-        return try await ProfileConfigWriteQueue.runThrowing {
-            // Still waiting when another bot or dashboard opened: never sent.
-            if let token, token != self.generation || !self.isOpen() { throw CancellationError() }
-            return try await send()
-        }
+        return try await ProfileConfigWriteQueue.runThrowing { try await send() }
     }
 
     /// Writes Hermes keeps in the profile config. Keys (`/api/env`),
@@ -708,6 +710,8 @@ final class CapabilitiesStore {
             Task {
                 guard token == self.generation else { return }
                 await self.checkHubSkillUpdates()
+                guard token == self.generation else { return }
+                self.hubSkillsUpdateFinished = finished
             }
         }
         return finished
@@ -780,8 +784,9 @@ final class CapabilitiesStore {
     }
 
     /// A plugin change waits for the gateway's restart, which is offered once
-    /// no update is on its way: it would cut the rest off.
-    var offersPluginRestart: Bool { pluginsNeedRestart && !updatesRunning }
+    /// nothing is on its way: it would cut off the rest of a batch, or an
+    /// update, install or removal from a plugin's own page.
+    var offersPluginRestart: Bool { pluginsNeedRestart && !updatesRunning && pluginBusy.isEmpty }
 
     var checkingForUpdates: Bool { hubSkillUpdates == .checking || pluginCheck == .checking }
 
@@ -1725,7 +1730,10 @@ final class CapabilitiesStore {
         let token = generation
         return { [weak self] action, profile, params in
             let response = try await ProfileConfigWriteQueue.runThrowing {
-                guard let self, token == self.generation, self.isOpen() else { throw CancellationError() }
+                guard let self, token == self.generation else { throw CancellationError() }
+                // An update stops with its bot. A switch, install or removal
+                // pressed before the page closed still goes to the bot it was for.
+                guard action != "update" || self.isOpen() else { throw CancellationError() }
                 return try await pluginManager(action, profile, params)
             }
             if response["ok"] as? Bool == false, !(action == "update" && response["consent_required"] as? Bool == true) {
