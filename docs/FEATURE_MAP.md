@@ -8626,7 +8626,7 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 - Group rooms and a guest's chat don't announce a finished message.
 - A card's error that comes back word for word at once (a retry with no connection) isn't said again.
 
-**Checked:** 2026-12-26, #INUM with desktop#2593 (a guest's file tried again, an error said once, Copy Branch and Copy Line; Siblings, Code, Rulings); 2026-12-26, #5454 (new entry, with desktop#2580).
+**Checked:** 2026-12-26, #5471 with desktop#2593 (a guest's file tried again, an error said once, Copy Branch and Copy Line; Siblings, Code, Rulings); 2026-12-26, #5454 (new entry, with desktop#2580).
 
 ## Live Activity for a running turn
 
