@@ -68,6 +68,23 @@ extension AppState {
         inboxUnreadCount + feedsUnreadCount == 0
     }
 
+    /// Whether every store of the Inbox's feeds has been read, so a count of
+    /// none means none: not while a dashboard hasn't said yet whether it
+    /// keeps feeds, nor while a store's first read is out or failed. A
+    /// dashboard without feeds has none to wait for.
+    var inboxFeedsAreKnown: Bool {
+        guard notifierPlugin.state != .unknown,
+              !otherCombinedArtifactDashboards.contains(where: { runtime(for: $0.id)?.notifierPlugin.state == .unknown })
+        else { return false }
+        return feedStoresRead.isSuperset(of: feedSources)
+    }
+
+    /// Places' "All caught up": the scheduled jobs and every feed were read,
+    /// and none of them has anything unread.
+    var showsInboxCaughtUp: Bool {
+        inboxLoaded && inboxFeedsAreKnown && isInboxCaughtUp
+    }
+
     /// A store's feeds: the dashboard on screen's, or another combined
     /// dashboard's through its kept connection, while it has one.
     func feedsClient(for source: FeedSource) -> FeedsClient {

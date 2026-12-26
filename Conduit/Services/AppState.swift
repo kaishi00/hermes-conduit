@@ -2304,6 +2304,9 @@ final class AppState: ObservableObject {
     @Published private(set) var feedsUnreadCount = 0
     /// Those of them that light the Inbox dot, by each feed's own setting.
     @Published private(set) var feedsDotCount = 0
+    /// The stores whose feeds were read at least once: until the Inbox's are
+    /// all here, no unread count is no word on what's unread.
+    @Published private(set) var feedStoresRead: Set<FeedSource> = []
     /// The Inbox's feeds (AppState+Feeds.swift), read by its page and its
     /// background reader alike.
     lazy var feedsList: FeedsListModel = {
@@ -2313,6 +2316,9 @@ final class AppState: ObservableObject {
             if self?.feedsUnreadCount != unread { self?.feedsUnreadCount = unread }
             let dot = FeedsListModel.dotUnread(rows)
             if self?.feedsDotCount != dot { self?.feedsDotCount = dot }
+        }
+        model.onStoresRead = { [weak self] stores in
+            if self?.feedStoresRead != stores { self?.feedStoresRead = stores }
         }
         return model
     }()
