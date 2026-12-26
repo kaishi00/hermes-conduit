@@ -516,6 +516,16 @@ struct FeedsClient {
     }
 }
 
+enum FeedSettingsDraft {
+    /// A field of a feed's settings once the host's value moved from `old`
+    /// to `new` (renamed in a chat, read as the settings opened): one the
+    /// user hasn't touched follows it, so Done never sends the old value
+    /// back; one they're editing stays theirs.
+    static func following<Value: Equatable>(_ draft: Value, from old: Value, to new: Value) -> Value {
+        draft == old ? new : draft
+    }
+}
+
 /// When a feed's settings close under the Inbox list (#4413, #4423): a
 /// feed tapped on the list is listed as they open, so they close once it
 /// isn't; New Feed's wait for the list to read the new feed first. Either

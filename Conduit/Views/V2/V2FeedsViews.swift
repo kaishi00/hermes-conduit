@@ -1360,6 +1360,9 @@ struct V2FeedSettingsForm: View {
         // As the host has it now: Hermes may have been let file, or stopped,
         // in a chat since the last read.
         .task { await appState.refreshFeeds() }
+        .onChange(of: feed.name) { old, new in name = FeedSettingsDraft.following(name, from: old, to: new) }
+        .onChange(of: feed.group) { old, new in group = FeedSettingsDraft.following(group, from: old, to: new) }
+        .onChange(of: feed.keepDays) { old, new in keepDays = FeedSettingsDraft.following(keepDays, from: old, to: new) }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 // It closes once the host took the name and group; a

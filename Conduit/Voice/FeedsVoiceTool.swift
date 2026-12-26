@@ -28,7 +28,7 @@ enum FeedsVoiceTool {
         description: "The user's Inbox feeds: reports their own scripts and services post (a backup, a server check, "
             + "Home Assistant, a CI run). list: the unread reports of feeds that aren't muted, critical first, then "
             + "newest, each with its id, feed, where it's from when the user has several Hermes or profiles, how long "
-            + "ago, severity and title. read: one report's whole text and links, by its id from list; it then counts "
+            + "ago, severity and title, and who filed it when Hermes did. read: one report's whole text and links, by its id from list; it then counts "
             + "as read. When the user asks what's new, list, say how many and the titles of the likeliest few, and "
             + "read one when they pick it or when only one is there. Say what a report says only from read.",
         parameters: [

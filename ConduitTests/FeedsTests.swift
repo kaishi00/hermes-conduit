@@ -266,6 +266,17 @@ final class FeedsTests: XCTestCase {
         }
     }
 
+    /// Renamed in a chat since the last read: the settings read it as they
+    /// open, and Done must not send the old name back.
+    func testSettingsFollowTheHostUnlessTheUserIsEditing() {
+        XCTAssertEqual(FeedSettingsDraft.following("Papers", from: "Papers", to: "Research"), "Research")
+        XCTAssertEqual(FeedSettingsDraft.following("My papers", from: "Papers", to: "Research"), "My papers")
+        XCTAssertEqual(FeedSettingsDraft.following("", from: "", to: "Work"), "Work", "moved to a folder")
+        XCTAssertEqual(FeedSettingsDraft.following(7, from: 30, to: 90), 7)
+        // Its own save answered: the draft is what the host now has.
+        XCTAssertEqual(FeedSettingsDraft.following("Research", from: "Papers", to: "Research"), "Research")
+    }
+
     /// By the host's own mark, never by the text; the line it signs with for
     /// older apps isn't shown beside this app's own words.
     func testAReportHermesFiledSaysSoOnce() throws {
