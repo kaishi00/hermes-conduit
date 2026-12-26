@@ -1542,6 +1542,8 @@ final class GeminiLiveConversationController: ObservableObject {
             let entry = VoiceConversationTranscriptEntry(speaker: .user, text: words)
             self.transcript.append(entry)
             self.finishedTurn = FinishedTurn(speaker: .user, text: words)
+            // They asked to hang up while it was down.
+            if VoiceSpokenCommands.asksToEndCall(words, endPhrases: self.activeEndPhrases) { return self.requestEnd() }
             self.workClaim.heard(words, at: self.now().timeIntervalSinceReferenceDate)
             self.pendingTextTurns.append(LiveCallGap.note(words))
             self.scheduleIdleFlush()
