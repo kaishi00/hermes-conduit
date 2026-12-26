@@ -15,6 +15,8 @@ import XCTest
 final class ChatAnnouncementsTests: XCTestCase {
     private var said: [String] = []
     private var replies: [FinishedReply] = []
+    /// VoiceOver is on.
+    private var hears = true
     private var watch: AnyCancellable?
 
     private func makeAppState() -> AppState {
@@ -28,7 +30,12 @@ final class ChatAnnouncementsTests: XCTestCase {
         appState.activeSessionId = "s1"
         said = []
         replies = []
-        appState.sayInChat = { [weak self] in self?.said.append($0) }
+        hears = true
+        appState.sayInChat = { [weak self] words in
+            guard let self, self.hears else { return false }
+            self.said.append(words)
+            return true
+        }
         watch = appState.finishedReplies.sink { [weak self] in self?.replies.append($0) }
         return appState
     }
@@ -84,6 +91,32 @@ final class ChatAnnouncementsTests: XCTestCase {
         XCTAssertEqual(said.count, 1)
     }
 
+    func testAWaitThatCameWithVoiceOverOffIsSaidOnceItIsOn() {
+        let appState = makeAppState()
+        hears = false
+        appState.applyApprovalActivity(approval("a4"), authoritative: false, commitsStreamedText: true)
+        XCTAssertEqual(said, [])
+        hears = true
+        appState.announceWaitsMissed()
+        appState.announceWaitsMissed()
+        XCTAssertEqual(said.count, 1)
+    }
+
+    func testTheNextCommandInACardWithoutAnIdIsSaidAndItsReplayIsNot() {
+        let appState = makeAppState()
+        var first = approval("unused")
+        first.requestId = nil
+        var second = first
+        second.command = "git push"
+        second.description = "Push the branch"
+        appState.applyApprovalActivity(first, authoritative: false, commitsStreamedText: true)
+        appState.applyApprovalActivity(second, authoritative: false, commitsStreamedText: true)
+        appState.applyApprovalActivity(second, authoritative: false, commitsStreamedText: true)
+        XCTAssertEqual(appState.messages.count, 1, "Both commands use one card")
+        XCTAssertEqual(said.count, 2)
+        XCTAssertTrue(said.last?.contains("Push the branch") == true)
+    }
+
     // MARK: - Replies
 
     func testAFinishedReplyIsToldOnceAndItsStreamNever() {
@@ -95,6 +128,8 @@ final class ChatAnnouncementsTests: XCTestCase {
         XCTAssertEqual(replies, [])
         appState.handleStreamEvent(.messageComplete(sessionId: "s1", messageId: "r1", content: "Take the train.", reasoning: nil))
         appState.finalizePendingStreamingCompletion()
+        // Hermes repeats the completion.
+        appState.handleStreamEvent(.messageComplete(sessionId: "s1", messageId: "r1", content: "Take the train.", reasoning: nil))
         appState.finalizePendingStreamingCompletion()
         XCTAssertEqual(replies, [FinishedReply(sessionID: "s1", messageID: "r1", text: "Take the train.", failed: false)])
         XCTAssertEqual(said, [])

@@ -297,7 +297,10 @@ private struct WorkstreamsGuideView: View {
     private func openFromMenu() {
         Task { await read() }
         isAskedFor = true
-        guard place.isBotChat, let kept = guides.progress(with: place.profile, on: place.dashboardID) else { return open(.teaser) }
+        guard place.isBotChat, let kept = guides.progress(with: place.profile, on: place.dashboardID) else {
+            open(.teaser)
+            return readTitle()
+        }
         let next = WorkstreamsGuideRules.resumed(kept, items: snapshot?.items ?? [])
         if next == .teaser { guides.keep(nil) }
         open(next)
@@ -560,6 +563,7 @@ private struct WorkstreamsGuideView: View {
                 Haptics.light()
                 guides.finish()
                 open(.place)
+                readTitle()
             }
         } else {
             line(AppLocalization.string("In a bot’s chat, bigger jobs each get their own workstream. Go back into one to change it, and hear from each when it’s done.", table: .bots))

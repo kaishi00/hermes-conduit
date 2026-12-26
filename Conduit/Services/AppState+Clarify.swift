@@ -680,6 +680,8 @@ extension AppState {
             }
             messages[index].content = activity.description
             messages[index].approval = activity
+            // The next command can take the card of one without an id.
+            announceWaiting(messages[index])
             return
         }
 

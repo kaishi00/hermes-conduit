@@ -38,12 +38,15 @@ enum ChatAnnouncement {
     }
 
     /// A wait goes ahead of what VoiceOver is saying; a reply waits for it.
+    /// False with VoiceOver off.
     @MainActor
-    static func post(_ words: String, first: Bool = false) {
-        guard UIAccessibility.isVoiceOverRunning else { return }
+    @discardableResult
+    static func post(_ words: String, first: Bool = false) -> Bool {
+        guard UIAccessibility.isVoiceOverRunning else { return false }
         var said = AttributedString(words)
         said.accessibilitySpeechAnnouncementPriority = first ? .high : .default
         AccessibilityNotification.Announcement(said).post()
+        return true
     }
 }
 
@@ -61,10 +64,10 @@ extension AppState {
     /// has the Needs you banner, and a card Hermes sends again was said.
     func announceWaiting(_ message: ChatMessage) {
         guard actingOnChatOnScreen, isSceneActive, let words = ChatAnnouncement.waiting(message),
-              announcedWaits.insert(message.waitID).inserted else { return }
-        // A Classic call asks it out loud itself.
-        guard !voiceConversationController.hasConversationSession else { return }
-        sayInChat(words)
+              !announcedWaits.contains(message.waitID) else { return }
+        // A Classic call asks it out loud itself. With VoiceOver off it stays
+        // unsaid, for when it's on and Conduit comes back in front.
+        if voiceConversationController.hasConversationSession || sayInChat(words) { announcedWaits.insert(message.waitID) }
     }
 
     /// Conduit is in front again: a card that came meanwhile is said now.
@@ -77,15 +80,19 @@ extension AppState {
         guard actingOnChatOnScreen, let message = messages.last(where: { $0.id == messageID }), message.isAssistantReply else { return }
         // A reply to a teammate bot, which the chat folds away.
         if let asked = messages.last(where: \.startsATurn), BotTeammateMessages.inbound(asked.content) != nil { return }
+        guard toldReplies.insert("\(sessionID)|\(messageID)").inserted else { return }
         finishedReplies.send(FinishedReply(sessionID: sessionID, messageID: messageID, text: message.content,
                                            failed: message.turnFailure != nil))
     }
 }
 
 private extension ChatMessage {
-    /// The request a card is for: its row's own id changes as it's drawn again.
+    /// The request a card is for: its row's own id changes as it's drawn
+    /// again. An older Hermes' approval has none, and its card can be taken
+    /// by the next command.
     var waitID: String {
-        approval?.requestId ?? clarify?.requestId ?? inputPrompt?.requestId ?? connection?.opID ?? id
+        if let approval, approval.requestId == nil { return "\(id)|\(approval.command)|\(approval.description)" }
+        return approval?.requestId ?? clarify?.requestId ?? inputPrompt?.requestId ?? connection?.opID ?? id
     }
 }
 
@@ -109,7 +116,7 @@ struct FinishedReplyAnnouncer: ViewModifier {
             ChatAnnouncement.post(reply.failed
                 ? AppLocalization.string("The reply didn't finish.", table: .chat)
                 : ChatAnnouncement.reply(reply.text, from: appState.conversationAgentIdentity.name,
-                                         whole: appState.displayPreferences.readsWholeReplies))
+                                         whole: appState.chatDisplayPreferences.readsWholeReplies))
         }
     }
 }

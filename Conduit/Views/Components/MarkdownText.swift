@@ -105,21 +105,24 @@ struct MarkdownText: View {
         // every answer under VoiceOver or Switch Control, which step
         // through each block's view. Voice Control can't be detected; it
         // targets controls, and the links inside a run stay targets.
+        // Plain prose is one text view, except for VoiceOver when it has
+        // headings: only a view of its own can be one.
+        let selectableText = voiceOverEnabled && rendering.blocks.contains(where: \.isHeading) ? nil : rendering.selectableText
         let proseRuns = joinsProseRuns
             && !voiceOverEnabled
             && !switchControlEnabled
             && !isStreaming
             && newestCharacterOpacities.isEmpty
-            && rendering.selectableText == nil
+            && selectableText == nil
             && !rendering.needsRichBounding
             ? rendering.proseRuns
             : []
-        let selectionSegments = rendering.selectableText == nil
+        let selectionSegments = selectableText == nil
             ? MarkdownSelectionSegmentPlan.descriptors(for: rendering.blocks, joiningRuns: proseRuns)
             : []
 
         Group {
-            if let baseText = rendering.selectableText {
+            if let baseText = selectableText {
                 SelectableTextView(
                     attributedText: MarkdownSelectionFormatter.applyingTrailingCharacterOpacities(
                         newestCharacterOpacities,
@@ -959,6 +962,13 @@ enum MarkdownHeading {
     /// Historical entry point: today's typography at the default chat size.
     static func font(for level: Int) -> UIFont {
         font(for: level, chatTextSize: .default)
+    }
+}
+
+private extension MarkdownBlock {
+    var isHeading: Bool {
+        if case .heading = self { return true }
+        return false
     }
 }
 

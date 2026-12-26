@@ -3980,7 +3980,10 @@ final class AppState: ObservableObject {
     var announcedWaits: Set<String> = []
     /// Says a card that waits, ahead of what VoiceOver is saying. Tests
     /// listen here.
-    var sayInChat: @MainActor (String) -> Void = { ChatAnnouncement.post($0, first: true) }
+    /// False when nobody was there to hear it.
+    var sayInChat: @MainActor (String) -> Bool = { ChatAnnouncement.post($0, first: true) }
+    /// The replies already told of, by row: Hermes can repeat a completion.
+    var toldReplies: Set<String> = []
     var scenePhaseTask: Task<Void, Never>?
     var scenePhaseAttemptID: UUID?
     /// Keeps the chat socket answering Hermes' pings for a short while

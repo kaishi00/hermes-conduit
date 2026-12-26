@@ -5174,7 +5174,7 @@ struct ClarifyCard: View {
                         .foregroundStyle(.red)
                 }
             }
-            .announcesError(clarify.questions.compactMap(\.error).first(where: { !$0.isEmpty }) ?? clarify.error)
+            .announcesError(clarify.error)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: .conduitAccent.opacity(0.08))
             .onChange(of: Set(clarify.questions.filter(\.isFreeText).map(\.id))) { previousFreeTextIDs, _ in
@@ -5396,6 +5396,7 @@ struct ClarifyQuestionRow: View {
                 }
             }
         }
+        .announcesError(question.error)
         .padding(showsTitle ? 12 : 0)
         .background {
             if showsTitle {
