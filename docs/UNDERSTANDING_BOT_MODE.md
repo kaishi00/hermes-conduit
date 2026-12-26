@@ -24,7 +24,7 @@ You have a bot called Furina.
 
 **Thursday.** You write: "Two guests use wheelchairs. Does the shortlist still work?" That's the next step of the same job, so it goes to W1, which already knows the venues, the prices and what it ruled out. You could also open W1 and ask it there.
 
-W1 now finds that the best venue closes at 9 pm, and W2 has written "until late" on the invitation. W1's finding is noted for Furina, so on her next turn in the Bot Chat she can spot the clash and raise it with you. With Coordination set to **Automatic**, a helper model checks findings as they come in, and W2 can hear about the closing time directly (see [the new way of working](#the-new-way-of-working-beta)).
+W1 now finds that the best venue closes at 9 pm, and W2 has written "until late" on the invitation. W1's finding is noted for Furina, so on her next turn in the Bot Chat she can spot the clash and raise it with you. With Coordination set to **Automatic**, W2 can hear about the closing time directly (see [the new way of working](#the-new-way-of-working-beta)).
 
 Delegation did the parallel searching. The workstream kept the job.
 
@@ -74,11 +74,16 @@ For something that must happen at a certain time, use cron. For a queue of tasks
 The Bot Chat isn't watching all the time. It runs a turn when something needs it:
 
 - you write to it;
-- a workstream fails, or gets stuck on something the coordinator has to sort out;
 - another bot asks it something or answers;
-- a helper model sees that one workstream's finding may clash with another's work. This needs Coordination on Automatic and more than one workstream open.
+- a workstream fails, or gets stuck on something the coordinator has to sort out.
 
-With [the new way of working](#the-new-way-of-working-beta), which Conduit 2.8.0 for iPhone and iPad turns on, a finished result is normally put in the Bot Chat without a turn, and a workstream that has a question for you asks it in its own chat and notifies you. Without it, both take a turn of the Bot Chat, and the helper model also reads along under Ask Me First.
+What else wakes it depends on [the new way of working](#the-new-way-of-working-beta), which Conduit 2.8.0 for iPhone and iPad turns on:
+
+| | With it | Without it |
+| --- | --- | --- |
+| **A workstream finishes** | The result is normally put in the Bot Chat without a turn | Takes a turn |
+| **A workstream has a question for you** | It asks in its own chat and notifies you | Takes a turn |
+| **A finding may matter to another workstream** | On Automatic, it goes to that workstream. The Bot Chat takes a turn only if the two seem to conflict | On Ask Me First or Automatic, a helper model that spots it wakes the Bot Chat |
 
 Checklist steps don't wake it. Findings nobody flagged are quiet notes: they're added to its next turn, whenever that is.
 
@@ -110,9 +115,10 @@ These are in **Edit Bot > Work**:
 | **Steps in One Turn** | Raises those 5 steps to 10 or 20, with more time to match, so fewer small jobs become workstreams |
 | **Running at Once** | 4 by default, from 1 to 12 |
 | **Workstream Model** | Runs workstreams on a cheaper model than the Bot Chat |
-| **Between Workstreams** | *Automatic* uses the helper model. *Off* never does. *Ask Me First* uses it only without the new way of working |
+| **Between Workstreams** | *Off* stops the helper model. With the new way of working, so does *Ask Me First* |
+| **Let a Model Pass On Findings** | With the new way of working and Automatic: turns the helper model off while workstreams can still tell each other things themselves |
 | **Watch Model** or **Decision Model** | The helper model. It only judges findings and never does the work, so a small one is enough. What it reads goes to that model's provider |
-| **Watch Budget** | Limits the helper's reads and the wakeups it causes per hour: 30 and 12 by default. It isn't a cap on total spending |
+| **Watch Budget** | Limits the helper's reads and the wakeups it causes per hour: 30 and 12 by default. Not shown while Coordination is Off, or with an older plugin. It isn't a cap on total spending |
 
 ## When not to use a workstream
 
@@ -132,9 +138,9 @@ Separate workstreams aren't what's new here: everything above works without the 
 
 - **A workstream can ask another bot itself.** If W2 needs something from Nahida, it asks her, and the answer comes back into W2. Without the beta, W2 reports what it needs, the Bot Chat asks, and the answer is passed on. Nahida has to be on the same Hermes, with workstreams on. She gets the question, not W2's conversation, and her answer is information, not permission to do anything.
 - **A workstream says for itself when it's waiting or done**, and its result reaches the Bot Chat without an extra turn to retell it.
-- **Workstreams can pass each other findings directly, if you set Coordination to Automatic.** One names who should hear a finding, or a helper model picks, and it goes to that workstream while it's still open. The model can miss things. A passed finding is information too, never permission. On Ask Me First, the default, findings go to the Bot Chat as notes for its next turn instead.
+- **Workstreams can pass each other findings directly, if you set Coordination to Automatic.** One names who should hear a finding, or a helper model picks (unless you turn that model off), and it goes to that workstream while it's still open. The model can miss things. A passed finding is information too, never permission. On Ask Me First, the default, findings go to the Bot Chat as notes for its next turn instead.
 
-**Who has it.** Conduit 2.8.0 for iPhone and iPad, on the App Store since 26 December 2026, turns it on for the Hermes it connects to. That covers every bot there that hasn't chosen for itself, and it needs plugin 0.341.0 or newer. Updating only the plugin changes nothing. Conduit for desktop 1.2.5 shows the same switch, but doesn't turn it on by itself.
+**Who has it.** Conduit 2.8.0 for iPhone and iPad, on the App Store since 26 December 2026, turns it on for the Hermes it connects to. That covers every bot there that hasn't chosen for itself, unless it was already turned off for that whole Hermes. It needs plugin 0.341.0 or newer. Updating only the plugin changes nothing. Conduit for desktop 1.2.5 shows the same switch, but doesn't turn it on by itself.
 
 **To turn it off**, or on, for one bot: **Edit Bot > Work > New Way of Working (Beta)**. That choice always wins. It's still a beta: if something breaks, [tell us](https://github.com/kaishi00/hermes-conduit/issues).
 
