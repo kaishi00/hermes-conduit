@@ -331,6 +331,7 @@ final class ImageGalleryViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
+        beginTurning()
         if hasStrip { strip.layoutIfNeeded() }
         markInStrip(index, animated: false)
         if opensOnGrid, !openedGrid {
@@ -347,6 +348,27 @@ final class ImageGalleryViewController: UIViewController {
         if isBeingDismissed || presentingViewController == nil { finish() }
     }
 
+    /// A picture turns with an iPhone while its viewer is up, so a wide one
+    /// can fill the screen (issue 5184): one hold, however often the viewer
+    /// appears (Share's sheet closing over it), given back once by `finish`.
+    private var turning = false
+
+    func beginTurning() {
+        guard !turning, !closed else { return }
+        turning = true
+        InterfaceOrientationGate.allowTurning()
+    }
+
+    /// Turned, the strip is as wide as the new screen: the picture shown
+    /// goes back to its middle.
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self else { return }
+            self.markInStrip(self.index, animated: false)
+        }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         topShade.frame = topBar.bounds
@@ -357,6 +379,10 @@ final class ImageGalleryViewController: UIViewController {
     func finish() {
         guard !closed else { return }
         closed = true
+        if turning {
+            turning = false
+            InterfaceOrientationGate.endLandscape()
+        }
         loads.values.forEach { $0.cancel() }
         loads.removeAll()
         thumbnails.cancel()
@@ -928,13 +954,20 @@ final class ImageGalleryPageController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // Turned (or its window resized) while zoomed in, it starts again
+        // from the size that fits the new screen.
+        if isZoomedIn, laidOutIn != scrollView.bounds.size { resetZoom() }
         if !isZoomedIn { layoutPicture() }
     }
+
+    /// The size the picture was last laid out in.
+    private var laidOutIn = CGSize.zero
 
     /// The picture at its fitted size, centred; zooming scales it from there.
     private func layoutPicture() {
         let bounds = scrollView.bounds.size
         guard bounds.width > 0, bounds.height > 0 else { return }
+        laidOutIn = bounds
         var fitted = bounds
         if let size = imageView.image?.size, size.width > 0, size.height > 0 {
             let fit = min(bounds.width / size.width, bounds.height / size.height)

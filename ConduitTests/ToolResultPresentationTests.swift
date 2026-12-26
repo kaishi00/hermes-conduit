@@ -124,12 +124,66 @@ final class ToolResultPresentationTests: XCTestCase {
         XCTAssertNil(ToolResultPresentation.cachedPrettyJSON("plain text"))
     }
 
+    /// Issue 5279: the picture a look was at is in the call's arguments.
+    func testALookShowsThePictureItWasAt() throws {
+        let input = #"{"image_url": "/tmp/shots/home.png", "question": "Is the spacing right?"}"#
+        let analysis = #"{"success": true, "analysis": "The spacing looks right."}"#
+        let looked = try XCTUnwrap(ToolResultPresentation.make(toolName: "vision_analyze", input: input, output: analysis))
+        XCTAssertEqual(looked.lookedAt, .media(["/tmp/shots/home.png"]))
+        XCTAssertEqual(looked.body, .text("The spacing looks right."))
+        XCTAssertEqual(looked.mediaPaths, ["/tmp/shots/home.png"])
+
+        // A model that sees pictures itself: a line of text, live or saved,
+        // or live with the picture in it.
+        let native = "Image loaded into your context — you can see it natively now."
+        for output in [native, #"{"_multimodal": true, "content": "\#(String(repeating: "A", count: 70_000))"}"#] {
+            let seen = try XCTUnwrap(ToolResultPresentation.cached(toolName: "vision_analyze", input: input, output: output))
+            XCTAssertEqual(seen.lookedAt, .media(["/tmp/shots/home.png"]))
+            XCTAssertNil(seen.body)
+        }
+
+        func lookedAt(_ url: String) -> ToolResultPresentation.Body? {
+            ToolResultPresentation.make(toolName: "vision_analyze", input: #"{"image_url": "\#(url)"}"#, output: analysis)?.lookedAt
+        }
+        XCTAssertEqual(lookedAt("file:///tmp/a.png"), .media(["/tmp/a.png"]))
+        XCTAssertEqual(lookedAt("https://example.com/a.png"),
+                       .links([.init(title: "https://example.com/a.png", url: "https://example.com/a.png")]),
+                       "a web picture is opened, never fetched by the row")
+        XCTAssertNil(lookedAt("data:image/png;base64,AAAA"))
+        XCTAssertNil(lookedAt("a.png"), "relative to a folder the row doesn't know")
+
+        let failed = ToolResultPresentation.make(toolName: "vision_analyze", input: input,
+                                                 output: #"{"success": false, "error": "media file not found"}"#)
+        XCTAssertEqual(failed?.error, "media file not found")
+        XCTAssertNil(failed?.lookedAt)
+        XCTAssertNil(ToolResultPresentation.make(toolName: "read_file", input: input, output: "plain"),
+                     "only a look reads its arguments")
+    }
+
+    func testTheRememberedPictureIsTheCallsOwn() {
+        let output = #"{"analysis": "Same words"}"#
+        for path in ["/tmp/a.png", "/tmp/b.png"] {
+            XCTAssertEqual(ToolResultPresentation.cached(toolName: "vision_analyze", input: #"{"image_url": "\#(path)"}"#,
+                                                         output: output)?.lookedAt, .media([path]))
+        }
+    }
+
+    @MainActor
+    func testThePictureALookWasAtPagesInTheViewer() {
+        let appState = AppState()
+        let resolver = GatewayMediaDataURLResolver(appState: appState, profile: "default")
+        let tool = ToolActivity(id: "t", name: "vision_analyze", input: #"{"image_url": "/tmp/a.png"}"#,
+                                output: #"{"analysis": "Fine"}"#, status: .complete)
+        let message = ChatMessage(id: "m", role: .tool, content: "", timestamp: "", tool: tool)
+        XCTAssertEqual(ChatImageGallery.items(in: [message], resolver: resolver).count, 1)
+    }
+
     func testTheRememberedPresentationMatchesAFreshOne() {
         let output = #"{"output": "built"}"#
-        XCTAssertEqual(ToolResultPresentation.cached(toolName: "terminal", output: output),
+        XCTAssertEqual(ToolResultPresentation.cached(toolName: "terminal", input: nil, output: output),
                        ToolResultPresentation.make(toolName: "terminal", output: output))
-        XCTAssertEqual(ToolResultPresentation.cached(toolName: "terminal", output: output)?.body, .text("built"))
-        XCTAssertNil(ToolResultPresentation.cached(toolName: "memory", output: output),
+        XCTAssertEqual(ToolResultPresentation.cached(toolName: "terminal", input: nil, output: output)?.body, .text("built"))
+        XCTAssertNil(ToolResultPresentation.cached(toolName: "memory", input: nil, output: output),
                      "the tool is part of what is remembered")
     }
 

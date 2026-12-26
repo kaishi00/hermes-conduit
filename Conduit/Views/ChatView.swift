@@ -33,6 +33,8 @@ struct ChatView: View {
     /// V2: the composer floats over the transcript, which scrolls on under
     /// it and fades, instead of ending at a hard edge above it.
     @Environment(\.v2ComposerRests) private var composerFloats
+    /// A window wide enough that the composer keeps its controls showing.
+    @Environment(\.composerStaysExpanded) private var composerStaysExpanded
     /// A Duo half open as a laptop: the bar under the transcript fills the
     /// half under the crease (issue 3593, mockups D and E1).
     @State private var foldDeck: ChatFoldDeck?
@@ -102,12 +104,14 @@ struct ChatView: View {
         appState.showsOfflineChatCopy
     }
 
-    /// Only a real offline state says the chat on screen is a saved copy.
+    /// Only a real offline state says the chat on screen is a saved copy, or
+    /// an open Hermes never answered (`copyWaitsWithNothingComing`).
     /// While Hermes is on its way, between retries too, the copy reads as
     /// the chat itself, and the header and the composer say Conduit is
     /// connecting.
     private var showsOfflineBanner: Bool {
-        showsOfflineCopy && !appState.chatIsConnected && !appState.chatIsRecoveringConnection
+        showsOfflineCopy && !appState.chatIsRecoveringConnection
+            && (!appState.chatIsConnected || appState.copyWaitsWithNothingComing)
     }
 
     /// A message sent while this chat was on its way, waiting below its
@@ -334,6 +338,14 @@ struct ChatView: View {
         !composerTyping || besideList
     }
 
+    /// Whether the bar with a bot's workstreams shows over its composer:
+    /// not while words are typed on a phone, where the keyboard leaves the
+    /// chat few lines and a tap meant for the field could change chats. A
+    /// wide window has the room.
+    static func showsWorkBar(composerTyping: Bool, hasRoom: Bool) -> Bool {
+        !composerTyping || hasRoom
+    }
+
     /// The minimised call bar and the composer, below the transcript.
     @ViewBuilder
     private var bottomBar: some View {
@@ -363,12 +375,6 @@ struct ChatView: View {
                         ReturnKeyTextView.putAwayFocus()
                     }
             }
-            // In a Bot Chat's deck, its running workstreams, a chip each
-            // (mockup E1); not out of the deck, where the title's work
-            // line and the Work panel have them.
-            if foldDeck != nil, let profile = appState.chatBotChatProfile {
-                ChatDeckWorkRow(work: appState.chatBotWork, profile: profile, farDashboardID: appState.farChatDashboardID)
-            }
             // A live call swiped down keeps running; its bar sits here
             // (in V2, not while someone types in the composer). Beside the
             // list it stays while typing too: the list leaves its own bar
@@ -376,6 +382,15 @@ struct ChatView: View {
             if Self.showsMinimisedCallBar(composerTyping: composerTyping, besideList: shell.hasChatBeside) {
                 MinimisedLiveVoiceBar()
                     .transition(.conduitSlide(edge: .bottom, reduceMotion: composerReduceMotion))
+            }
+            // Restoring the chat failed for now over the rows on screen. In
+            // this bar, not over the transcript, so the last message can
+            // still be scrolled clear of it.
+            if appState.showsChatRestorePill, !showsOfflineBanner {
+                ChatRestorePill(retry: { appState.retryOpenChatRead() })
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
             }
             planDock
             // What the chat still runs in the background: its Kanban tasks
@@ -423,6 +438,21 @@ struct ChatView: View {
             // their turn, and a turn a gateway restart cut off; on hermes
             // dashboard, the gateway's queue as the plugin reads it.
             AuthorityQueueDock(store: appState.authorityQueue, appState: appState, openChatID: appState.activeSessionId)
+            // A bot's chat and its workstreams', a tap apart. Next to the
+            // composer, so nothing that comes and goes above it moves it.
+            if let place = appState.botWorkPlace {
+                BotWorkBarGate(
+                    appState: appState,
+                    work: appState.chatBotWork,
+                    swapMotion: swapMotion,
+                    place: place,
+                    shows: Self.showsWorkBar(
+                        composerTyping: composerTyping, hasRoom: composerStaysExpanded || shell.hasChatBeside
+                    ),
+                    all: allWork
+                )
+                .equatable()
+            }
             // Composer + control bar. Equatable: it redraws for what it
             // shows, not for every redraw of this view.
             ComposerBarGate(appState: appState).equatable()
@@ -510,6 +540,11 @@ struct ChatView: View {
     /// The Bot Chat cover over this chat (V2's screen): while it hides the
     /// chat open before, the transcript builds no rows.
     var coverFade: BotChatCoverFade? = nil
+    /// All in the bar over a bot's composer: its Work list, which the screen
+    /// around the chat shows (V2's; the classic shell has none).
+    var allWork: BotWorkBarGate.All? = nil
+    /// Takes a sent message out of the composer.
+    @State private var sentDrip = SentBubbleDrip()
 
     /// The chat-only text-size preference (issue #85). Local, device-only
     /// @AppStorage like ComposerReturnKey — never synced to Hermes or the
@@ -593,6 +628,7 @@ struct ChatView: View {
                 bottomBar
             }
         }
+        .environment(sentDrip)
         // The composer mic's lock and Pause, above the composer: drawn out
         // here, where they take touches, rather than inside the edge bar.
         .voiceMessageLockAccessoryHost(recorder: VoiceMessageRecorder.shared)
@@ -612,7 +648,7 @@ struct ChatView: View {
         // needs its text view: rows scrolling in mount no UITextViews.
         .environment(\.selectableTextDrawsUntilTouched, true)
         // Gateway videos, audio and documents open from a download (#569).
-        .environment(\.gatewayMediaFiles, appState.gatewayMediaResolver)
+        .environment(\.gatewayMediaFiles, appState.chatMediaResolver)
         // A tapped picture pages through the chat's pictures.
         .environment(\.imageGallery, appState.chatImageGallery)
         // Pictures' sizes from earlier launches, read once off the main
@@ -747,7 +783,8 @@ struct ChatView: View {
                 pasteTarget: .chat,
                 swapMotion: swapMotion,
                 holdsRows: coverFade != nil && appState.botChatCoverBot != nil,
-                coverFade: coverFade
+                coverFade: coverFade,
+                sentDrip: sentDrip
             )
             .ignoresSafeArea()
         }
@@ -843,7 +880,7 @@ struct ChatView: View {
     private func messageRow(_ target: ChatMessageScrollTarget) -> some View {
         MessageBubble(
             message: target.message,
-            gatewayResolver: appState.gatewayMediaResolver,
+            gatewayResolver: appState.chatMediaResolver,
             step: target.step,
             stepsAbove: target.stepsAbove,
             reviewRun: target.reviewRun
@@ -889,7 +926,8 @@ struct ChatView: View {
                     transcriptRevision: appState.chatTranscriptRevision,
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isInitialSync: true,
-                    isProvisional: showsOfflineCopy
+                    isProvisional: showsOfflineCopy,
+                    foldsNotes: foldsNotes
                 )
                 scroller.trackMessageVisibility(of: appState.pendingClarifyMessageID)
                 // An unread open that finished before this view was up.
@@ -970,6 +1008,9 @@ struct ChatView: View {
             }
     }
 
+    /// Settings > Chat's Fold progress notes, for the chat on screen.
+    private var foldsNotes: Bool { appState.chatDisplayPreferences.foldsProgressNotes }
+
     private func transcriptObservers(content: some View) -> some View {
         content
             // Keyed by the rows' revision: comparing the rows themselves,
@@ -981,6 +1022,7 @@ struct ChatView: View {
                     transcriptRevision: appState.chatTranscriptRevision,
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isProvisional: showsOfflineCopy,
+                    foldsNotes: foldsNotes,
                     activeSessionKey: drawnScrollSessionKey
                 )
             }
@@ -988,12 +1030,15 @@ struct ChatView: View {
             // changing; the scroller still learns they're the chat's now, so
             // the next turn arms the hold. Either order with the rows'
             // change works: the second call finds them unchanged.
-            .onChange(of: showsOfflineCopy) { _, _ in
+            // Fold progress notes, switched here or on another device, folds
+            // the same rows another way.
+            .onChange(of: [showsOfflineCopy, foldsNotes]) { _, _ in
                 scroller.transcriptChanged(
                     messages: appState.chatRowsOnScreen,
                     transcriptRevision: appState.chatTranscriptRevision,
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isProvisional: showsOfflineCopy,
+                    foldsNotes: foldsNotes,
                     activeSessionKey: drawnScrollSessionKey
                 )
             }
@@ -1017,6 +1062,7 @@ struct ChatView: View {
             .onChange(of: appState.pendingQuotedReplyJump) { _, jump in
                 guard let jump else { return }
                 appState.pendingQuotedReplyJump = nil
+                openWorkedSection(of: jump.messageID)
                 scroller.explicitMessageRequested(id: jump.messageID)
             }
             .onAppear {
@@ -1109,6 +1155,7 @@ struct ChatView: View {
         pinnedRevealFallbackReveal = nil
         appState.pendingPinnedReplyReveal = nil
         let passage = reveal.pin.passage
+        openWorkedSection(of: id)
         DispatchQueue.main.async {
             scroller.explicitMessageRequested(id: id)
             if let passage { PinnedPassageFlasher.flash(passage, inMessage: id) }
@@ -1181,12 +1228,23 @@ struct ChatView: View {
         }
     }
 
+    /// A reply folded in its turn's worked section shows before the
+    /// jump to it.
+    private func openWorkedSection(of messageID: String) {
+        guard let step = scroller.targetCache.targets.first(where: { $0.id == messageID })?.step,
+              step.group.worked != nil,
+              !step.runIsOpen(preferences: appState.chatDisplayPreferences, isBusy: appState.chatOnScreenIsBusy, disclosure: rowDisclosure)
+        else { return }
+        rowDisclosure.willToggleGroup(step.group, to: true)
+    }
+
     /// A pinned reply not loaded yet sits in an older part of the chat: the
     /// top of the transcript, where Load earlier messages is, is as close
     /// as the chat can go.
     private func jumpToPinnedReply(_ pin: PinnedReply) {
         if let id = PinnedReplies.messageID(for: pin, in: appState.messages, among: appState.openChatPinnedReplies) {
             ChatViewportWatch.shared.command("explicitPinnedReply (bar)")
+            openWorkedSection(of: id)
             scroller.explicitMessageRequested(id: id)
             if let passage = pin.passage { PinnedPassageFlasher.flash(passage, inMessage: id) }
         } else {
@@ -1204,6 +1262,7 @@ struct ChatView: View {
             .onChange(of: appState.chatScrollRequest) { _, _ in
                 ChatViewportWatch.shared.command("explicitLatest (send pulse)")
                 requestLatest(animated: false, armsReplyHold: true)
+                if let row = appState.composerDeparture?.freshRow() { sentDrip.sent(row: row) }
             }
             .onChange(of: appState.chatReplyStartLandingRequest) { _, _ in
                 takeReplyStartLanding()
@@ -1245,6 +1304,7 @@ struct ChatView: View {
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isInitialSync: true,
                     isProvisional: showsOfflineCopy,
+                    foldsNotes: foldsNotes,
                     activeSessionKey: drawnScrollSessionKey
                 )
                 scroller.renderedSessionChanged(
@@ -1561,6 +1621,9 @@ struct MessageBubble: View, Equatable {
     private var appState: AppState { rowActions.required }
     @Environment(\.openURL) private var openURL
     @Environment(\.chatRowDisclosure) private var rowDisclosure
+    /// A chat kept beside: its work links open the open chat's lists, so
+    /// they take no taps there; only its cards (#5261) and files do.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     /// A reply's bubble; in a Bot Chat, one naming its work ("W50 found …")
     /// links each ref to that workstream's chat once the bot's work list has it.
@@ -1607,6 +1670,42 @@ struct MessageBubble: View, Equatable {
         }
     }
 
+    /// A link to the bot's work, as a card that opens its chat.
+    private func workLinkCard(_ written: BotWorkLinks.Link) -> some View {
+        // In a chat kept beside it only reads: a tap opens over the open chat.
+        BotWorkLinkCard(work: appState.chatBotWork, link: written,
+                        profile: written.profile ?? appState.composerOwnerProfile, opens: keptChat == nil) {
+            let profile = written.profile ?? appState.composerOwnerProfile
+            let work = appState.chatBotWork
+            let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
+            // The list is the chat's dashboard's: the far chat's, or the one in use.
+            let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
+            let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
+            if let farID = appState.farChatDashboardID {
+                _ = appState.openFarWorkstreamInPlace(
+                    link.sessionID,
+                    profile: link.profile ?? appState.composerOwnerProfile,
+                    in: farID
+                )
+            } else {
+                openURL(link.url)
+            }
+        }
+    }
+
+    /// A finished workstream's result: the card, and its chat a tap away.
+    private func workResult(_ note: WorkResultNote) -> some View {
+        let split = BotWorkLinks.split(note.body, kept: keptWorkLinkURL)
+        return VStack(alignment: .leading, spacing: 8) {
+            WorkResultCard(ref: note.ref, text: split?.text ?? note.body, timestamp: message.timestamp,
+                           gatewayResolver: gatewayResolver, disclosureID: message.id)
+            ForEach(split?.links ?? [], id: \.ref) { written in
+                workLinkCard(written)
+                    .frame(maxWidth: 560, alignment: .leading)
+            }
+        }
+    }
+
     /// A reply as it draws, the boards its lines place inside it.
     @ViewBuilder
     private var assistantRow: some View {
@@ -1649,24 +1748,7 @@ struct MessageBubble: View, Equatable {
                         })
                 }
                 ForEach(split.links, id: \.ref) { written in
-                    BotWorkLinkCard(work: appState.chatBotWork, link: written,
-                                    profile: written.profile ?? appState.composerOwnerProfile) {
-                        let profile = written.profile ?? appState.composerOwnerProfile
-                        let work = appState.chatBotWork
-                        let items = (work.snapshot(profile)?.items ?? []) + (work.resolvedList(profile)?.items ?? [])
-                        // The list is the chat's dashboard's: the far chat's, or the one in use.
-                        let listDashboard = (appState.farChatDashboardID ?? appState.activeDashboardID)?.uuidString
-                        let link = BotWorkLinks.target(written, items: items, listDashboard: listDashboard)
-                        if let farID = appState.farChatDashboardID {
-                            _ = appState.openFarWorkstreamInPlace(
-                                link.sessionID,
-                                profile: link.profile ?? appState.composerOwnerProfile,
-                                in: farID
-                            )
-                        } else {
-                            openURL(link.url)
-                        }
-                    }
+                    workLinkCard(written)
                     .frame(maxWidth: 560, alignment: .leading)
                 }
             }
@@ -1685,12 +1767,11 @@ struct MessageBubble: View, Equatable {
         let _ = TranscriptPerf.note(.settledBubbleBody)
         switch message.role {
         case .user:
-            if message.isSteer {
-                SteerBubble(message: message)
-            } else if message.isContentRefused {
+            if message.isContentRefused {
                 ContentRefusedBubble(message: message, gatewayResolver: gatewayResolver)
-            } else if let brief = WorkstreamBrief.parse(message.content)
-                        ?? WorkstreamBrief.parseFollowUp(message.content) {
+            } else if let pieces = WorkstreamBrief.pieces(message, rows: rowState.coordinatorRows) {
+                JoinedNotesRow(message: message, pieces: pieces, agentName: rowState.agentIdentity.name)
+            } else if let brief = WorkstreamBrief.shown(message, rows: rowState.coordinatorRows) {
                 // A workstream's brief from the bot coordinating it, or what
                 // the bot passed on after it: a card, not something the user
                 // typed (Bot workstreams).
@@ -1705,6 +1786,8 @@ struct MessageBubble: View, Equatable {
                         )
                     }
                 }
+            } else if message.isSteer {
+                SteerBubble(message: message)
             } else if let inbound = BotTeammateMessages.inbound(message.content) {
                 // A teammate bot's delivery is an event in the chat, not
                 // something the user said (Desktop's agent message note).
@@ -1727,11 +1810,14 @@ struct MessageBubble: View, Equatable {
                 UserBubble(
                     message: message,
                     gatewayResolver: gatewayResolver,
-                    agentName: message.reactions.isEmpty ? "" : rowState.agentIdentity.name
+                    agentName: message.reactions.isEmpty ? "" : rowState.agentIdentity.name,
+                    inboundAuthor: InboundDMAuthor.label(for: message, dmAuthor: rowState.inboundDMAuthor)
                 )
             }
         case .assistant:
-            if hasGoneLineBoard || !rowState.placedFollowUps(in: message.id).isEmpty {
+            if let step {
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
+            } else if hasGoneLineBoard || !rowState.placedFollowUps(in: message.id).isEmpty {
                 // The boards its ::conduit-board lines name draw inside the
                 // reply, where the lines are (SettledAssistantMessageContent,
                 // issue 3215). Under it: the follow-ups of the one it took
@@ -1752,7 +1838,7 @@ struct MessageBubble: View, Equatable {
             }
         case .reasoning:
             if let step {
-                ChatStepRow(message: message, placement: step)
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
             } else {
                 ThinkingCard(message: message)
             }
@@ -1770,7 +1856,7 @@ struct MessageBubble: View, Equatable {
                 // whatever the tool-progress setting.
                 ChatBoardView(board: board, rowID: message.id, followUps: true)
             } else if let step {
-                ChatStepRow(message: message, placement: step)
+                ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
             } else {
                 ToolCard(message: message)
             }
@@ -1809,6 +1895,11 @@ struct MessageBubble: View, Equatable {
                 // A cron job's report the bot wasn't asked to act on: the
                 // report itself, not a system line (cron_bot_chat).
                 CronReportCard(report: report, timestamp: message.timestamp, gatewayResolver: gatewayResolver, disclosureID: message.id)
+            } else if message.displayKind == "internal_notification",
+                      let result = WorkResultNote.parse(message.content) {
+                // A finished workstream's result, posted here by its host
+                // (notifier work_runtime.py).
+                workResult(result)
             } else if let handoff = ConduitHandoffNote.parse(message.content) {
                 // A one-way handoff another bot's chat passed here, or this
                 // chat's receipt for one (notifier work_handoff.py, W13).
@@ -1852,13 +1943,23 @@ struct UserBubble: View {
     /// Names the agent for the reaction chips' VoiceOver labels. Passed in
     /// so the bubble doesn't observe AppState.
     var agentName = ""
+    /// Who wrote the row when the gateway brought it into a direct message
+    /// (InboundDMAuthor), so another agent's words don't read as the
+    /// operator's. Nil for the operator's own rows, which draw as before.
+    var inboundAuthor: String? = nil
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.chatTextSize) private var chatTextSize
+    /// In a chat kept beside, only the message's files take taps: Quote and
+    /// Edit and resend would act on the chat on screen.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     var body: some View {
         HStack {
             Spacer(minLength: 40)
             VStack(alignment: .trailing, spacing: 4) {
+                if let inboundAuthor {
+                    InboundDMAuthorLabel(name: inboundAuthor)
+                }
                 UserMessageContent(
                     message: message,
                     gatewayResolver: gatewayResolver,
@@ -1879,11 +1980,42 @@ struct UserBubble: View {
                     Spacer(minLength: 0)
                     MessageTimestampLabel(timestamp: message.timestamp)
                         .lineLimit(1)
-                    UserMessageCopyButton(message: message)
-                    UserMessageMoreMenu(message: message)
+                    Group {
+                        UserMessageCopyButton(message: message)
+                        UserMessageMoreMenu(message: message)
+                    }
+                    // Nor from VoiceOver, whose activation hit testing doesn't
+                    // stop. It still reads the time.
+                    .accessibilityHidden(keptChat != nil)
                 }
+                .allowsHitTesting(keptChat == nil)
             }
         }
+    }
+}
+
+/// The platform-supplied name over an inbound row in a gateway DM. A matching
+/// bot profile is not evidence that the external account belongs to that bot.
+struct InboundDMAuthorLabel: View {
+    let name: String
+    @ScaledMetric(relativeTo: .footnote) private var faceSize: CGFloat = 18
+
+    var body: some View {
+        HStack(spacing: 6) {
+            BotAvatarView(
+                name: name,
+                label: name,
+                colorString: nil,
+                image: nil,
+                size: faceSize,
+                face: nil
+            )
+            Text(verbatim: name)
+                .scaledFont(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -2174,6 +2306,43 @@ struct UserMessageMoreMenu: View {
 /// A message steered into a running turn (issue #337). Right-aligned like
 /// the user's own bubble, but a lighter outlined surface with the steering
 /// glyph, so it reads as guidance delivered mid-turn rather than a new prompt.
+/// A row Hermes joined from several messages added to a turn at once: each
+/// note of Conduit's as its card, the user's own words as their steer.
+struct JoinedNotesRow: View {
+    let message: ChatMessage
+    let pieces: [WorkstreamBrief.Piece]
+    let agentName: String
+    @Environment(\.chatRowsKeptChat) private var keptChat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(pieces) { piece in
+                if let brief = piece.card {
+                    // Each opens on its own.
+                    WorkstreamBriefCard(brief: brief, timestamp: message.timestamp,
+                                        disclosureID: "\(message.id)-part\(piece.id)", rowID: message.id)
+                } else {
+                    // Beside a chat a steer is view-only; the cards' taps
+                    // don't reach its links there either.
+                    SteerBubble(message: saying(piece.words))
+                        .allowsHitTesting(keptChat == nil)
+                }
+            }
+            if !message.reactions.isEmpty {
+                MessageReactionChips(reactions: message.reactions, agentName: agentName)
+            }
+        }
+    }
+
+    private func saying(_ words: String) -> ChatMessage {
+        var own = message
+        own.content = words
+        own.rawContent = nil
+        own.attachments = nil
+        return own
+    }
+}
+
 struct SteerBubble: View {
     let message: ChatMessage
     @Environment(\.sizeCategory) private var sizeCategory
@@ -2236,6 +2405,8 @@ struct ContentRefusedMessageContent: View, Equatable {
     let sizeCategory: ContentSizeCategory
     /// Explicit chat text-size input — see UserMessageContent.
     let chatTextSize: ChatTextAppearance
+    /// In a chat kept beside, only the message's files take taps.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message
@@ -2255,6 +2426,7 @@ struct ContentRefusedMessageContent: View, Equatable {
         VStack(alignment: .leading, spacing: 8) {
             if words.contains(where: { !$0.isWhitespace }) {
                 MarkdownText(source: words)
+                    .environment(\.markdownTapsCardsOnly, keptChat != nil)
                     .opacity(0.6)
             }
             // The pictures and files it held, as a sent message shows them.
@@ -2351,6 +2523,9 @@ struct UserMessageContent: View, Equatable {
     /// re-open the gate and re-render, while ordinary streaming publishes —
     /// which leave both explicit inputs equal — keep the isolation.
     let chatTextSize: ChatTextAppearance
+    /// In a chat kept beside, only the message's files take taps: a quote's
+    /// card goes to its reply in the chat on screen.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         // One comparison expression for every configuration — see
@@ -2388,6 +2563,7 @@ struct UserMessageContent: View, Equatable {
         // A voice message: the recording, then what was said.
         let voice = VoiceMessage.parse(text)
         VStack(alignment: .leading, spacing: 9) {
+            // In a chat kept beside there's no jump, so a card is only words.
             if let parts {
                 QuotedPartsCards(parts: parts.parts, quotedIn: message.id)
             } else if let reply {
@@ -2411,6 +2587,7 @@ struct UserMessageContent: View, Equatable {
                 HugsIdealWidth {
                     MarkdownText(source: text, foregroundStyle: .white, usesAccentSurface: true)
                 }
+                .environment(\.markdownTapsCardsOnly, keptChat != nil)
             }
 
             if voice == nil {
@@ -2433,6 +2610,7 @@ struct UserMessageContent: View, Equatable {
                 )
                 .shadow(color: Color.conduitAccent.opacity(0.16), radius: 14, y: 6)
         }
+        .background { if SentBubbleMark.isLocal(message.id) { SentBubbleMark() } }
         .overlay {
             RoundedRectangle(cornerRadius: 21, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.20), lineWidth: 1)
@@ -2523,6 +2701,8 @@ struct UserImageAttachmentPreview: View {
     @State private var gatewayImageKey: String?
     /// The chat's pictures, which the viewer pages through.
     @Environment(\.imageGallery) private var imageGallery
+    /// In a chat kept beside, the picture is that chat's, not the open chat's.
+    @Environment(\.chatRowsKeptChat) private var keptChat
     /// The cache key a load from Hermes failed for.
     @State private var gatewayFailedKey: String?
     @State private var localPreview: UIImage?
@@ -2684,18 +2864,9 @@ struct UserImageAttachmentPreview: View {
                     return
                 }
                 guard !Task.isCancelled else { return }
-                // The server file, else the copy Hermes stored inside the
-                // message: Hermes clears the files that came in through chat
-                // platforms after a day.
                 // Read first: a sign-out during the fetch keeps it off the phone.
                 let generation = TranscriptImageCache.generation
-                var dataURL: String?
-                if isGatewayImage {
-                    dataURL = await gatewayResolver.dataURL(for: attachment.uri)
-                }
-                if dataURL == nil, !Task.isCancelled, let ref = attachment.inlineImage {
-                    dataURL = await gatewayResolver.inlineImageDataURL(ref)
-                }
+                let dataURL = await gatewayResolver.sentPictureDataURL(attachment, keptChat: keptChat)
                 guard !Task.isCancelled else { return }
                 guard let dataURL, let image = await Self.keep(dataURL, as: cacheKey, generation: generation) else {
                     if gatewayFailedKey != cacheKey {
@@ -2797,14 +2968,10 @@ struct UserImageAttachmentPreview: View {
         onAccent ? Color.white.opacity(0.13) : Color.primary.opacity(0.05)
     }
 
-    private var isGatewayImage: Bool {
-        attachment.uri.hasPrefix("/")
-    }
-
     /// Fetched through Hermes: by its server file, or as the copy stored
     /// inside its message.
     private var loadsFromHermes: Bool {
-        isGatewayImage || attachment.inlineImage != nil
+        AppState.namesHostFile(attachment.uri) || attachment.inlineImage != nil
     }
 
     /// The tile: the picture cropped to its square, else its place with a
@@ -2860,13 +3027,13 @@ struct UserImageAttachmentPreview: View {
     /// The row keeps only the downsampled/decoded image, never the original
     /// bytes, so an image-heavy transcript doesn't pin them all in memory.
     private func openPreview(showing image: UIImage?) {
-        guard let item = ImageGalleryItem.attachment(attachment, resolver: gatewayResolver) else { return }
+        guard let item = ImageGalleryItem.attachment(attachment, resolver: gatewayResolver, keptChat: keptChat) else { return }
         ImageGallery.open(item, in: imageGallery, placeholder: image, showsGrid: opensGrid)
     }
 
     /// Copies the original from its long-press menu, else the row's copy.
     private func copyPicture(showing image: UIImage) {
-        PictureClipboard.copy(ImageGalleryItem.attachment(attachment, resolver: gatewayResolver), shown: image)
+        PictureClipboard.copy(ImageGalleryItem.attachment(attachment, resolver: gatewayResolver, keptChat: keptChat), shown: image)
     }
 
     private func previewHeight(for size: CGSize) -> CGFloat {
@@ -2897,9 +3064,10 @@ enum AttachmentPreviewFilename {
     }
 }
 
-/// A message's file that isn't a picture: opens in Quick Look, and audio
-/// plays in place. A chat's sent files, and a group room's
-/// (GroupMessageFiles), read from the room's files.
+/// A message's file that isn't a picture: opens in Quick Look, a long paste
+/// in a page to read and copy (issue 5111), and audio plays in place. A
+/// chat's sent files, and a group room's (GroupMessageFiles), read from the
+/// room's files.
 struct UserDocumentAttachmentChip: View {
     let attachment: Attachment
     let gatewayResolver: GatewayMediaDataURLResolver?
@@ -2909,6 +3077,20 @@ struct UserDocumentAttachmentChip: View {
     @State private var failed = false
     @State private var tooLarge = false
     @State private var openTask: Task<Void, Never>?
+    @State private var paste: SentPaste?
+    /// In a chat kept beside, the file is that chat's, not the open chat's.
+    @Environment(\.chatRowsKeptChat) private var keptChat
+
+    private struct SentPaste: Identifiable {
+        let id = UUID()
+        let text: String
+    }
+
+    private enum OpenOutcome {
+        case presented
+        case tooLarge
+        case failed
+    }
 
     private var localFileURL: URL? {
         if let url = URL(string: attachment.uri), url.isFileURL {
@@ -2918,9 +3100,9 @@ struct UserDocumentAttachmentChip: View {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    private var isRemoteHostPath: Bool {
-        attachment.uri.hasPrefix("/") || attachment.uri.hasPrefix("~/")
-    }
+    private var isHostFile: Bool { AppState.namesHostFile(attachment.uri) }
+
+    private var isPastedText: Bool { PastedText.isPastedText(attachment) }
 
     /// Audio the user attached plays in place, like the agent's (#439).
     private var isAudio: Bool {
@@ -2931,7 +3113,8 @@ struct UserDocumentAttachmentChip: View {
         Group {
             if isAudio {
                 InlineAudioClipView(
-                    id: "attachment:\(attachment.uri)",
+                    id: isHostFile ? gatewayResolver?.clipID(attachment.uri, in: attachment.id) ?? "attachment:\(attachment.uri)"
+                        : "attachment:\(attachment.uri)",
                     // A recorded voice message, not a file the user picked.
                     name: VoiceMessage.isVoiceMessageFile(attachment.name)
                         ? AppLocalization.string("Voice message")
@@ -2953,6 +3136,7 @@ struct UserDocumentAttachmentChip: View {
             openTask = nil
             loading = false
         }
+        .sheet(item: $paste) { SentPastedTextSheet(text: $0.text) }
     }
 
     private var chip: some View {
@@ -2994,74 +3178,107 @@ struct UserDocumentAttachmentChip: View {
             }.value
             return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
         }
-        guard isRemoteHostPath, let gatewayResolver else { return .unavailable }
-        switch await gatewayResolver.file(for: attachment.uri, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
-        case .downloaded(let download):
+        guard isHostFile, let gatewayResolver else { return .unavailable }
+        for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri, keptChat: keptChat) {
+            switch await gatewayResolver.file(for: path, maxBytes: DashboardFileDownloadLimits.maxInlineAudioBytes) {
+            case .downloaded(let download):
+                let data = await Task.detached(priority: .userInitiated) {
+                    defer { MediaPreviewPresenter.removeDirectory(download.directory) }
+                    return try? Data(contentsOf: download.file)
+                }.value
+                return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
+            case .tooLarge:
+                return .tooLarge
+            case .unavailable:
+                break
+            }
+            guard !Task.isCancelled else { return .unavailable }
+            guard let dataURL = await gatewayResolver.dataURL(for: path) else { continue }
+            guard !Task.isCancelled else { return .unavailable }
             let data = await Task.detached(priority: .userInitiated) {
-                defer { MediaPreviewPresenter.removeDirectory(download.directory) }
-                return try? Data(contentsOf: download.file)
+                DataURLLimits.decodeBase64DataURL(dataURL)
             }.value
             return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
-        case .tooLarge:
-            return .tooLarge
-        case .unavailable:
-            break
         }
-        guard !Task.isCancelled,
-              let dataURL = await gatewayResolver.dataURL(for: attachment.uri),
-              !Task.isCancelled else { return .unavailable }
-        let data = await Task.detached(priority: .userInitiated) {
-            DataURLLimits.decodeBase64DataURL(dataURL)
-        }.value
-        return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
+        return .unavailable
     }
 
     private func open() {
-        if let localFileURL {
+        if let localFileURL, !(isPastedText && PastedText.opensAsText(fileAt: localFileURL)) {
             tooLarge = false
             failed = !MediaPreviewPresenter.shared.present(fileURL: localFileURL, title: AttachmentTypePolicy.displayName(for: attachment))
             return
         }
-        guard !loading, isRemoteHostPath, let gatewayResolver else { return }
+        guard !loading else { return }
         loading = true
         failed = false
         tooLarge = false
         // Cancelled on disappear, so a slow fetch can't pop a preview over
         // whatever screen the user moved on to.
         openTask = Task {
-            var presented = false
-            var hitSizeLimit = false
-            // A video or a sound plays as it arrives, never downloaded whole first.
-            if await gatewayResolver.openStreamed(attachment.uri, title: AttachmentTypePolicy.displayName(for: attachment)) {
-                guard !Task.isCancelled else { return }
-                loading = false
-                return
-            }
-            guard !Task.isCancelled else { return }
-            switch await gatewayResolver.file(for: attachment.uri) {
-            case .downloaded(let download):
-                if !Task.isCancelled {
-                    presented = MediaPreviewPresenter.shared.present(downloaded: download)
-                } else {
-                    MediaPreviewPresenter.removeDirectory(download.directory)
-                }
-            case .tooLarge:
-                hitSizeLimit = true
-            case .unavailable:
-                if !Task.isCancelled,
-                   let dataURL = await gatewayResolver.dataURL(for: attachment.uri),
-                   !Task.isCancelled {
-                    presented = await MediaPreviewPresenter.shared.present(
-                        dataURL: dataURL,
-                        filename: AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
-                    )
-                }
-            }
+            let outcome = await fetchAndPresent()
             guard !Task.isCancelled else { return }
             loading = false
-            tooLarge = hitSizeLimit
-            failed = !presented
+            tooLarge = outcome == .tooLarge
+            // The copy here is gone, or the host couldn't give it: said on
+            // the chip, never a tap that does nothing.
+            failed = outcome != .presented
         }
+    }
+
+    private func fetchAndPresent() async -> OpenOutcome {
+        if let localFileURL { return await presentPaste(fileAt: localFileURL) }
+        guard isHostFile, let gatewayResolver else { return .failed }
+        for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri, keptChat: keptChat) {
+            guard !Task.isCancelled else { return .failed }
+            // A video or a sound plays as it arrives, never downloaded whole first.
+            if await gatewayResolver.openStreamed(path, title: AttachmentTypePolicy.displayName(for: attachment)) {
+                return .presented
+            }
+            guard !Task.isCancelled else { return .failed }
+            switch await gatewayResolver.file(for: path) {
+            case .downloaded(let download):
+                guard !Task.isCancelled else {
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                    return .failed
+                }
+                if isPastedText, PastedText.opensAsText(fileAt: download.file) {
+                    let outcome = await presentPaste(fileAt: download.file)
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                    return outcome
+                }
+                return MediaPreviewPresenter.shared.present(downloaded: download) ? .presented : .failed
+            case .tooLarge:
+                return .tooLarge
+            case .unavailable:
+                break
+            }
+            guard !Task.isCancelled else { return .failed }
+            guard let dataURL = await gatewayResolver.dataURL(for: path) else { continue }
+            guard !Task.isCancelled else { return .failed }
+            if isPastedText, dataURL.utf8.count * 3 / 4 <= PastedText.maxReadableBytes {
+                return presentPaste(await Task.detached(priority: .userInitiated) {
+                    DataURLLimits.decodeBase64DataURL(dataURL).map { String(decoding: $0, as: UTF8.self) }
+                }.value)
+            }
+            return await MediaPreviewPresenter.shared.present(
+                dataURL: dataURL,
+                filename: AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
+            ) ? .presented : .failed
+        }
+        return .failed
+    }
+
+    private func presentPaste(fileAt url: URL) async -> OpenOutcome {
+        presentPaste(await Task.detached(priority: .userInitiated) {
+            (try? Data(contentsOf: url)).map { String(decoding: $0, as: UTF8.self) }
+        }.value)
+    }
+
+    private func presentPaste(_ text: String?) -> OpenOutcome {
+        guard let text, !Task.isCancelled else { return .failed }
+        paste = SentPaste(text: text)
+        return .presented
     }
 }
 
@@ -3095,6 +3312,8 @@ struct SettledAssistantMessageContent: View, Equatable {
     /// 3215): the reply is cut at those lines and each board drawn between
     /// the parts. The boards themselves come from the row state.
     var placedBoards: [String] = []
+    /// In a chat kept beside, only the reply's cards and files take taps.
+    @Environment(\.chatRowsKeptChat) private var keptChat
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         // ONE comparison expression for every configuration: the field list a
@@ -3141,7 +3360,7 @@ struct SettledAssistantMessageContent: View, Equatable {
 
             if !message.content.isEmpty {
                 if placedBoards.isEmpty {
-                    markdown(message.content)
+                    words(message.content)
                 } else {
                     // Cut at the lines that place a board, each board drawn
                     // where its line was.
@@ -3150,7 +3369,7 @@ struct SettledAssistantMessageContent: View, Equatable {
                         ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
                             switch piece {
                             case .text(let text):
-                                markdown(text)
+                                words(text)
                             case .board(let id):
                                 PlacedBoardView(id: id, reply: message.id)
                             }
@@ -3162,9 +3381,17 @@ struct SettledAssistantMessageContent: View, Equatable {
             if let code = message.code {
                 ChatCodeBlock(source: code)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(keptChat == nil)
+                    .environment(\.markdownTapsCardsOnly, keptChat != nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The reply's words. In a chat kept beside, the cards the reply writes
+    /// and its files take taps and the words around them don't.
+    private func words(_ source: String) -> some View {
+        markdown(source).environment(\.markdownTapsCardsOnly, keptChat != nil)
     }
 
     private func markdown(_ source: String) -> some View {
@@ -3188,8 +3415,21 @@ struct ChatBoardView: View {
     var followUps = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.chatRowsKeptChat) private var keptChat
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
+
+    /// A kept chat's own, never the open chat's when it has none (its
+    /// dashboard not connected): its cards then open and copy only.
+    private var cardActions: RichCardActionContext? {
+        if let keptChat { return appState.richCardActionContext(keptChat: keptChat) }
+        return appState.richCardActionContext(canSend: rowState.cardsCanSend, keepsCardState: !rowState.isOffline)
+    }
+
+    private var checklistContext: RichChecklistContext? {
+        if let keptChat { return appState.richChecklistContext(keptChat: keptChat) }
+        return rowState.isOffline ? nil : appState.richChecklistContext
+    }
 
     var body: some View {
         let current = RichCard.current(board.cards, row: rowID, latestLiveRows: rowState.latestLiveRows)
@@ -3213,15 +3453,18 @@ struct ChatBoardView: View {
                                    edit: { appState.requestBoardFollowUp(.edit, text: $0) })
             }
         }
-        .environment(\.richChecklistContext, appState.richChecklistContext)
+        // A chat kept beside (or in a window) acts on itself, through its
+        // own dashboard (Eric, 2026-12-23); its rows' state carries none of
+        // the open chat's.
+        .environment(\.richChecklistContext, checklistContext)
         .environment(\.richChecklistInChat, true)
         // The row state carries cardTaps, so a card-taps report redraws this row.
-        // A chat kept beside (or offline) is read from no host: its cards'
-        // code keeps no state there, never the open chat's.
-        .environment(\.richCardActions, appState.richCardActionContext(canSend: rowState.cardsCanSend,
-                                                                        keepsCardState: !rowState.isOffline))
-        // A far chat's diffs and review rounds are its own dashboard's.
-        .environment(\.richCardHostDashboard, appState.richCardHostDashboard)
+        // An offline chat is read from no host: its cards' code keeps no
+        // state there, never the open chat's.
+        .environment(\.richCardActions, cardActions)
+        // A far chat's diffs and review rounds are its own dashboard's, a
+        // kept chat's its own.
+        .environment(\.richCardHostDashboard, keptChat?.dashboardID ?? appState.richCardHostDashboard)
         .frame(maxWidth: 560, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -3559,6 +3802,9 @@ struct AssistantBubble: View {
     private var appState: AppState { rowActions.required }
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.chatTextSize) private var chatTextSize
+    /// In a chat kept beside, only the reply's cards take taps: its
+    /// reactions and actions would act on the chat on screen.
+    @Environment(\.chatRowsKeptChat) private var keptChat
     @State private var showsTapback = false
 
     var body: some View {
@@ -3596,7 +3842,7 @@ struct AssistantBubble: View {
                 MessageReactionChips(
                     reactions: message.reactions,
                     agentName: identity.name,
-                    onTap: rowState.canReact(to: message) ? { showsTapback = true } : nil
+                    onTap: keptChat == nil && rowState.canReact(to: message) ? { showsTapback = true } : nil
                 )
             }
 
@@ -3604,6 +3850,7 @@ struct AssistantBubble: View {
                 // Pulse follows up on what Hermes promised here: opens its card.
                 if let rowID = message.rowId, let card = rowState.pulseCards[rowID] {
                     PulseMessageMark { appState.openPulse(card: card) }
+                        .accessibilityHidden(keptChat != nil)
                 }
                 // Show reply speed: how fast Hermes wrote it (ReplySpeeds).
                 // Show reply speed and Show provider: how fast Hermes wrote it,
@@ -3620,30 +3867,36 @@ struct AssistantBubble: View {
                     .padding(.leading, 4)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                if message.isAssistantReply {
-                    MessageReactButton(message: message, isPresented: $showsTapback)
-                }
+                Group {
+                    if message.isAssistantReply {
+                        MessageReactButton(message: message, isPresented: $showsTapback)
+                    }
 
-                AssistantMessageActions(message: message)
+                    AssistantMessageActions(message: message)
 
-                if message.role == .assistant {
-                    ReadAloudButton(message: message, controller: readAloudController)
-                }
+                    if message.role == .assistant {
+                        ReadAloudButton(message: message, controller: readAloudController)
+                    }
 
-                if let run = stepsAbove, let disclosure, rowState.displayPreferences.offersShowThinking {
-                    AssistantMessageMoreMenuWithThinking(
-                        message: message,
-                        run: run,
-                        disclosure: disclosure,
-                        toggles: disclosure.groupToggles
-                    )
-                } else {
-                    AssistantMessageMoreMenu(message: message)
+                    if let run = stepsAbove, let disclosure, rowState.displayPreferences.offersShowThinking {
+                        AssistantMessageMoreMenuWithThinking(
+                            message: message,
+                            run: run,
+                            disclosure: disclosure,
+                            toggles: disclosure.groupToggles
+                        )
+                    } else {
+                        AssistantMessageMoreMenu(message: message)
+                    }
                 }
+                // In a chat kept beside VoiceOver can't press them either (hit
+                // testing doesn't stop it), and still reads the time.
+                .accessibilityHidden(keptChat != nil)
             }
             .padding(.top, 2)
             // Keep footer glyphs fixed within their reserved button frames.
             .conduitFixedGlyph()
+            .allowsHitTesting(keptChat == nil)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -4399,17 +4652,6 @@ private struct SettledToolCardContent: View, Equatable {
             && lhs.gatewayResolver === rhs.gatewayResolver
     }
 
-    /// A delivery to a teammate bot, unless it failed: Desktop shows a
-    /// failed one as the plain step it was.
-    private func delivery(_ tool: ToolActivity) -> BotTeammateMessages.Delivery? {
-        guard let delivery = BotTeammateMessages.delivery(toolName: tool.name, input: tool.input, output: tool.output)
-        else { return nil }
-        if tool.status == .complete, let presentation, presentation.error != nil || presentation.exitCode != nil {
-            return nil
-        }
-        return delivery
-    }
-
     private func teammateName(_ key: String) -> String {
         let _ = rowState.botLabels
         return BotTeammateMessages.displayName(for: key, in: rowActions?.appState.shownBotRoster ?? [])
@@ -4434,14 +4676,14 @@ private struct SettledToolCardContent: View, Equatable {
     /// The readable part of a finished call's result, if Conduit has one.
     private var presentation: ToolResultPresentation? {
         guard let tool = message.tool, tool.status == .complete else { return nil }
-        return ToolResultPresentation.cached(toolName: tool.name, output: tool.output)
+        return ToolResultPresentation.cached(toolName: tool.name, input: tool.input, output: tool.output)
     }
 
     var body: some View {
         if let tool = message.tool {
             let style = ChatStepStyle(toolName: tool.name)
             let running = tool.status == .running
-            let delivery = delivery(tool)
+            let delivery = BotTeammateMessages.delivery(of: tool)
             let work = BotWorkCall.parse(toolName: tool.name, input: tool.input, output: tool.output)
             // Run on this computer: the step ran (or was refused) on the
             // user's computer, not the Hermes host.
@@ -4634,6 +4876,7 @@ struct ToolCard: View {
     var grouped = false
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
+    @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
     @Environment(\.sizeCategory) private var sizeCategory
@@ -4650,7 +4893,8 @@ struct ToolCard: View {
                 expandToolsByDefault: rowState.displayPreferences.expandToolsByDefault,
                 sizeCategory: sizeCategory,
                 grouped: grouped,
-                gatewayResolver: appState.gatewayMediaResolver
+                // Its own chat's reader: a pane or a window draws another chat than the screen's.
+                gatewayResolver: gatewayMediaFiles ?? appState.chatMediaResolver
             )
             .equatable()
         }
@@ -6182,6 +6426,7 @@ struct StreamingBubble: View {
     let text: String
     let active: Bool
     @Environment(\.chatRowState) private var rowState
+    @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
     @Environment(\.chatRowActions) private var rowActions
     /// Acted on, not observed: what a row shows comes from `rowState`.
     private var appState: AppState { rowActions.required }
@@ -6217,7 +6462,9 @@ struct StreamingBubble: View {
                 text: text,
                 active: active,
                 gatewayMediaDataURL: { path in
-                    await appState.gatewayMediaDataURL(for: path, profile: rowState.activeProfile)
+                    // The chat's own reader: a far chat's files are on its dashboard.
+                    if let gatewayMediaFiles { return await gatewayMediaFiles.dataURL(for: path) }
+                    return await appState.gatewayMediaDataURL(for: path, profile: rowState.activeProfile)
                 }
             )
             .frame(maxWidth: .infinity, alignment: .leading)

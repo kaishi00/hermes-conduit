@@ -22,6 +22,7 @@ struct ChatRowState: Equatable {
     /// The far combined dashboard the open chat is on (its bot's pet is read
     /// there), nil for the dashboard on screen's.
     var petDashboard: UUID?
+    var coordinatorRows: [Int: WorkstreamBrief.Receipt] = [:]
     var isBusy = false
     var isBranchingChat = false
     var isOffline = false
@@ -51,6 +52,10 @@ struct ChatRowState: Equatable {
     /// The plugin takes card taps (/boards/taps): a report that lands
     /// after a card is drawn redraws its row, showing or hiding tap buttons.
     var cardTaps = false
+    /// A chat kept beside: what its own dashboard's plugin takes for its
+    /// cards (taps, dropped taps, card state, checklists), so a report that
+    /// lands after its cards are drawn redraws them.
+    var keptCardReports: [String] = []
     /// The host keeps what each self-improvement review changed
     /// (/review-changes): a report that lands after a review card is drawn
     /// redraws it, so it opens.
@@ -71,6 +76,10 @@ struct ChatRowState: Equatable {
     var pinnedMessageIDs: Set<String> = []
     /// Replies to a teammate's delivery, folded under "Replied to <name>".
     var teammateReplies: [String: String] = [:]
+    /// The one other writer of the open chat when it is a gateway direct
+    /// message (InboundDMAuthor): its inbound rows are labelled with this
+    /// name instead of reading as the operator's. Nil for every other chat.
+    var inboundDMAuthor: String?
     /// The bots' names as the chat shows them: a "Messaged" step reads its
     /// teammate's name from the roster, and this redraws it when that loads.
     var botLabels: [String] = []
@@ -137,6 +146,9 @@ struct ChatRowState: Equatable {
         petProfile = appState.conversationIdentityProfile
         petDashboard = Self.petDashboard(inScope: appState.chatOnScreenIsInScope, chatDashboard: appState.chatOnScreenDashboardID)
         isBusy = appState.chatOnScreenIsBusy
+        // By any id the chat answers to, as its workstream is found: a chat
+        // opened again runs under a new one.
+        coordinatorRows = appState.activeWorkstream?.item.coordinatorRows ?? [:]
         isBranchingChat = appState.isBranchingChat
         isOffline = appState.offlineChatPresentation != nil
         canQuoteIntoComposer = appState.canQuoteIntoComposer()
@@ -164,6 +176,7 @@ struct ChatRowState: Equatable {
         canPinReplies = appState.canPinReplies
         pinnedMessageIDs = appState.openChatPinnedMessageIDs
         teammateReplies = facts.teammateReplies
+        inboundDMAuthor = appState.chatOnScreenInboundDMAuthor
         botLabels = appState.shownBotRoster.map { "\($0.name)=\($0.displayLabel)" }
         toolCatalog = appState.toolCatalog
         let scope = appState.toolCatalogKey
@@ -317,8 +330,11 @@ extension View {
     /// `isBusy`: a reply runs in that chat. `boards`: where its rows' boards
     /// go (LineBoards.placement), so a reply draws the board its line places
     /// as it does in the chat opened.
-    func chatRowsBeside(profile: String, isBusy: Bool, boards: LineBoards.Placement = .init()) -> some View {
-        modifier(BesideChatRowsEnvironment(profile: profile, isBusy: isBusy, boards: boards))
+    /// `chat`: the kept chat itself, whose cards act on it (Eric,
+    /// 2026-12-23); nil draws its cards with open and copy only.
+    func chatRowsBeside(profile: String, isBusy: Bool, boards: LineBoards.Placement = .init(),
+                        chat: BackgroundChat? = nil) -> some View {
+        modifier(BesideChatRowsEnvironment(profile: profile, isBusy: isBusy, boards: boards, chat: chat))
     }
 }
 
@@ -328,7 +344,7 @@ extension ChatRowState {
     /// cards, whether a send can go) aren't that chat's, so none carry over.
     @MainActor
     static func beside(_ appState: AppState, profile: String, isBusy: Bool,
-                       boards: LineBoards.Placement = .init()) -> ChatRowState {
+                       boards: LineBoards.Placement = .init(), chat: BackgroundChat? = nil) -> ChatRowState {
         var state = ChatRowState()
         // Only the boards its own rows hold: nothing is read from the host
         // for a chat kept beside.
@@ -353,6 +369,14 @@ extension ChatRowState {
         state.displayPreferences = appState.displayPreferences
         state.botLabels = appState.shownBotRoster.map { "\($0.name)=\($0.displayLabel)" }
         state.toolCatalog = appState.toolCatalog
+        // Its cards act on it (Eric, 2026-12-23): what they can do now
+        // redraws them as it changes.
+        if let chat {
+            state.coordinatorRows = appState.keptChatCoordinatorRows(chat)
+            state.cardsCanSend = appState.canSendInKeptChat(chat) && !chat.isRunning
+            state.keptCardReports = appState.keptChatCardReports(chat)
+            state.cardTaps = state.keptCardReports.contains(RichCardActionContext.capability)
+        }
         return state
     }
 }
@@ -363,12 +387,16 @@ private struct BesideChatRowsEnvironment: ViewModifier {
     let profile: String
     let isBusy: Bool
     let boards: LineBoards.Placement
+    let chat: BackgroundChat?
 
     func body(content: Content) -> some View {
         content
             .environment(\.chatRowState, last.keeping(ChatRowState.beside(appState, profile: profile, isBusy: isBusy,
-                                                                          boards: boards)))
+                                                                          boards: boards, chat: chat)))
             .environment(\.chatRowActions, ChatRowActions(appState: appState))
+            .environment(\.chatRowsKeptChat, chat)
+            // A quote card jumps in the open chat: here it only reads.
+            .environment(\.quotedReplyJump, nil)
     }
 }
 
@@ -398,5 +426,20 @@ private final class LastChatRowState {
         if let value, value == next { return value }
         value = next
         return next
+    }
+}
+
+private struct ChatRowsKeptChatKey: EnvironmentKey {
+    static let defaultValue: BackgroundChat? = nil
+}
+
+extension EnvironmentValues {
+    /// The chat kept beside (or in a window of its own) whose rows these
+    /// are: its cards act on it, not on the chat on screen, and nothing
+    /// else in its rows takes a tap (A chat beside the open one). Nil in
+    /// every other chat's rows.
+    var chatRowsKeptChat: BackgroundChat? {
+        get { self[ChatRowsKeptChatKey.self] }
+        set { self[ChatRowsKeptChatKey.self] = newValue }
     }
 }

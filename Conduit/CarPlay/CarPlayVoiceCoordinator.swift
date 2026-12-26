@@ -1848,7 +1848,7 @@ final class CarPlayVoiceCoordinator {
     /// when no conversation came of it.
     private func settleUnopenedChat(_ outcome: AppState.SessionOpenOutcome) {
         switch outcome {
-        case .failed:
+        case .failed, .restoreFailed:
             handleControllerState(.failed(""))
         case .superseded:
             if shownState == .processing, !hasOpenConversation(in: lastBoundAppState ?? appStateProvider()) {

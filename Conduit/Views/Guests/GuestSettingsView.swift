@@ -138,7 +138,8 @@ struct GuestSettingsView: View {
 
     /// "Furina, Zhongli": the bots this owner shares.
     static func botsLine(_ access: GuestAccess) -> String {
-        access.bots.map(\.name).joined(separator: ", ")
+        access.bots.isEmpty ? AppLocalization.string("No bots shared", table: .rooms)
+            : access.bots.map(\.name).joined(separator: ", ")
     }
 
     static func leaveTitle(_ owner: String) -> String {

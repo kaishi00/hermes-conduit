@@ -404,6 +404,9 @@ final class MockPlayback: SpeechPlaybackService {
     /// The ownership intent in force when playback last started, so tests can
     /// assert which session policy a flow claimed.
     private(set) var intentAtLastStart: VoiceAudioIntent?
+    var cutShort = false
+    /// The stream loses its engine after its last chunk, as the service reports it.
+    var losesEngine = false
     func start(sampleRate: Double) throws {
         intentAtLastStart = ownershipIntent
         isPlaying = true
@@ -413,7 +416,11 @@ final class MockPlayback: SpeechPlaybackService {
         intentAtLastStart = ownershipIntent
         isPlaying = true
     }
-    func finish() throws {}
+    func finish() throws {
+        guard losesEngine else { return }
+        cutShort = true
+        throw CancellationError()
+    }
     func drain() async {
         isPlaying = false
         await drainGate?.waitInInterrupt()

@@ -1900,4 +1900,91 @@ extension NotificationE2ETests {
         XCTAssertEqual(resolved, 42)
         XCTAssertTrue(normalTornDown)
     }
+
+    /// Issue 5303: no fix as sharp as the one asked for came in time, and the
+    /// locate was answered with nothing though iOS had a rougher one.
+    @MainActor
+    func testALocateFixWaitThatRunsOutEndsWithTheFallbackReadBeforeTeardown() async {
+        let wait = LocationFixWait<Int>()
+        var rough: Int?
+        let late = await wait.wait(
+            timeout: 0.05,
+            start: { rough = 7 },
+            atTimeout: { rough },
+            teardown: { rough = nil }
+        )
+        XCTAssertEqual(late, 7)
+        XCTAssertNil(rough)
+
+        // In time, the fix asked for wins.
+        let inTime = LocationFixWait<Int>()
+        let sharp = await inTime.wait(timeout: 5, start: { inTime.resolve(1) }, atTimeout: { 7 }, teardown: {})
+        XCTAssertEqual(sharp, 1)
+
+        // Stopped by iOS: nothing, not the fallback.
+        let stopped = LocationFixWait<Int>()
+        var started = false
+        let task = Task { @MainActor in
+            await stopped.wait(timeout: 10, start: { started = true }, atTimeout: { 7 }, teardown: {})
+        }
+        while !started { await Task.yield() }
+        task.cancel()
+        let value = await task.value
+        XCTAssertNil(value)
+    }
+
+    func testAKnownPositionAnswersALocateOnlyWhenValidAndRecent() {
+        let now = LocationFixtures.at
+        func known(accuracy: CLLocationAccuracy, age: TimeInterval) -> CLLocation {
+            CLLocation(
+                coordinate: CLLocationCoordinate2D(latitude: 1.3521, longitude: 103.8198), altitude: 0,
+                horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: now.addingTimeInterval(-age))
+        }
+        XCTAssertNil(LocationFixFallback.recent(nil, now: now))
+        XCTAssertNotNil(LocationFixFallback.recent(known(accuracy: 65, age: 5), now: now), "rougher than 10 m still answers")
+        XCTAssertNotNil(LocationFixFallback.recent(known(accuracy: 1_400, age: 120), now: now))
+        XCTAssertNil(LocationFixFallback.recent(known(accuracy: 8, age: 121), now: now), "too old to be where the phone is now")
+        XCTAssertNil(LocationFixFallback.recent(known(accuracy: -1, age: 1), now: now), "iOS marks an invalid position so")
+        XCTAssertNil(LocationFixFallback.recent(known(accuracy: 8, age: 31), maxAge: 30, now: now))
+        XCTAssertNotNil(LocationFixFallback.recent(known(accuracy: 8, age: -1), now: now))
+        XCTAssertNil(LocationFixFallback.recent(known(accuracy: 8, age: -600), now: now), "dated ahead: the clock was set back since")
+    }
+
+    /// A saved place's circle can be 100 m: Use Current Location never puts
+    /// its pin on a rougher position (#5399's review).
+    func testAPinTakesOnlyAPositionThatTellsStreetsApart() {
+        func at(_ accuracy: CLLocationAccuracy) -> CLLocation {
+            CLLocation(
+                coordinate: CLLocationCoordinate2D(latitude: 1.3521, longitude: 103.8198), altitude: 0,
+                horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: LocationFixtures.at)
+        }
+        XCTAssertNotNil(LocationFixFallback.forPin(at(8)))
+        XCTAssertNotNil(LocationFixFallback.forPin(at(65)), "Wi-Fi's, indoors")
+        XCTAssertNil(LocationFixFallback.forPin(at(1_400)))
+        XCTAssertNil(LocationFixFallback.forPin(at(-1)))
+        XCTAssertNil(LocationFixFallback.forPin(nil))
+    }
+
+    func testAFailedSharpRequestWaitsForTheRoughOneStillOut() {
+        var sharpFirst = LocationFixRequests(withRough: true)
+        XCTAssertFalse(sharpFirst.ended(rough: false), "the rough one may still answer")
+        XCTAssertTrue(sharpFirst.ended(rough: true))
+        var roughFirst = LocationFixRequests(withRough: true)
+        XCTAssertFalse(roughFirst.ended(rough: true), "the sharp one may still answer")
+        XCTAssertTrue(roughFirst.ended(rough: false))
+        var alone = LocationFixRequests(withRough: false)
+        XCTAssertTrue(alone.ended(rough: false))
+    }
+
+    func testMapsAnswersFromARoughPositionAtAreaDetail() {
+        func at(_ accuracy: CLLocationAccuracy) -> CLLocation {
+            CLLocation(
+                coordinate: CLLocationCoordinate2D(latitude: 1.3521, longitude: 103.8198), altitude: 0,
+                horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: LocationFixtures.at)
+        }
+        XCTAssertEqual(LocationFixFallback.mapsDetail(.precise, at: at(65)), .precise)
+        XCTAssertEqual(LocationFixFallback.mapsDetail(.precise, at: at(400)), .area)
+        XCTAssertEqual(LocationFixFallback.mapsDetail(.area, at: at(5)), .area)
+        XCTAssertEqual(LocationFixFallback.mapsDetail(.places, at: at(400)), .places)
+    }
 }

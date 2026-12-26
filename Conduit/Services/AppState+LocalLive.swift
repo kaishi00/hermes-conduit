@@ -31,6 +31,9 @@ extension AppState {
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
         // A running call keeps its mode until it next connects: a new call,
         // or a reconnect after the socket drops, picks this up.
+        if showLocalLiveSheet || minimisedLiveVoice == .localLive || isLocalLiveActive {
+            syncLiveCallReadsReplies()
+        }
         CarPlayVoiceCoordinator.shared.voiceModeChanged(in: self)
     }
 
@@ -237,6 +240,7 @@ extension AppState {
             localLiveTurns.reset()
             localLiveOwnChat = nil
             beginVoiceCallRecording(engine: .localLive)
+            syncLiveCallReadsReplies(starting: .localLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.localLive)
             Task {
@@ -268,7 +272,9 @@ extension AppState {
         localLiveTurns.reset()
         localLiveOwnChat = nil
         beginVoiceCallRecording(engine: .localLive)
+        syncLiveCallReadsReplies(starting: .localLive)
         await localLiveController.start()
+        syncLiveCallReadsReplies()
     }
 
     /// CarPlay went away. A Local Live call only CarPlay was presenting
@@ -290,6 +296,7 @@ extension AppState {
             if voiceCallRecorder?.engine == .localLive { finishVoiceCallRecording() }
             // A minimised call that failed has nothing left to show.
             if minimisedLiveVoice == .localLive { minimisedLiveVoice = nil }
+            syncLiveCallReadsReplies()
         }
     }
 
@@ -308,7 +315,9 @@ extension AppState {
         showLocalLiveSheet = false
         if minimisedLiveVoice == .localLive { minimisedLiveVoice = nil }
         voiceBackgroundJobSupervisor.detachLiveThread()
+        syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .localLive { finishVoiceCallRecording() }
+        if consentFallbackStartsMutedEngine == .localLive { consentFallbackStartsMutedEngine = nil }
     }
 
     /// Boundary teardown (disconnect, server/profile change, sign-out, or
@@ -319,11 +328,13 @@ extension AppState {
         guard showLocalLiveSheet || minimisedLiveVoice == .localLive || isLocalLiveActive else {
             // Personal text goes at the boundary even with no call up.
             dropLocalLivePersonality()
+            syncLiveCallReadsReplies()
             // Its recording still closes, so the call is saved.
             if voiceCallRecorder?.engine == .localLive { finishVoiceCallRecording() }
             finishHermesCallbacks(engine: .localLive)
             // Not while another mode's call runs: it may be attached.
             if !isLiveVoiceCallActive { voiceBackgroundJobSupervisor.detachLiveThread() }
+            if consentFallbackStartsMutedEngine == .localLive { consentFallbackStartsMutedEngine = nil }
             return
         }
         releaseWaitingCall(.localLive)

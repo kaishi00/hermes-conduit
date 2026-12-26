@@ -40,6 +40,7 @@ enum PreviewText {
             text,
             preview: { TranscriptDirectives.fileName($0) },
             card: { _ in DesktopCardDirective.previewNote },
+            written: { TranscriptDirectives.cardPreviewNote($0) },
             page: ReplyHTML.previewNote,
             pulse: { $0.previewNote }
         )

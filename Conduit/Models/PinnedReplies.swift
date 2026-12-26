@@ -111,11 +111,13 @@ struct PinnedReply: Codable, Equatable, Identifiable, Hashable {
 
     /// The reply's text on one line, cut to `excerptLength`. Reads only as
     /// much of a long reply as the excerpt needs, unless it holds the
-    /// plugin's board line, when the whole reply is read to leave it out.
+    /// plugin's board line or a card written as a `ui` block, when the
+    /// whole reply is read to leave the line out and name the card.
     static func excerpt(of content: String) -> String {
         // The plugin's board line for Hermes Desktop is hidden here too,
         // unless it's all there is: the excerpt is also how a pin is found.
-        let shown = folded(TranscriptDirectives.removingBoards(from: content), limit: excerptLength)
+        let shown = folded(TranscriptDirectives.writtenCardsSaid(TranscriptDirectives.removingBoards(from: content),
+                                                                 as: { TranscriptDirectives.cardPreviewNote($0) }), limit: excerptLength)
         return shown.isEmpty ? folded(content, limit: excerptLength) : shown
     }
 

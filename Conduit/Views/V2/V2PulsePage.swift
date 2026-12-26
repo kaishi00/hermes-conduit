@@ -1691,7 +1691,7 @@ struct V2PulsePage: View {
             .foregroundStyle(.secondary) : nil
         // Rewritten since because the thing it follows changed (0.150.0): when, last.
         let stamp: String? = if card.wasUpdated, let updated = card.updatedAt {
-            AppLocalization.string("Updated \(PulseTopicTint.stamp(updated))", table: .pulse)
+            AppLocalization.string("Updated \(PulseTopicTint.stamp(updated))")
         } else {
             card.createdAt.map { PulseTopicTint.stamp($0) }
         }
@@ -2006,7 +2006,7 @@ struct V2PulsePage: View {
                 Haptics.selection()
                 dismiss(card, false)
             } label: {
-                Text(AppLocalization.string("Put back", table: .pulse))
+                Text(AppLocalization.string("Put back"))
                     .scaledFont(.footnote.weight(.medium))
             }
             .buttonStyle(.borderless)

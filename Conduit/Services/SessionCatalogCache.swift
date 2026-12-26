@@ -29,6 +29,11 @@ struct SessionCatalogCache {
     /// How long the cron rows read beside the live list serve the reads
     /// after it: a scheduled run that finished shows within this.
     static let cronRefreshInterval: TimeInterval = 5 * 60
+    /// How long a cron read that failed keeps the reads nobody asked for
+    /// (a sync's, the poll's) from sending another. A host slow enough to
+    /// time one out was asked the same 10 s query again by every list read
+    /// after it (issue 5173).
+    static let cronRetryInterval: TimeInterval = 60
 
     private(set) var sessionsByKey: [String: [SessionSummary]] = [:]
     /// Keys a read has committed rows for since the cache was last emptied
@@ -42,6 +47,9 @@ struct SessionCatalogCache {
     /// read walked all 25 pages again, and each page makes the host read
     /// `limit + offset` rows per profile (issue 4081).
     private(set) var walkedToBudgetAt: [String: Date] = [:]
+    /// When each cron key's read last failed, until one lands
+    /// (`cronRetryInterval`).
+    private(set) var cronReadFailedAt: [String: Date] = [:]
     private(set) var mutationGeneration: UInt64 = 0
     /// Bumped by every committed listing, so an early chat-list answer
     /// isn't taken over a newer one another load committed meanwhile.
@@ -158,15 +166,35 @@ struct SessionCatalogCache {
     /// them, and a due one isn't left for later over an empty cache either:
     /// there is nothing to list meanwhile, and a read of few rows holds
     /// nothing back.
+    ///
+    /// A tapped notification's chat waits for no cron read at all, cached
+    /// rows or not (`followsTheTap`, issue 5173): a due one is `deferred`
+    /// and sent after its open. One that failed moments ago
+    /// (`failedLately`) isn't sent again yet, and nothing is owed for it:
+    /// the list's later reads send it.
     static func cronReadPlan(
         due: Bool,
         cachedRows: Int?,
-        followsTheChat: Bool
+        followsTheChat: Bool,
+        followsTheTap: Bool = false,
+        failedLately: Bool = false
     ) -> (reusesCached: Bool, deferred: Bool) {
+        if failedLately { return (true, false) }
+        if followsTheTap { return (true, due || cachedRows == nil) }
         guard let cachedRows else { return (false, false) }
         guard due else { return (true, false) }
         let deferred = followsTheChat && cachedRows > 0
         return (deferred, deferred)
+    }
+
+    /// Notes a cron read's answer or its failure, without touching the rows.
+    mutating func noteCronRead(forKey key: String, failed: Bool, at now: Date = Date()) {
+        cronReadFailedAt[key] = failed ? now : nil
+    }
+
+    /// Whether `key`'s cron read failed less than `cronRetryInterval` ago.
+    func cronReadFailedLately(forKey key: String, now: Date = Date()) -> Bool {
+        cronReadFailedAt[key].map { now.timeIntervalSince($0) < Self.cronRetryInterval } ?? false
     }
 
     /// Whether a read that started after `read` already committed `key`'s
@@ -228,6 +256,7 @@ struct SessionCatalogCache {
         loadedFullHistoryKeys.removeAll()
         fullHistoryLoadedAt.removeAll()
         walkedToBudgetAt.removeAll()
+        cronReadFailedAt.removeAll()
     }
 
     mutating func removeValue(forKey key: String) {
@@ -237,6 +266,7 @@ struct SessionCatalogCache {
         loadedFullHistoryKeys.remove(key)
         fullHistoryLoadedAt.removeValue(forKey: key)
         walkedToBudgetAt.removeValue(forKey: key)
+        cronReadFailedAt.removeValue(forKey: key)
     }
 
     /// A cron run restored here goes into its profile's cached cron rows,

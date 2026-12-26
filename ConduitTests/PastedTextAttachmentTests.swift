@@ -129,4 +129,38 @@ extension ComposerAttachmentPolicyTests {
         XCTAssertEqual(PastedText.chipPreview(of: attachment), "First line")
         XCTAssertEqual(PastedText.prefix(of: attachment, limit: 12), "\n\nFirst line")
     }
+
+    /// Issue 5111: what a sent file's chip can read back from the host.
+    func testAnEnormousPasteOpensAsAFileInstead() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertFalse(PastedText.opensAsText(fileAt: url), "there's no such file")
+        try Data(count: PastedText.maxReadableBytes).write(to: url)
+        XCTAssertTrue(PastedText.opensAsText(fileAt: url))
+        try Data(count: PastedText.maxReadableBytes + 1).write(to: URL(fileURLWithPath: url.path))
+        XCTAssertFalse(PastedText.opensAsText(fileAt: URL(fileURLWithPath: url.path)))
+    }
+
+    func testASentFilesReferenceIsReadFromTheHostWhenItIsAPath() {
+        XCTAssertTrue(AppState.namesHostFile("/root/.hermes/attachments/notes.txt"))
+        XCTAssertTrue(AppState.namesHostFile("~/.hermes/attachments/notes.txt"))
+        XCTAssertTrue(AppState.namesHostFile(".hermes/attachments/notes.txt"), "named from the chat's folder")
+        XCTAssertTrue(AppState.namesHostFile("C:\\Users\\me\\notes.txt"), "a Windows host's")
+        XCTAssertFalse(AppState.namesHostFile("file:///tmp/notes.txt"), "a copy on this device")
+        XCTAssertTrue(AppState.namesHostFile("notes.txt"), "a file in the chat's folder (issue 5366)")
+        XCTAssertFalse(AppState.namesHostFile(""), "a picture known only by its message")
+        XCTAssertFalse(AppState.namesHostFile("data:text/plain;base64,YS9i"))
+    }
+
+    func testASentFileWithoutThePluginIsLookedForInTheChatsAndTheHomeFolder() {
+        XCTAssertEqual(
+            AppState.sentFileCandidates(".hermes/attachments/a.txt", inFolder: "/w/app/.hermes/attachments/a.txt"),
+            ["/w/app/.hermes/attachments/a.txt", "~/.hermes/attachments/a.txt"]
+        )
+        XCTAssertEqual(
+            AppState.sentFileCandidates(".hermes/attachments/a.txt", inFolder: ".hermes/attachments/a.txt"),
+            ["~/.hermes/attachments/a.txt"], "a chat with no folder"
+        )
+        XCTAssertEqual(AppState.sentFileCandidates("docs/a.txt", inFolder: "/w/app/docs/a.txt"), ["/w/app/docs/a.txt"])
+    }
 }

@@ -53,15 +53,15 @@ enum CronScheduleText {
     /// Hermes' "every N minutes" schedules.
     static func describe(intervalMinutes minutes: Int) -> String {
         if minutes == 1 { return AppLocalization.string("Every minute", table: .tasks) }
-        if minutes == 60 { return AppLocalization.string("Every hour", table: .tasks) }
-        if minutes == 1_440 { return AppLocalization.string("Every day", table: .tasks) }
+        if minutes == 60 { return AppLocalization.string("Every hour") }
+        if minutes == 1_440 { return AppLocalization.string("Every day") }
         if minutes % 1_440 == 0 {
             let dayCount = minutes / 1_440
-            return AppLocalization.string("Every \(dayCount) days", table: .tasks)
+            return AppLocalization.string("Every \(dayCount) days")
         }
         if minutes % 60 == 0 {
             let hourCount = minutes / 60
-            return AppLocalization.string("Every \(hourCount) hours", table: .tasks)
+            return AppLocalization.string("Every \(hourCount) hours")
         }
         let minuteCount = minutes
         return AppLocalization.string("Every \(minuteCount) minutes", table: .tasks)
@@ -83,14 +83,14 @@ enum CronScheduleText {
                 return step == 1 ? AppLocalization.string("Every minute", table: .tasks) : describe(intervalMinutes: step)
             }
             if let value = Int(minute), (0...59).contains(value) {
-                if value == 0 { return AppLocalization.string("Every hour", table: .tasks) }
+                if value == 0 { return AppLocalization.string("Every hour") }
                 let pastHour = String(format: "%02d", value)
                 return AppLocalization.string("Every hour at :\(pastHour)", table: .tasks)
             }
             return nil
         }
         if let hourStep = step(hour), 24 % hourStep == 0, Int(minute) == 0, dayOfMonth == "*", dayOfWeek == "*" {
-            return hourStep == 1 ? AppLocalization.string("Every hour", table: .tasks) : describe(intervalMinutes: hourStep * 60)
+            return hourStep == 1 ? AppLocalization.string("Every hour") : describe(intervalMinutes: hourStep * 60)
         }
 
         // A time of day, then which days.

@@ -30,6 +30,9 @@ final class HermesVoiceGateway: VoiceGatewayService {
         return min(transcriptionMaximumRequestTimeoutMilliseconds, estimated)
     }
 
+    /// This Hermes writes a voice message's words when it arrives
+    /// (VoiceMessageArrival): its recording isn't uploaded for them first.
+    var writesVoiceMessagesOnArrival = false
     let profile: String
     /// The profile whose Hermes voice speaks replies: a Bot Chat's bot in a
     /// Classic call there (issue 2768), else `profile`. Transcription stays
@@ -52,8 +55,12 @@ final class HermesVoiceGateway: VoiceGatewayService {
     /// iPhone instead. Off for Settings' speech test, which checks Hermes.
     private let fallsBackToOnDeviceSpeech: Bool
     /// Set once Hermes speech failed and this iPhone spoke instead: later
-    /// replies go straight to the iPhone rather than waiting on Hermes.
+    /// replies go straight to the iPhone rather than waiting on Hermes, until
+    /// a new gateway or a reconnect (`refreshReadAloudGateway`).
     private(set) var hermesSpeechFailed = false
+    /// Counts the reconnects Hermes got another try after, so a reading begun
+    /// before one that fails after it doesn't take that try away.
+    private(set) var hermesSpeechRound = 0
 
     init(
         bridge: DashboardTicketBridge,
@@ -147,6 +154,7 @@ final class HermesVoiceGateway: VoiceGatewayService {
         guard fallsBackToOnDeviceSpeech else {
             return try await openHermesSpeechStream(onStart: onStart, onPCM16: onPCM16, onEncodedAudio: onEncodedAudio)
         }
+        let round = hermesSpeechRound
         return try await FallbackSpeechStream.open(
             hermes: { [weak self] start, pcm, encoded in
                 guard let self else { throw CancellationError() }
@@ -154,13 +162,24 @@ final class HermesVoiceGateway: VoiceGatewayService {
             },
             onDevice: makeOnDeviceSpeech,
             onFallback: { [weak self] error in
-                self?.hermesSpeechFailed = true
+                self?.noteHermesSpeechFailed(in: round)
                 hermesSpeechFallbackLog.notice("Hermes speech failed, speaking on this iPhone: \(String(describing: error), privacy: .private)")
             },
             onStart: onStart,
             onPCM16: onPCM16,
             onEncodedAudio: onEncodedAudio
         )
+    }
+
+    /// A reconnect: what failed before it may have been the connection.
+    func letHermesSpeakAgain() {
+        hermesSpeechRound += 1
+        hermesSpeechFailed = false
+    }
+
+    func noteHermesSpeechFailed(in round: Int) {
+        guard round == hermesSpeechRound else { return }
+        hermesSpeechFailed = true
     }
 
     private func openHermesSpeechStream(
@@ -237,12 +256,33 @@ final class HermesVoiceGateway: VoiceGatewayService {
     }
 }
 
+/// A refusal suppresses new attempts for one minute, never the upload.
+/// Only a new recording checks the deadline; no timer reopens a socket.
+struct LiveTranscriptionCooldown {
+    private var retryAt: [String: ContinuousClock.Instant] = [:]
+
+    mutating func refused(_ identity: String, at now: ContinuousClock.Instant = .now) {
+        retryAt[identity] = now + .seconds(60)
+    }
+
+    mutating func allows(_ identity: String, at now: ContinuousClock.Instant = .now) -> Bool {
+        guard let deadline = retryAt[identity] else { return true }
+        guard now >= deadline else { return false }
+        retryAt.removeValue(forKey: identity)
+        return true
+    }
+}
+
 extension HermesVoiceGateway: VoiceLiveTranscriptionGateway {
+    // Replacing a gateway should not bypass the host/profile deadline.
+    private static var liveCooldown = LiveTranscriptionCooldown()
+
     func openLiveTranscription(
         sampleRate: Double,
-        onPartial: @escaping @MainActor (String) -> Void,
-        onUnavailable: @escaping @MainActor () -> Void
+        onPartial: @escaping @MainActor (String) -> Void
     ) async -> VoiceLiveTranscription? {
+        let scope = identity
+        guard Self.liveCooldown.allows(scope) else { return nil }
         // A ticket or URL failure is not a verdict on the profile: this
         // utterance just uses the upload, and the next one tries again.
         guard let ticket = try? await bridge.mintTicket(),
@@ -259,7 +299,7 @@ extension HermesVoiceGateway: VoiceLiveTranscriptionGateway {
             socket: task,
             sampleRate: sampleRate,
             onPartial: onPartial,
-            onUnavailable: onUnavailable
+            onUnavailable: { Self.liveCooldown.refused(scope) }
         )
     }
 

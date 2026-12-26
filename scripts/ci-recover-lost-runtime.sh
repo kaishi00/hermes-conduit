@@ -115,6 +115,7 @@ recreate_vanished_device() {
       SIMULATOR_UDID="$udid"
       export SIMULATOR_UDID
       build_destination
+      quiet_simulator "$SIMULATOR_UDID"
       reset_and_boot_simulator 0 || true
       printf 'DESTINATION=%q\nSIMULATOR_UDID=%q\n' "$DESTINATION" "$SIMULATOR_UDID" > "$destination_file"
       if [ -n "${GITHUB_ENV:-}" ]; then

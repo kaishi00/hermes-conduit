@@ -453,6 +453,62 @@ final class LoginFlowSignInDecisionTests: XCTestCase {
         XCTAssertTrue(flow.showsCredentials, "The new address gets its own sign-in step")
     }
 
+    /// A code's name for its dashboard: the dashboard its sign-in saves
+    /// takes it, by whichever scheme answered, unique among the saved
+    /// names, and as a name the code gave, which Hermes' own name never
+    /// replaces.
+    func testTheDashboardACodeSavesTakesTheCodesName() throws {
+        let appState = makeAppState()
+        let flow = LoginFlowModel()
+        flow.attach(appState)
+        _ = appState.registerDashboard(forNormalizedURL: "https://kitchen.example.test")
+        appState.renameDashboard(try XCTUnwrap(appState.savedDashboardRegistry.dashboards.first?.id), to: "Kitchen Mac")
+        var seed = LoginSeed.blank
+        seed.address = "192.168.1.20:9119"
+        seed.name = "Kitchen Mac"
+        flow.apply(seed)
+
+        // The password sign-in saves the dashboard once the sign-in works.
+        let id = appState.registerDashboard(forNormalizedURL: "https://192.168.1.20:9119")
+        flow.nameSavedDashboardFromCode(at: "https://192.168.1.20:9119")
+
+        let saved = appState.savedDashboardRegistry.dashboard(with: id)
+        XCTAssertEqual(saved?.label, "Kitchen Mac 2", "Unique among the saved names")
+        XCTAssertTrue(saved?.isNamed == true)
+        appState.noteDashboardHermesName(id, "Hermes Bot", hermesID: nil)
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: id)?.label, "Kitchen Mac 2", "Hermes' name doesn't replace the code's")
+    }
+
+    /// A dashboard saved before the code opened keeps its name, and the
+    /// code's name never goes to another address.
+    func testACodesNameRenamesNoDashboardSavedBeforeItOrElsewhere() {
+        let appState = makeAppState()
+        let flow = LoginFlowModel()
+        flow.attach(appState)
+        let existing = appState.registerDashboard(forNormalizedURL: "http://192.168.1.20:9119")
+        let existingLabel = appState.savedDashboardRegistry.dashboard(with: existing)?.label
+        var seed = LoginSeed.blank
+        seed.address = "http://192.168.1.20:9119"
+        seed.name = "Kitchen Mac"
+        flow.apply(seed)
+
+        flow.nameSavedDashboardFromCode(at: "http://192.168.1.20:9119")
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: existing)?.label, existingLabel)
+        XCTAssertFalse(appState.savedDashboardRegistry.dashboard(with: existing)?.isNamed == true)
+
+        XCTAssertNil(flow.seededName(for: "https://other.example.test"))
+        let elsewhere = appState.registerDashboard(forNormalizedURL: "https://other.example.test")
+        flow.nameSavedDashboardFromCode(at: "https://other.example.test")
+        XCTAssertEqual(appState.savedDashboardRegistry.dashboard(with: elsewhere)?.label, "Other")
+
+        // The same host on the other scheme is still the code's dashboard.
+        XCTAssertEqual(flow.seededName(for: "https://192.168.1.20:9119"), "Kitchen Mac")
+
+        // Connection Setup moving the address elsewhere leaves the name behind.
+        flow.applySetupResult(ConnectionSetupResult(serverURL: "https://other.example.test", username: "", password: ""))
+        XCTAssertNil(flow.seededName(for: "https://other.example.test"))
+    }
+
     /// A computer-sent session token fills the form only for the dashboard
     /// it came with: not after the address is edited, and not after a
     /// same-dashboard setup followed by one that moves elsewhere.

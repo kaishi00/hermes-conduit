@@ -81,6 +81,70 @@ final class HapticsVoiceIsolationTests: XCTestCase {
         XCTAssertEqual(session.deactivationCount, 1, "only the explicit owner release may deactivate the session")
     }
 
+    func testACoveredChatPlaysOnlyTheEndOfItsReply() {
+        let suiteName = "HapticsCoveredChat.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create test UserDefaults suite")
+            return
+        }
+        addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }
+        let previousHandler = Haptics.testEmissionHandler
+        let previousSuppressesHardware = Haptics.testSuppressesHardware
+        defer {
+            Haptics.testEmissionHandler = previousHandler
+            Haptics.testSuppressesHardware = previousSuppressesHardware
+        }
+        var played: [Haptics.Event] = []
+        Haptics.testEmissionHandler = { played.append($0) }
+        Haptics.testSuppressesHardware = true
+        let previousEnabled = UserDefaults.standard.object(forKey: Haptics.preferenceKey)
+        defer { UserDefaults.standard.set(previousEnabled, forKey: Haptics.preferenceKey) }
+        Haptics.enabled = true
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+
+        appState.showSidebar = true
+        appState.performResponseHapticEffects([.responseStarted, .toolStarted, .responseConcluded, .error])
+        XCTAssertEqual(played, [.responseConcluded, .error])
+
+        played = []
+        appState.chatShownBesideList = true
+        appState.performResponseHapticEffects([.toolStarted])
+        XCTAssertEqual(played, [.toolStarted], "Split, the chat is still beside the list")
+
+        played = []
+        appState.chatShownBesideList = false
+        appState.showSidebar = false
+        appState.performResponseHapticEffects([.toolStarted])
+        XCTAssertEqual(played, [.toolStarted])
+    }
+
+    func testToolStepHapticsCanBeTurnedOffOnTheirOwn() {
+        let previousHandler = Haptics.testEmissionHandler
+        let previousSuppressesHardware = Haptics.testSuppressesHardware
+        let previousToolSteps = UserDefaults.standard.object(forKey: Haptics.toolStepsPreferenceKey)
+        defer {
+            Haptics.testEmissionHandler = previousHandler
+            Haptics.testSuppressesHardware = previousSuppressesHardware
+            UserDefaults.standard.set(previousToolSteps, forKey: Haptics.toolStepsPreferenceKey)
+        }
+        var played: [Haptics.Event] = []
+        Haptics.testEmissionHandler = { played.append($0) }
+        Haptics.testSuppressesHardware = true
+        let previousEnabled = UserDefaults.standard.object(forKey: Haptics.preferenceKey)
+        defer { UserDefaults.standard.set(previousEnabled, forKey: Haptics.preferenceKey) }
+        Haptics.enabled = true
+
+        UserDefaults.standard.set(false, forKey: Haptics.toolStepsPreferenceKey)
+        Haptics.toolStarted()
+        Haptics.responseConcluded()
+        XCTAssertEqual(played, [.responseConcluded])
+
+        played = []
+        UserDefaults.standard.removeObject(forKey: Haptics.toolStepsPreferenceKey)
+        Haptics.toolStarted()
+        XCTAssertEqual(played, [.toolStarted], "On by default")
+    }
+
     func testAppStateSuppressesCoreHapticsWhileVoiceSessionIsActive() async {
         let suiteName = "HapticsVoiceIsolation.\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else {

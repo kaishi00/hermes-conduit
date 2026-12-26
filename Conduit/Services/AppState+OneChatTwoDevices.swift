@@ -1143,8 +1143,6 @@ extension AppState {
         let owner = currentDashboardRuntimeOwner()
         let mutationToken = beginSessionMutation(session.id)
         defer { endSessionMutation(session.id, token: mutationToken) }
-        // One set for the success path and a delete answered after a switch.
-        let deletedSessionIDs = Set(session.nestingIDs)
         // What is kept under its ids alone, and what a call hears of it,
         // read while its dashboard's rows are on hand.
         let stateSessionIDs = idsNoOtherChatHereLists(session)
@@ -1162,7 +1160,7 @@ extension AppState {
             // screen has since moved to another dashboard or profile, or a
             // later visit there would open to it (#1040).
             if let dashboardID {
-                removeSavedCopies(ofDeleted: deletedSessionIDs, dashboardID: dashboardID, profile: profile)
+                removeSavedCopies(ofDeleted: stateSessionIDs, dashboardID: dashboardID, profile: profile)
             }
             // Its pinned replies go too, under the profile it was deleted in.
             dropPinnedReplies(forDeleted: session, profile: profile, dashboard: Self.dashboardPreferenceBucket(dashboardID))
@@ -1200,7 +1198,7 @@ extension AppState {
             // Hermes deleted it after the screen moved to another dashboard:
             // only the old dashboard's saved copy and pins follow (#1040).
             if let dashboardID {
-                removeSavedCopies(ofDeleted: deletedSessionIDs, dashboardID: dashboardID, profile: profile)
+                removeSavedCopies(ofDeleted: stateSessionIDs, dashboardID: dashboardID, profile: profile)
             }
             dropPinnedReplies(forDeleted: session, profile: profile, dashboard: Self.dashboardPreferenceBucket(dashboardID))
             // Its star, from its own dashboard's stars (issue 3252).

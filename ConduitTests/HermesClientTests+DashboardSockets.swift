@@ -157,7 +157,7 @@ extension HermesClientTests {
         seedAmbientCookie()
 
         let gateway = HermesVoiceGateway(bridge: dashboard.bridge, baseURL: fixture.baseURL, profile: "default")
-        let transcription = await gateway.openLiveTranscription(sampleRate: 16_000, onPartial: { _ in }, onUnavailable: {})
+        let transcription = await gateway.openLiveTranscription(sampleRate: 16_000, onPartial: { _ in })
         XCTAssertNotNil(transcription)
         defer { transcription?.cancel() }
 

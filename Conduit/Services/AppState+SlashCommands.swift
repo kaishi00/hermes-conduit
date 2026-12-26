@@ -921,7 +921,7 @@ extension AppState {
         // construction; the rewound chat must still be the one on screen.
         guard composerSessionIDsAreEquivalent(context.sessionID, current.sessionID)
             || composerSessionIDsAreEquivalent(context.durableSessionID, current.sessionID) else { return keepWordsInTheirChat() }
-        if reopened == .failed {
+        if reopened == .failed || reopened == .restoreFailed {
             // Taken back, but the chat on screen still shows it: say so,
             // and keep the words (a /retry's too) in the composer.
             appendSlashOutput(
@@ -954,14 +954,18 @@ extension AppState {
             return true
         }
         if retry {
-            _ = await performComposerSubmission(
-                text: text,
-                attachments: [],
-                submissionContext: current,
-                onBusy: nil,
-                busyMode: chatBusyInputMode,
-                runsSlashCommands: false
-            )
+            // Asked for in the composer, but the message didn't leave it now
+            // (SentBubbleDrip).
+            _ = await SentBubbleDeparture.$isUnderWay.withValue(false) {
+                await performComposerSubmission(
+                    text: text,
+                    attachments: [],
+                    submissionContext: current,
+                    onBusy: nil,
+                    busyMode: chatBusyInputMode,
+                    runsSlashCommands: false
+                )
+            }
             return true
         }
         guard !text.isEmpty else {
@@ -1082,7 +1086,7 @@ extension AppState {
             guard composerSessionIDsAreEquivalent(context.sessionID, current.sessionID)
                 || composerSessionIDsAreEquivalent(context.durableSessionID, current.sessionID) else { return true }
             appendSlashOutput(
-                reopened == .failed
+                reopened != .opened
                     ? note + "\n\n" + AppLocalization.string("Open the chat again to see the messages the restore took back.")
                     : note,
                 context: current
@@ -1794,6 +1798,19 @@ extension AppState {
                context.clientEpoch == activeClientEpoch {
                 persistLeftChatNote(text, id: id, timestamp: timestamp, profile: context.profile, runtimeSessionID: sessionID)
             }
+            return
+        }
+        // Over a saved copy whose restore failed for now, a row of the live
+        // chat's own would take the copy's place: the note is saved with the
+        // chat and shows once a Retry brings its rows back.
+        if showsOfflineChatCopy, openChatOpenFailureCanBeRetried, let activeSessionId {
+            persistLocalNote(LocalChatNoteRecord(
+                id: id,
+                profile: activeProfile,
+                sessionId: reviewRecordSessionID(eventSessionId: activeSessionId),
+                timestamp: timestamp,
+                content: text
+            ))
             return
         }
         // Mid-turn ordering rule: slash output must not land below the live

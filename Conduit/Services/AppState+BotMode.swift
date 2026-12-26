@@ -462,6 +462,11 @@ extension AppState {
         turnState.isResyncing && offlineChatPresentation == nil && !showsPendingNewChat && !isRewindingTurns
     }
 
+    /// On the chat's own dashboard, for a far chat.
+    var composerFilesInterrupt: Bool {
+        onChatRuntimeValue(unreachable: false) { client?.speaksSessionAuthority == true }
+    }
+
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction {
         // Another chat on its way hasn't replaced the one hidden under it:
         // a message now would go to the hidden chat (issue 4354).
@@ -475,7 +480,7 @@ extension AppState {
             return hasText && !hasAttachments ? .send : .unavailable
         }
         guard offlineChatPresentation == nil, !showsPendingNewChat else { return .unavailable }
-        // A workstream's turn runs in the plugin: Stop stops it from here.
+        // Legacy plugin-only workstreams can still use the composer Stop.
         if !hasText, !hasAttachments, !turnState.isRunning, composerIsEnabled, isConnected,
            workstreamStoppedByComposer != nil {
             return .stop
@@ -483,7 +488,8 @@ extension AppState {
         return turnState.composerAction(
             hasText: hasText,
             hasAttachments: hasAttachments,
-            busyInputMode: chatBusyInputMode
+            busyInputMode: chatBusyInputMode,
+            filesInterrupt: composerFilesInterrupt
         )
     }
 
@@ -514,7 +520,8 @@ extension AppState {
         // A saved copy reads as the chat while Hermes is on its way, as a
         // New Chat does; only a real offline state (no network included,
         // whatever attempt runs anyway) says it is a copy.
-        let savedCopyWaits = offlineChatPresentation != nil && (isConnected || showsRecoveringConnection)
+        let savedCopyWaits = offlineChatPresentation != nil && !copyWaitsWithNothingComing
+            && (isConnected || showsRecoveringConnection)
         if showsPendingNewChat || savedCopyWaits {
             return isConnected
                 ? AppLocalization.string("Checking agent activity…")

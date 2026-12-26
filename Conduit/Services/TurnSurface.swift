@@ -105,7 +105,13 @@ struct TurnSurface: Equatable {
     /// turn by it, so a message that steers a running turn labels no other.
     func body(runtimeSessionID: String, text: String) -> [String: Any] {
         let digest = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
-        var body: [String: Any] = ["session_id": runtimeSessionID, "text_sha256": digest, "surface": place.rawValue]
+        return withoutWords.merging(["session_id": runtimeSessionID, "text_sha256": digest]) { mine, _ in mine }
+    }
+
+    /// The report without the message it's for: a voice message Hermes
+    /// writes out itself takes it along (VoiceMessageArrival).
+    var withoutWords: [String: Any] {
+        var body: [String: Any] = ["surface": place.rawValue]
         if let input { body["input"] = input.rawValue }
         if heard, input != .spoken { body["heard"] = true }
         return body

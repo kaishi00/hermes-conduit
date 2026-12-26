@@ -796,8 +796,9 @@ final class OwnPeersModel: ObservableObject {
     /// dashboard switch before its task runs can't send it to another Hermes.
     private let linksClient: @MainActor () -> RoomLinksClient
     /// A saved mark, or the recovery that finds it saved, reads the open
-    /// room's people again (issue 4795).
-    private let refreshPeople: @MainActor () async -> Void
+    /// room's people again (issue 4795), where it's a room of the dashboard
+    /// the mark was saved on, named by its key.
+    private let refreshPeople: @MainActor (String) async -> Void
 
     /// Bumped by each read and each saved mark, so a read that started before
     /// a mark was saved can't put the old mark back.
@@ -808,7 +809,7 @@ final class OwnPeersModel: ObservableObject {
     init(
         key: @escaping @MainActor () -> String,
         client: @escaping @MainActor () -> RoomLinksClient,
-        refreshPeople: @escaping @MainActor () async -> Void = {}
+        refreshPeople: @escaping @MainActor (String) async -> Void = { _ in }
     ) {
         dashboardKey = key
         linksClient = client
@@ -864,22 +865,26 @@ final class OwnPeersModel: ObservableObject {
                 // A save a dashboard switch let go of may land after a newer one: read what the plugin keeps.
                 guard self.changingSave == save else {
                     if key == self.dashboardKey() { await self.load(key) }
-                    Task { @MainActor in await self.refreshPeople() }
+                    Task { @MainActor in await self.refreshPeople(key) }
                     return
                 }
-                guard key == self.dashboardKey(), let loaded = self.loaded, loaded.key == key else { return }
+                guard key == self.dashboardKey(), let loaded = self.loaded, loaded.key == key else {
+                    // Its room can still be open, over another dashboard's screen.
+                    Task { @MainActor in await self.refreshPeople(key) }
+                    return
+                }
                 self.generation += 1
                 self.loaded = Loaded(key: key, peers: loaded.peers.map {
                     $0.id == peer.id ? RoomOwnPeer(id: $0.id, handles: $0.handles, rooms: $0.rooms, own: marked) : $0
                 })
                 Haptics.selection()
                 // A room open meanwhile reads who's yours again: its owner chips and Group Info follow the mark (issue 4795).
-                Task { @MainActor in await self.refreshPeople() }
+                Task { @MainActor in await self.refreshPeople(key) }
             } catch {
                 guard !(error is CancellationError), key == self.dashboardKey() else { return }
                 guard self.changingSave == save else {
                     await self.load(key)
-                    Task { @MainActor in await self.refreshPeople() }
+                    Task { @MainActor in await self.refreshPeople(key) }
                     return
                 }
                 Haptics.error()
@@ -891,7 +896,7 @@ final class OwnPeersModel: ObservableObject {
                 if self.changingSave == save, let loaded = self.loaded, loaded.key == key,
                    loaded.peers.first(where: { $0.id == peer.id })?.own == own {
                     self.actionError = nil
-                    Task { @MainActor in await self.refreshPeople() }
+                    Task { @MainActor in await self.refreshPeople(key) }
                 }
             }
         }
@@ -912,7 +917,7 @@ struct OwnPeersSection: View {
         _model = StateObject(wrappedValue: OwnPeersModel(
             key: { appState.activeDashboardID?.uuidString ?? "" },
             client: { appState.roomLinksClient },
-            refreshPeople: { await appState.refreshActiveRoomPeople() }
+            refreshPeople: { await appState.refreshActiveRoomPeople(ofDashboard: $0) }
         ))
     }
 

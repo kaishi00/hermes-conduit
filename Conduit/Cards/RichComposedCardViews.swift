@@ -13,6 +13,13 @@ import UIKit
 
 struct RichComposedCard: View {
     let card: RichCard
+    /// The markup of a card its reply may still be writing (ReplyCards): as
+    /// it grows, what the user did to it stays. Nil for any other card.
+    var growing: String? = nil
+    /// Its whole block, once that's written; nil while it may still grow.
+    var whole: String? = nil
+    /// Its state values a tool's answer gives (ReplyCard.filled).
+    var filled: [String] = []
 
     @State private var values: [String: String] = [:]
     /// A card with state or code runs it (CardProgram): what it draws shows,
@@ -20,10 +27,15 @@ struct RichComposedCard: View {
     @StateObject private var program = CardProgram()
     @State private var open = false
     @State private var selectedFrameID: String?
+    /// What this row keeps of a growing card.
+    @State private var grown: GrowingCard?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.richCardActions) private var context
+    @Environment(\.drawnCard) private var drawnCard
+    @Environment(\.cardPicture) private var picture
 
     private var scrubbedFrameSource: RichCardImageSource? {
+        if let picture { return picture.frame }
         guard card.frames.count > 1, selectedFrameID != nil else { return nil }
         let idx = RichCardFrameScrubber.resolvedIndex(for: selectedFrameID, in: card.frames)
         guard card.frames.indices.contains(idx), idx < card.frames.count - 1 else { return nil }
@@ -73,7 +85,9 @@ struct RichComposedCard: View {
         Binding(get: { values }, set: { new in
             let old = values
             values = new
-            guard card.runsCode, program.takesChanges else { return }
+            // A growing card with no code yet may still get some, which then
+            // hears what was typed before it.
+            guard card.runsCode ? program.takesChanges : grown != nil else { return }
             let paths = fieldPaths
             let fields = card.sections.flatMap(\.elements).compactMap(\.field)
             for (id, value) in new where old[id] != value {
@@ -82,33 +96,44 @@ struct RichComposedCard: View {
                 // one still being typed stays here until it is a number.
                 if let field = fields.first(where: { $0.id == id }), field.input == .number {
                     guard let number = field.numberText(value) else {
-                        program.hold(fieldID: id)
+                        if card.runsCode {
+                            program.hold(fieldID: id)
+                        } else {
+                            grown?.unanswered[id] = nil
+                            grown?.held.insert(id)
+                        }
                         continue
                     }
-                    program.change(path: path, fieldID: id, value: number)
+                    change(path, id, number)
                 } else {
-                    program.change(path: path, fieldID: id, value: value)
+                    change(path, id, value)
                 }
             }
         })
     }
 
+    private func change(_ path: String, _ id: String, _ value: String) {
+        guard !card.runsCode else { return program.change(path: path, fieldID: id, value: value) }
+        grown?.held.remove(id)
+        grown?.unanswered[id] = (path, value, CardProgram.nextChange())
+    }
+
     var body: some View {
         // Frames are the card's own history: they come with the card, not its code.
-        let drawnCard = shown
+        let shown = shown
         let firstLocal = firstLocalImageLocation
-        RichInfoCardFrame(title: drawnCard.title, source: drawnCard.source) {
+        RichInfoCardFrame(title: shown.title, source: shown.source) {
             VStack(alignment: .leading, spacing: 12) {
                 // Keyed by place, so a tab picked stays with its section as others fold or open.
-                ForEach(shownNodes(RichSection.tree(drawnCard.sections)), id: \.section.place) { node in
-                    RichComposedNode(card: drawnCard, node: node, open: open,
+                ForEach(shownNodes(RichSection.tree(shown.sections)), id: \.section.place) { node in
+                    RichComposedNode(card: shown, node: node, open: open,
                                      firstLocalImage: firstLocal.map { [$0.section, $0.element] },
                                      scrubbedFrameSource: scrubbedFrameSource, values: fieldValues, run: run)
                 }
                 if card.frames.count > 1 {
                     RichCardFrameScrubber(frames: card.frames, selectedFrameID: $selectedFrameID)
                 }
-                if drawnCard.sections.contains(where: \.more) {
+                if picture == nil, shown.sections.contains(where: \.more) {
                     Button {
                         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { open.toggle() }
                     } label: {
@@ -119,9 +144,9 @@ struct RichComposedCard: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if !drawnCard.actions.isEmpty {
-                    RichCardButtonRow(card: drawnCard, buttons: drawnCard.actions, values: values,
-                                      run: run.map { run in { run("actions.\(drawnCard.actions[$0].place)") } })
+                if !shown.actions.isEmpty {
+                    RichCardButtonRow(card: shown, buttons: shown.actions, values: values,
+                                      run: run.map { run in { run("actions.\(shown.actions[$0].place)") } })
                 }
                 if card.runsCode, program.stopped {
                     Text(AppLocalization.string("This card's code stopped, so it shows as it came.", table: .chat))
@@ -130,12 +155,20 @@ struct RichComposedCard: View {
                 }
             }
         }
-        .onAppear {
-            startValues()
-            startCode()
+        .onAppear { start() }
+        // Its own: a live card's frames change with nothing else on it changing.
+        .onChange(of: scrubbedFrameSource, initial: true) { _, new in drawnCard?.frame = new }
+        .onDisappear {
+            program.end()
+            drawnCard?.letGo(program)
+            grown?.leftAt = Date()
         }
-        .onDisappear { program.end() }
-        .onChange(of: card.normalizedJSON) { _, _ in restart() }
+        // One change for both: a tool's answer can give a value the card
+        // already started with.
+        .onChange(of: [card.normalizedJSON] + filled) { _, _ in
+            if growing == nil { restart() } else { start() }
+        }
+        .onChange(of: whole) { _, new in grown?.whole = new }
         // What the code drew shows in each field the user isn't moving now.
         .onChange(of: program.answers) { _, _ in
             guard card.runsCode, let drawn = program.drawn else { return }
@@ -165,6 +198,7 @@ struct RichComposedCard: View {
         // A board's tabs draw one card at a time, so a tab switch remounts
         // this view: what was typed and folded is kept for when it's back.
         .onChange(of: values) { old, new in
+            grown?.values = new
             // Seeding a card's starting values on mount isn't typing: only
             // a change to a filled card counts, so scrolling past cards
             // doesn't push out the one typed in.
@@ -172,6 +206,7 @@ struct RichComposedCard: View {
             RichCardFieldMemory.shared.keep(card: card, chat: chat, values: new, open: open, sameChat: sameChat)
         }
         .onChange(of: open) { _, new in
+            grown?.open = new
             RichCardFieldMemory.shared.keep(card: card, chat: chat, values: values, open: new, sameChat: sameChat)
         }
     }
@@ -187,18 +222,56 @@ struct RichComposedCard: View {
         open ? nodes : nodes.filter { !$0.section.more }
     }
 
+    /// The card as it stands on screen: what its code drew, the fields as the
+    /// user left them, and the parts Show more opened.
+    private func onScreen() -> [String: Any] {
+        let json = (try? JSONSerialization.jsonObject(with: Data(shown.normalizedJSON.utf8))) as? [String: Any] ?? [:]
+        var card = CardExport.card(json, values: values)
+        if open, let sections = card["sections"] as? [[String: Any]] {
+            card["sections"] = sections.map { $0.filter { $0.key != "more" } }
+        }
+        return card
+    }
+
     private func restart() {
         values = [:]
         open = false
+        grown = nil
+        start()
+    }
+
+    private func start() {
+        drawnCard?.draw(program, json: onScreen)
+        let before = grow()
         startValues()
-        startCode()
+        startCode(from: before)
+    }
+
+    /// Takes up what the user did to the card this one grew from, here or
+    /// in the row it takes the place of; nil when it grew from none.
+    private func grow() -> GrowingCard? {
+        guard let growing else { return nil }
+        let before = GrowingCards.before(growing, whole: whole, chat: chat, sameChat: sameChat)
+        if let before, values.isEmpty {
+            values = before.values
+            open = before.open
+        }
+        let now = GrowingCard(markup: growing, chat: chat, owner: program)
+        now.values = values
+        now.open = open
+        now.whole = whole
+        // Its code, once it has some, takes these over as it starts.
+        if let before, !card.runsCode { now.takeOver(before) }
+        GrowingCards.add(now)
+        grown = now
+        return before
     }
 
     /// Runs the card's code, saving its state on the chat's host.
-    private func startCode() {
+    private func startCode(from before: GrowingCard? = nil) {
         // A live card that lost its code stops what ran for it.
         guard card.runsCode else { return program.end() }
-        program.start(card, access: context?.cardState)
+        program.start(card, access: context?.cardState, growing: grown, from: before, filled: filled)
     }
 
     private func startValues() {
@@ -227,6 +300,8 @@ private struct RichComposedNode: View {
     @Binding var values: [String: String]
     let run: ((_ path: String) -> Void)?
     @State private var tab = 0
+    @Environment(\.drawnCard) private var drawnCard
+    @Environment(\.cardPicture) private var picture
 
     var body: some View {
         let section = node.section
@@ -241,7 +316,7 @@ private struct RichComposedNode: View {
             if !inside.isEmpty {
                 switch section.layout {
                 case .tabs:
-                    let at = min(tab, inside.count - 1)
+                    let at = min(picture?.tabs[section.place] ?? tab, inside.count - 1)
                     // The picker shows the tab drawn, even once Show less folds the one picked.
                     Picker(selection: Binding(get: { at }, set: { tab = $0 })) {
                         ForEach(inside.indices, id: \.self) { index in
@@ -272,6 +347,8 @@ private struct RichComposedNode: View {
                 }
             }
         }
+        // For the card's picture, which starts from no pick of its own.
+        .onChange(of: tab, initial: true) { _, new in drawnCard?.tabs[section.place] = new }
     }
 
     /// A section inside this one (type-erased: the view holds itself).
@@ -290,6 +367,7 @@ private struct RichComposedSection: View {
     var overrideImageSource: RichCardImageSource? = nil
     @Binding var values: [String: String]
     var run: ((_ path: String) -> Void)? = nil
+    @Environment(\.cardPicture) private var picture
 
     var body: some View {
         let shown = section.elements.filter { $0.kind != .button }
@@ -317,7 +395,7 @@ private struct RichComposedSection: View {
                     VStack(alignment: .leading, spacing: 8) { elements(shown) }
                 }
             }
-            if !buttons.isEmpty {
+            if !buttons.isEmpty, picture == nil {
                 RichCardButtonRow(card: card, buttons: buttons, values: values,
                                   run: run.map { run in { run("sections.\(place).items.\(buttonElements[$0].place)") } })
             }
@@ -329,6 +407,7 @@ private struct RichComposedSection: View {
         ForEach(elements, id: \.place) { element in
             RichElementView(
                 element: element,
+                spot: [section.place, element.place],
                 inRow: inRow,
                 liveSlot: card.live.map { "\($0)#s\(section.place)e\(element.place)" },
                 overrideImageSource: element.place == overrideImageIndex ? overrideImageSource : nil,
@@ -340,6 +419,8 @@ private struct RichComposedSection: View {
 
 private struct RichElementView: View {
     let element: RichElement
+    /// Its section's place and its own.
+    let spot: [Int]
     /// Side by side in a row: takes its own width rather than the card's.
     var inRow = false
     /// Live card slot for smooth in-place frame swaps on composed images.
@@ -411,6 +492,18 @@ private struct RichElementView: View {
             .frame(width: inRow ? 120 : nil)
         case .divider:
             Divider()
+        case .chart, .table:
+            VStack(alignment: .leading, spacing: 6) {
+                if let label = element.label {
+                    Text(verbatim: label).scaledFont(.caption).foregroundStyle(.secondary)
+                }
+                if let chart = element.chart {
+                    RichChartView(chart: chart)
+                } else if let table = element.table {
+                    RichTableView(table: table, spot: spot)
+                }
+            }
+            .frame(width: inRow ? 240 : nil)
         case .field:
             if let field = element.field {
                 RichFieldView(field: field, inRow: inRow, value: Binding(
@@ -692,7 +785,7 @@ struct RichCardButtonRow: View {
         switch button.action {
         case .open: return button.openURL != nil
         case .copy: return true
-        case .send: return context != nil
+        case .send: return context?.sends == true
         case .tap: return context?.tap != nil
         case .run: return true
         }

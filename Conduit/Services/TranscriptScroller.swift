@@ -213,6 +213,8 @@ final class TranscriptScroller: ObservableObject {
     /// whether they are still at the end: the row animates open with
     /// ConduitMotion.response (a 0.34 s spring).
     static let disclosureSettleDelay: TimeInterval = 0.5
+    /// How long a row asked for before it's laid out is waited for.
+    static let awaitedMessageLimit: TimeInterval = 1
     /// How long a saved place waits for its transcript and its row before
     /// it's dropped. Time in the background doesn't count.
     static let restorationDeadline: TimeInterval = 2
@@ -277,6 +279,10 @@ final class TranscriptScroller: ObservableObject {
     /// commands, a session switch and a restoration, so only the latest
     /// settle check acts.
     private var disclosureGeneration: UInt64 = 0
+    /// A row asked for before the layout has it (its worked section is only
+    /// just opening): the pass that brings it in goes there. Whatever ends a
+    /// settle check drops it too.
+    private var awaitedMessage: (id: String, generation: UInt64)?
     private var visibilityTrackedMessageID: String?
     private var isVisibilityTrackedMessageOffscreen = false
     /// A reply below the user's latest message may still outgrow the screen
@@ -473,8 +479,18 @@ final class TranscriptScroller: ObservableObject {
         case .restoring:
             placeRestorationIfReady()
         }
+        goToAwaitedMessage(on: surface)
         refreshTrackedMessageVisibility()
         refreshJumpButton()
+    }
+
+    private func goToAwaitedMessage(on surface: TranscriptScrollSurface) {
+        guard let awaited = awaitedMessage, surface.frame(ofRow: awaited.id) != nil else { return }
+        awaitedMessage = nil
+        schedule(0) { [weak self] in
+            guard let self, awaited.generation == self.disclosureGeneration else { return }
+            self.explicitMessageRequested(id: awaited.id)
+        }
     }
 
     /// The offset changed (the reader, a fling, UIKit, or the scroller's
@@ -537,6 +553,8 @@ final class TranscriptScroller: ObservableObject {
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
+        // A jump still waiting for its row isn't replayed on the way back.
+        if paused { awaitedMessage = nil }
         if restoration != nil {
             if paused {
                 // The deadline counts foreground time only: it stops here,
@@ -750,6 +768,7 @@ final class TranscriptScroller: ObservableObject {
         viewportTransitionGeneration: UInt64,
         isInitialSync: Bool = false,
         isProvisional: Bool = false,
+        foldsNotes: Bool = false,
         activeSessionKey: ChatScrollSessionKey? = nil
     ) {
         ChatViewportTrace.shared.log("transcript n=\(messages.count) revision \(transcriptRevision)")
@@ -758,7 +777,7 @@ final class TranscriptScroller: ObservableObject {
         if let activeSessionKey {
             self.activeSessionKey = activeSessionKey
         }
-        let update = targetCache.update(for: messages)
+        let update = targetCache.update(for: messages, foldsNotes: foldsNotes)
         renderedTranscriptRevision = transcriptRevision
         mirroredViewportTransitionGeneration = viewportTransitionGeneration
         let followsProvisionalRows = transcriptIsProvisional
@@ -824,8 +843,16 @@ final class TranscriptScroller: ObservableObject {
               !isPaused,
               let surface,
               !surface.isTracking,
-              targetIDs.contains(id),
-              let frame = surface.frame(ofRow: id) else { return }
+              targetIDs.contains(id) else { return }
+        guard let frame = surface.frame(ofRow: id) else {
+            let generation = disclosureGeneration
+            awaitedMessage = (id, generation)
+            schedule(Self.awaitedMessageLimit) { [weak self] in
+                guard let self, self.awaitedMessage?.id == id, self.awaitedMessage?.generation == generation else { return }
+                self.awaitedMessage = nil
+            }
+            return
+        }
         dropRestoration()
         cancelLatestAnimation()
         disarmReplyHold()
@@ -1096,6 +1123,8 @@ final class TranscriptScroller: ObservableObject {
         restorationSystemCancelled()
         isDragging = false
         cancelLatestAnimation()
+        // Drops a jump waiting for its row, or already on its way.
+        cancelDisclosureSettle()
         // A landing belongs to the open that asked for it. The hold stays
         // armed: the reply may still be running when the chat is back.
         replyStartLandingPending = false
@@ -1505,6 +1534,7 @@ final class TranscriptScroller: ObservableObject {
 
     private func cancelDisclosureSettle() {
         disclosureGeneration &+= 1
+        awaitedMessage = nil
     }
 
     /// Publishes `renderInputs` and `chrome` if any of their values changed.

@@ -116,12 +116,12 @@ struct NavigationBarKeeper: UIViewRepresentable {
             DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
         }
 
-        private func watch(retriesLeft: Int = SystemBackSwipeGate.GateView.retries) {
+        private func watch(retriesLeft: Int = SystemBackSwipes.retries) {
             guard window != nil else { return }
-            guard let page = SystemBackSwipeGate.pushedPage(of: self) else {
+            guard let page = SystemBackSwipes.pushedPage(of: self) else {
                 // Shown with its push: the stack may not hold the page yet.
                 if retriesLeft > 0 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + SystemBackSwipeGate.GateView.retryDelay) { [weak self] in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + SystemBackSwipes.retryDelay) { [weak self] in
                         self?.watch(retriesLeft: retriesLeft - 1)
                     }
                 }
@@ -134,7 +134,7 @@ struct NavigationBarKeeper: UIViewRepresentable {
                 self, selector: #selector(appBecameActive),
                 name: UIApplication.didBecomeActiveNotification, object: nil
             )
-            for recognizer in SystemBackSwipeGate.systemBackSwipes(of: page) where !watched.contains(recognizer) {
+            for recognizer in SystemBackSwipes.swipes(of: page) where !watched.contains(recognizer) {
                 watched.add(recognizer)
                 recognizer.addTarget(self, action: #selector(swipeChanged(_:)))
             }

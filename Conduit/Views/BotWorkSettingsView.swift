@@ -8,11 +8,23 @@ import SwiftUI
 struct BotWorkSettingsView: View {
     let profile: String
     let botName: String
+    /// The Work panel's tip led here: the helper's page opens over this one,
+    /// once, when both are read.
+    var opensHelper = false
+    /// It opened: until then the tip stays, so a read that failed can be
+    /// tried again from it.
+    var onOpenedHelper: () -> Void = {}
 
     @EnvironmentObject private var appState: AppState
+    @State private var showsHelper = false
+    @State private var openedHelper = false
     @State private var settings: BotWorkSettings?
     @State private var loadFailed = false
     @State private var isSaving = false
+    /// How many changes were sent, so a read begun before one is known to be older.
+    @State private var saves = 0
+    /// The settings read asked last.
+    @State private var reads = 0
     @State private var saveFailed = false
     /// The Workstream Model page's pick: it sets the provider, then the
     /// model, and the model's write saves the two together.
@@ -25,9 +37,7 @@ struct BotWorkSettingsView: View {
     @State private var watchReads = 0
     /// The watch budget's Custom fields, shown only while Custom is picked
     /// and saved only by its Apply button.
-    @State private var editingCustomBudget = false
-    @State private var customBudgetReads = BotWorkSettings.WatchBudget.standard.reads
-    @State private var customBudgetWakeups = BotWorkSettings.WatchBudget.standard.wakeups
+    @State private var budgetDraft = WatchBudgetDraft()
 
     var body: some View {
         // Settings' own page: cards with their names over them, menus for
@@ -54,6 +64,15 @@ struct BotWorkSettingsView: View {
             }
         }
         .navigationTitle(AppLocalization.string("Work (workstreams)", table: .bots))
+        .navigationDestination(isPresented: $showsHelper) {
+            if let watchSlot { helperPage(watchSlot) }
+        }
+        .onChange(of: settings?.helperUse != nil && watchSlot != nil, initial: true) { _, ready in
+            guard opensHelper, ready, !openedHelper else { return }
+            openedHelper = true
+            showsHelper = true
+            onOpenedHelper()
+        }
         // Again when the connection comes back: a page opened while the
         // app reconnects (just back in the foreground) read nothing.
         .task(id: appState.isConnected) {
@@ -63,15 +82,17 @@ struct BotWorkSettingsView: View {
         // Back from its page, or set on Models & providers meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: HelperModelSlot.saved)) { _ in
             Task { await readWatchSlot() }
+            // The host names the model it now asks, and which request it takes.
+            if settings?.decision != nil { Task { await load() } }
         }
         .onChange(of: settings?.watchBudget, initial: true) { _, budget in
-            guard !editingCustomBudget, let budget else { return }
-            customBudgetReads = budget.reads
-            customBudgetWakeups = budget.wakeups
+            if let budget { budgetDraft.committed(budget) }
         }
-        .onChange(of: settings?.coordination) { _, coordination in
-            if let coordination, coordination != .off { return }
-            editingCustomBudget = false
+        // Hidden with Work or Coordination off: steps not applied go, also
+        // the ones moved from a saved Custom pair.
+        .onChange(of: settings.map { Self.showsWatchBudget($0) }) { _, shown in
+            guard shown != true else { return }
+            budgetDraft = WatchBudgetDraft(settings?.watchBudget ?? .standard)
         }
     }
 
@@ -130,6 +151,14 @@ struct BotWorkSettingsView: View {
                 caption(AppLocalization.string("When this many are running, \(botName) waits for one to finish or sends new work to one that’s already on it.", table: .bots))
             }
         }
+        if settings.isOn, settings.managedWork != nil {
+            ConduitSettingsSection(title: AppLocalization.string("New Way of Working (Beta)", table: .bots), symbol: "sparkles", tint: .orange) {
+                Toggle(AppLocalization.string("Use It for This Bot", table: .bots), isOn: binding(\.usesManagedWork))
+                    .tint(.conduitAccent)
+                    .accessibilityIdentifier("bot.work.managed")
+                caption(AppLocalization.string("You talk to each workstream directly, and workstreams tell each other what matters, so \(botName) has less to pass on. Conduit turns this on unless you turn it off here. Work that’s already running carries on either way.", table: .bots))
+            }
+        }
         if settings.isOn, let coordination = settings.coordination {
             ConduitSettingsSection(title: AppLocalization.string("Coordination", table: .bots), symbol: "point.3.connected.trianglepath.dotted", tint: .blue) {
                 ConduitMenuPicker(
@@ -146,17 +175,22 @@ struct BotWorkSettingsView: View {
                 caption(Self.coordinationCaption(coordination, botName: botName))
                 if coordination != .off {
                     caption(AppLocalization.string("This doesn’t change what workstreams may do: their approvals stay as set under Safety.", table: .bots))
-                    if let watchSlot {
+                    // Only Automatic passes anything on by itself. Under Ask
+                    // Me First the same model reads along, as before,
+                    // unless the bot works the new way: nothing does then.
+                    if coordination == .auto, let decision = settings.decision {
+                        decisionControls(decision)
+                    } else if let watchSlot, settings.managedWork != true {
                         // The same slot as Models & providers > Helper
                         // models, in this bot's profile.
                         NavigationLink {
-                            HelperModelPage(slot: watchSlot, settings: watchModelSettings)
+                            helperPage(watchSlot)
                         } label: {
                             ModelChooserLinkRow(title: AppLocalization.string("Watch Model", table: .bots), value: watchSlot.value)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("bot.work.watchModel")
-                        caption(AppLocalization.string("A helper model reads what workstreams report while they work and tells \(botName) when one may affect another. A small, fast model is enough.", table: .bots))
+                        caption(DecisionModelControls.about(.reads, automatic: false, botName: botName))
                     }
                     watchBudgetControls(settings)
                 }
@@ -220,32 +254,62 @@ struct BotWorkSettingsView: View {
         }
     }
 
+    /// The helper's page, in the words of the row that opens it.
+    private func helperPage(_ slot: HelperModelSlot) -> HelperModelPage {
+        HelperModelPage(slot: slot, settings: watchModelSettings, job: settings?.helperUse.map { HelperModelJob(use: $0, botName: botName) })
+    }
+
+    /// The model that passes findings on, over this bot's own slot.
+    private func decisionControls(_ decision: BotWorkSettings.DecisionModel) -> some View {
+        DecisionModelControls(
+            decision: decision,
+            botName: botName,
+            use: settings?.helperUse,
+            isOn: binding(\.passesOnFindings),
+            picker: watchSlot.map(helperPage),
+            save: { await appState.setDecisionModel($0, confirmed: $1, profile: profile) },
+            test: { await appState.testDecisionModel(profile: profile) },
+            sendsKeyInTheOpen: appState.connection.map { ConnectionURLPolicy.isReadableOnTheWay($0.baseUrl) } ?? false
+        )
+    }
+
     /// The watch budget's controls, only where the host sent a valid pair
     /// and work and coordination are on. A missing or invalid pair is a
     /// legacy host: no controls, and no watch_budget change is ever sent.
     @ViewBuilder
     private func watchBudgetControls(_ settings: BotWorkSettings) -> some View {
-        if Self.showsWatchBudget(settings) {
+        if let budget = Self.shownWatchBudget(settings) {
+            let choice = budgetDraft.choice(over: budget)
             ConduitMenuPicker(
-                value: watchBudgetChoice(settings),
+                value: choice,
                 choices: Self.watchBudgetChoices(),
                 onSelect: { chooseWatchBudget($0) }
             ) {
                 Text(AppLocalization.string("Watch Budget", table: .bots)).foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("bot.work.watchBudget")
+            if budgetDraft.saving != nil {
+                // The pick shows at once; the limits are the old ones until
+                // the plugin answers with this one.
+                HStack(spacing: 8) {
+                    ProgressView()
+                    caption(AppLocalization.string("Saving…"))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("bot.work.watchBudget.saving")
+            }
             caption(Self.watchBudgetLimitsCaption())
             caption(Self.watchBudgetCaption())
-            if watchBudgetChoice(settings) == .custom {
-                Stepper(value: $customBudgetReads, in: BotWorkSettings.WatchBudget.readsRange) {
+            if choice == .custom {
+                Stepper(value: $budgetDraft.reads, in: BotWorkSettings.WatchBudget.readsRange) {
                     LabeledContent(AppLocalization.string("Helper Model Reads per Hour", table: .bots)) {
-                        Text(verbatim: "\(customBudgetReads)")
+                        Text(verbatim: "\(budgetDraft.reads)")
                     }
                 }
                 .accessibilityIdentifier("bot.work.watchBudget.reads")
-                Stepper(value: $customBudgetWakeups, in: BotWorkSettings.WatchBudget.wakeupsRange) {
+                Stepper(value: $budgetDraft.wakeups, in: BotWorkSettings.WatchBudget.wakeupsRange) {
                     LabeledContent(AppLocalization.string("Bot Chat Wakeups per Hour", table: .bots)) {
-                        Text(verbatim: "\(customBudgetWakeups)")
+                        Text(verbatim: "\(budgetDraft.wakeups)")
                     }
                 }
                 .accessibilityIdentifier("bot.work.watchBudget.wakeups")
@@ -259,61 +323,49 @@ struct BotWorkSettingsView: View {
         }
     }
 
-    private func watchBudgetChoice(_ settings: BotWorkSettings) -> BotWorkSettings.WatchBudget.Preset {
-        if editingCustomBudget { return .custom }
-        return settings.watchBudget?.preset ?? .standard
-    }
-
     private var customBudgetChange: BotWorkSettings? {
         guard let settings else { return nil }
-        return Self.customBudgetSettings(from: settings, reads: customBudgetReads, wakeups: customBudgetWakeups)
+        return Self.customBudgetSettings(from: settings, reads: budgetDraft.reads, wakeups: budgetDraft.wakeups)
     }
 
     private func chooseWatchBudget(_ choice: BotWorkSettings.WatchBudget.Preset) {
-        guard let old = settings, !isSaving else { return }
-        guard let budget = BotWorkSettings.WatchBudget.budget(for: choice) else {
-            if editingCustomBudget { return }
-            let current = old.watchBudget ?? .standard
-            customBudgetReads = current.reads
-            customBudgetWakeups = current.wakeups
-            editingCustomBudget = true
-            return
-        }
-        editingCustomBudget = false
-        guard budget != old.watchBudget else { return }
+        guard let old = settings, !isSaving, let current = Self.shownWatchBudget(old),
+              let budget = budgetDraft.pick(choice, over: current) else { return }
         var new = old
         new.watchBudget = budget
-        Haptics.light()
-        Task { await save(new, from: old) }
+        saveWatchBudget(new, from: old)
     }
 
     private func applyCustomBudget() {
-        guard let old = settings, !isSaving,
-              let new = Self.customBudgetSettings(from: old, reads: customBudgetReads, wakeups: customBudgetWakeups) else { return }
+        guard let old = settings, !isSaving, let new = customBudgetChange else { return }
+        budgetDraft.apply()
+        saveWatchBudget(new, from: old)
+    }
+
+    private func saveWatchBudget(_ new: BotWorkSettings, from old: BotWorkSettings) {
         Haptics.light()
-        // Keep a draft separate from the committed pair, even when the
-        // picker already displayed Custom before either stepper moved.
-        // A failed Apply must not trigger the budget observer and reset it.
-        editingCustomBudget = true
         Task {
-            if await save(new, from: old) {
-                editingCustomBudget = false
-            }
+            let saved = await save(new, from: old)
+            budgetDraft.finished(saved: saved)
         }
     }
 
     /// Whether the watch budget's controls show: Work on, Coordination not
     /// off, and a valid pair from a host that takes one.
     static func showsWatchBudget(_ settings: BotWorkSettings) -> Bool {
-        guard settings.isOn, let coordination = settings.coordination,
-              coordination != .off else { return false }
-        return settings.watchBudget != nil
+        shownWatchBudget(settings) != nil
+    }
+
+    /// The pair those controls start from, or nil where they don't show.
+    static func shownWatchBudget(_ settings: BotWorkSettings) -> BotWorkSettings.WatchBudget? {
+        guard settings.isOn, let coordination = settings.coordination, coordination != .off else { return nil }
+        return settings.watchBudget
     }
 
     static func watchBudgetChoices() -> [(id: BotWorkSettings.WatchBudget.Preset, title: String)] {
         [
             (id: .economy, title: AppLocalization.string("Economy", table: .bots)),
-            (id: .standard, title: AppLocalization.string("Standard", table: .bots)),
+            (id: .standard, title: AppLocalization.string("Standard")),
             (id: .high, title: AppLocalization.string("High")),
             (id: .custom, title: AppLocalization.string("Custom")),
         ]
@@ -506,8 +558,14 @@ struct BotWorkSettingsView: View {
                 try? await Task.sleep(for: .seconds(attempt))
                 if Task.isCancelled { return }
             }
+            let before = saves
+            reads += 1
+            let asked = reads
             if let loaded = await appState.loadBotWorkSettings(profile: profile) {
-                settings = loaded
+                // A change made meanwhile is newer than what this read saw,
+                // and its save answers with the whole settings.
+                // Of two reads, the one asked last knows more.
+                if settings == nil || (saves == before && asked == reads) { settings = loaded }
                 return
             }
             if Task.isCancelled { return }
@@ -520,6 +578,7 @@ struct BotWorkSettingsView: View {
     @discardableResult
     private func save(_ new: BotWorkSettings, from old: BotWorkSettings) async -> Bool {
         isSaving = true
+        saves += 1
         defer { isSaving = false }
         if let saved = await appState.saveBotWorkSettings(new, from: old, profile: profile) {
             saveFailed = false
@@ -530,5 +589,65 @@ struct BotWorkSettingsView: View {
             settings = old
             return false
         }
+    }
+}
+
+/// What the watch budget's controls show over the pair the plugin confirmed:
+/// Custom's steppers until Apply lands, and a pick on its way.
+struct WatchBudgetDraft: Equatable {
+    typealias Budget = BotWorkSettings.WatchBudget
+
+    var reads: Int
+    var wakeups: Int
+    /// Custom's steppers are this device's, not the confirmed pair's.
+    private(set) var isEditing = false
+    /// The choice being saved, not confirmed yet.
+    private(set) var saving: Budget.Preset?
+
+    init(_ budget: Budget = .standard) {
+        reads = budget.reads
+        wakeups = budget.wakeups
+    }
+
+    func choice(over confirmed: Budget) -> Budget.Preset {
+        saving ?? (isEditing ? .custom : confirmed.preset)
+    }
+
+    /// The plugin's pair as it's read or saved; steps not applied stay.
+    mutating func committed(_ budget: Budget) {
+        guard !isEditing else { return }
+        reads = budget.reads
+        wakeups = budget.wakeups
+    }
+
+    /// A choice in the menu: the pair to save, or nil when there's nothing
+    /// to save (Custom opens its steppers, or the pair is already that one).
+    mutating func pick(_ choice: Budget.Preset, over confirmed: Budget) -> Budget? {
+        guard let budget = Budget.budget(for: choice) else {
+            if !isEditing {
+                reads = confirmed.reads
+                wakeups = confirmed.wakeups
+                isEditing = true
+            }
+            return nil
+        }
+        isEditing = false
+        reads = confirmed.reads
+        wakeups = confirmed.wakeups
+        guard budget != confirmed else { return nil }
+        saving = choice
+        return budget
+    }
+
+    /// Apply: the steppers stay a draft until it lands, even over a saved
+    /// Custom pair, so a failed one can be tried again as it was.
+    mutating func apply() {
+        isEditing = true
+        saving = .custom
+    }
+
+    mutating func finished(saved: Bool) {
+        if saved { isEditing = false }
+        saving = nil
     }
 }

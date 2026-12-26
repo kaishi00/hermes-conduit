@@ -55,6 +55,7 @@ struct MarkdownText: View {
     /// on the parent's re-render (settled-content gate, nightly 2026-11-13).
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.markdownJoinsProseRuns) private var joinsProseRuns
+    @Environment(\.markdownTapsCardsOnly) private var tapsCardsOnly
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
 
@@ -133,6 +134,7 @@ struct MarkdownText: View {
                     keepsParagraphStyles: true
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(!tapsCardsOnly)
             } else if rendering.needsRichBounding {
                 // Byte-ordinary but structurally pathological rich content:
                 // identical block rendering behind a bounded mount budget
@@ -184,6 +186,7 @@ struct MarkdownText: View {
                                 selectionCoordinator: selectionCoordinator,
                                 selectionSegment: selectionSegments.first { $0.id == "block-\(index)" }
                             )
+                            .allowsHitTesting(!tapsCardsOnly)
                         } else {
                             MarkdownBlockView(
                                 block: rendering.blocks[index],
@@ -633,6 +636,15 @@ enum MarkdownBlock: Equatable {
     case htmlPage(html: String, isComplete: Bool)
     /// A `<details>` fold and the Markdown inside it (ReplyHTML).
     case fold(summary: String, body: String, isOpen: Bool)
+
+    /// A picture, a file card (`MEDIA:`) or an HTML file, which a tap opens
+    /// to look at or play and which acts on no chat.
+    var opensFile: Bool {
+        switch self {
+        case .image, .htmlPreview: return true
+        default: return false
+        }
+    }
 }
 
 struct MarkdownQuoteLine: Equatable {
@@ -964,8 +976,21 @@ struct MarkdownBlockView: View {
     /// shows its source until it's done.
     var isStreamingTail = false
     @Environment(\.chatTextSize) private var chatTextSize
+    @Environment(\.markdownTapsCardsOnly) private var tapsCardsOnly
 
     var body: some View {
+        content.allowsHitTesting(!tapsCardsOnly || isCard || block.opensFile)
+    }
+
+    /// A card the reply wrote (ReplyCards). Only what Hermes said draws one,
+    /// and it reads host files; words the user sent don't.
+    private var isCard: Bool {
+        guard case .code(let language, _) = block else { return false }
+        return ReplyCardBlock<EmptyView>.draws(language) && gatewayMediaDataURL != nil && !usesAccentSurface
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch block {
         case .heading(let level, let text):
             InlineMarkdown(
@@ -1124,35 +1149,10 @@ struct MarkdownBlockView: View {
             )
 
         case .code(let language, let source):
-            switch MarkdownBlockView.codePresentation(language: language, source: source) {
-            case .guardedMermaid:
-                // The #88 Mermaid guard, applied per block: a diagram past
-                // the guard size renders as a copyable bounded card no
-                // matter how small the enclosing message is.
-                GuardedSourceCard(
-                    title: "Mermaid",
-                    icon: "point.3.connected.trianglepath.dotted",
-                    source: source,
-                    guardBytes: MarkdownLargeDocumentPolicy.mermaidGuardBytes
-                )
-            case .mermaid:
-                MarkupBlock(kind: .mermaid, source: source, isComplete: !isStreamingTail)
-            case .svg:
-                MarkupBlock(kind: .svg, source: source, isComplete: !isStreamingTail)
-            case .slicedCode:
-                LargeCodeBlockView(
-                    source: source,
-                    language: language,
-                    usesAccentSurface: usesAccentSurface
-                )
-            case .code:
-                ChatCodeBlock(
-                    source: source,
-                    language: language,
-                    usesAccentSurface: usesAccentSurface,
-                    selectionCoordinator: selectionCoordinator,
-                    selectionSegment: selectionSegment(id: "block-\(blockIndex)-code")
-                )
+            if isCard {
+                ReplyCardBlock(markup: source, isComplete: !isStreamingTail) { codeView(language: language, source: source) }
+            } else {
+                codeView(language: language, source: source)
             }
 
         case .divider:
@@ -1160,6 +1160,40 @@ struct MarkdownBlockView: View {
                 .fill(Color.secondary.opacity(0.22))
                 .frame(height: 1)
                 .padding(.vertical, 5)
+        }
+    }
+
+    @ViewBuilder
+    private func codeView(language: String, source: String) -> some View {
+        switch MarkdownBlockView.codePresentation(language: language, source: source) {
+        case .guardedMermaid:
+            // The #88 Mermaid guard, applied per block: a diagram past
+            // the guard size renders as a copyable bounded card no
+            // matter how small the enclosing message is.
+            GuardedSourceCard(
+                title: "Mermaid",
+                icon: "point.3.connected.trianglepath.dotted",
+                source: source,
+                guardBytes: MarkdownLargeDocumentPolicy.mermaidGuardBytes
+            )
+        case .mermaid:
+            MarkupBlock(kind: .mermaid, source: source, isComplete: !isStreamingTail)
+        case .svg:
+            MarkupBlock(kind: .svg, source: source, isComplete: !isStreamingTail)
+        case .slicedCode:
+            LargeCodeBlockView(
+                source: source,
+                language: language,
+                usesAccentSurface: usesAccentSurface
+            )
+        case .code:
+            ChatCodeBlock(
+                source: source,
+                language: language,
+                usesAccentSurface: usesAccentSurface,
+                selectionCoordinator: selectionCoordinator,
+                selectionSegment: selectionSegment(id: "block-\(blockIndex)-code")
+            )
         }
     }
 
@@ -1232,7 +1266,18 @@ struct MarkdownReferencesKey: EnvironmentKey {
     static let defaultValue = MarkdownReferenceContext.empty
 }
 
+private struct MarkdownTapsCardsOnlyKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// Only the cards a reply writes and its pictures and files take taps,
+    /// not the words around them: a chat kept beside the open one.
+    var markdownTapsCardsOnly: Bool {
+        get { self[MarkdownTapsCardsOnlyKey.self] }
+        set { self[MarkdownTapsCardsOnlyKey.self] = newValue }
+    }
+
     var markdownReferences: MarkdownReferenceContext {
         get { self[MarkdownReferencesKey.self] }
         set { self[MarkdownReferencesKey.self] = newValue }
@@ -3088,7 +3133,7 @@ private struct GatewayMediaFileCard: View {
             if kind == .audio {
                 // Audio plays in place (#439); expand still opens Quick Look.
                 InlineAudioClipView(
-                    id: "MEDIA:\(path)",
+                    id: gatewayMediaFiles?.clipID(path) ?? "MEDIA:\(path)",
                     name: displayName,
                     filename: path,
                     style: .card,
@@ -3650,6 +3695,7 @@ struct ChatCodeBlock: View {
     var selectionSegment: MarkdownSelectionSegmentDescriptor?
     @State private var copied = false
     @Environment(\.chatTextSize) private var chatTextSize
+    @Environment(\.markdownTapsCardsOnly) private var tapsCardsOnly
 
     /// Code content scales with the chat text size (issue #85); the
     /// language label and Copy button above stay interface chrome.
@@ -3675,6 +3721,8 @@ struct ChatCodeBlock: View {
                     Label(copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy"), systemImage: copied ? "checkmark" : "doc.on.doc").scaledFont(.caption2.weight(.semibold))
                 }
                 .tint(usesAccentSurface ? .white : .conduitAccent)
+                // Where only cards take taps, VoiceOver reads the code alone.
+                .accessibilityHidden(tapsCardsOnly)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

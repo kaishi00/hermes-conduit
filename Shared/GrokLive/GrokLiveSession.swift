@@ -156,6 +156,15 @@ final class GrokLiveSession: GeminiLiveSessionControlling {
     }
 
     func send(_ message: LiveVoiceClientMessage, onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?) {
+        send(message, permitted: nil, onSent: onSent, onFailure: onFailure)
+    }
+
+    func sendPrivate(_ message: LiveVoiceClientMessage, permitted: @escaping @MainActor () -> Bool, onFailure: (@MainActor () -> Void)?) {
+        send(message, permitted: permitted, onSent: nil, onFailure: onFailure)
+    }
+
+    private func send(_ message: LiveVoiceClientMessage, permitted: (@MainActor () -> Bool)?,
+                      onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?) {
         // Before the upsampler moves: capture dropped while (re)connecting
         // must not become the next connection's held sample.
         guard state == .ready, let socket else {
@@ -187,7 +196,7 @@ final class GrokLiveSession: GeminiLiveSessionControlling {
         }
         let id = connectionID
         let writer = socketWriter(for: socket)
-        let queued = writer.enqueue(payload, isAudio: message.isAudio) { [weak self] error in
+        let queued = writer.enqueue(payload, isAudio: message.isAudio, permitted: permitted) { [weak self] error in
             if let error {
                 onFailure?()
                 self?.writeFailed(id, error: error)

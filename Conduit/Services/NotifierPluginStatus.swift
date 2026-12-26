@@ -121,6 +121,9 @@ struct NotifierPluginStatus: Equatable {
     /// False: nothing asks for an update unprompted, only for the restart
     /// of one already on the host (NotifierPluginNoticeChannel.never).
     var asksToUpdate = true
+    /// Which versions this host installs, as its plugin keeps it (plugin
+    /// 0.340+). Nil when it doesn't say: an update there brings the newest.
+    var hostChannel: NotifierPluginHostChannel?
     /// The host installs and upgrades the plugin itself (plugin 0.146.0+,
     /// `CONDUIT_PUSH_MANAGED`): nil when it doesn't say so, "" when it says
     /// nothing more, or who keeps it up to date. Then nothing offers an
@@ -219,9 +222,24 @@ struct NotifierPluginStatus: Equatable {
         }
     }
 
-    /// The version an update brings: the latest plugin, or this build's
-    /// floor when the latest isn't known or is older.
+    /// The version an update brings: the stable one on a host that stays on
+    /// it, else the latest plugin, or this build's floor when the latest
+    /// isn't known or is older.
     var offeredVersion: String {
+        heldVersion ?? newestVersion
+    }
+
+    /// The stable version this host stays on, or will once it's told: an
+    /// update asked for before then doesn't go past it.
+    var heldVersion: String? {
+        switch hostChannel {
+        case .stable(let version): return version
+        case .unset: return followsMain ? nil : stableVersionToHold
+        case .latest, nil: return nil
+        }
+    }
+
+    private var newestVersion: String {
         // Not older also means readable: an unreadable version counts as older.
         guard let latestVersion, !Self.isOlder(latestVersion, than: floorVersion) else {
             return floorVersion
@@ -243,12 +261,29 @@ struct NotifierPluginStatus: Equatable {
     /// and stable ones (never below this build's floor, never above what an
     /// update brings).
     var noticeVersion: String {
-        guard !followsMain else { return offeredVersion }
-        var target = floorVersion
-        if let stableVersion, !Self.isOlder(stableVersion, than: target) {
-            target = stableVersion
+        guard heldVersion == nil, hostChannel != .latest, !followsMain else { return offeredVersion }
+        return Self.isOlder(newestVersion, than: stableTarget) ? newestVersion : stableTarget
+    }
+
+    private var stableTarget: String {
+        guard let stableVersion, !Self.isOlder(stableVersion, than: floorVersion) else { return floorVersion }
+        return stableVersion
+    }
+
+    /// The stable version to keep this host on: nil on a Run or CI build,
+    /// which doesn't know the plugin it came with.
+    var stableVersionToHold: String? { archivedVersion == nil ? nil : stableTarget }
+
+    /// The choice Settings shows for this dashboard: the host's own where it
+    /// keeps one, since another device may have made it. Never is only
+    /// about this device's notices.
+    func shownChannel(for choice: NotifierPluginNoticeChannel) -> NotifierPluginNoticeChannel {
+        guard choice != .never else { return .never }
+        switch hostChannel {
+        case .stable: return .stableOnly
+        case .latest: return .everyVersion
+        case .unset, nil: return choice
         }
-        return Self.isOlder(offeredVersion, than: target) ? offeredVersion : target
     }
 
     /// The version a "Not now" on the notice belongs to: the asked-for

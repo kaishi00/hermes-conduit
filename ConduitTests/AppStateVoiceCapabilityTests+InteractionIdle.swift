@@ -25,6 +25,25 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(flips(), [true])
     }
 
+    /// Two Conduit windows side by side are both active: a file opens over
+    /// the one touched last, not whichever comes first (issue 5366).
+    func testAFileOpensOverTheWindowTouchedLast() {
+        final class Window {
+            let active: Bool
+            init(active: Bool) { self.active = active }
+        }
+        let left = Window(active: true), right = Window(active: true), behind = Window(active: false)
+        func chosen(_ windows: [Window], touched: Window?) -> Window? {
+            WindowInUse.choose(from: windows, touched: touched) { $0.active }
+        }
+        XCTAssertTrue(chosen([left, right], touched: right) === right)
+        XCTAssertTrue(chosen([left, right], touched: left) === left)
+        XCTAssertTrue(chosen([behind, left, right], touched: nil) === left, "nothing touched yet: the first active one")
+        XCTAssertTrue(chosen([behind, left], touched: behind) === left, "the one touched has gone to the back")
+        XCTAssertTrue(chosen([behind], touched: nil) === behind)
+        XCTAssertNil(chosen([], touched: left))
+    }
+
     func testIdleBackdropTouchPushesTheDeadlineWithoutReschedulingPerTouch() {
         let h = IdleHarness()
         let state = h.state

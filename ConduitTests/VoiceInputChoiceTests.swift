@@ -37,4 +37,40 @@ extension VoiceAudioSessionCoordinatorTests {
         XCTAssertEqual(VoiceAudioRouteNames.micModeName(.voiceIsolation), voice("Voice Isolation"))
         XCTAssertEqual(VoiceAudioRouteNames.micModeName(.wideSpectrum), voice("Wide Spectrum"))
     }
+
+    /// Issue #5185: when AVAudioSession reports a raw port identifier such as
+    /// `"MicrophoneBuiltIn"` (seen on the iOS simulator), the mic chip and
+    /// Settings row show a friendly localized label instead of the raw ID,
+    /// while leaving real iOS port names untouched.
+    func testDisplayNameNormalizesRawBuiltInPortIdentifierAndKeepsRealNames() {
+        XCTAssertEqual(
+            VoiceAudioRouteNames.displayName(portName: AVAudioSession.Port.builtInMic.rawValue, portType: .builtInMic),
+            voice("Microphone")
+        )
+        XCTAssertEqual(
+            VoiceAudioRouteNames.displayName(portName: "MicrophoneBuiltIn"),
+            voice("Microphone")
+        )
+        XCTAssertEqual(
+            VoiceAudioRouteNames.displayName(portName: AVAudioSession.Port.headsetMic.rawValue, portType: .headsetMic),
+            voice("Microphone")
+        )
+        XCTAssertEqual(
+            VoiceAudioRouteNames.displayName(portName: "iPhone Microphone", portType: .builtInMic),
+            "iPhone Microphone"
+        )
+        XCTAssertEqual(
+            VoiceAudioRouteNames.displayName(portName: "AirPods Pro", portType: .bluetoothHFP),
+            "AirPods Pro"
+        )
+        XCTAssertNil(VoiceAudioRouteNames.displayName(portName: "   "))
+        XCTAssertEqual(
+            VoiceAudioRouteNames.inputChoice(preferredInput: "MicrophoneBuiltIn", micMode: nil),
+            voice("Microphone")
+        )
+        XCTAssertEqual(
+            VoiceAudioRouteNames.inputChoice(preferredInput: "MicrophoneBuiltIn", micMode: "Voice Isolation"),
+            "\(voice("Microphone")) · Voice Isolation"
+        )
+    }
 }

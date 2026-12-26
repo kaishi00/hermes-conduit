@@ -138,6 +138,9 @@ enum LiveCallGap {
     static let transcriptionWait: Duration = .seconds(5)
     static let quotedCharacters = 1_200
 
+    /// Starts `note`: the user's words, not a result of any work.
+    static let notePrefix = "[While the connection was down"
+
     /// Tells the model what the user said while the call was reconnecting.
     /// Written for the model, so not localized.
     static func note(_ words: String) -> String {
@@ -145,7 +148,7 @@ enum LiveCallGap {
             .replacingOccurrences(of: "\"", with: "'")
             // Square brackets would close the note early.
             .replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
-        return "[While the connection was down, the user said this, as transcribed (it may have small mistakes): \"\(quoted)\". You didn't hear it before. If it needs an answer, answer it now; don't repeat it back.]"
+        return notePrefix + ", the user said this, as transcribed (it may have small mistakes): \"\(quoted)\". You didn't hear it before. If it needs an answer, answer it now; don't repeat it back.]"
     }
 
     /// Tells the model the user spoke while the call was down and the words

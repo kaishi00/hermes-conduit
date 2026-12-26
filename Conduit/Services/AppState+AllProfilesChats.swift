@@ -113,7 +113,7 @@ extension AppState {
             active: activeProfile,
             activeRows: listedSessions,
             // Other profiles' rows leave out Private guests' chats too, as the active profile's do.
-        combined: allProfilesCatalog.dashboardID == activeDashboardID ? allProfilesCatalog.sessions.filter { !isGuestPrivateRow($0) } : [],
+            combined: allProfilesCatalog.dashboardID == activeDashboardID ? allProfilesCatalog.sessions.filter { !isGuestPrivateRow($0) } : [],
             included: allProfilesIncluded
         )
     }
@@ -163,16 +163,24 @@ extension AppState {
             let rows = await Self.convertAllProfilesPage(batch)
             // A dashboard switched meanwhile has its own profiles.
             guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
-            // The first catalog waits for the first Private-guest read, so a private chat never shows.
-            if canShareWithGuests, let dashboardID, guestPrivateSessions[dashboardID] == nil {
-                await refreshGuestPrivateSessions()
-                guard activeDashboardID == dashboardID, dashboardTicketBridge === bridge else { return }
-            }
-            listAllProfilesCatalog(rows, dashboardID: dashboardID)
+            await publishAllProfilesCatalog(rows, dashboardID: dashboardID, exclusions: canShareWithGuests ? guestsClient : nil,
+                                            isCurrent: { self.dashboardTicketBridge === bridge })
         } catch {
             // A failed read keeps what All showed; the next poll asks again.
             sessionCatalogLog.notice("All profiles' chats unavailable: \(LogRedaction.describing(error), privacy: .public)")
         }
+    }
+
+    /// Only publishes a catalog after exclusions at least as recent as its rows, read from
+    /// `guests` where the host has them. Keeps the previous catalog on failure rather than
+    /// exposing new Private chats.
+    func publishAllProfilesCatalog(_ rows: [SessionSummary], dashboardID: UUID?, exclusions guests: GuestsClient?,
+                                   isCurrent: @MainActor () -> Bool = { true }) async {
+        if let guests {
+            guard await readGuestExclusions(using: guests), !Task.isCancelled,
+                  activeDashboardID == dashboardID, isCurrent() else { return }
+        }
+        listAllProfilesCatalog(rows, dashboardID: dashboardID)
     }
 
     /// Nonisolated and async: runs on the generic executor, off main.
@@ -378,7 +386,6 @@ extension AppState {
               let owner = currentDashboardRuntimeOwner() else { return false }
         let mutationToken = beginSessionMutation(session.id)
         defer { endSessionMutation(session.id, token: mutationToken) }
-        let deletedSessionIDs = Set(session.nestingIDs)
         // What is kept under its ids alone, by the rows on hand.
         let stateSessionIDs = idsNoOtherChatHereLists(session)
         // What a call hears of it: another profile's rows aren't on hand
@@ -389,7 +396,7 @@ extension AppState {
             // Hermes deleted it: its saved copy and pinned replies go too,
             // whatever the screen shows now (#1040).
             if let dashboardID {
-                removeSavedCopies(ofDeleted: deletedSessionIDs, dashboardID: dashboardID, profile: profile)
+                removeSavedCopies(ofDeleted: stateSessionIDs, dashboardID: dashboardID, profile: profile)
             }
             dropPinnedReplies(forDeleted: session, profile: profile, dashboard: Self.dashboardPreferenceBucket(dashboardID))
             // Its star, from its own dashboard's stars (issue 3252).
@@ -418,7 +425,7 @@ extension AppState {
             return true
         } catch DashboardTicketBridgeError.answeredAfterSwitch {
             if let dashboardID {
-                removeSavedCopies(ofDeleted: deletedSessionIDs, dashboardID: dashboardID, profile: profile)
+                removeSavedCopies(ofDeleted: stateSessionIDs, dashboardID: dashboardID, profile: profile)
             }
             dropPinnedReplies(forDeleted: session, profile: profile, dashboard: Self.dashboardPreferenceBucket(dashboardID))
             // Its star, from its own dashboard's stars (issue 3252).

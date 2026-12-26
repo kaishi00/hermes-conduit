@@ -3,11 +3,16 @@
 //  Conduit
 //
 //  A sign-in code for a dashboard:
-//  `conduit://connect?url=<address>&username=<name>&password=<password>`,
+//  `conduit://connect?url=<address>&username=<user>&password=<password>&name=<name>`,
 //  scanned as a QR code or tapped as a link. Hermes makes one when asked
 //  (ConnectionSetupPrompt.signInCode). It only fills in a sign-in: Conduit
 //  asks first, nothing connects until the user taps Sign in, and nothing is
-//  saved until the sign-in works.
+//  saved until the sign-in works. Only the address is required.
+//
+//  The name is what to call the dashboard ("Kitchen Mac"), for an address
+//  that says nothing (an IP address, a tunnel's host): the sheet asks "Sign
+//  in to <name>?" with the address under it, and a dashboard the code saves
+//  takes it. It only names: the address alone decides where Conduit goes.
 //
 //  The password is a secret. The description leaves it out, and the link is
 //  never logged or kept past the sheet that shows it.
@@ -21,6 +26,9 @@ struct DashboardConnectLink: Identifiable, CustomStringConvertible, CustomDebugS
     let address: String
     let username: String?
     let password: String?
+    /// What to call the dashboard, already cleaned up (displayName). Not a
+    /// secret, but only a label: the address decides where Conduit goes.
+    let name: String?
     /// A Cloudflare Access service token, from a computer that signed this
     /// phone in (ComputerSignIn.swift); a code Hermes made never has one.
     var cloudflare: LoginCloudflareState?
@@ -31,15 +39,16 @@ struct DashboardConnectLink: Identifiable, CustomStringConvertible, CustomDebugS
 
     static let host = "connect"
 
-    init(address: String, username: String?, password: String?, cloudflare: LoginCloudflareState? = nil, sessionToken: String? = nil) {
+    init(address: String, username: String?, password: String?, name: String? = nil, cloudflare: LoginCloudflareState? = nil, sessionToken: String? = nil) {
         self.address = address
         self.username = username
         self.password = password
+        self.name = Self.displayName(name)
         self.cloudflare = cloudflare
         self.sessionToken = sessionToken
     }
 
-    /// Reads a `conduit://connect` link. An address is required; a name
+    /// Reads a `conduit://connect` link. An address is required; a field
     /// given twice makes the link unreadable rather than picking one.
     init?(url: URL) {
         guard url.scheme?.lowercased() == ConduitAppLink.scheme,
@@ -54,7 +63,8 @@ struct DashboardConnectLink: Identifiable, CustomStringConvertible, CustomDebugS
         }
         guard case .some(let address) = value("url"),
               case .some(let username) = value("username"),
-              case .some(let password) = value("password") else { return nil }
+              case .some(let password) = value("password"),
+              case .some(let name) = value("name") else { return nil }
         let trimmedAddress = address?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmedAddress.isEmpty else { return nil }
         let trimmedUsername = username?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -62,10 +72,38 @@ struct DashboardConnectLink: Identifiable, CustomStringConvertible, CustomDebugS
         self.username = trimmedUsername.isEmpty ? nil : trimmedUsername
         // A password is used exactly as given.
         self.password = (password?.isEmpty ?? true) ? nil : password
+        self.name = Self.displayName(name)
+    }
+
+    /// A code's name as Conduit shows it: line breaks and other control
+    /// characters read as spaces, invisible formatting (a right-to-left
+    /// override, say) is dropped, runs of spaces become one, and it is cut
+    /// to the longest name Rename keeps, whole characters only. Nothing
+    /// left is no name.
+    static func displayName(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        var cleaned = String.UnicodeScalarView()
+        for scalar in raw.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator:
+                cleaned.append(" ")
+            // A zero-width joiner holds an emoji sequence together.
+            case .format where scalar.value != 0x200D:
+                continue
+            default:
+                cleaned.append(scalar)
+            }
+        }
+        let words = String(cleaned).split(whereSeparator: \.isWhitespace)
+        // A joiner with nothing to join (at either end, or alone) shows nothing.
+        let edges = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200D}"))
+        let name = String(words.joined(separator: " ").prefix(SavedDashboardLabel.maxLength))
+            .trimmingCharacters(in: edges)
+        return name.isEmpty ? nil : name
     }
 
     var description: String {
-        "DashboardConnectLink(address: \(address), username: \(username == nil ? "none" : "set"), password: \(password == nil ? "none" : "set"), cloudflare: \(cloudflare == nil ? "none" : "set"), sessionToken: \(sessionToken == nil ? "none" : "set"))"
+        "DashboardConnectLink(address: \(address), username: \(username == nil ? "none" : "set"), password: \(password == nil ? "none" : "set"), name: \(name == nil ? "none" : "set"), cloudflare: \(cloudflare == nil ? "none" : "set"), sessionToken: \(sessionToken == nil ? "none" : "set"))"
     }
 
     var debugDescription: String { description }

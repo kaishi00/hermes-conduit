@@ -12,13 +12,15 @@ struct GuestHomeView: View {
     @ObservedObject var app: GuestApp
     /// The chat a section asked to open (New chat, or a notification's chat).
     @State private var opened: GuestChatOpen?
+    /// The owner's reminders screen the home asked to open.
+    @State private var remindersOpen: GuestRemindersOpen?
 
     var body: some View {
         List {
             ForEach(app.joined) { access in
                 if let session = app.session(ownerInbox: access.ownerInbox) {
                     GuestOwnerSection(session: session, downloads: app.downloads(for: access.ownerInbox), route: $app.openRoute,
-                                      opened: $opened)
+                                      opened: $opened, remindersOpen: $remindersOpen)
                 }
             }
         }
@@ -29,11 +31,19 @@ struct GuestHomeView: View {
         .onChange(of: app.joined.map(\.ownerInbox)) { _, owners in
             // Its owner revoked or left: back home rather than a blank page.
             if let open = opened, !owners.contains(open.ownerInbox) { opened = nil }
+            if let open = remindersOpen, !owners.contains(open.ownerInbox) { remindersOpen = nil }
         }
         .navigationDestination(item: $opened) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
-                                                    downloads: app.downloads(for: open.ownerInbox)))
+                                                    downloads: app.downloads(for: open.ownerInbox), classic: open.classic),
+                              classic: open.classic)
+            }
+        }
+        .navigationDestination(item: $remindersOpen) { open in
+            if let session = app.session(ownerInbox: open.ownerInbox) {
+                GuestRemindersView(session: session, botName: open.botName,
+                                   downloads: app.downloads(for: open.ownerInbox))
             }
         }
     }
@@ -46,6 +56,15 @@ struct GuestChatOpen: Hashable, Identifiable {
     let bot: GuestBot
     let chat: String?
     var isShared = false
+    var classic = false
+}
+
+/// The owner's reminders screen a guest section opens.
+struct GuestRemindersOpen: Hashable, Identifiable {
+    let id = UUID()
+    let ownerInbox: String
+    /// The bot picked on the home, which the list's words name.
+    let botName: String
 }
 
 /// One owner's bots and the chosen bot's chats.
@@ -56,6 +75,8 @@ struct GuestOwnerSection: View {
     var route: Binding<GuestRoute?> = .constant(nil)
     /// The home's open chat: set here, shown by the home.
     var opened: Binding<GuestChatOpen?> = .constant(nil)
+    /// The home's open reminders screen: set here, shown by the home.
+    var remindersOpen: Binding<GuestRemindersOpen?> = .constant(nil)
     @State private var bot: GuestBot?
     @State private var chats: [GuestChatRow] = []
     @State private var failed: String?
@@ -68,10 +89,31 @@ struct GuestOwnerSection: View {
 
     var body: some View {
         Section {
-            GuestBotFaces(bots: session.access.bots, size: 48, selected: chosen?.id, downloads: downloads) { picked in
-                bot = picked
+            ForEach(session.access.arrivedReminders ?? []) { reminder in
+                GuestArrivedReminderCard(reminder: reminder, session: session, downloads: downloads,
+                                         openChat: { openArrived(reminder) })
+                    .listRowBackground(Color.clear)
             }
-            .listRowBackground(Color.clear)
+            if session.access.bots.isEmpty {
+                Text(verbatim: String(format: AppLocalization.string(
+                    "No bots are shared with you right now. Ask %@ to share a bot with you, or send a fresh invite.",
+                    table: .rooms), session.access.ownerName))
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("guest.home.no-bots")
+            } else {
+                GuestBotFaces(bots: session.access.bots, size: 48, selected: chosen?.id, downloads: downloads) { picked in
+                    bot = picked
+                }
+                .listRowBackground(Color.clear)
+            }
+            // With no bot there's nobody to ask for one, and none of theirs is left.
+            if session.access.takesReminders, let chosen {
+                GuestRemindersHomeRow(session: session, botName: chosen.name, downloads: downloads) {
+                    remindersOpen.wrappedValue = GuestRemindersOpen(ownerInbox: session.access.ownerInbox, botName: chosen.name)
+                }
+            }
             if let chosen {
                 Button {
                     opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil)
@@ -80,6 +122,14 @@ struct GuestOwnerSection: View {
                     Label(AppLocalization.string("New chat"), systemImage: "square.and.pencil")
                 }
                 .accessibilityIdentifier("guest.new-chat")
+                Button {
+                    opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, classic: true)
+                    openedNew = true
+                } label: {
+                    Label(AppLocalization.string("Call ${profile}").replacingOccurrences(of: "${profile}", with: chosen.name),
+                          systemImage: "phone")
+                }
+                .accessibilityIdentifier("guest.classic")
                 ForEach(chats) { row in
                     // Through the home's one destination, so a revoked owner's chat closes too.
                     Button {
@@ -129,6 +179,13 @@ struct GuestOwnerSection: View {
         }
     }
 
+    /// An arrived reminder's chat: opened when it was also written into one, always one this guest started
+    /// (the plugin writes in no other).
+    private func openArrived(_ reminder: GuestArrivedReminder) {
+        guard let chat = reminder.chat, let bot = session.access.bots.first(where: { $0.id == reminder.bot }) else { return }
+        opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: bot, chat: chat, isShared: false)
+    }
+
     /// A notification's chat: this owner's bot picked, and its chat opened (a chat this device
     /// started shows as its own; the page says who wrote what either way).
     private func openRoute(_ wanted: GuestRoute?) {
@@ -137,7 +194,11 @@ struct GuestOwnerSection: View {
         if let id = wanted.bot, let picked = session.access.bots.first(where: { $0.id == id }) { bot = picked }
         guard let chat = wanted.chat else { return }
         guard let picked = chosen else { return }
-        let mine = session.sentTurns.values.contains { (session.chatOfTurn[$0.turn] ?? $0.chat) == chat }
+        // The owner's list knows who started it. Before it's read: a turn of this device's still kept, or a reminder,
+        // which is only ever written into a chat this guest started.
+        let mine = chats.first(where: { $0.id == chat })?.mine
+            ?? (session.sentTurns.values.contains { (session.chatOfTurn[$0.turn] ?? $0.chat) == chat }
+                || (session.access.arrivedReminders ?? []).contains { $0.chat == chat })
         opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: picked, chat: chat, isShared: !mine)
     }
 

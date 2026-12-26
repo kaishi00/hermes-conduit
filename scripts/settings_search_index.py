@@ -61,6 +61,9 @@ CASE_RE = re.compile(r"^\s*case\s+\.(\w+)\s*:", re.M)
 # opening the page can't land on them.
 PRESENTED_RE = re.compile(r"\.(?:sheet|fullScreenCover|popover|navigationDestination|alert|confirmationDialog|inspector)\s*\(")
 
+# Rows a card draws from a view of their own: they're that card's.
+ROW_VIEWS = {"GPTLiveVoicePicker"}
+
 # A card a page draws only in some states (another voice mode's) lands on
 # the card that changes the state when it isn't drawn.
 PAGE_FALLBACK = {
@@ -487,6 +490,14 @@ def build(root: str):
                 for ra, rb in row_spans(scan, a, b, helpers, secs):
                     rows += [r for r in controls_in(scan, ra, rb) if r not in rows]
                     for r, cs in choices_in(scan, ra, rb).items():
+                        choices.setdefault(r, [])
+                        choices[r] += [c for c in cs if c not in choices[r]]
+                for m in REF_RE.finditer(scan, a, b):
+                    if m.group(1) not in ROW_VIEWS or not on_page(m.start()):
+                        continue
+                    src, bs, be = structs[m.group(1)]
+                    rows += [r for r in controls_in(src.text, bs, be) if r not in rows]
+                    for r, cs in choices_in(src.text, bs, be).items():
                         choices.setdefault(r, [])
                         choices[r] += [c for c in cs if c not in choices[r]]
                 # Rows of cards drawn inside this one are theirs.

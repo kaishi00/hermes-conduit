@@ -238,4 +238,15 @@ extension ChatTypographyTests {
         XCTAssertNil(ChatStepSummaries.sideQuestionAnswer(["ok": true, "text": " "]))
         XCTAssertEqual(ChatStepSummaries.sideQuestionAnswer(["ok": true, "text": "I checked the relay."]), "I checked the relay.")
     }
+
+    func testProgressNotesBoundTheWorkedRunWithoutCountingAsSteps() {
+        let user = ChatMessage(id: "u", role: .user, content: "Find dinner", timestamp: "2026-10-24T09:00:00Z")
+        let reply = ChatMessage(id: "a", role: .assistant, content: "Here you go", timestamp: "2026-10-24T09:01:00Z")
+        var note = ChatMessage(id: "n", role: .assistant, content: "Checking", timestamp: "2026-10-24T09:00:30Z")
+        note.historyCommentary = .init(sourceRowId: 7)
+        let rows = [user, summaryStep("c1"), note, summaryStep("c2"), reply]
+        XCTAssertNil(ChatStepSummaries.lastRun(in: rows), "off, a note ends the run")
+        let run = ChatStepSummaries.lastRun(in: rows, foldsNotes: true)
+        XCTAssertEqual(run?.map(\.id), ["row-c1", "row-c2"], "notes are folded with the run but not counted as steps")
+    }
 }

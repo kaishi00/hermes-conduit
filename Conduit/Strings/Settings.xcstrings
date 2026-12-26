@@ -49424,6 +49424,662 @@
           }
         }
       }
+    },
+    "Cache writes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache-Schreibvorgänge"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escrituras de caché"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écritures du cache"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Penulisan cache"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scritture cache"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャッシュ書き込み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "캐시 쓰기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisy pamięci podręcznej"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gravações de cache"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записи кэша"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önbellek yazma"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存写入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快取寫入"
+          }
+        }
+      }
+    },
+    "Cache hit" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache-Treffer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aciertos de caché"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accès cache réussis"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hit cache"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hit cache"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャッシュヒット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "캐시 적중"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafienia pamięci podręcznej"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acertos de cache"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Попадания в кэш"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önbellek isabeti"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存命中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快取命中"
+          }
+        }
+      }
+    },
+    "Last reply" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letzte Antwort"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última respuesta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernière réponse"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balasan terakhir"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ultima risposta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直近の返信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근 답변"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ostatnia odpowiedź"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última respuesta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последний ответ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son yanıt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一条回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一則回覆"
+          }
+        }
+      }
+    },
+    "First token" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erstes Token"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primer token"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premier jeton"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token pertama"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primo token"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初のトークン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첫 토큰"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pierwszy token"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primeiro token"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Первый токен"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlk belirteç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首 token"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首個 token"
+          }
+        }
+      }
+    },
+    "Fold progress notes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortschrittsnotizen einklappen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plegar notas de progreso"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replier les notes de progression"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lipat catatan kemajuan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raggruppa le note di avanzamento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進捗メモを折りたたむ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "진행 메모 접기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwijaj notatki o postępie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recolher notas de progresso"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сворачивать заметки о ходе работы"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlerleme notlarını katla"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "折叠进度笔记"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摺疊進度筆記"
+          }
+        }
+      }
+    },
+    "Folds what Hermes says while it works, with its steps, into one row that shows how long it worked. The reply stays out. Open tool cards decides when the row opens." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klappt das, was Hermes während der Arbeit sagt, zusammen mit den Schritten in eine Zeile ein, die zeigt, wie lange gearbeitet wurde. Die Antwort bleibt sichtbar. „Tool-Karten öffnen“ bestimmt, wann sich die Zeile öffnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pliega lo que Hermes dice mientras trabaja, junto con sus pasos, en una fila que muestra cuánto tiempo trabajó. La respuesta queda fuera. «Abrir tarjetas de herramientas» decide cuándo se abre la fila."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replie ce que Hermes dit pendant qu'il travaille, avec ses étapes, en une ligne qui indique combien de temps il a travaillé. La réponse reste visible. « Ouvrir les cartes d'outils » décide quand la ligne s'ouvre."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melipat apa yang dikatakan Hermes saat bekerja, bersama langkahnya, menjadi satu baris yang menunjukkan berapa lama ia bekerja. Balasannya tetap terlihat. “Buka kartu alat” menentukan kapan baris itu terbuka."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raggruppa ciò che Hermes dice mentre lavora, insieme ai passaggi, in una riga che mostra per quanto tempo ha lavorato. La risposta resta visibile. «Apri le schede degli strumenti» decide quando la riga si apre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermesが作業中に伝えた内容とステップを、作業時間を示す1行に折りたたみます。応答は折りたたまれません。この行を開くタイミングは「ツールカードを開く」で決まります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes가 작업하면서 하는 말과 단계를 작업 시간을 보여 주는 한 줄로 접습니다. 응답은 접히지 않습니다. 이 줄이 언제 펼쳐질지는 '도구 카드 펼치기'가 정합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwija to, co Hermes mówi podczas pracy, razem z krokami, w jeden wiersz pokazujący, jak długo pracował. Odpowiedź pozostaje widoczna. „Rozwijaj karty narzędzi” decyduje, kiedy wiersz się rozwija."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recolhe o que o Hermes diz enquanto trabalha, com as etapas, em uma linha que mostra por quanto tempo ele trabalhou. A resposta fica de fora. “Abrir cartões de ferramentas” decide quando a linha se abre."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сворачивает то, что Hermes говорит во время работы, вместе с шагами в одну строку, где видно, сколько он работал. Ответ остаётся на виду. Когда строка раскрывается, решает «Раскрывать карточки инструментов»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes'in çalışırken söylediklerini adımlarıyla birlikte, ne kadar çalıştığını gösteren tek bir satırda katlar. Yanıt dışarıda kalır. Satırın ne zaman açılacağını “Araç kartlarını aç” belirler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 Hermes 工作时说的话连同步骤一起收起为一行，并显示工作时长。回复不会收起。这一行何时展开由“展开工具卡片”决定。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將 Hermes 工作時說的話連同步驟一起收合為一行，並顯示工作時長。回覆不會收合。這一行何時展開由「展開工具卡片」決定。"
+          }
+        }
+      }
+    },
+    "Proactive boards" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proaktive Boards"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tableros proactivos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tableaux proactifs"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Papan proaktif"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bacheche proattive"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロアクティブボード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로액티브 보드"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tablice proaktywne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quadros proativos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проактивные доски"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proaktif panolar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主动看板"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主動看板"
+          }
+        }
+      }
+    },
+    "Hermes draws a board or a diagram without being asked when a picture makes an answer easier to understand, like how a system fits together or the steps of a process. The explanation stays in its reply. Off, it draws only when you ask or an answer would be hard to read without one. Needs a Conduit plugin update." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes zeichnet unaufgefordert ein Board oder ein Diagramm, wenn ein Bild eine Antwort leichter verständlich macht, etwa wie ein System zusammenhängt oder welche Schritte ein Ablauf hat. Die Erklärung bleibt in der Antwort. Aus: Es zeichnet nur, wenn du danach fragst oder eine Antwort sonst schwer zu lesen wäre. Erfordert ein Update des Conduit-Plugins."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes dibuja un tablero o un diagrama sin que se lo pidas cuando una imagen hace que una respuesta se entienda mejor, como la forma en que encaja un sistema o los pasos de un proceso. La explicación sigue en su respuesta. Desactivado, solo dibuja cuando lo pides o cuando una respuesta sería difícil de leer sin uno. Requiere actualizar el plugin de Conduit."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes dessine un tableau ou un schéma sans qu’on le lui demande quand une image rend une réponse plus facile à comprendre, comme l’organisation d’un système ou les étapes d’un processus. L’explication reste dans sa réponse. Désactivé, il ne dessine que si vous le demandez ou si une réponse serait difficile à lire sans. Nécessite une mise à jour du plugin Conduit."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes menggambar papan atau diagram tanpa diminta saat gambar membuat jawaban lebih mudah dipahami, seperti cara sebuah sistem saling terhubung atau langkah-langkah suatu proses. Penjelasannya tetap ada di balasan. Jika nonaktif, Hermes hanya menggambar saat Anda meminta atau saat jawaban sulit dibaca tanpanya. Perlu pembaruan plugin Conduit."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes disegna una bacheca o un diagramma senza che tu lo chieda quando un’immagine rende una risposta più facile da capire, come il modo in cui è composto un sistema o i passaggi di un processo. La spiegazione resta nella risposta. Se disattivato, disegna solo quando lo chiedi o quando una risposta sarebbe difficile da leggere senza. Richiede un aggiornamento del plugin Conduit."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システムの構成や手順の流れなど、図があると回答がわかりやすくなるとき、Hermes は頼まれなくてもボードや図を描きます。説明は返信に残ります。オフにすると、あなたが求めたとき、またはボードがないと回答が読みにくいときだけ描きます。Conduit プラグインの更新が必要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템의 구성이나 과정의 단계처럼 그림이 있으면 답변을 더 쉽게 이해할 수 있을 때, Hermes가 요청 없이도 보드나 다이어그램을 그립니다. 설명은 답장에 그대로 남습니다. 끄면 요청할 때나 보드 없이는 답변을 읽기 어려울 때만 그립니다. Conduit 플러그인 업데이트가 필요합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes rysuje tablicę lub diagram bez pytania, gdy obraz ułatwia zrozumienie odpowiedzi, na przykład jak zbudowany jest system albo jakie są kroki procesu. Wyjaśnienie zostaje w odpowiedzi. Po wyłączeniu rysuje tylko wtedy, gdy o to poprosisz lub gdy bez tablicy odpowiedź byłaby trudna do odczytania. Wymaga aktualizacji wtyczki Conduit."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes desenha um quadro ou um diagrama sem você pedir quando uma imagem torna a resposta mais fácil de entender, como a forma em que um sistema se encaixa ou as etapas de um processo. A explicação continua na resposta. Desativado, ele só desenha quando você pede ou quando a resposta seria difícil de ler sem um. Requer uma atualização do plugin do Conduit."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes сам рисует доску или схему, когда картинка помогает лучше понять ответ, например как устроена система или из каких шагов состоит процесс. Объяснение остаётся в ответе. Если выключено, он рисует только по вашей просьбе или когда ответ без доски трудно прочитать. Требуется обновление плагина Conduit."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes, bir sistemin parçalarının nasıl birleştiği veya bir sürecin adımları gibi, görselin yanıtı anlamayı kolaylaştırdığı durumlarda siz istemeden pano ya da diyagram çizer. Açıklama yanıtta kalır. Kapalıyken yalnızca siz istediğinizde veya yanıt onsuz zor okunacaksa çizer. Conduit eklentisinin güncellenmesi gerekir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当图示能让回答更容易理解时，例如系统如何组成或流程有哪些步骤，Hermes 会主动绘制看板或图表，说明仍保留在回复中。关闭时，只有在你要求或没有看板就难以读懂回答时才会绘制。需要更新 Conduit 插件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當圖示能讓回答更容易理解時，例如系統如何組成或流程有哪些步驟，Hermes 會主動繪製看板或圖表，說明仍保留在回覆中。關閉時，只有在你要求或沒有看板就難以讀懂回答時才會繪製。需要更新 Conduit 外掛程式。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -364,7 +364,7 @@ final class PhoneContactPicker: NSObject, CNContactPickerDelegate {
 
     static func present(_ picked: @escaping ([CNContact]) -> Void) {
         // One picker at a time: a second tap while one is up does nothing.
-        guard current == nil, let top = topViewController() else { return }
+        guard current == nil, let top = WindowInUse.topViewController else { return }
         let delegate = PhoneContactPicker(picked: picked)
         current = delegate
         let picker = CNContactPickerViewController()
@@ -381,18 +381,5 @@ final class PhoneContactPicker: NSObject, CNContactPickerDelegate {
 
     func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
         Self.current = nil
-    }
-
-    private static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .filter { $0.session.role == .windowApplication }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController, !presented.isBeingDismissed {
-            top = presented
-        }
-        return top
     }
 }

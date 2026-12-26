@@ -65,8 +65,11 @@ struct LiveVoiceCallSheet: View {
     /// The mode whose provider the user hasn't allowed yet (#827): the
     /// screen asks in place of the call until they answer.
     var consent: LiveVoiceModeName? = nil
-    /// Allow on that question; Not Now hangs up, as End does.
+    /// Allow on that question.
     var onAllowConsent: () -> Void = {}
+    /// Not Now on that question: returns to the prior mode when switched from
+    /// another call (#5185); nil falls back to `onEnd`.
+    var onDeclineConsent: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -122,7 +125,7 @@ struct LiveVoiceCallSheet: View {
                         .transition(.opacity)
                 }
                 if let consent {
-                    LiveVoiceConsentPanel(mode: consent, onAllow: onAllowConsent, onNotNow: onEnd)
+                    LiveVoiceConsentPanel(mode: consent, onAllow: onAllowConsent, onNotNow: onDeclineConsent ?? onEnd)
                         .frame(maxHeight: .infinity)
                 } else if showsTranscript {
                     transcriptList

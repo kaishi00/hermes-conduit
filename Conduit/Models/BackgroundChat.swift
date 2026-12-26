@@ -33,6 +33,10 @@ struct BackgroundChat: Equatable {
     @EqualityIgnored var title: String
     let dashboardID: UUID
     let profile: String
+    /// The profile its turns run in (`AppState.keptChatRunsIn`), as known
+    /// when it was left: a voice job's or a workstream's own, else
+    /// `profile`. Nil for a Bot Chat whose bot wasn't known yet.
+    @EqualityIgnored var runsIn: String?
     /// A Bot Chat: never saved in a profile's saved chats.
     @EqualityIgnored var isBotChat: Bool
     /// A Bot Chat's bot and the id it was open as, for its copy
@@ -57,6 +61,7 @@ struct BackgroundChat: Equatable {
         title: String,
         dashboardID: UUID,
         profile: String,
+        runsIn: String? = nil,
         isBotChat: Bool,
         botChatCopyOwner: BotChatCopyOwner? = nil,
         state: ChatState,
@@ -67,6 +72,7 @@ struct BackgroundChat: Equatable {
         self.title = title
         self.dashboardID = dashboardID
         self.profile = profile
+        self.runsIn = runsIn
         self.isBotChat = isBotChat
         self.botChatCopyOwner = botChatCopyOwner
         self.state = state

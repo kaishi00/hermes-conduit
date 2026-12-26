@@ -74,6 +74,12 @@ final class ConversationIdentityIndex {
     }
 
     private var runtimeToDurable: [String: [String: String]] = [:]
+    /// The runtimes whose first durable id came from Hermes itself (its chat
+    /// list, its live registry, the answer that made the chat), and that no
+    /// other chat has claimed since: the chat a runtime was made for. One
+    /// first seen as the answer to opening a chat isn't here, since that
+    /// chat may have been given another's old runtime id.
+    private var firstNamed: [String: [String: String]] = [:]
     /// Bumped whenever the index's confirmed mappings change so caches
     /// keyed by identity evidence (such as `OpenChatPinnedRepliesKey`)
     /// stay valid on streaming publishes without ignoring rebinds.
@@ -88,6 +94,25 @@ final class ConversationIdentityIndex {
             return nil
         }
         return runtimeToDurable[normalizedProfile]?[normalizedRuntime]
+    }
+
+    /// The durable id of the chat `runtimeID` was made for (`firstNamed`),
+    /// for something kept by the runtime id alone since before its chat had
+    /// a durable one, as a floated live card is (issue 5239).
+    func firstNamedDurableID(forRuntime runtimeID: String, profile: String) -> String? {
+        guard let scope = ChatScrollIdentityNormalization.profile(profile),
+              let id = ChatScrollIdentityNormalization.sessionID(runtimeID) else { return nil }
+        return firstNamed[scope]?[id]
+    }
+
+    /// Keeps `firstNamed` in step with a mapping about to change from
+    /// `confirmed` (nil for a runtime's first) to `durable`.
+    private func noteNaming(_ runtime: String, _ durable: String, over confirmed: String?, in scope: String, source: EvidenceSource) {
+        if confirmed == nil, source != .resume {
+            firstNamed[scope, default: [:]][runtime] = durable
+        } else {
+            firstNamed[scope]?[runtime] = nil
+        }
     }
 
     /// A live copy may still be filed under a runtime id after a notice
@@ -137,6 +162,7 @@ final class ConversationIdentityIndex {
             )
             return conflict
         }
+        noteNaming(normalizedRuntime, normalizedDurable, over: nil, in: normalizedProfile, source: source)
         runtimeToDurable[normalizedProfile, default: [:]][normalizedRuntime] = normalizedDurable
         revision &+= 1
         conversationIdentityLog.debug(
@@ -178,10 +204,12 @@ final class ConversationIdentityIndex {
             conversationIdentityLog.fault(
                 "Authoritative rebind: runtime \(normalizedRuntime, privacy: .private(mask: .hash)) \(confirmed, privacy: .private(mask: .hash)) → \(normalizedDurable, privacy: .private(mask: .hash)) (\(source.rawValue, privacy: .public)); suspended work keeps its captured sets"
             )
+            noteNaming(normalizedRuntime, normalizedDurable, over: confirmed, in: normalizedProfile, source: source)
             runtimeToDurable[normalizedProfile]?[normalizedRuntime] = normalizedDurable
             revision &+= 1
             return conflict
         }
+        noteNaming(normalizedRuntime, normalizedDurable, over: nil, in: normalizedProfile, source: source)
         runtimeToDurable[normalizedProfile, default: [:]][normalizedRuntime] = normalizedDurable
         revision &+= 1
         conversationIdentityLog.debug(
@@ -231,6 +259,10 @@ final class ConversationIdentityIndex {
                 // scope actually lands (chained optional assignment into a
                 // missing key is a silent no-op).
                 if runtimeToDurable[normalizedProfile]?[runtimeID] != stored {
+                    noteNaming(
+                        runtimeID, stored, over: runtimeToDurable[normalizedProfile]?[runtimeID],
+                        in: normalizedProfile, source: .catalog
+                    )
                     runtimeToDurable[normalizedProfile, default: [:]][runtimeID] = stored
                     revision &+= 1
                 }
@@ -251,6 +283,7 @@ final class ConversationIdentityIndex {
             !ids.contains(runtimeID) && !ids.contains(durableID)
         }
         guard scoped != existing else { return }
+        firstNamed[normalizedProfile] = firstNamed[normalizedProfile]?.filter { scoped[$0.key] == $0.value }
         if scoped.isEmpty {
             runtimeToDurable.removeValue(forKey: normalizedProfile)
         } else {
@@ -265,14 +298,16 @@ final class ConversationIdentityIndex {
     func removeAll() {
         guard !runtimeToDurable.isEmpty else { return }
         runtimeToDurable.removeAll()
+        firstNamed.removeAll()
         revision &+= 1
     }
 
     /// Replaces every mapping with `other`'s snapshot (used when keeping
     /// or restoring a combined dashboard's runtime across a switch).
     func replaceAll(with other: ConversationIdentityIndex) {
-        guard runtimeToDurable != other.runtimeToDurable else { return }
+        guard runtimeToDurable != other.runtimeToDurable || firstNamed != other.firstNamed else { return }
         runtimeToDurable = other.runtimeToDurable
+        firstNamed = other.firstNamed
         revision &+= 1
     }
 }

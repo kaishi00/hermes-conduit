@@ -5,7 +5,7 @@
 //  Asks the Hermes host's conduit_push plugin for a Watch call's tool grant
 //  and ends it again (designs/apple-watch-voice-direct.md, "Wrist-down
 //  tools through the relay"). The grant lets the Watch run web_search and
-//  recall_memory through the push relay while it can't reach this phone,
+//  chat reads through the push relay while it can't reach this phone,
 //  and with the user's job setting Hermes jobs: one call, one profile,
 //  those tools, half an hour, a call and job budget. It goes to the Watch
 //  only; nothing here logs or keeps its keys.
@@ -57,8 +57,14 @@ final class WatchToolGrantClient {
     /// `answerSessions`: the chat of the call from Hermes the grant's
     /// answer_call may answer (WatchCallAnswer), with that tool only;
     /// `answerApprovals` lets it approve or deny there (plugin 0.70).
-    func grant(tools: [String], profile: String, maxJobs: Int? = nil, jobOptions: [String: String] = [:], carryJobsFrom: String? = nil, jobProfiles: [String] = [], audio: Bool = false, answerSessions: [String] = [], answerApprovals: Bool = false) async throws -> WatchVoiceWire.DirectToolGrant {
-        var body: [String: Any] = ["tools": tools]
+    func grant(tools: [String], profile: String, maxJobs: Int? = nil, jobOptions: [String: String] = [:], carryJobsFrom: String? = nil, jobProfiles: [String] = [], audio: Bool = false, answerSessions: [String] = [], answerApprovals: Bool = false, memoryScope: UUID? = nil, memoryRecall: Bool = false) async throws -> WatchVoiceWire.DirectToolGrant {
+        // A legacy host ignores these fields. Never give it a standalone
+        // recall_memory grant masquerading as revocable memory.
+        var body: [String: Any] = ["tools": tools.filter { $0 != WatchToolAnswer.recallMemory }]
+        if let memoryScope {
+            body["memory_scope"] = memoryScope.uuidString.lowercased()
+            body["memory_recall"] = memoryRecall
+        }
         if audio { body["audio"] = true }
         if tools.contains(WatchCallAnswer.tool), !answerSessions.isEmpty {
             body["answer_sessions"] = Array(answerSessions.prefix(4))
@@ -76,7 +82,12 @@ final class WatchToolGrantClient {
             body,
             Self.timeoutMilliseconds
         )
-        guard let grant = Self.grant(from: response) else { throw WatchDirectPrepareError(AppLocalization.string("The Watch tool grant couldn't be read.", table: .watchCarPlay)) }
+        guard var grant = Self.grant(from: response) else { throw WatchDirectPrepareError(AppLocalization.string("The Watch tool grant couldn't be read.", table: .watchCarPlay)) }
+        if let memoryScope, WatchMemoryRead.flag(response["ok"]),
+           response["memory_scope"] as? String == memoryScope.uuidString.lowercased(),
+           grant.tools.contains(WatchMemoryRead.tool) {
+            grant.memoryScope = memoryScope
+        }
         return grant
     }
 

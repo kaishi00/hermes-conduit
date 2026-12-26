@@ -141,6 +141,21 @@ class ReturnKeyTextView: UITextView {
         revealsCaretOnLayout = false
     }
 
+    /// Whether the text is taller than the field may be, as last measured.
+    private var scrollsWanted = false
+
+    /// Taken up after the layout that measured it, the latest answer winning.
+    func setScrolls(_ wanted: Bool) {
+        scrollsWanted = wanted
+        guard isScrollEnabled != wanted else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isScrollEnabled != self.scrollsWanted else { return }
+            // The key that began the line past the last: its cursor stays in view.
+            if self.scrollsWanted, self.isFirstResponder { self.revealsCaretOnLayout = true }
+            self.isScrollEnabled = self.scrollsWanted
+        }
+    }
+
     override var isScrollEnabled: Bool {
         // A field that only now grew past its cap scrolls from here.
         didSet { if revealsCaretOnLayout, isScrollEnabled, !oldValue { setNeedsLayout() } }
@@ -300,6 +315,10 @@ class ReturnKeyTextView: UITextView {
         )
     }
 
+    /// Told as dropped words start loading (true) and once they are in, or
+    /// turned down (false), so a Send can wait for them.
+    var onDropLoading: ((Bool) -> Void)?
+
     /// Takes a drop the field accepted: files to the composer, words and
     /// links into the draft where they were dropped.
     func takeDrop(_ providers: [NSItemProvider], at point: CGPoint) {
@@ -309,9 +328,14 @@ class ReturnKeyTextView: UITextView {
         let words = providers.filter { !AttachmentDrop.takes($0) }
         guard isEditable, !words.isEmpty else { return }
         if !isFirstResponder { _ = becomeFirstResponder() }
+        let selected = selectedRange
         let target = closestPosition(to: point).flatMap { textRange(from: $0, to: $0) }
         if let target { selectedTextRange = target }
+        let dropped = selectedRange
+        let loading = onDropLoading
+        loading?(true)
         Task { @MainActor [weak self] in
+            defer { loading?(false) }
             var pieces: [String] = []
             for provider in words {
                 if let piece = await Self.droppedWords(from: provider) { pieces.append(piece) }
@@ -320,11 +344,22 @@ class ReturnKeyTextView: UITextView {
             // A field the composer replaced meanwhile (a send, another
             // chat) is out of its window; the words aren't put there.
             guard let self, self.isEditable, self.window != nil, !text.isEmpty else { return }
+            // Too long for the field: none of it goes in, so what was
+            // selected before the drop is again.
+            if self.divertsOversizedInsertion(text, replacing: NSRange(location: 0, length: 0)) {
+                if self.selectedRange == dropped, NSMaxRange(selected) <= (self.text as NSString).length {
+                    self.selectedRange = selected
+                }
+                return
+            }
             // At the drop point, even if the caret moved while they loaded.
             if let target { self.selectedTextRange = target }
             self.insertText(text)
         }
     }
+
+    /// Set while words dragged within the field move, which adds nothing.
+    private var isMovingOwnWords = false
 
     /// Words dragged within the field move there, as UIKit's own text drop
     /// moved them: the dragged range leaves and goes in at the drop point.
@@ -339,6 +374,9 @@ class ReturnKeyTextView: UITextView {
               ) else { return }
         let moved = (text as NSString).substring(with: source)
         if !isFirstResponder { _ = becomeFirstResponder() }
+        // The field's own words, already in it, however many.
+        isMovingOwnWords = true
+        defer { isMovingOwnWords = false }
         // Through the text system, so the composer hears both edits.
         selectedRange = source
         deleteBackward()
@@ -461,10 +499,14 @@ class ReturnKeyTextView: UITextView {
     }
 
     /// A paste too long for the field (`PastedText.becomesAttachment`),
-    /// offered to the composer to attach instead. True when it took the
-    /// paste; otherwise the words go into the field as usual. Nil keeps
-    /// every paste in the field.
-    var onLongTextPaste: ((String) -> Bool)?
+    /// offered to the composer to attach instead, with whether the field
+    /// can hold it (`PastedText.fieldHolds`). Also asked about any other
+    /// text the field can't hold. Nil keeps every paste in the field.
+    var onLongTextPaste: ((_ text: String, _ fitsField: Bool) -> LongPasteOutcome)?
+
+    /// The most this field holds after a paste: less than
+    /// `PastedText.fieldLimit` where a message can't be that long (a guest's).
+    var fieldLimit = PastedText.fieldLimit
 
     override func paste(_ sender: Any?) {
         if takesLongTextPaste() { return }
@@ -486,11 +528,58 @@ class ReturnKeyTextView: UITextView {
                 hasStrings: pasteboard.hasStrings,
                 hasImages: pasteboard.hasImages,
                 read: { pasteboard.string }
-              ),
-              onLongTextPaste(pasted) else { return false }
-        // A paste replaces what was selected, wherever the words went.
-        if selectedRange.length > 0 { deleteBackward() }
-        return true
+              ) else { return false }
+        switch onLongTextPaste(pasted, holds(pasted, replacing: selectedRange)) {
+        case .field:
+            return false
+        case .refused:
+            return true
+        case .attached:
+            // A paste replaces what was selected, wherever the words went.
+            if selectedRange.length > 0 { deleteBackward() }
+            return true
+        }
+    }
+
+    private func holds(_ added: String, replacing range: NSRange) -> Bool {
+        PastedText.fieldHolds(
+            adding: (added as NSString).length,
+            to: textStorage.length,
+            replacing: range.length,
+            limit: fieldLimit
+        )
+    }
+
+    /// The last look at text about to go into the field, whatever brought
+    /// it: a paste whose words only the text system could read, a keyboard
+    /// action, a drop. More than the field holds goes to the composer
+    /// instead, before any of it is laid out (issue 5326). True when the
+    /// field mustn't insert it.
+    func divertsOversizedInsertion(_ text: String, replacing range: NSRange) -> Bool {
+        guard !isMovingOwnWords, !holds(text, replacing: range), let onLongTextPaste else { return false }
+        switch onLongTextPaste(text, false) {
+        case .field:
+            return false
+        case .refused:
+            return true
+        case .attached:
+            removeReplacedText(in: range)
+            return true
+        }
+    }
+
+    /// What a diverted insertion would have replaced goes, as for a paste:
+    /// after the text system's own question is answered, never inside it,
+    /// and only while those words are still there.
+    private func removeReplacedText(in range: NSRange) {
+        guard range.length > 0, NSMaxRange(range) <= textStorage.length else { return }
+        let replaced = textStorage.mutableString.substring(with: range)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isEditable, NSMaxRange(range) <= self.textStorage.length,
+                  self.textStorage.mutableString.substring(with: range) == replaced else { return }
+            self.selectedRange = range
+            self.deleteBackward()
+        }
     }
 
     /// The paste to offer as an attachment, if any: words only (a picture
@@ -761,11 +850,25 @@ class ReturnKeyTextView: UITextView {
     }
 }
 
+/// The field behind a `ReturnKeyTextEditor`, for a button that adds to its words.
+@MainActor
+final class ReturnKeyFieldRef {
+    weak var view: ReturnKeyTextView?
+
+    /// The field's words, a half-typed one (Japanese, Chinese) taken as it
+    /// stands first: words set while one is open would replace what it becomes.
+    func settledText() -> String? {
+        view?.unmarkText()
+        return view?.text
+    }
+}
+
 /// A plain multi-line field with the Return shortcut, for the composers
 /// that had SwiftUI's TextField or TextEditor, which give no way to tell a
-/// hardware Return from the on-screen one: a group room's field and the
-/// full editor. With `maxLines`, it grows with its text up to that many
-/// lines and then scrolls; without, it fills the space it's given.
+/// hardware Return from the on-screen one and none to check a paste's
+/// length: a group room's field, a guest chat's and the full editor. With
+/// `maxLines`, it grows with its text up to that many lines and then
+/// scrolls; without, it fills the space it's given.
 struct ReturnKeyTextEditor: UIViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
@@ -774,6 +877,8 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var accessibilityIdentifier: String?
     var textInsets: UIEdgeInsets = .zero
     var maxLines: Int?
+    /// The most the field holds after a paste (`ReturnKeyTextView`).
+    var fieldLimit = PastedText.fieldLimit
     @AppStorage(ComposerReturnKey.preferenceKey) private var returnKeySends = ComposerReturnKey.sendsByDefault
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
@@ -783,14 +888,18 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     /// Sends, and reports whether anything was done.
     var onSubmitFromReturn: () -> Bool
     /// A long paste, offered as an attachment (`ReturnKeyTextView`).
-    var onLongTextPaste: ((String) -> Bool)? = nil
+    var onLongTextPaste: ((String, Bool) -> LongPasteOutcome)? = nil
+    /// Dropped words are loading, or done (`ReturnKeyTextView`).
+    var onDropLoading: ((Bool) -> Void)? = nil
     /// The suggestion list over the field, while one shows.
     var suggestionKeys: ComposerSuggestionKeys? = nil
+    var fieldRef: ReturnKeyFieldRef? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> ReturnKeyTextView {
         let view = ReturnKeyTextView()
+        fieldRef?.view = view
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.textColor = .label
@@ -818,6 +927,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         uiView.onSubmitFromReturn = nil
         uiView.canSubmitFromReturn = false
         uiView.onLongTextPaste = nil
+        uiView.onDropLoading = nil
         uiView.suggestionKeys = nil
         uiView.onFocusTakenWhileOff = nil
     }
@@ -839,6 +949,8 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         view.canSubmitFromReturn = canSubmitFromReturn
         view.onSubmitFromReturn = onSubmitFromReturn
         view.onLongTextPaste = onLongTextPaste
+        view.onDropLoading = onDropLoading
+        view.fieldLimit = fieldLimit
         view.suggestionKeys = suggestionKeys
         view.onFocusTakenWhileOff = { [weak coordinator = context.coordinator] in
             guard let coordinator, coordinator.parent.isFocused else { return }
@@ -851,15 +963,39 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         guard let font = uiView.font else { return nil }
         let width = proposal.width ?? uiView.bounds.width
         let insets = uiView.textContainerInset.top + uiView.textContainerInset.bottom
-        // Not laid out yet: one line.
-        guard width > 0 else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
-        let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        // Not laid out yet, or a stack asking how wide the field could get:
+        // one line. A paragraph is one line at no width limit, however long,
+        // which says nothing of the field on screen: it used to stop
+        // scrolling there, the cursor out of sight (issue 5402).
+        guard width > 0, width.isFinite else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
         let cap = ceil(font.lineHeight * CGFloat(maxLines) + insets)
-        let scrolls = fitting > cap
-        if uiView.isScrollEnabled != scrolls {
-            DispatchQueue.main.async { uiView.isScrollEnabled = scrolls }
-        }
+        // Asked on every key: a long text's height is only measured whole
+        // when its start leaves room (issue 5402).
+        let fitting = Self.startOverfills(cap, uiView, width: width, font: font)
+            ? .greatestFiniteMagnitude
+            : uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        uiView.setScrolls(fitting > cap)
         return CGSize(width: width, height: min(ceil(fitting), cap))
+    }
+
+    /// How much of a long text `startOverfills` measures, in UTF-16 units.
+    static let measuredStart = 2_000
+
+    /// Whether a long text's first `measuredStart` units are already taller
+    /// than `cap`, so the field scrolls whatever comes after them. A line to
+    /// spare, since this measures the words and not the field.
+    static func startOverfills(_ cap: CGFloat, _ view: UITextView, width: CGFloat, font: UIFont) -> Bool {
+        let held = view.textStorage.mutableString
+        let room = width - view.textContainerInset.left - view.textContainerInset.right
+        guard held.length > measuredStart, room > 0 else { return false }
+        let start = held.substring(with: held.rangeOfComposedCharacterSequences(for: NSRange(location: 0, length: measuredStart)))
+        let height = (start as NSString).boundingRect(
+            with: CGSize(width: room, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil
+        ).height
+        return height + view.textContainerInset.top + view.textContainerInset.bottom > cap + font.lineHeight
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -895,6 +1031,11 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
             textView.invalidateIntrinsicContentSize()
             // The newest words stay in view, as typing keeps them (#3901).
             (textView as? ReturnKeyTextView)?.revealCaretAfterLayout()
+        }
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            guard let field = textView as? ReturnKeyTextView else { return true }
+            return !field.divertsOversizedInsertion(text, replacing: range)
         }
 
         func textViewDidChange(_ textView: UITextView) {

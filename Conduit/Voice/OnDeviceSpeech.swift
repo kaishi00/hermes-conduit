@@ -54,6 +54,12 @@ protocol OnDeviceSpeechSynthesizing: AnyObject {
         onDone: @escaping @MainActor () -> Void
     )
     func stop()
+    /// A sentence was given up on: its voice went quiet without ending it.
+    var gaveUp: Bool { get }
+}
+
+extension OnDeviceSpeechSynthesizing {
+    var gaveUp: Bool { false }
 }
 
 @MainActor
@@ -75,6 +81,8 @@ final class OnDeviceSpeechStream: VoiceSpeechStream {
     private var terminal = false
     private var terminalError: Error?
     private var completion: CheckedContinuation<Bool, Error>?
+    /// Some of the text may not have been spoken.
+    var cutShort: Bool { synthesizer.gaveUp }
 
     init(
         synthesizer: OnDeviceSpeechSynthesizing? = nil,
@@ -385,6 +393,7 @@ final class SystemSpeechSynthesizer: NSObject, OnDeviceSpeechSynthesizing, AVSpe
     private(set) var utterance = 0
     private var onDone: (@MainActor () -> Void)?
     private var request: AVSpeechUtterance?
+    private(set) var gaveUp = false
     private var watchdog: Task<Void, Never>?
     /// When the current utterance last produced audio (or started).
     private var lastAudio = ContinuousClock.now
@@ -513,6 +522,7 @@ final class SystemSpeechSynthesizer: NSObject, OnDeviceSpeechSynthesizing, AVSpe
                 do { try await Task.sleep(until: self.lastAudio + quiet, clock: .continuous) } catch { return }
                 if ContinuousClock.now - self.lastAudio >= quiet {
                     onDeviceSpeechLog.notice("iPhone speech went quiet without ending; moving on")
+                    self.gaveUp = true
                     self.finish(id, how: "quiet for 8 s")
                     return
                 }

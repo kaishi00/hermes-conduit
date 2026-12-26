@@ -13,6 +13,40 @@
 
 import Foundation
 
+/// What a save sends of a profile's config. Hermes' `PUT /api/config`
+/// merges what it's sent over the file (objects key by key, anything else
+/// whole), so a save sends only what it changed: the whole document would
+/// put back anything another phone, the desktop or a terminal saved since
+/// it was read (issue 5282).
+enum ProfileConfigChanges {
+    /// What `new` has that `old` doesn't, or has another value for. A key
+    /// `new` left out isn't in it: the merge keeps such a key either way.
+    static func from(_ old: [String: Any], to new: [String: Any]) -> [String: Any] {
+        var changes: [String: Any] = [:]
+        for (key, value) in new {
+            guard let before = old[key] else {
+                changes[key] = value
+                continue
+            }
+            if let before = before as? [String: Any], let value = value as? [String: Any] {
+                let nested = from(before, to: value)
+                // An object emptied here is no change the merge can make.
+                if !nested.isEmpty { changes[key] = nested }
+            } else if !isSame(before, value) {
+                changes[key] = value
+            }
+        }
+        return changes
+    }
+
+    /// Foundation calls true equal to 1; the config doesn't.
+    private static func isSame(_ old: Any, _ new: Any) -> Bool {
+        if let old = old as? NSNumber, let new = new as? NSNumber,
+           AnyCodable.isBoolean(old) != AnyCodable.isBoolean(new) { return false }
+        return (old as? NSObject)?.isEqual(new) ?? false
+    }
+}
+
 @MainActor
 enum ProfileConfigWriteQueue {
     private static var tail: Task<Void, Never>?

@@ -36,6 +36,70 @@ private func page(_ id: String, title: String, updated: Double, versions: Int = 
 
 @MainActor
 final class PagesTests: XCTestCase {
+    // MARK: - The viewer
+
+    /// A reload that fails keeps the page drawn, says so with Try Again, and
+    /// a retry that works draws it afresh.
+    func testAFailedReloadKeepsThePageAndARetryDrawsItAfresh() async {
+        let stub = PagesStub()
+        let meta = Result<[String: Any], Error>.success(["ok": true, "page": page("habits", title: "Habits", updated: 2)])
+        stub.answers["GET \(base)/habits?profile=default"] = meta
+        stub.answers["GET \(base)/habits/html?profile=default"] = .success(["html": "<p>one</p>"])
+        let viewer = PageViewerModel(id: "habits", client: stub.client(), title: "Kept title")
+        await viewer.load()
+        XCTAssertEqual(viewer.html, "<p>one</p>")
+        XCTAssertEqual(viewer.title, "Habits")
+        XCTAssertNil(viewer.reloadFailure)
+        let drawn = viewer.reloads
+        let storage = viewer.storage
+
+        stub.answers["GET \(base)/habits?profile=default"] = .failure(URLError(.timedOut))
+        await viewer.load(reloading: true)
+        XCTAssertEqual(viewer.html, "<p>one</p>", "the previous copy stays")
+        XCTAssertNotNil(viewer.reloadFailure)
+        XCTAssertEqual(viewer.reloads, drawn, "nothing new to draw")
+        XCTAssertTrue(viewer.storage === storage)
+
+        stub.answers["GET \(base)/habits?profile=default"] = meta
+        await viewer.load(reloading: true)
+        XCTAssertNil(viewer.reloadFailure)
+        XCTAssertEqual(viewer.reloads, drawn + 1, "drawn afresh though its HTML is the same")
+        XCTAssertFalse(viewer.storage === storage, "its data is read again")
+    }
+
+    /// A page gone from the host isn't kept on screen, and one that never
+    /// loaded has no copy to keep.
+    func testAPageGoneOrNeverReadShowsWhyInsteadOfACopy() async {
+        let stub = PagesStub()
+        let viewer = PageViewerModel(id: "habits", client: stub.client(), title: "Habits", version: 3, html: "<p>card</p>")
+        XCTAssertTrue(viewer.isOlder, "a version a reply named is read-only")
+        await viewer.load(reloading: true) // the stub's 404
+        XCTAssertNil(viewer.html)
+        XCTAssertNil(viewer.reloadFailure)
+        XCTAssertEqual(viewer.failure, AppLocalization.string("Page no longer on the host", table: .chat))
+
+        stub.answers["GET \(base)/habits?profile=default"] = .failure(URLError(.timedOut))
+        let unread = PageViewerModel(id: "habits", client: stub.client(), title: "Habits")
+        await unread.load()
+        XCTAssertNil(unread.html)
+        XCTAssertNotNil(unread.failure)
+        XCTAssertNil(unread.reloadFailure)
+    }
+
+    /// The reply's card says why it isn't drawn, and offers Try Again only
+    /// where trying again can help.
+    func testAnUnavailableCardSaysWhyAndOffersARetryUnlessThePageIsGone() {
+        func card(_ reason: PageUnavailableCard.Reason) -> PageUnavailableCard { PageUnavailableCard(reason: reason) {} }
+        XCTAssertEqual(card(.read(.failed("Timed out"))).detail, "Timed out")
+        XCTAssertTrue(card(.read(.failed("Timed out"))).offersRetry)
+        XCTAssertTrue(card(.read(.unreachable)).offersRetry)
+        XCTAssertFalse(card(.read(.gone)).offersRetry)
+        XCTAssertEqual(card(.read(.gone)).detail, AppLocalization.string("Page no longer on the host", table: .chat))
+        XCTAssertFalse(card(.notDrawn).offersRetry)
+        XCTAssertNil(card(.notDrawn).detail)
+        XCTAssertFalse(PageUnavailableCard(reason: .read(.unreachable)).offersRetry, "nothing to retry with")
+    }
+
     // MARK: - The directive
 
     func testAQuotedPageDirectiveIsAPage() {
@@ -568,9 +632,9 @@ final class PagesTests: XCTestCase {
 
     func testTheViewerDrawsAPageOnlyUpToWhatACardDraws() {
         let cap = HTMLPreviewPage.maximumDocumentBytes
-        XCTAssertTrue(PageViewerSheet.draws(String(repeating: "a", count: cap)))
-        XCTAssertFalse(PageViewerSheet.draws(String(repeating: "a", count: cap + 1)))
+        XCTAssertTrue(PageViewerModel.draws(String(repeating: "a", count: cap)))
+        XCTAssertFalse(PageViewerModel.draws(String(repeating: "a", count: cap + 1)))
         // Bytes, not characters: a page of wide characters is measured as it's sent.
-        XCTAssertFalse(PageViewerSheet.draws(String(repeating: "é", count: cap / 2 + 1)))
+        XCTAssertFalse(PageViewerModel.draws(String(repeating: "é", count: cap / 2 + 1)))
     }
 }

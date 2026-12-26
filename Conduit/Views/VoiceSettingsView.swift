@@ -39,6 +39,7 @@ struct VoiceSettingsRoute: View {
     let wake: WakePhraseSettingsModel?
     let lockedListening: VoiceLockedListeningSettingsModel?
     let pushToTalk: VoicePushToTalkSettingsModel?
+    let turnPause: VoiceTurnPauseSettingsModel?
     let chatVoiceButton: ChatVoiceButtonSettingsModel?
     let speakerTalkOver: VoiceSpeakerTalkOverSettingsModel?
     let callSaves: VoiceCallSaveStatusModel?
@@ -85,6 +86,7 @@ struct VoiceSettingsRoute: View {
         wake: WakePhraseSettingsModel? = nil,
         lockedListening: VoiceLockedListeningSettingsModel? = nil,
         pushToTalk: VoicePushToTalkSettingsModel? = nil,
+        turnPause: VoiceTurnPauseSettingsModel? = nil,
         chatVoiceButton: ChatVoiceButtonSettingsModel? = nil,
         speakerTalkOver: VoiceSpeakerTalkOverSettingsModel? = nil,
         callSaves: VoiceCallSaveStatusModel? = nil,
@@ -104,6 +106,7 @@ struct VoiceSettingsRoute: View {
         self.wake = wake
         self.lockedListening = lockedListening
         self.pushToTalk = pushToTalk
+        self.turnPause = turnPause
         self.chatVoiceButton = chatVoiceButton
         self.speakerTalkOver = speakerTalkOver
         self.callSaves = callSaves
@@ -160,6 +163,7 @@ struct VoiceSettingsRoute: View {
             wake: wake,
             lockedListening: lockedListening,
             pushToTalk: pushToTalk,
+            turnPause: turnPause,
             chatVoiceButton: chatVoiceButton,
             speakerTalkOver: speakerTalkOver,
             callSaves: callSaves,
@@ -257,6 +261,7 @@ struct VoiceSettingsView: View {
     var wake: WakePhraseSettingsModel?
     var lockedListening: VoiceLockedListeningSettingsModel?
     var pushToTalk: VoicePushToTalkSettingsModel?
+    var turnPause: VoiceTurnPauseSettingsModel?
     var chatVoiceButton: ChatVoiceButtonSettingsModel?
     var speakerTalkOver: VoiceSpeakerTalkOverSettingsModel?
     var callSaves: VoiceCallSaveStatusModel?
@@ -268,6 +273,7 @@ struct VoiceSettingsView: View {
     var hermesConnected = false
     @State private var keepListeningWhenLocked: Bool
     @State private var pushToTalkEnabled: Bool
+    @State private var turnPauseChoice: VoiceTurnPause
     /// The profile's own choice for the chat's big button; nil follows
     /// the app's.
     @State private var chatVoiceButtonOverride: ChatVoiceButtonAction?
@@ -315,6 +321,7 @@ struct VoiceSettingsView: View {
         wake: WakePhraseSettingsModel? = nil,
         lockedListening: VoiceLockedListeningSettingsModel? = nil,
         pushToTalk: VoicePushToTalkSettingsModel? = nil,
+        turnPause: VoiceTurnPauseSettingsModel? = nil,
         chatVoiceButton: ChatVoiceButtonSettingsModel? = nil,
         speakerTalkOver: VoiceSpeakerTalkOverSettingsModel? = nil,
         callSaves: VoiceCallSaveStatusModel? = nil,
@@ -332,6 +339,7 @@ struct VoiceSettingsView: View {
         self.wake = wake
         self.lockedListening = lockedListening
         self.pushToTalk = pushToTalk
+        self.turnPause = turnPause
         self.chatVoiceButton = chatVoiceButton
         self.speakerTalkOver = speakerTalkOver
         self.callSaves = callSaves
@@ -339,6 +347,7 @@ struct VoiceSettingsView: View {
         self.hermesConnected = hermesConnected
         _keepListeningWhenLocked = State(initialValue: lockedListening?.enabled ?? false)
         _pushToTalkEnabled = State(initialValue: pushToTalk?.enabled ?? false)
+        _turnPauseChoice = State(initialValue: turnPause?.choice ?? .standard)
         _chatVoiceButtonOverride = State(initialValue: chatVoiceButton?.choice)
         _speakerTalkOverEnabled = State(initialValue: speakerTalkOver?.enabled ?? false)
         self.service = service
@@ -955,6 +964,24 @@ struct VoiceSettingsView: View {
                 .onChange(of: pushToTalk.enabled) { _, newValue in pushToTalkEnabled = newValue }
                 .accessibilityHint("In Classic voice, hold the microphone button to speak and let go to send.")
                 Text("Classic voice: hold the microphone button while you speak and let go to send, so pauses never end your turn. Slide away before letting go to cancel. Pressing while Hermes speaks stops the reply. CarPlay, calls from Hermes and a locked phone stay hands-free.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let turnPause {
+                ConduitMenuPicker(
+                    value: turnPauseChoice,
+                    choices: VoiceTurnPause.allCases.map { (id: $0, title: $0.title) },
+                    onSelect: { requested in
+                        Haptics.selection()
+                        let previous = turnPauseChoice
+                        turnPauseChoice = requested
+                        if !turnPause.setChoice(requested) { turnPauseChoice = previous }
+                    }
+                ) {
+                    Text(AppLocalization.string("Pause before sending", table: .voice)).foregroundStyle(.secondary)
+                }
+                .onChange(of: turnPause.choice) { _, newValue in turnPauseChoice = newValue }
+                Text(AppLocalization.string("How long you can pause to think before Conduit sends what you said: about 1 second, 3.5 or 5. It counts wherever you talk hands-free: CarPlay, calls from Hermes and a locked phone too.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -2588,6 +2615,13 @@ struct VoicePushToTalkSettingsModel {
     var enabled: Bool
     /// Returns false when the change couldn't be saved (disconnected).
     var setEnabled: (Bool) -> Bool
+}
+
+/// How long a pause ends a Classic voice turn on this profile (issue 5268).
+struct VoiceTurnPauseSettingsModel {
+    var choice: VoiceTurnPause
+    /// Returns false when the change couldn't be saved (disconnected).
+    var setChoice: (VoiceTurnPause) -> Bool
 }
 
 /// "Keep listening when locked" for classic Voice on this profile.

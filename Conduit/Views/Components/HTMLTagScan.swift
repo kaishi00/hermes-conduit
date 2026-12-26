@@ -98,16 +98,59 @@ struct HTMLTagScan {
         "base", "basefont", "bgsound", "link", "meta", "noframes", "noscript", "script", "style",
         "template", "title",
     ]
+    /// HTML start tags whose "in body" rules close an open `<p>` in button
+    /// scope before they go in (a block start, a heading). `li` and
+    /// `dd`/`dt` close their own predecessor too, in `closeImplied`; `table`
+    /// does this only outside quirks mode (see `standardsMode`).
+    private static let pClose: Set<String> = [
+        "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl",
+        "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
+        "header", "hgroup", "hr", "listing", "main", "menu", "nav", "ol", "p", "plaintext", "pre",
+        "search", "section", "summary", "ul", "xmp",
+    ]
+    /// HTML elements that stop the parser's "in scope" search for an open
+    /// `<p>` (the list is "in scope" plus button).
+    private static let buttonScope: Set<String> = [
+        "applet", "button", "caption", "html", "marquee", "object", "table", "td", "th",
+    ]
+    /// HTML "special" elements that stop a list item or term start's walk up
+    /// the stack, minus address, div and p.
+    private static let specialStop: Set<String> = [
+        "applet", "area", "article", "aside", "base", "basefont", "bgsound", "blockquote", "body", "br",
+        "button", "caption", "center", "col", "colgroup", "dd", "details", "dir", "dl", "dt", "embed",
+        "fieldset", "figcaption", "figure", "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4",
+        "h5", "h6", "head", "header", "hgroup", "hr", "html", "iframe", "img", "input", "keygen", "li",
+        "link", "listing", "main", "marquee", "menu", "meta", "nav", "noembed", "noframes", "noscript",
+        "object", "ol", "param", "plaintext", "pre", "script", "search", "section", "select", "source",
+        "style", "summary", "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead",
+        "title", "tr", "track", "ul", "wbr", "xmp",
+    ]
 
     init(_ document: String) {
         let page = Bytes(document)
         func index(_ offset: Int) -> String.Index {
             document.utf8.index(document.utf8.startIndex, offsetBy: offset)
         }
-        var template = 0
-        // Where the enclosing HTML templates start, for placing scripts
-        // before inert template content that holds a `<plaintext>`.
-        var templateStarts: [Int] = []
+        // Standards mode for the table-triggered paragraph close: a leading
+        // doctype puts the page outside quirks mode. This is an approximation:
+        // leadingDoctypeEnd reads any leading doctype as standards, while the
+        // parser's quirks mode also includes legacy doctypes.
+        let standardsMode = Self.leadingDoctypeEnd(in: document) != nil
+        // Open HTML templates: the nesting depth and source start offset at
+        // entry, so `</template>` restores both and elements inside a template
+        // stay out of reach of the outer document (the parser scopes them to
+        // the template). The start offset also places scripts before inert
+        // template content that holds a `<plaintext>`.
+        struct TemplateFrame {
+            let depth: Int
+            let start: Int
+        }
+        var templates: [TemplateFrame] = []
+        // The innermost open template's source offset, or -1 with none. Compare
+        // source offsets, not open-HTML stack lengths: a foreign ancestor can
+        // be closed from inside a template and shrink the stack below an entry
+        // length, while offsets stay valid for the surviving elements.
+        func templateFloor() -> Int { templates.last?.start ?? -1 }
         // The open SVG, MathML and integration-point elements, innermost
         // last, each with the space its content is read in ("svg", "math"
         // or "html").
@@ -115,11 +158,15 @@ struct HTMLTagScan {
         // How many of each name are on it, so a closing tag that matches
         // none never searches it.
         var nested: [String: Int] = [:]
+        // Where the SVG or MathML <template>s stand on it: a `</template>`
+        // that closes none of them leaves the stack as it is, so a run of
+        // them must not search it each time.
+        var foreignTemplates: [Int] = []
         // HTML elements open outside SVG and MathML, oldest first, with the
-        // nesting depth they belong to.
+        // nesting depth they belong to and the start tag's source offset.
         // Link same-name ancestors so unmatched closes and repeated head
         // checks don't walk a deeply nested document for every tag.
-        var openHTML: [(name: String, depth: Int, previous: Int?)] = []
+        var openHTML: [(name: String, depth: Int, start: Int, previous: Int?)] = []
         var lastHTML: [String: Int] = [:]
         func dropLastHTML() {
             let entry = openHTML.removeLast()
@@ -128,15 +175,33 @@ struct HTMLTagScan {
         func pop(to depth: Int) {
             for entry in nesting[depth...] { nested[entry.name, default: 1] -= 1 }
             nesting.removeSubrange(depth...)
+            while let last = foreignTemplates.last, last >= depth { foreignTemplates.removeLast() }
             while let top = openHTML.last, top.depth > depth { dropLastHTML() }
         }
         func innermostHTMLDepth() -> Int {
             (nesting.lastIndex(where: { $0.space == "html" }) ?? -1) + 1
         }
         func closeHTML(_ name: String, at depth: Int) {
-            if let open = lastHTML[name], openHTML[open].depth == depth {
+            if let open = lastHTML[name], openHTML[open].start >= templateFloor(), openHTML[open].depth == depth {
                 while openHTML.count > open { dropLastHTML() }
             }
+        }
+        func hasOpenHTML(_ name: String) -> Bool {
+            if let open = lastHTML[name], openHTML[open].start >= templateFloor() { return true }
+            return false
+        }
+        // The parser's implied closes: a start tag drops the open element it
+        // ends and everything inside it, unless a scoping or special element
+        // stands in between (the walk stays inside the current template's
+        // content). Look up the nearest target and intervening boundaries by
+        // name rather than walking every open ancestor for each block start,
+        // which makes a run of unclosed divs quadratic on the page thread.
+        func closeImplied(_ names: [String], at depth: Int, stop: Set<String>) {
+            var target = -1
+            for name in names { target = max(target, lastHTML[name] ?? -1) }
+            if target < 0 || openHTML[target].start < templateFloor() || openHTML[target].depth != depth { return }
+            for boundary in stop where (lastHTML[boundary] ?? -1) > target { return }
+            while openHTML.count > target { dropLastHTML() }
         }
         func atMathTextPoint() -> Bool {
             guard let top = nesting.last else { return false }
@@ -158,6 +223,9 @@ struct HTMLTagScan {
             // In SVG or MathML a CDATA section is text up to its `]]>`.
             // The integration point itself is still foreign; only an HTML
             // child above it switches CDATA to bogus-comment tokenization.
+            // WebKit keeps this reading directly under an SVG integration
+            // point too; Electron/Chromium read that CDATA as a bogus comment
+            // (desktop#2292 validates its insertion point for its platform).
             if !nesting.isEmpty, openHTML.last?.depth != nesting.count, page.starts(with: "<![CDATA[", at: at) {
                 guard let end = page.firstIndex(of: "]]>", from: at + 9) else { break }
                 at = end + 3
@@ -203,23 +271,33 @@ struct HTMLTagScan {
             } else {
                 attrs = [:]
             }
-            if name == "template" {
+            // `</template>` closes a <template> of the SVG or MathML's own
+            // when no HTML element opened since stands between, as any foreign
+            // end tag does, and the HTML template around it stays open.
+            var closesForeignTemplate = false
+            if closing, name == "template", let open = foreignTemplates.last {
+                closesForeignTemplate = open >= max(openHTML.last?.depth ?? 0, templates.last?.depth ?? 0)
+            }
+            if name == "template", !closesForeignTemplate {
                 if !closing {
                     // HTML ignores the self-closing flag on <template/>; a
                     // foreign <template> is not an HTML template.
                     if !foreignBefore {
-                        template += 1
-                        templateStarts.append(at)
+                        templates.append(TemplateFrame(depth: nesting.count, start: at))
                     }
-                } else if !foreignBefore {
-                    if template > 0 {
-                        template -= 1
-                        if !templateStarts.isEmpty { templateStarts.removeLast() }
-                    }
-                } else if template > 0 {
-                    pop(to: innermostHTMLDepth())
-                    template -= 1
-                    if !templateStarts.isEmpty { templateStarts.removeLast() }
+                } else if let frame = templates.popLast() {
+                    // `</template>` closes the parser's template scope
+                    // wherever it stands: everything opened inside the
+                    // template goes, including SVG/MathML ancestors and their
+                    // HTML integration points. Compare start offsets so a
+                    // stack shrunk by a foreign ancestor close cannot leave a
+                    // stale length that keeps template-local elements open.
+                    while let top = openHTML.last, top.start >= frame.start { dropLastHTML() }
+                    // Closing a foreign ancestor while the template was open
+                    // can leave the stack shallower than the frame's entry
+                    // depth; restoring must never extend `nesting` past its
+                    // current length.
+                    pop(to: min(frame.depth, nesting.count))
                 }
             }
             // A breakout tag ends the SVG or MathML it stands in, an end tag
@@ -227,8 +305,9 @@ struct HTMLTagScan {
             // SVG at `</p>`, `<svg></span>` stays in it).
             let fontBreakout = !closing && foreignBefore && name == "font" &&
                 (attrs["color"] != nil || attrs["face"] != nil || attrs["size"] != nil)
-            let endBreakout = closing && (Self.alwaysOpen.contains(name) ||
-                (template == 0 && lastHTML[name] != nil))
+            // In a template the parser ignores `</body>`.
+            let leavesForeign = Self.alwaysOpen.contains(name) && (name != "body" || templates.isEmpty)
+            let endBreakout = closing && (leavesForeign || (name != "template" && hasOpenHTML(name)))
             if foreignBefore, (!closing && (Self.breakout.contains(name) || fontBreakout)) || endBreakout {
                 pop(to: innermostHTMLDepth())
             }
@@ -239,23 +318,41 @@ struct HTMLTagScan {
             // are MathML elements, not HTML.
             let mathTextForeign = !closing && space == "html" && atMathTextPoint() &&
                 (name == "mglyph" || name == "malignmark")
-            if template == 0, !foreign, !mathTextForeign {
+            if !foreign, !mathTextForeign {
                 let depth = nesting.count
                 if closing {
                     if name == "body" || name == "html" || name == "br" { closeHTML("head", at: depth) }
-                    closeHTML(name, at: depth)
+                    // `</template>` restored its own scope above; closing an
+                    // outer template's element from inside is ignored.
+                    if name != "template" { closeHTML(name, at: depth) }
                 } else {
                     if name != "head", name != "html", !Self.headContent.contains(name) {
                         closeHTML("head", at: depth)
                     }
+                    // Implied closes the parser applies before inserting the
+                    // new element: a list item or term ends its predecessor,
+                    // and a block start (or one of those) ends an open
+                    // paragraph in button scope.
+                    if name == "li" {
+                        closeImplied(["li"], at: depth, stop: Self.specialStop)
+                    } else if name == "dd" || name == "dt" {
+                        closeImplied(["dd", "dt"], at: depth, stop: Self.specialStop)
+                    }
+                    if Self.pClose.contains(name) || (name == "table" && standardsMode) ||
+                        name == "li" || name == "dd" || name == "dt" {
+                        closeImplied(["p"], at: depth, stop: Self.buttonScope)
+                    }
                     if !Self.void.contains(name), !Self.foreign.contains(name), !Self.rawText.contains(name) {
                         let previous = lastHTML.updateValue(openHTML.count, forKey: name)
-                        openHTML.append((name, depth, previous))
+                        openHTML.append((name, depth, at, previous))
                     }
                 }
             }
             if closing {
-                if nested[name, default: 0] > 0, let open = nesting.lastIndex(where: { $0.name == name }) { pop(to: open) }
+                if nested[name, default: 0] > 0, name != "template" || closesForeignTemplate,
+                   let open = nesting.lastIndex(where: { $0.name == name }) {
+                    pop(to: open)
+                }
             } else if !selfClosing {
                 if mathTextForeign {
                     nesting.append((name, "math"))
@@ -266,19 +363,23 @@ struct HTMLTagScan {
                 } else if foreign, Self.integrationPoint(name, in: space, attributes: attrs) {
                     nesting.append((name, "html"))
                     nested[name, default: 0] += 1
+                } else if foreign, name == "template" {
+                    foreignTemplates.append(nesting.count)
+                    nesting.append((name, space))
+                    nested[name, default: 0] += 1
                 }
             }
-            let topLevel = template == 0 && nesting.isEmpty && !foreign
+            let topLevel = templates.isEmpty && nesting.isEmpty && !foreign
             switch (name, closing) {
             case ("head", false) where head == nil && topLevel: head = index(end)
             case ("html", false) where html == nil && topLevel: html = index(end)
-            case ("body", true) where template == 0 && !foreignBefore: bodyClose = index(at)
+            case ("body", true) where templates.isEmpty && !foreignBefore: bodyClose = index(at)
             default: break
             }
             if !closing, !foreign, !mathTextForeign, name == "plaintext" {
-                if template == 0 {
+                if templates.isEmpty {
                     plaintext = index(at)
-                } else if let start = templateStarts.first {
+                } else if let start = templates.first?.start {
                     plaintext = index(start)
                 }
                 break

@@ -162,7 +162,7 @@ extension AppState {
     /// An answer as a preview line: plain text, "You: …" for the user's own
     /// message; nil when nothing is left to show.
     static func latestPreviewLine(_ entry: ChatLatestPreviews.Entry) -> String? {
-        let plain = PreviewText.plain(entry.text)
+        let plain = PreviewText.plain(entry.fromUser ? entry.text : SilenceMarkers.shown(entry.text))
         guard !plain.isEmpty else { return nil }
         return entry.fromUser ? AppLocalization.string("You: \(plain)") : plain
     }

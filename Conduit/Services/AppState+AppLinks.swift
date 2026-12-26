@@ -173,7 +173,12 @@ extension AppState {
             // While Conduit is still connecting (a cold launch from the
             // link, a reconnect) it waits for the connection, as a list's
             // tap does (`openBotChatFromList`).
-            let connected = await self.connectionComesUp(within: Self.listOpenConnectionWait)
+            // Its saved copy shows sooner, as from a list's tap.
+            let keepsCopy = !(self.client != nil && self.isConnected) && self.isRecoveringConnection
+                && Self.linkedBot(named: profile, in: self.shownBotRoster).flatMap { self.keptBotChatOpenID(of: $0) } != nil
+            let connected = await self.connectionComesUp(
+                within: keepsCopy ? Self.keptBotChatConnectionWait : Self.listOpenConnectionWait
+            )
             // A newer link or list tap, another dashboard or a server switch
             // while it waited is the later choice: this one says nothing.
             guard request == self.botChatOpenRequests, dashboardID == self.activeDashboardID,
@@ -181,6 +186,11 @@ extension AppState {
                   self.chatViewportTransitionIsCurrent(generation: navigation) else { return }
             // Offline, the roster can't say whether the bot is still there.
             guard connected else {
+                // Its saved copy is still its chat, as from a list's tap.
+                if let bot = Self.linkedBot(named: profile, in: self.shownBotRoster), await self.showKeptBotChat(of: bot) {
+                    self.dismissSidebarDrawer()
+                    return
+                }
                 self.errorMessage = Self.connectToChatWithBotsMessage
                 return
             }
@@ -204,7 +214,9 @@ extension AppState {
             // Like a chat link, a bot's chat comes forward over V2's Chats
             // list. True means this open finished and holds the viewport (a
             // superseded one returns false), as for the roster's own taps.
-            if await self.openBotChat(for: bot) {
+            // So does one whose restore failed for now, under its Retry.
+            let outcome = await self.openBotChatOrShowItsCopy(bot)
+            if outcome == .opened || outcome == .restoreFailed {
                 self.dismissSidebarDrawer()
             }
         }
@@ -268,6 +280,7 @@ extension AppState {
     /// the stored session), so it is resolved to the session's current row
     /// first, refreshing the list once when nothing here knows it.
     func openLinkedSession(_ id: String, unavailable: String) {
+        let leaves = chatScreenLeaves
         Task { @MainActor [weak self] in
             guard let self else { return }
             var target = self.linkedSessionTarget(id)
@@ -294,7 +307,11 @@ extension AppState {
             // the tap clears it, so any error after the open is its own.
             self.errorMessage = nil
             let opened = await self.requestOpenSession(target ?? fallback ?? id) { [weak self] sessionWasNotFound in
-                guard let self else { return }
+                // Its saved copy is up while Hermes can't be reached, under
+                // the banner that says so.
+                guard let self, sessionWasNotFound || self.isConnected || !self.copyWaitsForHermes else { return }
+                // So is a chat whose restore failed for now, under its Retry.
+                guard !self.openChatOpenFailureCanBeRetried else { return }
                 self.showChatOpenFailure(Self.linkedSessionFailureMessage(
                     current: self.errorMessage,
                     sessionWasNotFound: sessionWasNotFound,
@@ -306,8 +323,11 @@ extension AppState {
             // sidebar is let go, as a notification's open does (once the open
             // succeeded, so a dead link leaves the list up with its error).
             // Not while a newer open is still under way; one that already
-            // finished has brought its own chat forward anyway.
-            if opened, self.explicitSessionOpenRequestID == nil { self.dismissSidebarDrawer() }
+            // finished has brought its own chat forward anyway. Nor once the
+            // user left the chat's screen while it opened (Back from a
+            // workstream tapped in the bar): it lands under the list.
+            if opened || self.copyWaitsForHermes || self.openChatOpenFailureCanBeRetried,
+               self.explicitSessionOpenRequestID == nil, self.chatScreenLeaves == leaves { self.dismissSidebarDrawer() }
         }
     }
 

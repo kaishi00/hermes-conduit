@@ -62,6 +62,7 @@ struct WatchCallView: View {
 /// large at the top, the level bars (a tap interrupts or continues), the
 /// state with the jobs and the call's clock, then Mute and End.
 struct WatchCallControls: View {
+    @ObservedObject private var link = WatchLink.shared
     @EnvironmentObject private var call: WatchVoiceCall
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
@@ -154,7 +155,7 @@ struct WatchCallControls: View {
             if let hint {
                 Text(hint)
                     .font(.caption2)
-                    .foregroundStyle(call.phase == .lost || call.phase == .needsTap ? Color.watchAttention : Color.secondary)
+                    .foregroundStyle(call.startUnconfirmed || call.phase == .lost || call.phase == .needsTap ? Color.watchAttention : Color.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
@@ -163,8 +164,19 @@ struct WatchCallControls: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var showsMemory: Bool {
+        call.phase != .onPhone && (link.preparingMemory || link.memory != nil)
+    }
+
+    private var memoryOff: Bool { link.vetoed || link.memory?.off == true }
+
+    private var memoryLabel: String {
+        if link.memory?.pending == true { return String(localized: "Memory off here. Sync pending.") }
+        return memoryOff ? String(localized: "Memory off") : String(localized: "Turn off memory for this call")
+    }
+
     private var buttons: some View {
-        HStack(spacing: 22) {
+        HStack(spacing: showsMemory ? 3 : 22) {
             Button {
                 call.toggleMute()
             } label: {
@@ -179,6 +191,18 @@ struct WatchCallControls: View {
             .disabled(!canMute)
             .opacity(canMute ? 1 : 0.4)
             .accessibilityLabel(Text(call.isMuted ? String(localized: "Unmute") : String(localized: "Mute")))
+            if showsMemory {
+                Button { link.turnOffMemory() } label: {
+                    Image(systemName: memoryOff ? (link.memory?.pending == true ? "clock" : "checkmark.shield") : "brain")
+                        .font(.body.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .foregroundStyle(memoryOff ? Color.secondary : Color.white)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Color.white.opacity(0.16)))
+                }
+                .disabled(memoryOff)
+                .accessibilityLabel(Text(memoryLabel))
+            }
             Button(role: .destructive) {
                 call.end()
             } label: {
@@ -240,6 +264,10 @@ struct WatchCallControls: View {
     private var hint: String? {
         switch call.phase {
         case .preparing: return String(localized: "Asking your iPhone to set up the call")
+        case .speaking where call.startUnconfirmed && currentLine == nil:
+            return String(localized: "Start unconfirmed") + "\n" + String(localized: "Tap to interrupt")
+        case .speaking where call.startUnconfirmed, .listening where call.startUnconfirmed: return String(localized: "Start unconfirmed")
+        case .speaking where link.memory?.pending == true, .listening where link.memory?.pending == true: return memoryLabel
         case .speaking: return currentLine == nil ? String(localized: "Tap to interrupt") : nil
         case .lost: return String(localized: "Raise your wrist to reconnect")
         case .needsTap: return String(localized: "Tap to continue")

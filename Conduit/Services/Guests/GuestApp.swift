@@ -435,10 +435,16 @@ final class GuestJoinModel: ObservableObject {
         return String(format: AppLocalization.string("%1$@ is sharing %2$@ with you", table: .rooms), invite.owner, bots)
     }
 
-    static func privacyNote(_ invite: GuestInvite) -> String {
-        String(format: AppLocalization.string(
-            "These bots run on %1$@'s computer, so %2$@ can read anything you send them, even in a private chat.", table: .rooms),
-               invite.owner, invite.owner)
+    /// Before accepting an invite: only join if the person running Hermes is trusted.
+    static var trustNote: String {
+        AppLocalization.string("Only join if you trust who runs Hermes.", table: .rooms)
+    }
+
+    /// Who can read what a guest sends, before accepting an invite.
+    static var privacyNote: String {
+        AppLocalization.string(
+            "Guest Access is for family members who trust each other. Private keeps your chats out of the host's chat list in Conduit. The host administrator can still read messages and files their machine processes. If the host uses a hosted AI model, its provider may also process what you send.",
+            table: .rooms)
     }
 
     static func message(_ error: GuestJoinError, owner: String) -> String {
@@ -451,6 +457,9 @@ final class GuestJoinModel: ObservableObject {
             return String(format: AppLocalization.string("This invite isn't valid anymore. Ask %@ for a new one.", table: .rooms), owner)
         case .alreadyJoined:
             return AppLocalization.string("This device already joined. Open Settings to see who's sharing with you.", table: .rooms)
+        case .staleBot:
+            return String(format: AppLocalization.string(
+                "Ask %@ to remove or replace the missing bot, or send you a fresh invite.", table: .rooms), owner)
         case .storeUnreadable:
             return AppLocalization.string("This device's saved guest sign-in can't be read. Reset guest access to join again.", table: .rooms)
         case .unavailable, .unreachable, .timedOut:

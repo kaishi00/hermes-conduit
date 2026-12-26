@@ -626,15 +626,18 @@ struct HelperModelPage: View {
     let slot: HelperModelSlot
     let settings: VoiceReplyModelSettingsModel
     var onOff: HelperModelSwitchModel? = nil
+    /// Edit Bot > Work: what the helper does for that bot. The page says so
+    /// and lists the models that suit it.
+    var job: HelperModelJob? = nil
 
     var body: some View {
         SettingsDetailContainer {
-            VoiceReplyModelSettingsSection(settings: settings, helper: slot)
+            VoiceReplyModelSettingsSection(settings: settings, helper: slot, job: job)
             if let onOff, let words = HelperModelSlot.onOff(task: slot.id) {
                 HelperModelSwitchSection(words: words, settings: onOff)
             }
         }
-        .navigationTitle(slot.title)
+        .navigationTitle(job?.title ?? slot.title)
     }
 }
 

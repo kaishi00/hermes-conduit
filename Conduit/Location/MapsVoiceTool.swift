@@ -104,7 +104,7 @@ enum MapsVoiceTool {
                 me = .unavailable(.noLocation("Location detail is Places only, so nothing can be worked out from where the user is."))
             } else if let location = await controller.fixes.currentFix(
                 accuracy: LocationFixProvider.desiredAccuracy(for: precision), maxAge: fixMaxAge, timeout: fixTimeout) {
-                me = .at(location, precision)
+                me = .at(location, LocationFixFallback.mapsDetail(precision, at: location))
             } else {
                 me = .unavailable(.noLocation())
             }

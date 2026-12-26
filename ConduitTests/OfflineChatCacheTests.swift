@@ -402,6 +402,179 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNotNil(store.loadTranscript("stored-a", dashboardID: dashboard, profile: "work"), "Another profile's chat of the same id stays")
     }
 
+    /// A row can list another chat's id among its aliases. Deleting that
+    /// chat, or saving the row's own, leaves the other's copy and rows alone
+    /// (issue 5285).
+    func testAnAliasThatIsAnotherChatsIDNeverTakesItsSavedCopy() throws {
+        let store = makeStore()
+        let dashboard = UUID()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        var a = session("a")
+        a.alternateIds = ["rt-a", "st-c", "c"]
+        var c = session("c")
+        c.storedSessionId = "st-c"
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "st-c", title: "C", messages: row, sessions: [a, c])
+
+        // Chat a's save, under every id its row lists.
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", identities: Set(a.nestingIDs), title: "A", messages: row, sessions: [a, c])
+        XCTAssertNotNil(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default"), "Saving a kept c's copy")
+        XCTAssertEqual(store.load(dashboardID: dashboard, profile: "default")?.transcripts.map(\.sessionID), ["a", "st-c"])
+
+        // With no live list, the saved rows say whose id it is.
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", identities: Set(a.nestingIDs), title: "A again", messages: row, sessions: [])
+        XCTAssertNotNil(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default"))
+
+        store.recordChatList(
+            SavedChatList.capture(sessions: [a, c], cronSessions: [], isPinned: { _ in true }, voiceTags: [:], projects: [], supportsProjects: false),
+            dashboardID: dashboard,
+            profile: "default"
+        )
+        store.removeTranscripts(sessionIDs: Set(c.nestingIDs), dashboardID: dashboard, profile: "default")
+
+        XCTAssertNil(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default"))
+        XCTAssertNotNil(store.loadTranscript("a", dashboardID: dashboard, profile: "default"), "Deleting c kept a's copy")
+        let snapshot = try XCTUnwrap(store.load(dashboardID: dashboard, profile: "default"))
+        XCTAssertEqual(snapshot.sessions.map(\.id), ["a"])
+        XCTAssertEqual(snapshot.transcripts.map(\.sessionID), ["a"])
+        let list = try XCTUnwrap(store.loadChatList(dashboardID: dashboard, profile: "default"))
+        XCTAssertEqual(list.sessions.map(\.id), ["a"])
+        XCTAssertEqual(list.pinnedRowIDs, ["a"])
+    }
+
+    /// While older pages load, a saved row the live list doesn't have yet
+    /// may be another chat; with the whole list in, an id the chat's row
+    /// lists is one it had before (issue 5285).
+    func testASaveBeforeTheWholeListKeepsAnUnlistedChatsCopy() {
+        let store = makeStore()
+        let dashboard = UUID()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        var a = session("a")
+        a.alternateIds = ["c"]
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "c", title: "C", messages: row, sessions: [session("c")])
+
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", identities: Set(a.nestingIDs), title: "A",
+                     messages: row, sessions: [a], listsEveryChat: false)
+        XCTAssertNotNil(store.loadTranscript("c", dashboardID: dashboard, profile: "default"))
+        XCTAssertEqual(store.load(dashboardID: dashboard, profile: "default")?.sessions.map(\.id), ["a", "c"])
+        // The unlisted chat's own save, resolved to the row that lists it.
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", activeID: "c", identities: Set(a.nestingIDs), title: "C",
+                     messages: row, sessions: [a], listsEveryChat: false)
+        XCTAssertEqual(store.loadTranscript("c", dashboardID: dashboard, profile: "default")?.title, "C")
+        XCTAssertEqual(store.loadTranscript("a", dashboardID: dashboard, profile: "default")?.title, "A")
+
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", identities: Set(a.nestingIDs), title: "A",
+                     messages: row + [ChatMessage(id: "n", role: .assistant, content: "yes", timestamp: "2")], sessions: [a])
+        XCTAssertNil(store.loadTranscript("c", dashboardID: dashboard, profile: "default"))
+    }
+
+    /// The same for a chat Hermes keeps under a stored id, which its saved
+    /// row has as its own: the id on screen is one of that row's aliases.
+    func testASaveBeforeTheWholeListFindsAnUnlistedChatByTheIDOnScreen() {
+        let store = makeStore()
+        let dashboard = UUID()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        var a = session("a")
+        a.alternateIds = ["c"]
+        var c = session("c")
+        c.storedSessionId = "st-c"
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "st-c", title: "C", messages: row, sessions: [a, c])
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", title: "A", messages: row, sessions: [a, c])
+
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", activeID: "c", identities: Set(a.nestingIDs), title: "C again",
+                     messages: row, sessions: [a], listsEveryChat: false)
+        XCTAssertEqual(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default")?.title, "C again")
+        XCTAssertEqual(store.loadTranscript("a", dashboardID: dashboard, profile: "default")?.title, "A")
+
+        // A chat the live list has is saved under that row, whatever a saved one lists.
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", activeID: "a", identities: Set(a.nestingIDs), title: "A again",
+                     messages: row, sessions: [a], listsEveryChat: false)
+        XCTAssertEqual(store.loadTranscript("a", dashboardID: dashboard, profile: "default")?.title, "A again")
+        XCTAssertEqual(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default")?.title, "C again")
+    }
+
+    /// The same from the chat on screen, with the saved list still beside a
+    /// live one that has only the row listing its id.
+    func testTheChatOnScreenKeepsItsOwnCopyBeforeTheWholeList() {
+        let (appState, store, dashboard) = makeAppState()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        var a = session("a")
+        a.alternateIds = ["c"]
+        var c = session("c")
+        c.storedSessionId = "st-c"
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "st-c", title: "C", messages: row, sessions: [a, c])
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", title: "A", messages: row, sessions: [a, c])
+        appState.savedChatList = SavedChatListPresentation(
+            dashboardID: dashboard,
+            profile: "default",
+            list: SavedChatList.capture(
+                sessions: [a, c],
+                cronSessions: [],
+                isPinned: { _ in false },
+                voiceTags: [:],
+                projects: [],
+                supportsProjects: false
+            )
+        )
+        appState.sessions = [a]
+        appState.activeSessionId = "c"
+        appState.messages = [ChatMessage(id: "live", role: .user, content: "Live", timestamp: "2")]
+        appState.isConnected = true
+
+        appState.recordOfflineChatCopy()
+
+        XCTAssertEqual(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default")?.messages.map(\.id), ["live"])
+        XCTAssertEqual(store.loadTranscript("a", dashboardID: dashboard, profile: "default")?.messages.map(\.id), ["m"])
+    }
+
+    /// The chat on screen is saved under its own row, not under one before
+    /// it that lists its id, nor under a chat whose id its own row lists
+    /// (issue 5285).
+    func testAChatIsSavedUnderItsOwnRowWhenAnotherListsItsID() {
+        var a = session("a")
+        a.alternateIds = ["rt-a", "st-c", "c"]
+        var c = session("c")
+        c.storedSessionId = "st-c"
+        for (open, rows, kept) in [("c", [a, c], "st-c"), ("a", [c, a], "a"), ("rt-a", [c, a], "a")] {
+            let (appState, store, dashboard) = makeAppState()
+            appState.sessions = rows
+            appState.activeSessionId = open
+            appState.messages = [ChatMessage(id: "live", role: .user, content: "Live", timestamp: "1")]
+            appState.isConnected = true
+
+            appState.recordOfflineChatCopy()
+
+            XCTAssertEqual(store.load(dashboardID: dashboard, profile: "default")?.transcripts.map(\.sessionID), [kept], open)
+        }
+
+        // With no live list, the saved rows are read the same way.
+        let store = makeStore()
+        let dashboard = UUID()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", title: "A", messages: row, sessions: [a, c])
+        store.record(dashboardID: dashboard, profile: "default", sessionID: nil, activeID: "st-c", identities: ["c", "st-c"], title: "C", messages: row, sessions: [])
+        XCTAssertEqual(store.load(dashboardID: dashboard, profile: "default")?.transcripts.map(\.sessionID), ["st-c", "a"])
+    }
+
+    /// Deleting the chat whose row lists another's id leaves the other's
+    /// copy too (issue 5285).
+    func testDeletingAChatLeavesTheChatsItsAliasesName() throws {
+        let (appState, store, dashboard) = makeAppState()
+        let row = [ChatMessage(id: "m", role: .user, content: "hi", timestamp: "1")]
+        var a = session("a")
+        a.alternateIds = ["rt-a", "st-c", "c"]
+        var c = session("c")
+        c.storedSessionId = "st-c"
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "st-c", title: "C", messages: row, sessions: [a, c])
+        store.record(dashboardID: dashboard, profile: "default", sessionID: "a", title: "A", messages: row, sessions: [a, c])
+        appState.sessions = [a, c]
+
+        appState.removeSavedCopies(ofDeleted: appState.idsNoOtherChatHereLists(a), dashboardID: dashboard, profile: "default")
+
+        XCTAssertNil(store.loadTranscript("a", dashboardID: dashboard, profile: "default"))
+        XCTAssertNotNil(store.loadTranscript("st-c", dashboardID: dashboard, profile: "default"))
+        XCTAssertEqual(store.load(dashboardID: dashboard, profile: "default")?.sessions.map(\.id), ["st-c"])
+    }
+
     /// A copy just saved or read is kept in memory, so opening its chat
     /// again doesn't read the file (#1352), and every wipe that removes the
     /// file forgets it too.
@@ -1278,6 +1451,76 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(appState.composerAction(hasText: true, hasAttachments: false), .unavailable)
     }
 
+    func testASavedCopyTakesItsOwnRowsDMAuthorAndNoTitleMenu() throws {
+        let (appState, store, dashboard) = makeAppState()
+        var listed = session("stored-a")
+        listed.inboundDMAuthor = "cora"
+        appState.sessions = [listed, session("stored-b")]
+        seedCopy(store, dashboard: dashboard)
+
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+        XCTAssertEqual(appState.chatOnScreenInboundDMAuthor, "cora")
+        XCTAssertNil(appState.chatOnScreenSessionSummary, "Rename and Delete stay off a saved copy")
+    }
+
+    /// Offline from launch the live list is empty, and only the saved one
+    /// has the copy's row.
+    func testASavedCopyTakesItsDMAuthorFromTheSavedListWhileNoLiveOneIsIn() throws {
+        let (appState, store, dashboard) = makeAppState()
+        seedCopy(store, dashboard: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+        var listed = session("stored-a")
+        listed.inboundDMAuthor = "cora"
+        appState.sessions = []
+        appState.savedChatList = SavedChatListPresentation(
+            dashboardID: dashboard,
+            profile: "default",
+            list: SavedChatList.capture(
+                sessions: [listed, session("stored-b")],
+                cronSessions: [],
+                isPinned: { _ in false },
+                voiceTags: [:],
+                projects: [],
+                supportsProjects: false
+            )
+        )
+
+        XCTAssertEqual(appState.chatOnScreenInboundDMAuthor, "cora")
+        XCTAssertNil(appState.chatOnScreenSessionSummary, "Rename and Delete stay off a saved copy")
+    }
+
+    func testASavedCopyNeverTakesAnotherChatsDMAuthor() throws {
+        let (appState, store, dashboard) = makeAppState()
+        var original = session("stored-a")
+        original.alternateIds = ["runtime-x"]
+        store.record(
+            dashboardID: dashboard, profile: "default", sessionID: "stored-a", title: "A",
+            messages: [ChatMessage(id: "u1", role: .user, content: "Question", timestamp: "1")],
+            sessions: [original]
+        )
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        XCTAssertEqual(appState.offlineChatPresentation?.displayedSessionID, "stored-a")
+
+        // Hermes handed A's old runtime id to B.
+        var other = session("stored-b")
+        other.alternateIds = ["runtime-x"]
+        other.inboundDMAuthor = "wrong-sender"
+        appState.sessions = [other]
+
+        XCTAssertNil(appState.chatOnScreenInboundDMAuthor)
+        XCTAssertNil(appState.chatOnScreenSessionSummary)
+
+        // Nor one listed under A's id that names another stored chat.
+        var reused = session("stored-a")
+        reused.storedSessionId = "stored-b"
+        reused.inboundDMAuthor = "wrong-sender"
+        appState.sessions = [reused]
+        XCTAssertNil(appState.chatOnScreenInboundDMAuthor)
+    }
+
     /// A saved copy of another chat never shows the live chat's reply
     /// speeds (#3419).
     func testASavedCopyOfAnotherChatShowsNoReplySpeeds() throws {
@@ -2062,6 +2305,36 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(store.load(dashboardID: dashboard, profile: "default"))
     }
 
+    /// A copy waiting for Hermes, or picked in the saved list, stays one
+    /// after Delete Saved Chats empties it: its error stays under the banner
+    /// and a refusal still takes it down (issue 5287).
+    func testDeleteSavedChatsKeepsWhatTheCopyWaitsFor() throws {
+        let (appState, store, dashboard) = makeAppState()
+        seedCopy(store, dashboard: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+        let shown = try XCTUnwrap(appState.offlineChatPresentation)
+        let picked = OfflineChatPresentation.PickedChat(title: "A", sessionIDs: ["stored-a"], durableSessionID: "stored-a")
+        var waiting = OfflineChatPresentation(
+            dashboardID: dashboard,
+            profile: shown.profile,
+            snapshot: shown.snapshot,
+            displayedTranscript: shown.displayedTranscript,
+            picked: picked
+        )
+        waiting.waitsForHermes = true
+        appState.offlineChatPresentation = waiting
+        XCTAssertNil(appState.connection)
+
+        appState.deleteSavedChats()
+
+        let copy = try XCTUnwrap(appState.offlineChatPresentation)
+        XCTAssertTrue(copy.displayedMessages.isEmpty)
+        XCTAssertEqual(copy.picked, picked)
+        XCTAssertTrue(appState.copyWaitsForHermes)
+        appState.dropCopyWaitingForHermes()
+        XCTAssertNil(appState.offlineChatPresentation)
+    }
+
     /// Offline with a Face ID dashboard: closing the Face ID sheet makes
     /// Conduit active again, which retries the restore. One unlock holds,
     /// so the retries don't bring the sheet back in a loop; a newly saved
@@ -2700,6 +2973,79 @@ final class OfflineChatCacheTests: XCTestCase {
                      "A page with every pinned chat keeps nothing")
     }
 
+    /// Leaving while the older chats still load saves the live rows and the
+    /// pins the phone or Hermes has, never a row only the last saved list
+    /// calls pinned: a chat gone from Hermes would stay in it (issue 5286).
+    func testAListSavedWhileOlderChatsLoadDropsPinsOnlyTheSavedListHas() throws {
+        let (appState, store, dashboard) = makeAppState()
+        store.recordChatList(
+            SavedChatList.capture(
+                sessions: [session("a"), session("still-pinned"), session("gone")],
+                cronSessions: [],
+                isPinned: { $0.id != "a" },
+                voiceTags: [:],
+                projects: [],
+                supportsProjects: false
+            ),
+            dashboardID: dashboard,
+            profile: "default"
+        )
+        appState.presentSavedChatListIfAvailable(dashboardID: dashboard)
+        appState.connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        appState.showLogin = false
+        appState.pinnedSessionIDs = ["still-pinned"]
+        appState.sessions = [session("new"), session("a")]
+        appState.savedChatListReplacedByLiveList(newestPageOnly: true, dashboardID: dashboard)
+        XCTAssertEqual(appState.listedSessions.map(\.id), ["new", "a", "still-pinned", "gone"], "Both stay listed meanwhile")
+
+        appState.recordSavedChatList()
+
+        let saved = try XCTUnwrap(store.loadChatList(dashboardID: dashboard, profile: "default"))
+        XCTAssertEqual(saved.sessions.map(\.id), ["new", "a", "still-pinned"])
+        XCTAssertEqual(saved.pinnedRowIDs, ["still-pinned"])
+    }
+
+    /// A chat pinned elsewhere and since gone from Hermes: the pinned flag on
+    /// its row came with the saved list, so it isn't Hermes naming the chat
+    /// now, and the next save lets it go (issue 5305). A listed row's flag
+    /// is Hermes' own word, and still counts.
+    func testAKeptRowsOwnPinnedFlagDoesNotSaveItAgain() throws {
+        let (appState, store, dashboard) = makeAppState()
+        let host = "https://one.example"
+        var gone = session("gone")
+        gone.isPinned = true
+        var listed = session("listed-pinned")
+        listed.isPinned = true
+        store.recordChatList(
+            SavedChatList.capture(
+                sessions: [session("a"), gone],
+                cronSessions: [],
+                isPinned: { $0.id == "gone" },
+                voiceTags: [:],
+                projects: [],
+                supportsProjects: false
+            ),
+            dashboardID: dashboard,
+            profile: "default"
+        )
+        appState.presentSavedChatListIfAvailable(dashboardID: dashboard)
+        appState.connection = HermesConnection(baseUrl: host, ticket: "ticket")
+        appState.showLogin = false
+        appState.dashboardTicketBridge = DashboardTicketBridge(baseURL: host)
+        appState.sessionPinSync.setHost(host)
+        _ = appState.sessionPinSync.reconcile(pins: [], listed: [listed], profile: "default")
+        appState.sessions = [listed, session("a")]
+        appState.savedChatListReplacedByLiveList(newestPageOnly: true, dashboardID: dashboard)
+        XCTAssertTrue(appState.isPinnedWithoutTheSavedList(gone), "Hermes' flags are trusted for this profile")
+        XCTAssertEqual(appState.listedSessions.map(\.id), ["listed-pinned", "a", "gone"], "It stays listed meanwhile")
+
+        appState.recordSavedChatList()
+
+        let saved = try XCTUnwrap(store.loadChatList(dashboardID: dashboard, profile: "default"))
+        XCTAssertEqual(saved.sessions.map(\.id), ["listed-pinned", "a"])
+        XCTAssertEqual(saved.pinnedRowIDs, ["listed-pinned"])
+    }
+
     /// After a dashboard switch the phone's pins start over from the newest
     /// page's alone: the saved list's own pins still keep its older pinned
     /// chats, which then count as kept rows.
@@ -2954,6 +3300,378 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertFalse(AppState.savedRowsEndMidTurn([question, step, reply]))
         XCTAssertFalse(AppState.savedRowsEndMidTurn([reply]), "No question: no turn to land in")
         XCTAssertFalse(AppState.savedRowsEndMidTurn([]))
+    }
+
+    // MARK: - Opening chats while Hermes can't be reached (2026-12-23)
+
+    /// Whether the test's Hermes can be reached, for `reachable(_:when:)`.
+    @MainActor
+    private final class HermesLink {
+        var isDown = false
+        var refusal: RpcError?
+    }
+
+    /// `operations` whose resumes fail as a closed socket's do while `link`
+    /// is down, or as Hermes refusing them when it says so.
+    private func reachable(_ operations: ChatResumeLifecycleOperations, when link: HermesLink) -> ChatResumeLifecycleOperations {
+        var operations = operations
+        let open = operations.openSession
+        operations.openSession = { client, sessionID, compact in
+            if link.isDown { throw HermesError.notConnected }
+            if let refusal = link.refusal { throw refusal }
+            guard let open else { throw HermesError.notConnected }
+            return try await open(client, sessionID, compact)
+        }
+        return operations
+    }
+
+    /// A chat opened after the connection dropped shows its saved copy until
+    /// the reconnect resumes it in place. Its open failing used to take the
+    /// copy down, so every chat opened offline was blank. The chat that was
+    /// open when the connection went comes back with the rows it had.
+    func testAChatOpenedOfflineKeepsItsSavedCopyUntilTheReconnect() async throws {
+        useInMemoryKeychain()
+        let link = HermesLink()
+        let live = [session("stored-a"), session("stored-b")]
+        let (appState, store, dashboard) = makeAppState(
+            configureDefaults: { defaults in
+                ChatResumeStore(defaults: defaults).setLastSessionID("stored-b", for: "default")
+            },
+            lifecycleOperations: reachable(connectedLifecycle(catalog: { _ in live }, opened: OpenedChats()), when: link),
+            reconnectScheduler: { _, _ in {} }
+        )
+        addTeardownBlock { appState.client?.disconnect() }
+        await appState.connect(with: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"))
+        await waitUntil { appState.activeSessionId == "stored-b" && appState.messages.map(\.id) == ["live-stored-b"] }
+        seedCopy(store, dashboard: dashboard)
+
+        link.isDown = true
+        appState.handleDisconnectForTesting()
+        XCTAssertFalse(appState.isConnected)
+        XCTAssertEqual(appState.messages.map(\.id), ["live-stored-b"], "The chat on screen stays")
+
+        let opened = await appState.openSession("stored-a")
+        XCTAssertFalse(opened)
+        XCTAssertEqual(appState.activeSessionId, "stored-a")
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["u1", "a1"], "Its copy stays up")
+        XCTAssertTrue(appState.copyWaitsForHermes)
+        XCTAssertTrue(appState.messages.isEmpty, "The copy never feeds the live transcript")
+        XCTAssertNil(appState.errorMessage, "The banner over the copy says Hermes can't be reached")
+
+        _ = await appState.openSession("stored-b")
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["live-stored-b"], "Saved as the connection went")
+
+        link.isDown = false
+        await appState.reconnectForRetry(purpose: .preserveCurrent)
+        await waitUntil { appState.messages.map(\.id) == ["live-stored-b"] && appState.offlineChatPresentation == nil }
+        XCTAssertEqual(appState.activeSessionId, "stored-b")
+        XCTAssertTrue(appState.isConnected)
+    }
+
+    /// A chat with no saved copy opened offline says so, rather than showing
+    /// an empty chat under an error.
+    func testAChatWithNoSavedCopyOpenedOfflineSaysSo() async throws {
+        useInMemoryKeychain()
+        let link = HermesLink()
+        let live = [session("stored-a"), session("stored-b")]
+        let (appState, _, _) = makeAppState(
+            configureDefaults: { defaults in
+                ChatResumeStore(defaults: defaults).setLastSessionID("stored-b", for: "default")
+            },
+            lifecycleOperations: reachable(connectedLifecycle(catalog: { _ in live }, opened: OpenedChats()), when: link),
+            reconnectScheduler: { _, _ in {} }
+        )
+        addTeardownBlock { appState.client?.disconnect() }
+        await appState.connect(with: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"))
+        await waitUntil { appState.activeSessionId == "stored-b" && appState.messages.map(\.id) == ["live-stored-b"] }
+
+        link.isDown = true
+        appState.handleDisconnectForTesting()
+        _ = await appState.openSession("stored-a")
+
+        XCTAssertTrue(appState.showsOfflineChatCopy)
+        XCTAssertNil(appState.offlineChatPresentation?.displayedTranscript)
+        XCTAssertEqual(appState.displayedChatTitle, "stored-a")
+        XCTAssertNil(appState.errorMessage)
+        var transcript = TranscriptModel()
+        _ = transcript.update(
+            TranscriptModel.Input(showsSavedCopy: true, hasSavedCopy: true, savedCopyIsOpening: false),
+            targets: [], disclosure: ChatRowDisclosure()
+        )
+        XCTAssertEqual(transcript.rows.map(\.id), [TranscriptRow.savedCopyStatusID])
+    }
+
+    /// The chat `stored-a`, opened offline from its saved copy, with the
+    /// connection back and Hermes about to answer its resume with `refusal`.
+    private func reconnectOverWaitingCopy(refusal: RpcError) async -> (appState: AppState, link: HermesLink) {
+        useInMemoryKeychain()
+        let link = HermesLink()
+        let live = [session("stored-a"), session("stored-b")]
+        let (appState, store, dashboard) = makeAppState(
+            configureDefaults: { defaults in
+                ChatResumeStore(defaults: defaults).setLastSessionID("stored-b", for: "default")
+            },
+            lifecycleOperations: reachable(connectedLifecycle(catalog: { _ in live }, opened: OpenedChats()), when: link),
+            reconnectScheduler: { _, _ in {} }
+        )
+        addTeardownBlock { appState.client?.disconnect() }
+        await appState.connect(with: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"))
+        await waitUntil { appState.activeSessionId == "stored-b" && appState.messages.map(\.id) == ["live-stored-b"] }
+        seedCopy(store, dashboard: dashboard)
+        link.isDown = true
+        appState.handleDisconnectForTesting()
+        _ = await appState.openSession("stored-a")
+        XCTAssertTrue(appState.copyWaitsForHermes)
+
+        link.isDown = false
+        link.refusal = refusal
+        await appState.reconnectForRetry(purpose: .preserveCurrent)
+        return (appState, link)
+    }
+
+    /// A copy waiting for Hermes comes down once Hermes answers and won't
+    /// open the chat: a read-only chat never stays up with nothing coming.
+    func testACopyWaitingForHermesGoesWhenHermesRefusesItsChat() async throws {
+        let (appState, _) = await reconnectOverWaitingCopy(
+            refusal: RpcError(code: 4130, message: "too long to resume")
+        )
+        await waitUntil { appState.offlineChatPresentation == nil }
+        XCTAssertNotNil(appState.errorMessage, "What Hermes answered shows instead")
+        XCTAssertFalse(appState.showsChatRestorePill)
+    }
+
+    /// Hermes answering the reconnect with an error that can pass keeps the
+    /// copy up under the pill, and its Retry opens the chat (Eric,
+    /// 2026-12-24).
+    func testACopyWaitingForHermesStaysUnderARetryWhenItsChatCantBeRestoredForNow() async throws {
+        let (appState, link) = await reconnectOverWaitingCopy(
+            refusal: RpcError(code: 5000, message: "the database is locked")
+        )
+        await waitUntil { appState.showsChatRestorePill }
+        XCTAssertEqual(appState.activeSessionId, "stored-a")
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["u1", "a1"], "Its copy stays up")
+        XCTAssertFalse(appState.copyWaitsForHermes, "The pill speaks, not the offline banner")
+        XCTAssertNil(appState.errorMessage)
+
+        link.refusal = nil
+        appState.retryOpenChatRead()
+        await waitUntil { appState.messages.map(\.id) == ["live-stored-a"] && appState.offlineChatPresentation == nil }
+        XCTAssertFalse(appState.showsChatRestorePill)
+    }
+
+    /// Kept under a Retry, the copy waits again when the connection goes,
+    /// and comes down once Hermes refuses its chat.
+    func testACopyKeptUnderARetryFollowsTheNextReconnect() async throws {
+        let (appState, link) = await reconnectOverWaitingCopy(
+            refusal: RpcError(code: 5000, message: "the database is locked")
+        )
+        await waitUntil { appState.showsChatRestorePill }
+
+        link.isDown = true
+        await appState.reconnectForRetry(purpose: .preserveCurrent)
+        await waitUntil { appState.copyWaitsForHermes }
+        XCTAssertFalse(appState.showsChatRestorePill)
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["u1", "a1"])
+
+        link.isDown = false
+        link.refusal = RpcError(code: 4130, message: "too long to resume")
+        await appState.reconnectForRetry(purpose: .preserveCurrent)
+        await waitUntil { appState.offlineChatPresentation == nil }
+        XCTAssertNotNil(appState.errorMessage)
+    }
+
+    /// A Bot Chat opens from its saved copy while Hermes can't be reached,
+    /// and the reconnect resumes it in place on its bot's profile. A bot
+    /// with no copy goes back to the list, which says why.
+    func testABotChatOpensOfflineFromItsSavedCopy() async throws {
+        useInMemoryKeychain()
+        let link = HermesLink()
+        var timesOut = false
+        var lookupTimesOut = false
+        var lookupRefused = false
+        var dropsAsItRefuses: () -> Void = {}
+        var resumed: [String] = []
+        var operations = connectedLifecycle(catalog: { _ in [] }, opened: OpenedChats())
+        operations.openSession = nil
+        operations.openSessionWithProfile = { _, sessionID, _, profile in
+            if link.isDown { throw HermesError.notConnected }
+            if timesOut { throw HermesError.timeout("session.resume") }
+            let bot = profile ?? "default"
+            resumed.append("\(bot):\(sessionID)")
+            return SessionResumeResult(
+                sessionId: "\(bot)-runtime-\(resumed.count)",
+                storedSessionId: "\(bot)-chat",
+                messages: [ChatMessage(id: "\(bot)-reply-\(resumed.count)", role: .assistant, content: "Hi", timestamp: "1")],
+                snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+            )
+        }
+        operations.findBotChat = { _, profile in
+            if link.isDown { throw HermesError.notConnected }
+            if lookupTimesOut { throw HermesError.timeout("session.find") }
+            if lookupRefused {
+                dropsAsItRefuses()
+                throw RpcError(code: 5000, message: "database is locked")
+            }
+            return [BotChatLookupRow(id: "\(profile)-chat", title: "Bot Chat")]
+        }
+        let (appState, _, _) = makeAppState(lifecycleOperations: operations, reconnectScheduler: { _, _ in {} })
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        appState.connection = connection
+        appState.client = HermesClient(connection: connection, profile: "default")
+        appState.isConnected = true
+        appState.showLogin = false
+        addTeardownBlock { appState.client?.disconnect() }
+        let atlas = botProfile("atlas")
+        _ = await appState.openBotChat(for: atlas)
+        let atlasRows = appState.messages.map(\.id)
+        XCTAssertEqual(atlasRows.count, 1)
+        _ = await appState.openBotChat(for: botProfile("scout"))
+        let scoutRows = appState.messages.map(\.id)
+        XCTAssertEqual(scoutRows.count, 1)
+        XCTAssertNotEqual(scoutRows, atlasRows)
+
+        link.isDown = true
+        appState.handleDisconnectForTesting()
+        appState.reconnectAttempts = AppState.quietReconnectAttempts
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("atlas", label: "atlas")
+        let shown = await appState.openBotChatFromList(atlas)
+        XCTAssertTrue(shown, "Its saved copy is its chat")
+        XCTAssertFalse(appState.showSidebar)
+        XCTAssertNil(appState.botsListNotice)
+        XCTAssertNil(appState.errorMessage)
+        XCTAssertEqual(appState.activeBotChatProfile, "atlas")
+        XCTAssertEqual(appState.activeSessionId, "atlas-chat", "Opened by its stored id")
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), atlasRows)
+        XCTAssertTrue(appState.copyWaitsForHermes)
+
+        // No copy: back to the list, and the chat on screen stays.
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("nova", label: "nova")
+        let missing = await appState.openBotChatFromList(botProfile("nova"))
+        XCTAssertFalse(missing)
+        XCTAssertTrue(appState.showSidebar)
+        XCTAssertEqual(appState.botsListNotice, AppState.connectToChatWithBotsMessage)
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), atlasRows)
+
+        // A link to a bot does the same: the chat that was open as the
+        // connection went, saved then.
+        appState.botRoster = [atlas, botProfile("scout")]
+        appState.openLinkedBotChat("scout")
+        await waitUntil { appState.activeBotChatProfile == "scout" && appState.copyWaitsForHermes }
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), scoutRows)
+        XCTAssertNil(appState.errorMessage)
+
+        link.isDown = false
+        await appState.reconnectForRetry(purpose: .preserveCurrent)
+        await waitUntil { appState.offlineChatPresentation == nil && !appState.messages.isEmpty }
+        XCTAssertEqual(resumed.last, "scout:scout-chat", "The reconnect resumed it in place")
+        XCTAssertEqual(appState.activeBotChatProfile, "scout")
+
+        // Hermes not answering in time, with the connection still up, leaves
+        // the copy up too, under the reason rather than back on the list.
+        timesOut = true
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("atlas", label: "atlas")
+        let unanswered = await appState.openBotChatFromList(atlas)
+        XCTAssertTrue(unanswered)
+        XCTAssertTrue(appState.isConnected)
+        XCTAssertFalse(appState.showSidebar)
+        XCTAssertEqual(appState.activeBotChatProfile, "atlas")
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), atlasRows)
+        XCTAssertTrue(appState.copyWaitsForHermes)
+        XCTAssertNotNil(appState.errorMessage)
+
+        // Nor does a lookup it never answered, from a link too.
+        lookupTimesOut = true
+        appState.openLinkedBotChat("scout")
+        await waitUntil { appState.activeBotChatProfile == "scout" && appState.copyWaitsForHermes }
+        XCTAssertFalse(appState.chatRowsOnScreen.isEmpty)
+        XCTAssertNotNil(appState.errorMessage)
+        // Nothing is bringing the chat: the copy says so and takes no
+        // message that would wait for nothing.
+        await waitUntil { appState.copyWaitsWithNothingComing }
+        XCTAssertFalse(appState.composerTakesText)
+        XCTAssertEqual(appState.composerPlaceholder, AppLocalization.string("Read-only saved copy"))
+
+        // Its banner's Retry connects again and resumes it in place.
+        timesOut = false
+        lookupTimesOut = false
+        appState.retryFromOfflineChat()
+        await waitUntil { appState.offlineChatPresentation == nil && !appState.messages.isEmpty && appState.isConnected }
+        XCTAssertEqual(resumed.last, "scout:scout-chat")
+        XCTAssertEqual(appState.activeBotChatProfile, "scout")
+        XCTAssertFalse(appState.copyWaitsWithNothingComing)
+
+        // A try that Hermes refuses after one it never answered is an answer:
+        // the copy that waited doesn't stand in for the chat again.
+        lookupTimesOut = true
+        let waiting = await appState.openBotChatFromList(atlas)
+        XCTAssertTrue(waiting)
+        XCTAssertTrue(appState.copyWaitsForHermes)
+        lookupTimesOut = false
+        lookupRefused = true
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("atlas", label: "atlas")
+        let refused = await appState.openBotChatFromList(atlas)
+        XCTAssertFalse(refused)
+        XCTAssertFalse(appState.copyWaitsForHermes)
+        XCTAssertNotNil(appState.botsListNotice)
+
+        // Nor when the connection goes with the answer.
+        dropsAsItRefuses = { [weak appState] in appState?.handleDisconnectForTesting() }
+        appState.showSidebar = true
+        appState.beginOpeningBotChat("atlas", label: "atlas")
+        let refusedThenDropped = await appState.openBotChatFromList(atlas)
+        XCTAssertFalse(refusedThenDropped)
+        XCTAssertFalse(appState.isConnected)
+        XCTAssertFalse(appState.copyWaitsForHermes)
+    }
+
+    /// Opened offline at launch, before there is any connection, a Bot Chat
+    /// shows the copy an earlier run left, and opens once the list lands, as
+    /// a chat picked in the saved list does.
+    func testABotChatOpensFromItsCopyAtAnOfflineLaunch() async throws {
+        useInMemoryKeychain()
+        let live = [session("stored-a")]
+        let opened = OpenedChats()
+        let (appState, store, dashboard) = makeAppState(
+            lifecycleOperations: connectedLifecycle(catalog: { _ in live }, opened: opened)
+        )
+        addTeardownBlock { appState.client?.disconnect() }
+        seedCopy(store, dashboard: dashboard)
+        seedChatList(store, dashboard: dashboard, sessions: live)
+        store.recordBotChatCopy(botCopy("atlas", ids: ["atlas-chat"], rows: ["kept"]), dashboardID: dashboard)
+        appState.presentOfflineChatIfAvailable(dashboardID: dashboard)
+
+        let shown = await appState.openBotChatFromList(botProfile("atlas"))
+        XCTAssertTrue(shown)
+        XCTAssertEqual(appState.chatRowsOnScreen.map(\.id), ["kept"])
+        XCTAssertEqual(appState.activeBotChatProfile, "atlas")
+        XCTAssertEqual(appState.chatPickedFromSavedListIDForTesting, "atlas-chat")
+
+        await appState.connect(with: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"))
+        await waitUntil { appState.messages.map(\.id) == ["live-atlas-chat"] && appState.offlineChatPresentation == nil }
+        XCTAssertEqual(appState.activeSessionId, "atlas-chat")
+    }
+
+    /// Only a Hermes that couldn't be reached keeps a copy up: a refusal, a
+    /// cancel or a certificate's failure doesn't.
+    func testWhatCountsAsAHermesThatCouldNotBeReached() {
+        for error: Error in [
+            HermesError.notConnected, HermesError.connectionClosed, HermesError.timeout("session.resume"),
+            URLError(.notConnectedToInternet), URLError(.networkConnectionLost), URLError(.timedOut),
+            NSError(domain: NSPOSIXErrorDomain, code: 57),
+            DashboardTicketBridgeError.http(status: 0, detail: ""),
+        ] {
+            XCTAssertTrue(AppState.couldNotReachHermes(error), "\(error)")
+        }
+        for error: Error in [
+            RpcError(code: 4007, message: "session not found"), CancellationError(), URLError(.cancelled),
+            URLError(.badServerResponse), URLError(.serverCertificateUntrusted),
+        ] {
+            XCTAssertFalse(AppState.couldNotReachHermes(error), "\(error)")
+        }
     }
 
     /// A Bot Chat keeps no copy on the phone; the one left this run shows
@@ -4773,6 +5491,61 @@ final class OfflineChatCacheTests: XCTestCase {
         }
     }
 
+    /// A window's chat that runs in another profile than the one it was
+    /// opened on (a voice job's) reopens there.
+    func testAChatWindowReopensInTheProfileItsChatRunsIn() async {
+        await keepingSavedChatWindows {
+            final class Asked { var profiles: [String?] = []; var answers = false }
+            let asked = Asked()
+            let operations = ChatResumeLifecycleOperations(
+                openSessionWithProfile: { _, id, _, profile in
+                    asked.profiles.append(profile)
+                    guard asked.answers else { throw HermesError.connectionClosed }
+                    return SessionResumeResult(
+                        sessionId: id, storedSessionId: id, messages: [],
+                        snapshot: SessionRuntimeSnapshot(object: [:])
+                    )
+                }
+            )
+            let (state, _, dashboard) = makeAppState(lifecycleOperations: operations)
+            state.client = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "default"
+            )
+            state.isConnected = true
+            for runsIn in ["atlas", nil] {
+                SavedChatWindows.write([SavedChatWindow(
+                    key: "chat-window-a", dashboardID: dashboard, profile: "default",
+                    sessionIDs: ["a"], durableSessionID: "a", title: "Chat A", runsIn: runsIn
+                )])
+                _ = await state.reopenChatWindow("chat-window-a")
+            }
+            XCTAssertEqual(asked.profiles, ["atlas", nil])
+
+            // On a bot's connection, the default profile has to be named.
+            let onAtlas = HermesClient(
+                connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                profile: "atlas"
+            )
+            _ = try? await state.resumeFollowedChat("a", using: onAtlas, profile: "default")
+            XCTAssertEqual(asked.profiles, ["atlas", nil, "default"])
+
+            // Reopened, its chat keeps that profile, and so does the window
+            // saved for the launch after.
+            asked.answers = true
+            SavedChatWindows.write([SavedChatWindow(
+                key: "chat-window-b", dashboardID: dashboard, profile: "default",
+                sessionIDs: ["b"], durableSessionID: "b", title: "Chat B", runsIn: "atlas"
+            )])
+            let reopened = await state.reopenChatWindow("chat-window-b")
+            XCTAssertTrue(reopened)
+            XCTAssertEqual(state.windowChat("chat-window-b").map { state.keptChatRunsIn($0) }, "atlas")
+            state.shownChatWindowKeys = ["chat-window-b"]
+            state.rememberChatWindows()
+            XCTAssertEqual(SavedChatWindows.read().map(\.runsIn), ["atlas"])
+        }
+    }
+
     /// A left chat's tool result resolves only its own crash-recovery
     /// record: a same-named tool still running in the chat on screen keeps
     /// its record, so a relaunch restores it as running.
@@ -5107,8 +5880,10 @@ final class OfflineChatCacheTests: XCTestCase {
         // Hermes has since bound to another chat.
         let windowed = try XCTUnwrap(state.windowChat(key))
         XCTAssertEqual(state.keptChatSendTarget(windowed), "a")
+        XCTAssertTrue(state.keptChatCardSessions(windowed).contains("a"))
         state.conversationIdentityIndex.recordAuthoritative(runtimeID: "a", durableID: "other", profile: state.activeProfile, source: .resume)
         XCTAssertNil(state.keptChatSendTarget(windowed), "Its id now goes to another chat")
+        XCTAssertFalse(state.keptChatCardSessions(windowed).contains("a"), "Nor do its cards name it (#5265)")
         state.conversationIdentityIndex.removeSessionIDs(["other"], profile: state.activeProfile)
         XCTAssertFalse(state.canSendInKeptChat(windowed), "No client to send through here")
         let sent = await state.sendInKeptChat(windowed, text: "Hello there")
@@ -6538,6 +7313,14 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertTrue(kept.state.predictive.isShowing)
         XCTAssertTrue(state.predictive.currentReplies.isEmpty, "never the chat on screen's row")
 
+        let review = ReviewActivity(summary: "Skill updated", details: nil, fullSessionId: nil)
+        kept.state.messages.append(ChatMessage(id: "review", role: .system, content: review.summary, timestamp: "3", review: review))
+        state.updateKeptChatPredictive(kept)
+        XCTAssertEqual(state.keptChatPredictiveAnchor(kept), anchor)
+        XCTAssertEqual(kept.state.predictive.currentReplies.map(\.text), ["Ship it"])
+        XCTAssertTrue(kept.state.predictive.isShowing)
+        XCTAssertNil(state.requestKeptChatPredictedReplies(kept, for: anchor), "a review never asks again")
+
         // A tap goes to its own composer, under its own draft key.
         state.requestKeptChatPredictiveComposer(kept, .send, text: "Ship it")
         let request = try XCTUnwrap(kept.state.predictiveComposerRequest)
@@ -6897,7 +7680,7 @@ final class OfflineChatCacheTests: XCTestCase {
     /// The Room's open says why it can't show a chat, and shows a copy
     /// already followed as it is (DeepSeek on #5022).
     func testTheRoomsOpenSaysWhyAndAdoptsACopyAlreadyFollowed() async throws {
-        let (state, _, dashboard) = makeAppState()
+        let (state, store, dashboard) = makeAppState()
         let profile = state.runtimeOnScreen.activeProfile
         let gone = AppLocalization.string("That chat is no longer available.")
         let offline = AppLocalization.string(
@@ -6918,11 +7701,15 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertEqual(state.runtimeOnScreen.activeProfile, profile)
 
         state.isConnected = true
+        let rows = ChatState()
+        rows.messages = [ChatMessage(id: "a1", role: .assistant, content: "Done", timestamp: "1")]
         let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel",
-                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: rows)
         state.backgroundChats = [copy]
         let adopted = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
         XCTAssertNil(adopted)
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["a1"],
+                       "Saved as it opens")
         XCTAssertEqual(state.studioRoom?.ids, ["f1", "rt-f1"])
         XCTAssertEqual(state.studioRoom?.isOpening, false)
         XCTAssertNotNil(state.studioRoomChat)
@@ -6930,9 +7717,178 @@ final class OfflineChatCacheTests: XCTestCase {
         let again = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
         XCTAssertNil(again)
         XCTAssertEqual(state.studioRoom, shown, "The one shown stays as it is")
+        // A page that comes to the chat shown holds it with the others, and
+        // the open's task changes no hold.
+        let tab = UUID(), cover = UUID()
+        state.studioRoomOwners = [tab]
+        _ = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                           dashboardID: dashboard, owner: cover)
+        XCTAssertEqual(state.studioRoomOwners, [tab, cover])
+        state.closeStudioRoomChat(ownedBy: cover)
+        XCTAssertEqual(state.studioRoom, shown, "The tab's Room still shows it")
+        // With another open waiting to replace it, the page holds what comes next alone.
+        state.studioRoomOwners = [tab]
+        state.studioRoomOpenTask = StudioRoomOpenTask(session: "f2", profile: profile, dashboardID: dashboard,
+                                                      task: Task { () -> String? in nil })
+        _ = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                           dashboardID: dashboard, owner: cover)
+        XCTAssertEqual(state.studioRoomOwners, [cover])
+        XCTAssertNil(state.studioRoomOpenTask)
         state.closeStudioRoomChat()
         XCTAssertNil(state.studioRoom)
         XCTAssertTrue(state.backgroundChats.isEmpty, "Left idle, the copy is let go")
+    }
+
+    /// While its open runs, the Room draws the chat's saved copy, which
+    /// acts on nothing; the copy it follows is saved as it's left, for the
+    /// next open to draw (Eric 2026-12-24: "still pretty laggy").
+    func testTheRoomDrawsTheSavedCopyWhileItOpensAndSavesTheOneItLeaves() async throws {
+        let (state, store, dashboard) = makeAppState()
+        state.isConnected = true
+        let profile = state.runtimeOnScreen.activeProfile
+        let followed = ChatState()
+        followed.messages = [ChatMessage(id: "u1", role: .user, content: "Cut the intro", timestamp: "1"),
+                             ChatMessage(id: "a1", role: .assistant, content: "Done", timestamp: "2")]
+        let copy = BackgroundChat(sessionIDs: ["f1", "rt-f1"], durableSessionID: "f1", title: "Duel",
+                                  dashboardID: dashboard, profile: profile, isBotChat: false, state: followed)
+        state.backgroundChats = [copy]
+        state.studioRoom = StudioRoomChat(ids: copy.sessionIDs, session: "f1", profile: profile, title: "Duel",
+                                          dashboardID: dashboard, isOpening: false, savedRows: 0)
+        // Studio over Studio's tab, both Rooms on the same chat: a page
+        // that never showed it, then one of the two, leaving leaves it;
+        // the last one's leaving closes it.
+        let tab = UUID(), cover = UUID()
+        state.studioRoomOwners = [tab, cover]
+        state.closeStudioRoomChat(ownedBy: UUID())
+        XCTAssertNotNil(state.studioRoomChat)
+        state.closeStudioRoomChat(ownedBy: cover)
+        XCTAssertNotNil(state.studioRoomChat, "The tab's Room still shows it")
+        state.closeStudioRoomChat(ownedBy: tab)
+        XCTAssertNil(state.studioRoom)
+        XCTAssertTrue(state.backgroundChats.isEmpty, "An idle copy is let go")
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["u1", "a1"],
+                       "Saved as it was left")
+
+        // A shorter copy (a long chat's compact resume) leaves the saved one be.
+        let shorter = ChatState()
+        shorter.messages = [ChatMessage(id: "a1", role: .assistant, content: "Done", timestamp: "2")]
+        state.backgroundChats = [BackgroundChat(sessionIDs: ["f1"], durableSessionID: "f1", title: "Duel",
+                                                dashboardID: dashboard, profile: profile, isBotChat: false, state: shorter)]
+        state.studioRoom = StudioRoomChat(ids: ["f1"], session: "f1", profile: profile, title: "Duel",
+                                          dashboardID: dashboard, isOpening: false, savedRows: 2)
+        state.closeStudioRoomChat()
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.count, 2)
+        state.backgroundChats = []
+
+        let request = UUID()
+        state.studioRoomRequest = request
+        state.studioRoomOpening = StudioRoomOpening(request: request, session: "f1", profile: profile, dashboardID: dashboard)
+        XCTAssertNotNil(state.studioRoomOpening(for: "f1"))
+        XCTAssertNil(state.studioRoomOpening(for: "f1")?.saved, "A spinner until the copy is read")
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
+        let saved = try XCTUnwrap(state.studioRoomOpening(for: "f1")?.saved)
+        XCTAssertEqual(saved.rows.map(\.id), ["u1", "a1"])
+        XCTAssertEqual(state.studioRoomOpening?.savedRows, 2, "The floor a later save keeps to")
+        XCTAssertNil(state.studioRoomOpening(for: "f2"), "Another agent's chat isn't this open's")
+        XCTAssertFalse(state.backgroundChats.contains { $0.answers(to: "f1") }, "Drawn only, not followed")
+        // The Room coming back while it runs (its own open's task already
+        // gone) carries on with this open; another profile's chat is another.
+        let page = UUID()
+        let back = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                                  dashboardID: dashboard, owner: page)
+        XCTAssertNil(back)
+        XCTAssertEqual(state.studioRoomOpening?.request, request, "The open under way carries on")
+        XCTAssertNotNil(state.studioRoomOpening?.saved)
+        XCTAssertTrue(state.studioRoomOwners.contains(page))
+        // Delete Saved Chats takes the copy drawn, and the floor, with it.
+        state.deleteSavedChats()
+        XCTAssertNotNil(state.studioRoomOpening(for: "f1"), "The open still runs")
+        XCTAssertNil(state.studioRoomOpening?.saved)
+        XCTAssertNil(state.studioRoomOpening?.savedRows)
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoomOpening)
+
+        // A read that answers once another open took over draws nothing.
+        let newer = UUID()
+        state.studioRoomRequest = newer
+        state.studioRoomOpening = StudioRoomOpening(request: newer, session: "f1", profile: profile, dashboardID: dashboard)
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
+        let kept = try XCTUnwrap(state.studioRoomOpening, "The newer open stays")
+        XCTAssertEqual(kept.request, newer)
+        XCTAssertEqual(state.studioRoomRequest, newer)
+        XCTAssertNil(kept.saved)
+        XCTAssertNil(kept.savedRows)
+        state.closeStudioRoomChat()
+
+        // A read that answers once Hermes sent the chat sets the floor of
+        // the chat shown and saves it (none was left by Delete Saved Chats).
+        let late = UUID()
+        state.studioRoomRequest = late
+        state.backgroundChats = [BackgroundChat(sessionIDs: ["f1"], durableSessionID: "f1", title: "Duel",
+                                                dashboardID: dashboard, profile: profile, isBotChat: false, state: followed)]
+        state.studioRoom = StudioRoomChat(ids: ["f1"], session: "f1", profile: profile, title: "Duel",
+                                          dashboardID: dashboard, isOpening: false)
+        XCTAssertNil(store.loadTranscript("f1", dashboardID: dashboard, profile: profile))
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: late)
+        XCTAssertEqual(state.studioRoom?.savedRows, 0)
+        XCTAssertEqual(store.loadTranscript("f1", dashboardID: dashboard, profile: profile)?.messages.map(\.id), ["u1", "a1"])
+        XCTAssertNil(state.studioRoomOpening, "No stand-in comes back")
+        state.closeStudioRoomChat()
+
+        // A Room back while the open's own task runs waits on that task and
+        // gets its answer, why it couldn't open included.
+        let why = "Couldn't open that chat. Try again."
+        state.studioRoomOpenTask = StudioRoomOpenTask(session: "f1", profile: profile, dashboardID: dashboard,
+                                                      task: Task { () -> String? in why })
+        let answer = await state.showStudioRoomChat(session: "f1", profile: profile, title: "Duel",
+                                                    dashboardID: dashboard, owner: page)
+        XCTAssertEqual(answer, why)
+        XCTAssertTrue(state.studioRoomOwners.contains(page))
+        state.closeStudioRoomChat()
+        XCTAssertNil(state.studioRoomOpenTask)
+
+        // An open that fails takes its copy down with it.
+        state.isConnected = false
+        let failed = await state.openStudioRoomChat(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard)
+        XCTAssertNotNil(failed)
+        XCTAssertNil(state.studioRoomOpening)
+    }
+
+    /// A saved copy's read that Delete Saved Chats overtakes sets no floor,
+    /// so the Room's chat saves no copy back (GLM on #5343).
+    func testTheRoomsReadOvertakenByDeleteSavedChatsSetsNoFloor() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OfflineChatCacheTests-\(UUID().uuidString)", isDirectory: true)
+        let reader = OfflineChatCacheStore(directory: directory, writesAsynchronously: true)
+        addTeardownBlock {
+            reader.waitForPendingWrites()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let (state, _, dashboard) = makeAppState(store: reader)
+        let profile = state.runtimeOnScreen.activeProfile
+        // Written by another store, so the reader reads it off disk.
+        OfflineChatCacheStore(directory: directory, writesAsynchronously: false).record(
+            dashboardID: dashboard, profile: profile, sessionID: "f1", identities: ["f1"], title: "Duel",
+            messages: [ChatMessage(id: "u1", role: .user, content: "Cut the intro", timestamp: "1")], sessions: []
+        )
+        let request = UUID()
+        state.studioRoomRequest = request
+        state.studioRoomOpening = StudioRoomOpening(request: request, session: "f1", profile: profile, dashboardID: dashboard)
+        reader.readAnswersHeldForTesting = []
+        state.showSavedStudioRoomCopy(session: "f1", profile: profile, title: "Duel", dashboardID: dashboard, request: request)
+        let deadline = Date().addingTimeInterval(5)
+        while reader.readAnswersHeldForTesting?.isEmpty != false, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(reader.readAnswersHeldForTesting?.count, 1, "The read is held before it answers")
+        state.deleteSavedChats()
+        let held = reader.readAnswersHeldForTesting ?? []
+        reader.readAnswersHeldForTesting = nil
+        held.forEach { $0() }
+        XCTAssertNotNil(state.studioRoomOpening(for: "f1"), "The open still runs")
+        XCTAssertNil(state.studioRoomOpening?.saved)
+        XCTAssertNil(state.studioRoomOpening?.savedRows, "No floor that would save a copy back")
+        state.closeStudioRoomChat()
     }
 
     /// A chat window (or the pane) whose copy the Work panel adopted closes:

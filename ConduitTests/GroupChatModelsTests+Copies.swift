@@ -566,6 +566,7 @@ extension GroupChatModelsTests {
     @MainActor
     func testDeletingAnEndedCopyForgetsEachAgentsChatsThenTheCopy() async throws {
         let routes = CopiesRoutes(copies: [copiesCopy(status: "ended", reason: "disbanded")])
+        routes.events = [copiesEvent(1)]
         routes.invites = [
             ["room_id": "conduit-9", "link": "lk1a2b3c4d5e6f", "name": "Zoo trip", "status": "ended", "from": "Furina",
              "reason": "disbanded",
@@ -578,9 +579,20 @@ extension GroupChatModelsTests {
         await appState.refreshGroupChatSupport()
         let copy = try XCTUnwrap(appState.linkedRoomCopyRows.first)
         await appState.openRoomCopy(copy)
+        // What the phone keeps of it goes too, and closing its room screen
+        // doesn't keep it again.
+        let dashboardID = try XCTUnwrap(appState.activeDashboardID)
+        let route = AppState.KeptRoute.groupRoomLog(copy.id)
+        let store = appState.offlineChatCache
+        defer { store.removeDashboard(dashboardID) }
+        appState.keepOpenRoomOnPhone()
+        store.waitForPendingWrites()
+        XCTAssertNotNil(store.keptAnswer(route, dashboardID: dashboardID, profile: AppState.KeptRoute.everyProfile))
 
         let result = await appState.deleteLinkedRoomCopy(copy)
         XCTAssertEqual(result, .deleted)
+        store.waitForPendingWrites()
+        XCTAssertNil(store.keptAnswer(route, dashboardID: dashboardID, profile: AppState.KeptRoute.everyProfile))
         XCTAssertEqual(routes.deletes, [
             "/api/plugins/conduit_push/rooms/sessions?room_id=conduit-9&profile=research",
             "/api/plugins/conduit_push/rooms/sessions?room_id=conduit-9",
@@ -589,6 +601,49 @@ extension GroupChatModelsTests {
         XCTAssertEqual(appState.linkedRoomCopyRows, [])
         XCTAssertEqual(appState.linkedRoomInviteRows, [], "its ended invite doesn't take its row back")
         XCTAssertNil(appState.activeRoomSurface, "its room screen closes")
+    }
+
+    /// A joined room opened offline on the phone's events reads who's who
+    /// once Hermes is back, as opening it online does.
+    @MainActor
+    func testACopyOpenedOfflineReadsItsPeopleOnceConnected() async throws {
+        let routes = CopiesRoutes(copies: [copiesCopy(lastSeq: 1)])
+        routes.events = [copiesEvent(1)]
+        routes.people = ["ok": true, "people": [[String: Any]]()]
+        let appState = try copiesAppState(routes)
+        copiesConnect(appState)
+        appState.applyNotifierPluginReport(copiesPluginReport)
+        await appState.refreshGroupChatSupport()
+        let dashboardID = try XCTUnwrap(appState.activeDashboardID)
+        let store = appState.offlineChatCache
+        defer { store.removeDashboard(dashboardID) }
+        let copy = try XCTUnwrap(appState.linkedRoomCopyRows.first)
+        await appState.openRoomCopy(copy)
+        await copiesWait("opening people", until: { !routes.peopleReads.isEmpty })
+        appState.isConnected = false
+        appState.closeGroupRoom()
+        store.waitForPendingWrites()
+
+        await appState.openRoomCopy(copy)
+        XCTAssertNotNil(appState.activeRoomSavedAt)
+        XCTAssertEqual(appState.activeRoomReplay.events.map(\.seq), [1])
+        let reads = routes.peopleReads.count
+
+        appState.isConnected = true
+        await appState.pollActiveRoom()
+        XCTAssertNil(appState.activeRoomSavedAt)
+        await copiesWait("people once connected", until: { routes.peopleReads.count > reads })
+        appState.closeGroupRoom()
+
+        // On a connection still up that doesn't answer, it opens on them too.
+        routes.failingLogReads = 1
+        await appState.openRoomCopy(copy)
+        XCTAssertEqual(appState.activeRoomReplay.events.map(\.seq), [1])
+        XCTAssertNotNil(appState.activeRoomSavedAt)
+        XCTAssertNil(appState.errorMessage)
+        await appState.pollActiveRoom()
+        XCTAssertNil(appState.activeRoomSavedAt)
+        appState.closeGroupRoom()
     }
 
     @MainActor
@@ -812,6 +867,10 @@ final class CopiesRoutes {
     /// What `GET /rooms/chats` lists, and `PUT /rooms/chats`'s bodies.
     var roomChats: [[String: Any]] = []
     private(set) var roomChatPuts: [[String: Any]] = []
+    /// The reads of a chat's own record (`GET /api/sessions/{id}`), and
+    /// what they fail with (the chat is there until set).
+    private(set) var sessionReads: [String] = []
+    var sessionError: Error?
     /// The invite a leave answers.
     var leftInvite: [String: Any] = [
         "room_id": "conduit-9", "link": "lk1a2b3c4d5e6f", "name": "Zoo trip", "status": "left", "from": "Furina",
@@ -830,6 +889,11 @@ final class CopiesRoutes {
             roomChats.removeAll { $0["room_id"] as? String == body["room_id"] as? String }
             roomChats.append(chat)
             return ["ok": true, "chat": chat]
+        }
+        if path.hasPrefix("/api/sessions/"), method == "GET" {
+            sessionReads.append(path)
+            if let sessionError { throw sessionError }
+            return ["id": "chat-old"]
         }
         if method == "DELETE" {
             deletes.append(path)

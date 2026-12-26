@@ -45,7 +45,7 @@ extension AppState {
 
     /// The profile `chat` talks to: its bot's in a Bot Chat, else its own.
     /// That bot is the listener, never one of its @ mentions.
-    private func keptChatConversationProfile(_ chat: BackgroundChat) -> String {
+    func keptChatConversationProfile(_ chat: BackgroundChat) -> String {
         readingKeptChatRuntime(chat) {
             chat.sessionIDs.lazy.compactMap { self.botChatSessionProfiles[$0] }
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -81,6 +81,13 @@ extension AppState {
             return busyInputMode
         }
         return keptFarChatSettings(for: FarChatOwner(dashboardID: chat.dashboardID, profile: chat.profile)).busyMode
+    }
+
+    /// Whether `chat`'s Hermes lets a message with files stop its reply.
+    func keptChatFilesInterrupt(_ chat: BackgroundChat) -> Bool {
+        let sender = chat.dashboardID == dashboardIDOnScreen
+            ? runtimeOnScreen.client : keptDashboardRuntimes[chat.dashboardID]?.client
+        return sender?.speaksSessionAuthority == true
     }
 
     /// What AppState's publishes change of whether the box takes a message;
@@ -176,6 +183,8 @@ extension AppState {
         }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            // Its files' upload names the profile it runs in too.
+            noteKeptChatProfile(chat, for: target, on: client)
             // Where its words go back if its pane goes, settled now: a sign-out
             // meanwhile clears the drafts, and the words with them.
             let wordsBack = returnsWordsIfItsPaneWent ? KeptChatWordsBack(
@@ -188,7 +197,7 @@ extension AppState {
             // is now: its turn may have started or ended since the send.
             if !attachments.isEmpty { chat.state.keptSendStagesFilesMidTurn = chat.isRunning }
             // Into its running turn: by the busy mode, as the composer's;
-            // files go only as Queue (#1146), as there.
+            // files go as Queue (#1146), or with Interrupt stop it, as there.
             if chat.isRunning {
                 // A Hermes that refuses Queue takes no files mid-turn: they
                 // never go up, as on screen (files staged as files have no
@@ -197,9 +206,10 @@ extension AppState {
                     chat.state.composerNotice = HermesClient.QueueUnsupportedError.attachmentsMessage
                     return false
                 }
+                let mode = busyMode ?? keptChatBusyInputMode(chat)
                 return await sendIntoKeptChatTurn(
                     chat, words: words, attachments: attachments, target: target, client: self.client ?? client,
-                    mode: attachments.isEmpty ? busyMode ?? keptChatBusyInputMode(chat) : .queue, back: wordsBack
+                    mode: attachments.isEmpty ? mode : .queue, filesInterrupt: mode == .interrupt, back: wordsBack
                 )
             }
             // A reply still settling from the last turn is no word of this one.
@@ -254,32 +264,29 @@ extension AppState {
             LiveTurnActivities.shared?.turnSubmitting(sessionIDs: ids)
             // The client as of the send: a reconnect during the report replaced it.
             let sender = self.client ?? client
-            if !profilesMatch(sender.profile ?? "default", chat.profile) {
-                sender.noteSessionProfile(chat.profile, for: [target])
-            }
+            noteKeptChatProfile(chat, for: target, on: sender)
             let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             do {
+                let receipt = HermesClient.PromptReceipt()
                 let outcome: PromptSubmissionOutcome
                 if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
                     outcome = try await sendPrompt(sender, target, prompt)
                 } else {
-                    outcome = try await sender.sendPrompt(target, text: prompt)
+                    outcome = try await sender.sendPrompt(target, text: prompt, receipt: receipt)
                 }
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
                 // Admitted: known as its own, so its bubble waits in the
                 // pane's dock while Hermes' queue lists it, as on screen.
-                if sender.speaksSessionAuthority, let admission = HermesClient.admittedAdmissionID(for: target) {
+                if sender.speaksSessionAuthority, let admission = receipt.admissionID {
                     var heldByLostTurn = false
                     act(on: chat) {
-                        noteOwnSend(admissionID: admission, rowID: rowID)
-                        // A queue push that came before this reply listed it.
-                        if authorityQueue.sessionID != nil { adoptOwnQueuedSends(authorityQueue.rows) }
+                        noteKeptOwnSend(admissionID: admission, rowID: rowID)
                         // A turn a restart cut off holds the chat: the send
                         // waits behind it in the dock, and no turn starts.
                         if !authorityQueue.lost.isEmpty, !shownChat.startedAdmissionIDs.contains(admission) {
                             if messages.contains(where: { $0.id == rowID }) {
-                                moveQueuedSendToDock(rowID: rowID, sessionID: target)
+                                moveQueuedSendToDock(rowID: rowID, admissionID: admission)
                             }
                             heldByLostTurn = true
                             if shownChat.turnLifecycleEvidence.revision == preSendRevision { setRunning(false) }
@@ -325,13 +332,13 @@ extension AppState {
     /// Shown at once, a steer as a steer row, and off again if it didn't
     /// go, unless Hermes' echo shows it took it. False when it didn't go:
     /// the box keeps the words, or the chat's draft if its pane went.
+    /// `filesInterrupt`: files, which go as Queue, stop the turn and go
+    /// next where Hermes can, as `sendMessage`'s `interrupts` does.
     private func sendIntoKeptChatTurn(
         _ chat: BackgroundChat, words: String, attachments: [Attachment] = [], target: String, client sender: HermesClient,
-        mode: BusyInputMode, back wordsBack: KeptChatWordsBack?
+        mode: BusyInputMode, filesInterrupt: Bool = false, back wordsBack: KeptChatWordsBack?
     ) async -> Bool {
-        if !profilesMatch(sender.profile ?? "default", chat.profile) {
-            sender.noteSessionProfile(chat.profile, for: [target])
-        }
+        noteKeptChatProfile(chat, for: target, on: sender)
         let rowID = appendKeptChatRow(chat, words, attachments: attachments, steer: mode == .steer)
         // Hermes gets a named bot's note; the row shows the words alone.
         let outbound = keptChatMentionAnnotated(chat, words)
@@ -362,7 +369,16 @@ extension AppState {
                 // redirect stops, then sends).
                 act(on: chat) { settleKeptChatReplyIntoRows(announcesCompletion: true) }
             }
+            var stopping: String?
             if !attachments.isEmpty {
+                // Named before the upload: a turn that begins during it runs on.
+                let compacts = compressingSessionIDs.union(serverCompactingSessionIDs).contains { id in
+                    chat.sessionIDs.contains(id) || composerSessionIDsAreEquivalent(id, target)
+                }
+                if queued, filesInterrupt, !compacts,
+                   !attachments.contains(where: { $0.voiceSeconds != nil || VoiceMessage.isVoiceMessageFile($0.name) }) {
+                    stopping = await sender.interruptibleAdmission(target, profile: keptChatRunsIn(chat))
+                }
                 let staged = try await stageAttachments(attachments, client: sender, sessionId: target) { true }
                 stagedImagePaths = staged.stagedImagePaths
                 prompt = Self.promptText(outbound, fileReferences: staged.fileReferences)
@@ -377,12 +393,21 @@ extension AppState {
             }
             elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             turnRevisionAtSend = chat.state.turnLifecycleEvidence.revision
-            let outcome = try await submitKeptChatPrompt(sender, target: target, words: prompt, queued: queued)
+            let receipt = HermesClient.PromptReceipt()
+            if stopping != nil {
+                receipt.rowID = rowID
+                chat.state.authorityQueue.nextUp = receipt
+            }
+            let outcome = try await submitKeptChatPrompt(
+                sender, target: target, words: prompt, queued: queued, stopping: stopping, receipt: receipt
+            )
             // Waiting behind the running turn: its bubble moves to the
-            // pane's dock once Hermes' queue lists it, as on screen.
-            if outcome == .queued, let admissionID = HermesClient.admittedAdmissionID(for: target) {
-                act(on: chat) { noteOwnSend(admissionID: admissionID, rowID: rowID) }
-                await readKeptChatQueue(chat, client: sender, target: target)
+            // pane's dock once Hermes' queue lists it, as on screen. One
+            // taken as a new turn can be listed too, behind a send whose
+            // start hasn't come yet (issue 5162).
+            if let admissionID = receipt.admissionID {
+                act(on: chat) { noteKeptOwnSend(admissionID: admissionID, rowID: rowID) }
+                if outcome == .queued { await readKeptChatQueue(chat, client: sender, target: target) }
             }
             if outcome == .accepted {
                 // The turn ended while it went: this one is new, and runs.
@@ -398,7 +423,7 @@ extension AppState {
                 if let steer = chatResumeLifecycleOperations.steer {
                     try await steer(sender, target, outbound)
                 } else {
-                    try await sender.steer(target, text: outbound, profile: chat.profile)
+                    try await sender.steer(target, text: outbound, profile: keptChatRunsIn(chat))
                 }
             case .interrupt:
                 func interruptRunningTurn() async throws -> Bool {
@@ -406,7 +431,7 @@ extension AppState {
                         if let interrupt = chatResumeLifecycleOperations.interrupt {
                             try await interrupt(sender, target)
                         } else {
-                            try await sender.cancel(target, profile: chat.profile)
+                            try await sender.cancel(target, profile: keptChatRunsIn(chat))
                         }
                         return true
                     } catch let error as RpcError where isUnsupportedInterrupt(error) {
@@ -418,7 +443,7 @@ extension AppState {
                     if let redirect = chatResumeLifecycleOperations.redirect {
                         outcome = try await redirect(sender, target, outbound)
                     } else {
-                        outcome = try await sender.redirect(target, text: outbound, profile: chat.profile)
+                        outcome = try await sender.redirect(target, text: outbound, profile: keptChatRunsIn(chat))
                     }
                     // Turned down: Hermes rejects in-place redirect both when
                     // the turn already ended and while it is still running in
@@ -493,15 +518,23 @@ extension AppState {
         }
     }
 
+    /// A send Hermes admitted, in its kept chat (act(on:)): docked at once
+    /// when a queue push that came before its receipt listed it.
+    private func noteKeptOwnSend(admissionID: String, rowID: String) {
+        noteOwnSend(admissionID: admissionID, rowID: rowID)
+        if authorityQueue.sessionID != nil { adoptOwnQueuedSends(authorityQueue.rows) }
+    }
+
     private func submitKeptChatPrompt(
-        _ sender: HermesClient, target: String, words: String, queued: Bool
+        _ sender: HermesClient, target: String, words: String, queued: Bool, stopping: String? = nil,
+        receipt: HermesClient.PromptReceipt
     ) async throws -> PromptSubmissionOutcome {
         if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
             return try await sendQueuedPrompt(sender, target, words)
         } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
             return try await sendPrompt(sender, target, words)
         } else {
-            return try await sender.sendPrompt(target, text: words, queued: queued)
+            return try await sender.sendPrompt(target, text: words, queued: queued, stopping: stopping, receipt: receipt)
         }
     }
 
@@ -575,11 +608,12 @@ extension AppState {
               let targetRuntime = keptChatRuntime(for: chat) else { return false }
         return await actAcrossAwaits(onRuntime: targetRuntime) {
             guard let client, let target = keptChatSendTarget(chat) else { return false }
+            noteKeptChatProfile(chat, for: target, on: client)
             do {
                 if let interrupt = chatResumeLifecycleOperations.interrupt {
                     try await interrupt(client, target)
                 } else {
-                    try await client.cancel(target, profile: chat.profile)
+                    try await client.cancel(target, profile: keptChatRunsIn(chat))
                 }
                 return true
             } catch {

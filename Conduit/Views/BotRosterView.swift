@@ -362,7 +362,8 @@ struct BotRosterView: View {
                     // (Eric 2026-11-04), unless it opens beside the list.
                     if openBeside == nil { appState.botZoom.tap(bot.name) }
                     Task {
-                        if await !appState.openBotChatFromList(bot) { appState.botZoom.openFailed(bot.name) }
+                        let outcome = await appState.openBotChatFromListOutcome(bot)
+                        if outcome != .opened, outcome != .restoreFailed { appState.botZoom.openFailed(bot.name) }
                     }
                 },
                 onClose: { overviewBot = nil },
@@ -3349,6 +3350,7 @@ private struct BotModeNoticeRow: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon)
                 .foregroundStyle(.yellow)
+                .accessibilityHidden(true)
             Text(message)
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
@@ -3440,6 +3442,7 @@ struct RosterGlyphRow: View {
                     .scaledFont(ScaledFont.caption.weight(isAction ? .bold : .regular))
                     .foregroundStyle(Color.conduitAccent)
             }
+            .accessibilityHidden(true)
         }
     }
 }

@@ -1253,6 +1253,17 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual((addParams["secret"] as? [String: Any])?["password"] as? String, "hunter2")
         XCTAssertEqual(id, "c3")
 
+        let (updateRequest, _) = try await capturedCall(result: ["id": "a1"]) {
+            try await $0.updateVaultItem(id: "a1", revision: 2, label: "Work", origin: nil, secret: ["identifier": "me"])
+        }
+        XCTAssertEqual(updateRequest["method"] as? String, "vault.update")
+        let updateParams = try XCTUnwrap(updateRequest["params"] as? [String: Any])
+        XCTAssertEqual(updateParams["id"] as? String, "a1")
+        XCTAssertEqual(updateParams["label"] as? String, "Work")
+        XCTAssertEqual(updateParams["origin"] as? String, "", "An empty site removes the saved one")
+        XCTAssertEqual(updateParams["expected_revision"] as? Int, 2)
+        XCTAssertEqual(updateParams["secret"] as? [String: String], ["identifier": "me"])
+
         let (removeRequest, removed) = try await capturedCall(result: ["removed": true]) {
             try await $0.removeVaultItem(id: "a1")
         }
@@ -2661,6 +2672,45 @@ final class HermesClientTests: XCTestCase {
         _ = try await awaitResult(of: next, "a new capture")
     }
 
+    func testOverlappingFollowUpsKeepTheirOwnReceiptsAndLaterRepeatsAreFresh() async throws {
+        let (client, socket) = try await authorityClient()
+        defer { client.disconnect() }
+        let session = "compress-\(UUID().uuidString)"
+        let first = HermesClient.PromptReceipt()
+        let middle = HermesClient.PromptReceipt()
+        let last = HermesClient.PromptReceipt()
+        let start = socket.sentTexts.count
+        let one = Task { try await client.sendPrompt(session, text: "first", queued: true, receipt: first) }
+        await waitForSends(start + 1, on: socket)
+        socket.failsNextSend = URLError(.networkConnectionLost)
+        do {
+            _ = try await client.sendPrompt(session, text: "middle", queued: true, receipt: middle)
+            XCTFail("The middle send lost its reply")
+        } catch {}
+        let middleFrame = try sentFrame(socket, at: start + 1)
+        let missing = try XCTUnwrap((middleFrame["params"] as? [String: Any])?["submission_id"] as? String)
+        let three = Task { try await client.sendPrompt(session, text: "last", queued: true, receipt: last) }
+        let third = try await answerRequest(on: socket, after: start + 2, method: "prompt.submit",
+                                            result: ["admission_id": "third", "status": "queued"])
+        _ = try await awaitResult(of: three, "third receipt")
+        let initial = try await answerRequest(on: socket, after: start, method: "prompt.submit",
+                                              result: ["admission_id": "first", "status": "queued"])
+        _ = try await awaitResult(of: one, "first receipt")
+        XCTAssertEqual(first.admissionID, "first")
+        XCTAssertEqual(last.admissionID, "third")
+        XCTAssertNil(middle.admissionID)
+        XCTAssertEqual(middle.submissionID, missing)
+        XCTAssertEqual(first.submissionID, initial["submission_id"] as? String)
+        XCTAssertEqual(last.submissionID, third["submission_id"] as? String)
+        XCTAssertEqual(Set([first.submissionID, middle.submissionID, last.submissionID].compactMap { $0 }).count, 3)
+        XCTAssertEqual(socket.sentTexts.count, start + 3, "no automatic replay")
+        let retry = Task { try await client.sendPrompt(session, text: "middle", queued: true) }
+        let repeated = try await answerRequest(on: socket, after: start + 3, method: "prompt.submit",
+                                               result: ["admission_id": "second", "status": "queued"])
+        XCTAssertNotEqual(try XCTUnwrap(repeated["submission_id"] as? String), missing)
+        _ = try await awaitResult(of: retry, "new send after intervening words")
+    }
+
     func testAuthorityResendAfterAnUnansweredSendKeepsItsSubmissionID() async throws {
         let (client, socket) = try await authorityClient()
         socket.failsNextSend = URLError(.networkConnectionLost)
@@ -2972,6 +3022,36 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    /// A server that never sends its ready, or a create cancelled while it waits, ends the wait
+    /// with nothing sent (issue 5134).
+    func testEarlyCreateWithRequestIDEndsAtItsDeadlineOrWhenCancelledWithNothingSent() async throws {
+        for cancels in [false, true] {
+            let (client, socket) = try await connectedClientForServerRequests()
+            defer { client.disconnect() }
+            client.gatewayReadyTimeout = cancels ? .seconds(60) : .milliseconds(20)
+            let early = Task {
+                try await client.createSession(requestID: "early-no-ready")
+            }
+            await flushMainActor()
+            if cancels { early.cancel() }
+            do {
+                _ = try await awaitResult(of: early, "the create that never heard a ready")
+                XCTFail("The create must not go out without the ready")
+            } catch is CancellationError {
+                XCTAssertTrue(cancels)
+            } catch HermesError.timeout {
+                XCTAssertFalse(cancels)
+            }
+            // A ready that comes after all finds nothing waiting to send.
+            try await deliverFrame([
+                "jsonrpc": "2.0", "method": "event",
+                "params": ["type": "gateway.ready", "payload": ["session_authority": true]]
+            ], to: socket)
+            await flushMainActor()
+            XCTAssertFalse(socket.sentTexts.contains { $0.contains("session.create") })
+        }
+    }
+
     func testCreateSessionWithCwdMarksCwdExplicitAndDropsItWhenTheGatewayRefusesTheKey() async throws {
         // Creating a chat inside a project must send `cwd_explicit: true` so
         // Hermes doesn't override the project folder with a named profile's
@@ -3087,6 +3167,59 @@ final class HermesClientTests: XCTestCase {
         ]), encoding: .utf8)))
         let created = try await awaitResult(of: createTask, "the preselected session.create response")
         XCTAssertEqual(created.sessionId, "rt-preselected")
+        client.disconnect()
+    }
+
+    /// Issue 5040: from Hermes 1.0.7 the create's answer carries the chat's
+    /// settings and no `session.info` comes before its first turn, so the
+    /// chip read "Model" until then. The new chat takes them from the
+    /// answer; an answer without any leaves them blank until session.info.
+    func testANewChatShowsTheModelItsCreateAnswered() async throws {
+        let (client, socket) = try await connectedClientForServerRequests()
+        let appState = AppState(defaults: makeScratchDefaults("NewChatModel"), loadSavedConnection: false)
+        appState.connection = HermesConnection(baseUrl: "https://test.example", ticket: "ticket")
+        appState.client = client
+        appState.isConnected = true
+
+        func newChat(_ id: String, info: [String: Any]?) async throws {
+            appState.runtime.model = "previous-model"
+            appState.runtime.provider = "previous"
+            appState.runtime.serviceTier = "ultrafast"
+            appState.runtime.reasoningEffort = "low"
+            let sentBefore = socket.sentTexts.count
+            let creating = Task<String?, Error> {
+                await appState.createAndReconcileSession(
+                    using: client, profile: appState.activeProfile, token: appState.beginReconciliation()
+                )
+            }
+            func createFrame() -> [String: Any]? {
+                socket.sentTexts.dropFirst(sentBefore).lazy
+                    .compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+                    .first { $0["method"] as? String == "session.create" }
+            }
+            for _ in 0..<600 where createFrame() == nil { try await Task.sleep(for: .milliseconds(5)) }
+            let create = try XCTUnwrap(createFrame(), "session.create")
+            var result: [String: Any] = ["session_id": id, "stored_session_id": "stored-\(id)"]
+            result["info"] = info
+            try await deliverFrame(["jsonrpc": "2.0", "id": try XCTUnwrap(create["id"] as? Int), "result": result], to: socket)
+            let created = try await awaitResult(of: creating, "the new chat")
+            XCTAssertEqual(created, id)
+        }
+
+        try await newChat("rt-1", info: [
+            "model": "qwen4-test", "provider": "coder", "reasoning_effort": "high", "fast": true, "service_tier": "fast"
+        ])
+        XCTAssertEqual(appState.runtime.model, "qwen4-test")
+        XCTAssertEqual(appState.runtime.provider, "coder")
+        XCTAssertEqual(appState.runtime.reasoningEffort, "high")
+        XCTAssertTrue(appState.runtime.fast)
+        XCTAssertEqual(appState.runtime.serviceTier, "fast")
+        XCTAssertEqual(appState.sessions.first?.model, "qwen4-test", "its row in the list names it too")
+
+        try await newChat("rt-2", info: nil)
+        XCTAssertEqual(appState.runtime.model, "", "never the previous chat's")
+        XCTAssertEqual(appState.runtime.provider, "")
+        XCTAssertEqual(appState.runtime.serviceTier, "")
         client.disconnect()
     }
 
@@ -4433,6 +4566,15 @@ final class HermesClientTests: XCTestCase {
         )
     }
 
+    /// Issue 5233: a gateway per profile answered every other profile with a
+    /// bare "profile_mismatch"; the text says what to do instead.
+    func testAProfileTheGatewayDoesNotServeSaysWhatToDo() throws {
+        let error = RpcError(code: 4001, message: "profile_mismatch", reason: "profile_mismatch", method: "session.resume")
+        let text = try XCTUnwrap(error.errorDescription)
+        XCTAssertTrue(text.contains("hermes gateway migrate --multiplex"), text)
+        XCTAssertEqual(error.reason, "profile_mismatch")
+    }
+
     // MARK: - Roster adoption after opening a parent with no replayed start
 
     func testDelegateRosterAdoptionRetriesAHandlerError() async throws {
@@ -4570,6 +4712,7 @@ final class HermesClientTests: XCTestCase {
             .tool(id: "index-2", name: "read_file", preview: nil, arguments: nil),
             .said(id: "index-4", text: "Found it."),
         ])
+        XCTAssertEqual(result?.childSessionID, "child-session")
     }
 
     /// A card a roster moved to the chat's new runtime: the session the
@@ -4669,7 +4812,7 @@ final class HermesClientTests: XCTestCase {
             .tool(id: "row-9", name: "terminal", preview: nil, arguments: nil),
             .tool(id: "row-12", name: "terminal", preview: nil, arguments: #"{"command":"swift test"}"#),
         ])
-        // A row with no result names what it was about from its arguments (#4739's reviews).
+        // A row with no preview names what it was about from its arguments (#4739's reviews).
         XCTAssertEqual(ChatStepSubject.argument(from: #"{"command":"swift test"}"#), "swift test")
     }
 
@@ -4695,18 +4838,256 @@ final class HermesClientTests: XCTestCase {
     /// line, else what the arguments name (#4739's reviews).
     func testAToolRowSaysWhatItWasAbout() {
         let terminal = ChatStepLabel(toolName: "terminal", input: #"{"command":"swift test"}"#)
-        XCTAssertEqual(SubagentToolRow.about(preview: "Build complete\n12 tests", label: terminal,
-                                             arguments: #"{"command":"swift test"}"#), "Build complete")
+        XCTAssertEqual(SubagentToolRow.about(preview: "swift test\n--parallel", label: terminal,
+                                             arguments: #"{"command":"swift test"}"#), "swift test")
         XCTAssertEqual(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"),
                                              arguments: #"{"command":"swift test"}"#), "swift test")
         XCTAssertNil(SubagentToolRow.about(preview: nil, label: ChatStepLabel(toolName: "terminal"), arguments: nil))
     }
 
-    /// Only a row Hermes kept a preview for opens on a tap (#4765); one with
-    /// none has nothing to show under it and stays inert.
+    /// Only a row with a preview or a result opens on a tap (#4765); one with
+    /// neither has nothing to show under it and stays inert.
     func testAToolRowsTapOpensOnlyAPreviewedRow() {
-        XCTAssertTrue(SubagentToolRow.opens(preview: "Build complete"))
+        XCTAssertTrue(SubagentToolRow.opens(preview: "swift test"))
+        XCTAssertTrue(SubagentToolRow.opens(preview: nil, result: "Build complete"))
         XCTAssertFalse(SubagentToolRow.opens(preview: nil))
+    }
+
+    /// The transcript page Hermes 1.1.0 gave for one agent whose test run
+    /// failed: `context` is what the call was given, not what it returned.
+    private func failedRunTail() -> SubagentTail {
+        let raw: [[String: Any]] = [
+            ["row_kind": "message", "role": "user", "text": "Run the suite", "row_id": 1],
+            ["row_kind": "message", "role": "assistant", "text": "I'll run the tests.", "row_id": 2],
+            ["row_kind": "message", "role": "tool", "name": "terminal", "context": "pytest tests/unit",
+             "tool_call_id": "c1", "args": ["command": "pytest tests/unit"]],
+        ]
+        let rows = raw.map { $0.compactMapValues { AnyCodable(optionalJSONObject: $0) } }
+        return SubagentTail(available: true, text: SubagentTail.text(fromTranscriptRows: rows, startsAtGoal: true), truncated: false,
+                            entries: SubagentTail.entries(fromTranscriptRows: rows, startsAtGoal: true), childSessionID: "kid")
+    }
+
+    private func toolRow(_ entry: SubagentTail.Entry?) -> (preview: String?, result: String?)? {
+        guard case .tool(_, _, let preview, _, let result)? = entry else { return nil }
+        return (preview, result)
+    }
+
+    /// A stored tool row opens to what the tool returned, found by its call's
+    /// id, and goes to no other row.
+    func testStoredToolRowsTakeWhatEachCallReturned() {
+        let tail = failedRunTail()
+        XCTAssertEqual(toolRow(tail.entries.last)?.preview, "pytest tests/unit")
+        XCTAssertNil(toolRow(tail.entries.last)?.result, "the command is not its result")
+        XCTAssertEqual(tail.unansweredCalls, ["call-c1"])
+
+        let messages: [Any] = [
+            ["role": "assistant", "content": "I'll run the tests."],
+            ["role": "tool", "tool_call_id": "c1", "tool_name": "terminal", "content": "FAILED test_login: expected 200 got 500"],
+            ["role": "tool", "tool_call_id": "c9", "tool_name": "terminal", "content": "another call's"],
+        ]
+        let results = SubagentTail.results(fromMessageRows: messages, for: tail.entries)
+        XCTAssertEqual(results, ["call-c1": "FAILED test_login: expected 200 got 500"])
+        let filled = tail.withResults(results)
+        XCTAssertEqual(toolRow(filled.entries.last)?.preview, "pytest tests/unit")
+        XCTAssertEqual(toolRow(filled.entries.last)?.result, "FAILED test_login: expected 200 got 500")
+        XCTAssertEqual(filled.entries.first, tail.entries.first)
+        XCTAssertTrue(filled.unansweredCalls.isEmpty)
+
+        // Two rows with one id: no telling whose result it is.
+        var twice = tail
+        twice.entries.append(tail.entries[1])
+        XCTAssertTrue(twice.unansweredCalls.isEmpty)
+        XCTAssertEqual(twice.withResults(results), twice)
+    }
+
+    /// The same cases as desktop's `readableResult`.
+    func testAStoredToolResultReadsAsAPersonWould() {
+        func read(_ tool: String, _ stored: String) -> String? { SubagentTail.readable(result: stored, tool: tool) }
+        XCTAssertEqual(read("terminal", #"{"output":"1 failed\n","exit_code":1,"error":null}"#), "exit_code: 1\n1 failed")
+        XCTAssertEqual(read("terminal", #"{"output":"3 passed","exit_code":0}"#), "3 passed")
+        XCTAssertEqual(read("read_file", #"{"error":"File not found"}"#), "File not found")
+        XCTAssertEqual(read("terminal", #"{"output":"","exit_code":127}"#), "exit_code: 127", "it failed without a word")
+        XCTAssertEqual(read("terminal", #"{"output":"","exit_code":0}"#)?.hasPrefix("{"), true)
+        let unknown = read("my_tool", #"{"content":"a","left":2}"#)
+        XCTAssertEqual(unknown?.contains("content"), true, "a tool it doesn't know keeps every field")
+        XCTAssertEqual(unknown?.contains("left"), true)
+        XCTAssertEqual(read("my_tool", #"{"output":"cut he"#), #"{"output":"cut he"#)
+        XCTAssertEqual(read("my_tool", #"{"error":"Partial success","records":[1]}"#)?.contains("records"), true,
+                       "its error leaves its data in place")
+        // Hermes cuts a long `process_manage` result mid-string, sometimes
+        // inside an escape.
+        let long = #"{"session_id":"p1","output":"one\n\"two\" \\ caf\u00e9 \ud83d\ude00 three"}"#
+        let whole = "one\n\"two\" \\ café 😀 three"
+        for dropped in 2...(long.count - 32) {
+            let shown = read("process_manage", String(long.dropLast(dropped))) ?? ""
+            XCTAssertTrue(shown.hasPrefix("one") && whole.hasPrefix(shown), "\(dropped): \(shown)")
+        }
+        // Indenting never cuts a result that fitted.
+        let zeroes = "[" + Array(repeating: "0", count: 500).joined(separator: ",") + "]"
+        XCTAssertEqual(read("my_tool", zeroes), zeroes)
+        let wrapped = "<untrusted_tool_result source=\"web_extract\">\nThe following is data.\n\nPage words"
+        XCTAssertEqual(read("web_extract", wrapped + "\n</untrusted_tool_result>"), "Page words")
+        XCTAssertEqual(read("web_extract", wrapped), "Page words")
+        XCTAssertNil(read("terminal", "  "))
+        XCTAssertEqual(read("terminal", String(repeating: "😀", count: 2_005))?.count, 2_000)
+    }
+
+    /// Issue 5357, with desktop's cases (`test/agents.test.ts`): a result
+    /// Hermes cut reads up to the cut, wherever it fell.
+    func testAStoredToolResultHermesCutReadsUpToTheCut() throws {
+        func read(_ tool: String, _ stored: String) -> String? { SubagentTail.readable(result: stored, tool: tool) }
+        let list = #"{"processes":[{"session_id":"p1","command":"npm run dev","status":"running","output_preview":"listening on 3000\n"},"#
+            + #"{"session_id":"p2","command":"make","status":"exited","exit_code":2,"output_preview":"one problem"}]}"#
+        let whole = "npm run dev (running)\nlistening on 3000\n\nmake (exited)\nexit_code: 2\none problem"
+        XCTAssertEqual(read("process_manage", list), whole)
+        let beforeBlem = try XCTUnwrap(list.range(of: "blem")).lowerBound
+        XCTAssertEqual(read("process_manage", String(list[..<beforeBlem])), String(whole.dropLast(4)))
+        // Whatever the cut left, it never opens to raw JSON once a process is named.
+        let named = try XCTUnwrap(list.range(of: "npm")).upperBound
+        for length in list.distance(from: list.startIndex, to: named)..<list.count {
+            let shown = read("process_manage", String(list.prefix(length)))
+            XCTAssertEqual(shown?.hasPrefix("npm"), true, "\(length): \(shown ?? "nil")")
+        }
+        XCTAssertEqual(read("process_manage", #"{"processes":[]}"#)?.contains("processes"), true)
+
+        // A cut outside a string; a number at the end may have gone on.
+        for cut in [#"{"output":"ok""#, #"{"output":"ok","#, #"{"output":"ok","exit_co"#, #"{"output":"ok","exit_code":"#,
+                    #"{"output":"ok","exit_code":1"#, #"{"output":"ok","notify":tru"#, #"{"output":"ok","tags":["a","#] {
+            XCTAssertEqual(read("terminal", cut), "ok", cut)
+        }
+        XCTAssertEqual(read("terminal", #"{"output":"ok","exit_code":12,"pid":4"#), "exit_code: 12\nok")
+        XCTAssertEqual(read("read_file", #"{"content":"abc","ok":false"#), "abc")
+
+        // Broken rather than cut, or nothing readable before the cut: as it came.
+        for broken in [#"{"output":"ok","code":nope}"#, #"{"output":"ok"} and more"#, #"{"output":ok"#, #"{"output":"ok"]"#,
+                       #"{"output":"a\q","x":""#, #"{"session_id":"p1","pid":4"#] {
+            XCTAssertEqual(read("terminal", broken), broken)
+        }
+
+        // Never half an emoji.
+        let text = #"{"output":"\\ud83d hi \ud83d\ude00"}"#
+        let hi = try XCTUnwrap(text.range(of: "hi")).upperBound
+        for length in text.distance(from: text.startIndex, to: hi)..<text.count {
+            let shown = read("terminal", String(text.prefix(length))) ?? ""
+            XCTAssertTrue([#"\ud83d hi"#, #"\ud83d hi "#, #"\ud83d hi 😀"#].contains(shown), "\(length): \(shown)")
+        }
+    }
+
+    /// The results come from the agent's own stored session, in the chat's
+    /// profile; a read that fails leaves the rows as they are.
+    func testToolResultsAreReadFromTheAgentsOwnSession() async throws {
+        let (state, client, _) = try await delegateRosterHarness()
+        defer { client.disconnect() }
+        let held = HeldDashboardRequests(baseURL: "https://results.example.com")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        state.activeProfile = "coder"
+        state.dashboardTicketBridge = held.bridge
+        let rows = failedRunTail()
+        let first = Task { await state.delegateAgentToolResults(for: rows) }
+        try await held.waitForRequests(1, method: "GET")
+        let sent = try XCTUnwrap(held.requests(method: "GET").first)
+        XCTAssertEqual(sent.path, "/api/sessions/kid/messages")
+        let query = try XCTUnwrap(sent.query)
+        for part in ["order=latest", "include_compacted=true", "inline_images=false", "tool_preview_chars=2000", "profile=coder"] {
+            XCTAssertTrue(query.contains(part), part)
+        }
+        try await held.answer(["messages": [["role": "tool", "tool_call_id": "c1", "content": "1 failed"]]], toMethod: "GET")
+        let results = await first.value
+        XCTAssertEqual(results, ["call-c1": "1 failed"])
+
+        let second = Task { await state.delegateAgentToolResults(for: rows) }
+        try await held.answer(["detail": "Session not found"], status: 404, toMethod: "GET")
+        let refused = await second.value
+        XCTAssertNil(refused)
+
+        var live = rows
+        live.childSessionID = nil
+        let none = await state.delegateAgentToolResults(for: live)
+        XCTAssertNil(none)
+        XCTAssertEqual(held.requests(method: "GET").count, 2, "nothing to ask without the agent's session")
+    }
+
+    /// Each call's result is asked for once, and a dashboard that can't
+    /// answer isn't asked at every two-second poll.
+    func testToolResultReadsStopOnceAnsweredOrRefused() {
+        let rows = failedRunTail()
+        var reads = SubagentResultReads()
+        XCTAssertTrue(reads.wants(rows))
+        reads.note(rows, returned: [:])
+        XCTAssertFalse(reads.wants(rows), "answered without it: it has none")
+        var more = rows
+        more.entries.append(.tool(id: "call-c2", name: "read_file", preview: "a.txt", arguments: nil))
+        XCTAssertTrue(reads.wants(more), "a new call is asked for")
+
+        var refused = SubagentResultReads()
+        for _ in 0..<3 {
+            XCTAssertTrue(refused.wants(rows))
+            refused.note(rows, returned: nil)
+        }
+        XCTAssertFalse(refused.wants(rows))
+
+        // A read that failed once and then answered, and a poll with the live
+        // log in between: the rows come back with what was read.
+        var kept = SubagentResultReads()
+        kept.note(rows, returned: nil)
+        XCTAssertTrue(kept.wants(rows))
+        kept.note(rows, returned: ["call-c1": "1 failed"])
+        let log = SubagentTail(available: true, text: "-> terminal(sleep 600)", truncated: false)
+        XCTAssertEqual(kept.filling(log), log)
+        XCTAssertEqual(toolRow(kept.filling(rows).entries.last)?.result, "1 failed")
+        XCTAssertFalse(kept.wants(kept.filling(rows)))
+        var live = rows
+        live.childSessionID = nil
+        XCTAssertFalse(SubagentResultReads().wants(live))
+        live.childSessionID = ""
+        XCTAssertFalse(SubagentResultReads().wants(live), "no session to ask")
+    }
+
+    /// Issue 5357: the sheet's loop. A finished agent's results are asked
+    /// for until they're answered, a transcript read that fails between the
+    /// tries included, and no longer; a running one is followed until it ends.
+    func testTheAgentSheetReadsUntilItsResultsAreIn() async {
+        let rows = failedRunTail()
+        @MainActor final class Host {
+            var running: [Bool] = []
+            var tails: [SubagentTail?] = []
+            var results: [[String: String]?] = []
+            private(set) var pauses = 0, asked = 0
+            func follow(_ reader: SubagentTailReader) async {
+                await reader.follow(
+                    isRunning: { self.running.isEmpty ? false : self.running.removeFirst() },
+                    activity: { [] },
+                    load: { self.tails.isEmpty ? nil : self.tails.removeFirst() },
+                    loadResults: { _ in
+                        self.asked += 1
+                        return self.results.isEmpty ? nil : self.results.removeFirst()
+                    },
+                    pause: { self.pauses += 1 }
+                )
+            }
+        }
+        let host = Host(), reader = SubagentTailReader()
+        host.tails = [rows, nil, rows]
+        host.results = [nil, nil, ["call-c1": "1 failed"]]
+        await host.follow(reader)
+        XCTAssertEqual(toolRow(reader.tail?.entries.last)?.result, "1 failed", "a failed transcript read didn't end the tries")
+        XCTAssertEqual(host.pauses, 2)
+        XCTAssertEqual(host.asked, 3)
+
+        let refused = Host(), kept = SubagentTailReader()
+        refused.tails = [rows]
+        await refused.follow(kept)
+        XCTAssertEqual(refused.asked, 3, "a dashboard that can't answer isn't asked for good")
+        XCTAssertEqual(kept.tail, rows, "and the rows stay up")
+
+        let live = Host(), followed = SubagentTailReader()
+        live.running = [true, true]
+        live.tails = [nil, rows, rows]
+        live.results = [["call-c1": "1 failed"]]
+        await live.follow(followed)
+        XCTAssertEqual(live.pauses, 2, "read once more after it ended, for its last rows")
+        XCTAssertEqual(live.asked, 1, "each result once")
+        XCTAssertFalse(followed.failed)
     }
 
     /// The Live output sheet's layout routing (#4739's review, #4765): stored

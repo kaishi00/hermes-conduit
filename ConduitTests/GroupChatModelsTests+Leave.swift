@@ -234,9 +234,33 @@ extension GroupChatModelsTests {
         await copiesWait("roster despite lost tail", until: { !app.activeRoomPeopleRereading })
         await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
         XCTAssertFalse(app.activeRoomPeopleRereading, "the same failed gap must not restart a successful read")
+        // Another roster change behind the same hole is news (issue 5139).
+        routes.ownEvents = [auditEvent(3), auditEvent(5)]
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        await copiesWait("the second roster change", until: { !app.activeRoomPeopleRereading })
+        XCTAssertEqual(routes.peopleReads.count, before + 2)
+        await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        XCTAssertFalse(app.activeRoomPeopleRereading)
         routes.failTail = false
         routes.ownEvents = []
         await app.pollActiveRoomNow(epoch: app.groupRoomEpoch)
+        XCTAssertEqual(routes.peopleReads.count, before + 2)
+    }
+
+    @MainActor
+    func testAnOwnHermesMarkReadsOnlyARoomOfItsDashboard() async throws {
+        let routes = CopiesRoutes(copies: [])
+        routes.people = leaveOwnPeople(laifu: "in")
+        let app = try await leaveAppState(routes, room: leaveOwnRoom)
+        await app.openGroupRoom(leaveOwnRoom)
+        defer { app.closeGroupRoom() }
+        await copiesWait("opening people", until: { app.activeRoomPeople["m-laifu"] != nil })
+        let before = routes.peopleReads.count
+        await app.refreshActiveRoomPeople(ofDashboard: UUID().uuidString)
+        await app.refreshActiveRoomPeople(ofDashboard: "")
+        XCTAssertEqual(routes.peopleReads.count, before)
+        let own = try XCTUnwrap(app.activeRoomSurface?.dashboardID.uuidString)
+        await app.refreshActiveRoomPeople(ofDashboard: own)
         XCTAssertEqual(routes.peopleReads.count, before + 1)
     }
 

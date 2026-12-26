@@ -38,7 +38,8 @@ struct ToolResultBodyView: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
-            content
+            if let lookedAt = presentation.lookedAt { content(lookedAt) }
+            content(presentation.body)
             if let exitCode = presentation.exitCode {
                 Text(AppLocalization.string("Exit code \(String(exitCode))", table: .chat))
                     .scaledFont(.caption2.monospaced())
@@ -49,8 +50,8 @@ struct ToolResultBodyView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
-        switch presentation.body {
+    private func content(_ part: ToolResultPresentation.Body?) -> some View {
+        switch part {
         case nil:
             EmptyView()
         case .todos(let items):

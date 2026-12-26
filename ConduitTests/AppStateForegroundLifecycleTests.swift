@@ -323,7 +323,10 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         XCTAssertTrue(opened)
         let key = harness.appState.durableComposerDraftKeyOnScreen
 
-        let submitted = await harness.appState.submitComposer(text: text)
+        // As the composer sends it (SentBubbleDrip).
+        let submitted = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+            await harness.appState.submitComposer(text: text)
+        }
 
         XCTAssertFalse(submitted)
         XCTAssertEqual(harness.appState.chatTakeover?.phase, .waiting, "Take over automatically started")
@@ -358,6 +361,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         for _ in 0..<300 where sent.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
 
         XCTAssertEqual(sent, ["From my phone", "From my phone"], "Sent again once the chat is Conduit's")
+        XCTAssertNil(harness.appState.composerDeparture, "It left the composer the first time")
         XCTAssertNil(harness.appState.chatTakeover, "No notice asks to send again")
         XCTAssertTrue(harness.appState.composerRestoreRequests.isEmpty, "Nothing comes back to send twice")
         box.client.disconnect()
@@ -10146,6 +10150,8 @@ extension AppStateForegroundLifecycleTests {
         var reaped = false
         var refusesEverySend = false
         var storedGone = false
+        /// Hermes answers the resume after the reap with its own error.
+        var resumeFails = false
         var resumes: [String] = []
         var sends: [String] = []
         var reads: [String] = []
@@ -10165,6 +10171,9 @@ extension AppStateForegroundLifecycleTests {
                 host.resumes.append(id)
                 if host.reaped, id == "runtime-a" || host.storedGone {
                     throw RpcError(code: 4007, message: "session not found")
+                }
+                if host.reaped, host.resumeFails {
+                    throw RpcError(code: 5000, message: "history restore failed")
                 }
                 return SessionResumeResult(
                     sessionId: host.reaped ? "runtime-b" : "runtime-a",
@@ -10281,6 +10290,27 @@ extension AppStateForegroundLifecycleTests {
 
         XCTAssertFalse(submitted)
         XCTAssertEqual(host.sends, ["runtime-a", "runtime-b"], "one resume and one more try, no loop")
+        XCTAssertEqual(harness.appState.errorMessage, "Failed to send: session not found")
+        box.client.disconnect()
+    }
+
+    /// A restore that fails for now keeps the chat under its Retry pill and
+    /// writes no error line, and the message still isn't sent into it.
+    func testARestoreThatFailsForNowAfterTheReapDoesNotResend() async {
+        let host = ReapedHost()
+        let harness = makeHarness(lifecycleOperations: reapedHostOperations(host))
+        let box = await installConnectedClient(into: harness)
+        harness.appState.sessions = [session("stored-a")]
+        let opened = await harness.appState.openSession("stored-a")
+        XCTAssertTrue(opened)
+
+        host.reaped = true
+        host.resumeFails = true
+        let submitted = await harness.appState.submitComposer(text: "Follow-up")
+
+        XCTAssertFalse(submitted)
+        XCTAssertEqual(host.sends, ["runtime-a"], "no resend into an unrestored chat")
+        XCTAssertTrue(harness.appState.openChatOpenFailureCanBeRetried)
         XCTAssertEqual(harness.appState.errorMessage, "Failed to send: session not found")
         box.client.disconnect()
     }

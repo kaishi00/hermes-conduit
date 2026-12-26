@@ -62,6 +62,10 @@ final class ChatLatestPreviewsTests: XCTestCase {
         XCTAssertEqual(AppState.latestPreviewLine(mine), "You: ship it")
         let reply = ChatLatestPreviews.Entry(count: 1, activity: 1, fromUser: false, text: "Shipped.")
         XCTAssertEqual(AppState.latestPreviewLine(reply), "Shipped.")
+        let marked = ChatLatestPreviews.Entry(count: 1, activity: 1, fromUser: false, text: "[SILENT] The build is running.")
+        XCTAssertEqual(AppState.latestPreviewLine(marked), "The build is running.")
+        let quoted = ChatLatestPreviews.Entry(count: 1, activity: 1, fromUser: true, text: "[SILENT] The build is running.")
+        XCTAssertEqual(AppState.latestPreviewLine(quoted), "You: [SILENT] The build is running.")
         XCTAssertNil(AppState.latestPreviewLine(ChatLatestPreviews.Entry(count: 1, activity: 1, fromUser: false, text: "  ")))
     }
 

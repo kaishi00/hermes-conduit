@@ -88,7 +88,8 @@ struct GroupRoomComposer: View {
             isCopy: isCopy,
             copyTakesPosts: appState.activeRoomCopyTakesPosts,
             hostSends: appState.readingRoomRuntime { appState.groupCapabilities?.supports("groups.send") == true },
-            isDisbanded: surface?.room.isDisbanded
+            isDisbanded: surface?.room.isDisbanded,
+            showsSavedCopy: appState.activeRoomSavedAt != nil
         )
     }
 
@@ -101,7 +102,8 @@ struct GroupRoomComposer: View {
         isCopy: Bool,
         copyTakesPosts: Bool,
         hostSends: Bool,
-        isDisbanded: Bool?
+        isDisbanded: Bool?,
+        showsSavedCopy: Bool
     ) -> Bool {
         !sendInFlight
             // An ambiguous-outcome pending message owns the composer: retry
@@ -109,6 +111,9 @@ struct GroupRoomComposer: View {
             // message typed meanwhile would be silently swallowed.
             && !hasPendingMessage
             && (isCopy ? copyTakesPosts : hostSends && isDisbanded == false)
+            // Nothing goes from a room showing the phone's copy: its words
+            // stay in the draft until Hermes is back.
+            && !showsSavedCopy
     }
 
     /// A room someone else hosts: posts go through your Hermes, and files
@@ -241,6 +246,7 @@ struct GroupRoomComposer: View {
     private func chromeStage(_ content: AnyView) -> some View {
         content
         .background(foundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .background { SentBubbleOrigin() }
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .strokeBorder(stroke, lineWidth: 1)
@@ -384,7 +390,7 @@ struct GroupRoomComposer: View {
                 canSubmitFromReturn: canSubmitFromReturn,
                 onSubmitFromReturn: { submitFromReturnKey() },
                 onDropFiles: surface?.room.isDisbanded == false ? { providers in importDroppedFiles(providers) } : nil,
-                onLongTextPaste: { pasted in attachLongPaste(pasted) },
+                onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
                 attachments: {
                     // A drop on the editor that left files out says so here,
                     // not only behind the sheet.
@@ -513,7 +519,7 @@ struct GroupRoomComposer: View {
             maxLines: 6,
             canSubmitFromReturn: canSubmitFromReturn,
             onSubmitFromReturn: { submitFromReturnKey() },
-            onLongTextPaste: { pasted in attachLongPaste(pasted) },
+            onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
             suggestionKeys: mentionKeys
         )
             .background(alignment: .topLeading) {
@@ -808,7 +814,9 @@ struct GroupRoomComposer: View {
                 // The pending row owns the text only once AppState REGISTERS
                 // the send. A declined send (connection or room changed
                 // before the guards ran) hands the text back.
-                let registered = await appState.sendGroupRoomMessage(text, threadID: sendsReply ? reply?.threadID : nil)
+                let registered = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+                    await appState.sendGroupRoomMessage(text, threadID: sendsReply ? reply?.threadID : nil)
+                }
                 if !registered {
                     // Anything typed since goes after the text handed back.
                     draft = draft.isEmpty ? typed : typed + "\n" + draft
@@ -862,11 +870,13 @@ struct GroupRoomComposer: View {
                 draft = String(draft.dropFirst(typed.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             }
             attachments.removeAll { file in files.contains { $0.id == file.id } }
-            let registered = await appState.sendGroupRoomMessage(
-                message.text,
-                threadID: sendsReply ? reply?.threadID : nil,
-                attachments: message.attachments
-            )
+            let registered = await SentBubbleDeparture.$isUnderWay.withValue(true) {
+                await appState.sendGroupRoomMessage(
+                    message.text,
+                    threadID: sendsReply ? reply?.threadID : nil,
+                    attachments: message.attachments
+                )
+            }
             if registered {
                 files.forEach(ComposerBar.discardStagedFile)
             } else {
@@ -1247,35 +1257,42 @@ struct GroupRoomComposer: View {
         }
     }
 
-    /// A long paste goes in as a text attachment, written off the main
-    /// actor and uploaded to the room's files like any other. Where the
+    /// A long paste goes in as a text attachment, written before this
+    /// answers and uploaded to the room's files like any other. Where the
     /// room can't store files it stays in the field as before
-    /// (`PastedText.roomComposerTakesPaste`). False leaves the paste to the
-    /// field.
-    private func attachLongPaste(_ pasted: String) -> Bool {
-        guard PastedText.roomComposerTakesPaste(
+    /// (`PastedText.roomComposerTakesPaste`), unless the field can't hold
+    /// it: that one is left out with a notice.
+    private func attachLongPaste(_ pasted: String, fitsField: Bool) -> LongPasteOutcome {
+        let takesFiles = PastedText.roomComposerTakesPaste(
             canStoreFiles: appState.canAttachRoomFiles,
             disbanded: surface?.room.isDisbanded != false
-        ) else { return false }
+        )
         let limit = GroupRoomFilesClient.stagingLimit(preference: attachmentLimitMegabytes, roomCap: appState.roomFileCapMegabytes)
         let target = Self.importTarget(surface)
-        // Past the attachment limit it can't go as a file: the words go in
-        // the field, as every paste did before.
-        guard PastedText.fits(pasted, limitMegabytes: limit) else { return false }
-        composerError = nil
-        Task {
-            let outcome = await Task.detached(priority: .userInitiated) {
-                PastedText.stage(pasted, limitMegabytes: limit)
-            }.value
-            if case .failed = outcome, Self.importTarget(appState.activeRoomSurface) == target {
-                // The file couldn't be written: the words go in the field
-                // after all, so the paste isn't lost.
-                draft = PastedText.joined(draft, with: pasted)
-                return
-            }
-            finishImport([outcome], target: target)
+        switch PastedText.destination(of: pasted, fitsField: fitsField, takesFiles: takesFiles, attachesPastes: takesFiles, limitMegabytes: limit) {
+        case .attachment:
+            break
+        case .field:
+            return .field
+        case .overAttachmentLimit:
+            finishImport([.tooLarge(PastedText.displayName)], target: target)
+            return .refused
+        case .noFiles:
+            composerError = PastedText.noFilesMessage
+            Haptics.error()
+            return .refused
         }
-        return true
+        let outcome = PastedText.stage(pasted, limitMegabytes: limit)
+        guard case .staged = outcome else {
+            // The file couldn't be written: the words go in the field after
+            // all, so the paste isn't lost, or stay on the clipboard.
+            if fitsField { return .field }
+            finishImport([outcome], target: target)
+            return .refused
+        }
+        composerError = nil
+        finishImport([outcome], target: target)
+        return .attached
     }
 
     /// The sheet behind a pasted text's chip: edits replace its file, and

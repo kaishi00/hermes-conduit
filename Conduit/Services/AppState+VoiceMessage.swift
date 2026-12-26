@@ -14,13 +14,12 @@ import Foundation
 import UniformTypeIdentifiers
 
 extension AppState {
-    /// Why a voice message can't go right now, or nil when it can.
+    /// Why a voice message can't go right now, or nil when it can. A reply
+    /// running doesn't stop it (`submitVoiceMessage`, issue 5246).
     var voiceMessageUnavailableReason: String? {
         switch composerAction(hasText: true, hasAttachments: true) {
-        case .send:
+        case .send, .steer, .interrupt, .queue, .stop:
             return nil
-        case .steer, .interrupt, .queue, .stop:
-            return AppLocalization.string("Voice messages send once the reply has finished.", table: .voice)
         case .unavailable:
             // Another chat on its way hasn't replaced the one on screen
             // (issue 4354): the hidden chat takes nothing, connected or not.
@@ -37,7 +36,11 @@ extension AppState {
         await recorder.start(
             sessionID: activeSessionId,
             keptAs: durableComposerDraftKeyOnScreen,
-            hermesGateway: { [weak self] in self?.makeVoiceGateway() }
+            hermesGateway: { [weak self] in
+                let gateway = self?.makeVoiceGateway()
+                gateway?.writesVoiceMessagesOnArrival = self?.notifierPlugin.reports(VoiceMessageArrival.capability) == true
+                return gateway
+            }
         )
     }
 
@@ -149,17 +152,15 @@ extension AppState {
         guard activeSessionId == context.sessionID else {
             return await sendVoiceMessageToItsChat(recorder: recorder, limitMegabytes: limitMegabytes, staged: attachment)
         }
-        let text = VoiceMessage.promptText(
-            duration: recording.duration,
-            transcript: recording.transcript,
-            complete: recording.transcriptIsComplete
-        )
         Haptics.medium()
         // From here the message may reach the chat even when the send
         // reports a failure (its answer lost on the way), so the mark stays
         // until the message is sent or thrown away.
         recorder.noteSendStarted()
-        let sent = await submitComposer(text: text, attachments: [attachment], context: context)
+        if hermesWritesVoiceMessage(recording) {
+            return await submitVoiceMessageForWriting(recording, attachment: attachment, context: context, recorder: recorder)
+        }
+        let sent = await submitVoiceMessage(recording, attachment: attachment, context: context)
         guard sent else {
             // Another chat opened while it was on its way: it may have
             // reached Hermes all the same, so it isn't sent again on its
@@ -183,6 +184,125 @@ extension AppState {
         }
         if recorder.recording == recording { recorder.finishSending() }
         return true
+    }
+
+    /// The recording as the open chat's next turn, its audio with it. With a
+    /// reply running it follows the chat's During a response, as typed words
+    /// do (issue 5246): Steer and Interrupt take text alone, so the words go
+    /// without the audio; with Queue, or without all of its words, the
+    /// recording waits its turn as any file does.
+    private func submitVoiceMessage(
+        _ recording: VoiceMessageRecorder.Recording,
+        attachment: Attachment,
+        context: ComposerSubmissionContext
+    ) async -> Bool {
+        let prompt = VoiceMessage.promptText(
+            duration: recording.duration,
+            transcript: recording.transcript,
+            complete: recording.transcriptIsComplete
+        )
+        let words = recording.transcriptIsComplete
+            ? recording.transcript.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let mode = chatBusyInputMode
+        guard mode != .queue, !words.isEmpty else {
+            return await submitComposer(text: prompt, attachments: [attachment], context: context)
+        }
+        // Whether a reply runs is the send's to say: it asks Hermes first
+        // when this phone's own idea may be old.
+        var replyIsRunning = false
+        let sent = await submitComposer(
+            text: prompt, attachments: [attachment], context: context, onBusy: { replyIsRunning = true }
+        )
+        guard !sent, replyIsRunning else { return sent }
+        // The words go alone; a retry stages the audio again.
+        if let staged = URL(string: attachment.uri) { try? FileManager.default.removeItem(at: staged) }
+        return await submitComposer(text: words, context: context, busyMode: mode, runsSlashCommands: false)
+    }
+
+    /// Whether Hermes writes this one's words when it arrives (issue 5291):
+    /// the voice message engine is Hermes' own, its live words didn't cover
+    /// the recording, and the plugin can. A plugin not read yet (a kept
+    /// message sent right after launch) may have been left its words, so it
+    /// goes the same way, and is written out from here when it can't.
+    private func hermesWritesVoiceMessage(_ recording: VoiceMessageRecorder.Recording) -> Bool {
+        !recording.transcriptIsComplete && VoiceMessageEngine.current() == .hermes
+            && (notifierPlugin.state == .unknown || notifierPlugin.reports(VoiceMessageArrival.capability))
+    }
+
+    /// Sends the recording for Hermes to write out: one upload, and its
+    /// bubble is in the chat with the recorder free for the next message
+    /// while Hermes writes the words. The recording stays kept until Hermes
+    /// says it went; one that may not have comes back, saying so.
+    private func submitVoiceMessageForWriting(
+        _ recording: VoiceMessageRecorder.Recording,
+        attachment: Attachment,
+        context: ComposerSubmissionContext,
+        recorder: VoiceMessageRecorder
+    ) async -> Bool {
+        let kept = recorder.keptFor
+        guard let handedOff = recorder.handOff() else { return false }
+        var attachment = attachment
+        attachment.voiceSeconds = recording.duration
+        attachment.voiceHeard = recording.transcript
+        let sent = await submitComposer(
+            text: VoiceMessage.unwrittenText(duration: recording.duration), attachments: [attachment], context: context
+        )
+        guard sent else {
+            keepVoiceMessageForItsChat(handedOff, kept: kept, recorder: recorder, mayHaveGone: true)
+            Haptics.error()
+            return false
+        }
+        recorder.endHandOff(handedOff, sent: true)
+        return true
+    }
+
+    /// Hands a voice message whose file is in its chat already to Hermes,
+    /// which writes its words and sends it. Nil when Hermes didn't send it,
+    /// for the caller to (`VoiceMessageArrival.send`). `busy`: what a reply
+    /// running by then does with it.
+    func sendVoiceMessageOnArrival(
+        seconds: TimeInterval,
+        reference: String?,
+        sessionID: String,
+        client: HermesClient,
+        busy: BusyInputMode
+    ) async throws -> VoiceMessageArrival.Sent? {
+        // Only over the connection its file went up on: another dashboard on
+        // screen since is never told of this one's chat.
+        guard self.client === client, notifierPlugin.reports(VoiceMessageArrival.capability), let reference,
+              let file = client.voiceMessageFiles.removeValue(forKey: reference), !file.isEmpty else { return nil }
+        let profile = client.sessionProfile(for: sessionID) ?? activeProfile
+        let parameter = notifierPlugin.dashboardProfileParameter
+        let dashboard = activeDashboardID
+        let message = VoiceMessageArrival.Message(
+            id: "voice-\(UUID().uuidString.lowercased())", sessionID: sessionID, file: file, reference: reference,
+            seconds: seconds, busy: busy, surface: messageTurnSurface(spoken: false).withoutWords
+        )
+        return try await VoiceMessageArrival.send(
+            message,
+            reachable: { [weak self] in self?.activeDashboardID == dashboard },
+            route: { DashboardPath.withProfile($0, profile: profile, parameter: parameter) }
+        ) { [weak self] path, method, body in
+            if let requester = self?.voiceMessageRequester { return try await requester(path, method, body) }
+            guard let bridge = self?.dashboardTicketBridge, !bridge.isInvalidated else {
+                throw DashboardTicketBridgeError.notReady
+            }
+            return try await VoiceMessageArrival.ask(bridge, path: path, method: method, body: body)
+        }
+    }
+
+    func transcribeVoiceMessage(atAttachment attachment: Attachment) async -> String {
+        guard let url = URL(string: attachment.uri) else { return "" }
+        return await transcribeVoiceMessage(at: url)
+    }
+
+    /// A voice message's words from Hermes' transcription, for one Hermes
+    /// was to write out and didn't. Empty when it can't: the audio still goes.
+    func transcribeVoiceMessage(at url: URL) async -> String {
+        // This Hermes', though another is on screen once the file is read.
+        guard let gateway = makeVoiceGateway(), let audio = await VoiceMessageArrival.audio(at: url),
+              let heard = try? await gateway.transcribe(audio) else { return "" }
+        return DictationCorrections.apply(heard)
     }
 
     /// Whether the recorder's message is for the chat on screen: by its
@@ -256,12 +376,30 @@ extension AppState {
             lifecycleLog.notice("voice message for a left chat: attachment failed \(String(describing: type(of: error)), privacy: .public)")
             return notSent()
         }
+        var transcript = recording.transcript
+        var isComplete = recording.transcriptIsComplete
+        if hermesWritesVoiceMessage(recording) {
+            recorder.noteSendStarted(of: recording)
+            promptTried = true
+            do {
+                if try await sendVoiceMessageOnArrival(
+                    seconds: recording.duration, reference: fileReferences.first, sessionID: target, client: client,
+                    // Never steering the reply of a chat that was left, as below.
+                    busy: .queue
+                ) != nil {
+                    recorder.endHandOff(recording, sent: true)
+                    return true
+                }
+            } catch {
+                return notSent()
+            }
+            guard stillWhereItWasRecorded() else { return notSent() }
+            let heard = await transcribeVoiceMessage(at: recording.url)
+            if !heard.isEmpty { (transcript, isComplete) = (heard, true) }
+            guard stillWhereItWasRecorded() else { return notSent() }
+        }
         let prompt = Self.promptText(
-            VoiceMessage.promptText(
-                duration: recording.duration,
-                transcript: recording.transcript,
-                complete: recording.transcriptIsComplete
-            ),
+            VoiceMessage.promptText(duration: recording.duration, transcript: transcript, complete: isComplete),
             fileReferences: fileReferences
         )
         let reportedOn = activeDashboardID

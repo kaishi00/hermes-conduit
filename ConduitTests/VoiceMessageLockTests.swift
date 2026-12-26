@@ -355,6 +355,330 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "queued behind the reply on screen, never steering it")
     }
 
+    /// Issue 5246: a message sent on screen while a reply runs follows the
+    /// chat's During a response, as typed words do.
+    func testAMessageSentWhileAReplyRunsSteersOrQueuesByTheChatsSetting() async throws {
+        for (mode, steers) in [(BusyInputMode.steer, true), (.queue, false)] {
+            let rig = Rig()
+            let harness = makeHarness()
+            openChat("chat-a", in: harness)
+            harness.appState.busyInputMode = mode
+            harness.appState.turnState = .running
+            await harness.appState.startVoiceMessage(recorder: rig.recorder)
+            rig.recorder.isHeld = true
+            rig.recorder.lock()
+            rig.feed(seconds: 1)
+
+            let sent = await harness.appState.sendVoiceMessageWhenStopped(take: rig.recorder.take, recorder: rig.recorder)
+
+            XCTAssertTrue(sent, "\(mode)")
+            XCTAssertNil(rig.recorder.errorMessage)
+            XCTAssertEqual(rig.recorder.phase, .idle)
+            XCTAssertTrue(rig.store.messages().isEmpty, "sent: no longer kept")
+            if steers {
+                let words = try XCTUnwrap(harness.transport.steers.first)
+                XCTAssertEqual(harness.transport.steers.count, 1)
+                XCTAssertFalse(words.isEmpty)
+                XCTAssertFalse(words.contains("[Voice message"), "only what was said: \(words)")
+                XCTAssertTrue(harness.transport.prompts.isEmpty)
+                XCTAssertTrue(harness.transport.uploads.isEmpty, "a steer takes no audio")
+            } else {
+                XCTAssertTrue(harness.transport.steers.isEmpty)
+                XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"])
+                XCTAssertTrue(harness.transport.prompts.first?.text.contains("@file:/test/voice.m4a") ?? false, "with its audio")
+            }
+        }
+    }
+
+    func testAMessageWithNoWordsWaitsItsTurnWithItsAudioWhateverTheSetting() async throws {
+        let rig = Rig(hearsWords: false)
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.busyInputMode = .steer
+        harness.appState.turnState = .running
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+
+        let sent = await harness.appState.sendVoiceMessageWhenStopped(take: rig.recorder.take, recorder: rig.recorder)
+
+        XCTAssertTrue(sent)
+        XCTAssertTrue(harness.transport.steers.isEmpty)
+        XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"])
+    }
+
+    /// Words that stop short of the recording never go without its audio.
+    func testAMessageWhoseRecognizerFailedWaitsItsTurnWithItsAudio() async throws {
+        for moment in FailingRecognizer.Moment.allCases {
+            let rig = Rig(fails: moment)
+            let harness = makeHarness()
+            openChat("chat-a", in: harness)
+            harness.appState.busyInputMode = .steer
+            harness.appState.turnState = .running
+            await harness.appState.startVoiceMessage(recorder: rig.recorder)
+            rig.recorder.isHeld = true
+            rig.recorder.lock()
+            if moment == .recording {
+                for _ in 0..<100 where rig.recorder.meter.transcript.isEmpty { await Task.yield() }
+                XCTAssertEqual(rig.recorder.meter.transcript, "only the start")
+            }
+            rig.feed(seconds: 1)
+
+            let sent = await harness.appState.sendVoiceMessageWhenStopped(take: rig.recorder.take, recorder: rig.recorder)
+
+            XCTAssertTrue(sent, "\(moment)")
+            XCTAssertTrue(harness.transport.steers.isEmpty, "\(moment)")
+            XCTAssertEqual(harness.transport.queuedPrompts, ["chat-a"], "\(moment)")
+            let prompt = try XCTUnwrap(harness.transport.prompts.first?.text)
+            XCTAssertTrue(prompt.contains("@file:/test/voice.m4a"), "with its audio")
+            XCTAssertTrue(prompt.contains("Partial transcript"), prompt)
+            XCTAssertTrue(prompt.contains("only the start"), prompt)
+        }
+    }
+
+    // MARK: - Written out by Hermes (issue 5291)
+
+    /// A chat on a Hermes that writes voice messages out, whose answers are
+    /// `answers` in turn, the last one again and again.
+    private func arrivalHarness(_ answers: [[String: Any]]) -> (harness: Harness, asked: Asked) {
+        UserDefaults.standard.set(DictationEngine.hermes.rawValue, forKey: VoiceMessageEngine.preferenceKey)
+        addTeardownBlock { UserDefaults.standard.removeObject(forKey: VoiceMessageEngine.preferenceKey) }
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        harness.appState.notifierPlugin.state = .reported(version: "9.0.0", capabilities: [VoiceMessageArrival.capability])
+        harness.appState.client?.voiceMessageFiles["@file:/test/voice.m4a"] = "/test/voice.m4a"
+        let asked = Asked()
+        harness.appState.voiceMessageRequester = { path, method, body in
+            asked.calls.append((method, path, body))
+            return answers[min(asked.calls.count, answers.count) - 1]
+        }
+        return (harness, asked)
+    }
+
+    @MainActor
+    private final class Asked {
+        var calls: [(method: String, path: String, body: [String: Any]?)] = []
+    }
+
+    private func recordAndSend(_ rig: Rig, in harness: Harness, leavingFor other: String? = nil) async -> Bool {
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.recorder.isHeld = true
+        rig.recorder.lock()
+        rig.feed(seconds: 1)
+        let take = rig.recorder.take
+        if let other { harness.appState.activeSessionId = other }
+        return await harness.appState.sendVoiceMessageWhenStopped(take: take, recorder: rig.recorder)
+    }
+
+    func testAMessageHermesWritesOutGoesUpOnceAndItsBubbleTakesTheWords() async throws {
+        let rig = Rig(fails: .settling)
+        let whole = "@file:/test/voice.m4a\n\n[Voice message, 0:01. Transcript:]\nmeet at noon"
+        let (harness, asked) = arrivalHarness([["state": "writing"], ["state": "sent", "status": "started", "text": whole]])
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.uploads, ["chat-a"])
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "Hermes sent it")
+        XCTAssertEqual(asked.calls.map { $0.method }, ["POST", "GET"])
+        let body = try XCTUnwrap(asked.calls.first?.body)
+        XCTAssertEqual(body["session_id"] as? String, "chat-a")
+        XCTAssertEqual(body["path"] as? String, "/test/voice.m4a")
+        XCTAssertEqual(body["ref"] as? String, "@file:/test/voice.m4a")
+        XCTAssertNotNil((body["turn_surface"] as? [String: Any])?["surface"])
+        XCTAssertEqual(harness.appState.messages.last?.content, "[Voice message, 0:01. Transcript:]\nmeet at noon")
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty, "sent: no longer kept")
+    }
+
+    func testAReplyThatTookTheWordsOfAMessageHermesWroteShowsThemAlone() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, asked) = arrivalHarness([["state": "sent", "status": "steered", "text": "make it nine"]])
+        harness.appState.busyInputMode = .steer
+        harness.appState.turnState = .running
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(asked.calls.first?.body?["busy"] as? String, "steer")
+        XCTAssertTrue(harness.transport.queuedPrompts.isEmpty)
+        let row = try XCTUnwrap(harness.appState.messages.last { $0.role == .user })
+        XCTAssertEqual(row.content, "make it nine")
+        XCTAssertNil(row.attachments)
+    }
+
+    func testAMessageHermesDidNotSendGoesFromThePhone() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, _) = arrivalHarness([["state": "failed", "error": "no"]])
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(harness.transport.uploads, ["chat-a"], "its audio is there already")
+        let prompt = try XCTUnwrap(harness.transport.prompts.first)
+        XCTAssertTrue(prompt.text.hasPrefix("@file:/test/voice.m4a\n\n[Voice message, 0:01."), prompt.text)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
+    func testAMessageNobodyCanConfirmComesBackSayingSo() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, _) = arrivalHarness([["state": "unsure"]])
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertFalse(sent)
+        XCTAssertTrue(harness.transport.prompts.isEmpty, "never sent a second time on its own")
+        XCTAssertEqual(rig.recorder.phase, .recorded)
+        XCTAssertEqual(rig.recorder.errorMessage, VoiceMessageRecorder.mayAlreadyBeInTheChatNote)
+        rig.recorder.cancel()
+    }
+
+    /// Another dashboard came on screen after the audio went up: that one
+    /// never hears of this chat, and the message goes over its own connection.
+    func testAMessageIsHandedOverOnlyOnTheConnectionItsFileWentUpOn() async throws {
+        let (harness, asked) = arrivalHarness([["state": "sent", "status": "started", "text": "x"]])
+        let recordedOn = try XCTUnwrap(harness.appState.client)
+        openChat("chat-b", in: harness)
+        XCTAssertFalse(harness.appState.client === recordedOn)
+
+        let sent = try await harness.appState.sendVoiceMessageOnArrival(
+            seconds: 1, reference: "@file:/test/voice.m4a", sessionID: "chat-a", client: recordedOn, busy: .queue
+        )
+
+        XCTAssertNil(sent)
+        XCTAssertTrue(asked.calls.isEmpty)
+    }
+
+    /// The bridge says the same "not ready" for a request it never sent and
+    /// for one whose answer it dropped: only the second may have been taken.
+    func testARequestThatWentOutBeforeItsBridgeWasLetGoMayHaveBeenTaken() async throws {
+        for goesOut in [true, false] {
+            let held = HeldDashboardRequests(baseURL: "https://one.example")
+            let bridge = held.bridge
+            bridge.loadWithoutPageForTesting = { [weak bridge] request in
+                bridge?.invalidate()
+                let url = try XCTUnwrap(request.url)
+                return (Data(), try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 504, httpVersion: nil, headerFields: nil)))
+            }
+            if !goesOut { bridge.invalidate() }
+            do {
+                _ = try await VoiceMessageArrival.ask(bridge, path: VoiceMessageArrival.path, method: "POST", body: ["id": "voice-1"])
+                XCTFail("goesOut \(goesOut): answered")
+            } catch {
+                XCTAssertEqual(VoiceMessageArrival.wasUnanswered(error), goesOut)
+            }
+            held.shutdown()
+        }
+    }
+
+    func testAMessageForAChatThatWasLeftIsWrittenOutThereAndNeverSteers() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, asked) = arrivalHarness([["state": "sent", "status": "queued", "text": "x"]])
+        harness.appState.busyInputMode = .steer
+
+        let sent = await recordAndSend(rig, in: harness, leavingFor: "chat-b")
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(asked.calls.first?.body?["session_id"] as? String, "chat-a")
+        XCTAssertEqual(asked.calls.first?.body?["busy"] as? String, "queue")
+        XCTAssertTrue(harness.transport.prompts.isEmpty)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
+    func testAHandOverNothingAnsweredIsAskedAgainUnderTheSameId() async throws {
+        let message = VoiceMessageArrival.Message(
+            id: "voice-1", sessionID: "s", file: "/v.m4a", reference: "@file:/v.m4a", seconds: 2, busy: .queue, surface: nil
+        )
+        var ids: [String?] = []
+        let sent = try await VoiceMessageArrival.send(message, wait: { _ in }) { _, _, body in
+            ids.append(body?["id"] as? String)
+            if ids.count == 1 { throw URLError(.timedOut) }
+            return ["state": "sent", "status": "queued", "text": "hi", "admission_id": "a1"]
+        }
+        XCTAssertEqual(ids, ["voice-1", "voice-1"])
+        XCTAssertEqual(sent, VoiceMessageArrival.Sent(text: "hi", outcome: .queued, admissionID: "a1"))
+
+        // A Hermes that can't leaves it to the phone; one that forgot it can't say.
+        let refused = try await VoiceMessageArrival.send(message, wait: { _ in }) { _, _, _ in
+            throw DashboardTicketBridgeError.http(status: 501, detail: "no session API")
+        }
+        XCTAssertNil(refused)
+        do {
+            _ = try await VoiceMessageArrival.send(message, wait: { _ in }) { _, method, _ in
+                if method == "GET" { throw DashboardTicketBridgeError.http(status: 404, detail: "No such voice message here") }
+                return ["state": "writing"]
+            }
+            XCTFail("a forgotten message may have gone")
+        } catch {
+            XCTAssertTrue(error is VoiceMessageArrival.UnconfirmedError)
+        }
+    }
+
+    func testAMessageHermesMayHaveTakenIsNeverCalledSentOrUnsent() async throws {
+        let message = VoiceMessageArrival.Message(
+            id: "voice-1", sessionID: "s", file: "/v.m4a", reference: "@file:/v.m4a", seconds: 2, busy: .queue, surface: nil
+        )
+        func unconfirmed(
+            reachable: () -> Bool = { true }, _ answer: (_ method: String) throws -> [String: Any]
+        ) async -> Bool {
+            do {
+                _ = try await VoiceMessageArrival.send(message, reachable: reachable, wait: { _ in }) { _, method, _ in
+                    try answer(method)
+                }
+                return false
+            } catch {
+                return error is VoiceMessageArrival.UnconfirmedError
+            }
+        }
+
+        // A refusal after a try nothing answered says nothing about that try.
+        var asked = 0
+        let refusedLater = await unconfirmed { _ in
+            asked += 1
+            throw DashboardTicketBridgeError.http(status: asked == 1 ? 504 : 503, detail: "")
+        }
+        XCTAssertTrue(refusedLater)
+        XCTAssertEqual(asked, VoiceMessageArrival.handOverTries)
+
+        // Another dashboard on screen: it is never asked, and nothing says it went.
+        var here = true
+        asked = 0
+        let leftBeforeRetry = await unconfirmed(reachable: { here }) { _ in
+            asked += 1
+            here = false
+            throw URLError(.timedOut)
+        }
+        XCTAssertTrue(leftBeforeRetry)
+        XCTAssertEqual(asked, 1)
+        here = true
+        asked = 0
+        let leftWhileWriting = await unconfirmed(reachable: { here }) { _ in
+            asked += 1
+            here = false
+            return ["state": "writing"]
+        }
+        XCTAssertTrue(leftWhileWriting)
+        XCTAssertEqual(asked, 1)
+
+        let neverDone = await unconfirmed { _ in ["state": "writing"] }
+        XCTAssertTrue(neverDone, "a Hermes that writes for ever is given up on")
+    }
+
+    func testAKeptMessageSentBeforeThePluginIsReadIsWrittenOutFromThePhone() async throws {
+        let rig = Rig(fails: .settling)
+        let (harness, asked) = arrivalHarness([["state": "sent"]])
+        harness.appState.notifierPlugin.state = .unknown
+
+        let sent = await recordAndSend(rig, in: harness)
+
+        XCTAssertTrue(sent)
+        XCTAssertTrue(asked.calls.isEmpty, "nothing says this Hermes can")
+        XCTAssertEqual(harness.transport.prompts.count, 1)
+        XCTAssertEqual(rig.recorder.phase, .idle)
+        XCTAssertTrue(rig.store.messages().isEmpty)
+    }
+
     func testASentMessageWhoseIdCameToNameAnotherChatIsKeptNotSent() async throws {
         let rig = Rig()
         let harness = makeHarness()
@@ -449,6 +773,40 @@ final class VoiceMessageLockTests: XCTestCase {
     /// A send that fails once it started, its chat still on screen, says it
     /// may already be in the chat rather than to try again: the request may
     /// have reached Hermes with only its answer lost (issue 4318).
+    func testBusyAfterALostVoiceReceiptKeepsTheRecordingWithoutReplay() async throws {
+        let rig = Rig()
+        defer { rig.recorder.cancel() }
+        let harness = makeHarness()
+        openChat("chat-a", in: harness)
+        await harness.appState.startVoiceMessage(recorder: rig.recorder)
+        rig.feed(seconds: 1)
+        let stopped = await rig.recorder.stop()
+        let recording = try XCTUnwrap(stopped)
+        let socket = ClarifyFakeSocket()
+        let transport = ClarifyFakeTransport()
+        transport.nextSocket = { socket }
+        socket.refusesEveryRequest = true
+        let connection = try XCTUnwrap(harness.appState.connection)
+        let client = HermesClient(connection: connection, profile: "default", transportFactory: { transport })
+        harness.appState.client = client
+        let connect = Task { try await client.connect() }
+        transport.open(socket)
+        try await connect.value
+        defer { client.disconnect() }
+        harness.transport.busyAfterDrop = true
+        let sent = await harness.appState.sendRecordedVoiceMessage(recorder: rig.recorder)
+        XCTAssertFalse(sent)
+        XCTAssertEqual(harness.transport.attempts, 1)
+        XCTAssertEqual(harness.transport.busyProbes, 1)
+        XCTAssertEqual(rig.recorder.errorMessage, VoiceMessageRecorder.mayAlreadyBeInTheChatNote)
+        XCTAssertEqual(rig.recorder.recording?.url, recording.url)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recording.url.path))
+        let reopened = KeptVoiceMessageStore(directory: rig.store.directory)
+        let saved = try XCTUnwrap(reopened.messages().first)
+        XCTAssertEqual(saved.fileName, recording.url.lastPathComponent)
+        XCTAssertTrue(saved.sendStarted)
+    }
+
     func testASendThatFailsOnScreenAfterItStartedSaysItMayAlreadyBeThere() async throws {
         let rig = Rig()
         let harness = makeHarness()
@@ -588,6 +946,7 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertEqual(kept.sessionID, "durable-a", "by the chat's durable id")
         XCTAssertEqual(kept.transcript, recording.transcript)
         XCTAssertTrue(kept.wordsSettled)
+        XCTAssertEqual(kept.heardItAll, true)
         XCTAssertFalse(kept.sendStarted)
 
         rig.recorder.noteSendStarted()
@@ -727,6 +1086,29 @@ final class VoiceMessageLockTests: XCTestCase {
         XCTAssertEqual(rig.store.messages().map(\.fileName), ["other-dashboard.m4a"])
     }
 
+    /// Earlier builds called the words settled after a recognizer that failed
+    /// too, so a message they kept goes with its audio.
+    func testAMessageKeptByAnEarlierBuildDoesNotCountItsWordsAsWhole() throws {
+        let rig = Rig()
+        _ = rig.store.prepareDirectory()
+        func message(_ name: String, heardItAll: Bool?) throws -> KeptVoiceMessage {
+            try Data([1, 2, 3]).write(to: rig.store.audioURL(name))
+            return KeptVoiceMessage(
+                fileName: name, dashboard: nil, profile: "default", sessionID: "chat-a",
+                duration: 2, transcript: "half of", wordsSettled: true, sendStarted: false,
+                recordedAt: Date(), heardItAll: heardItAll
+            )
+        }
+
+        XCTAssertTrue(rig.recorder.restore(try message("earlier.m4a", heardItAll: nil), sessionID: "chat-a"))
+        XCTAssertEqual(rig.recorder.recording?.transcriptIsComplete, false)
+        rig.recorder.cancel()
+
+        XCTAssertTrue(rig.recorder.restore(try message("now.m4a", heardItAll: true), sessionID: "chat-a"))
+        XCTAssertEqual(rig.recorder.recording?.transcriptIsComplete, true)
+        rig.recorder.cancel()
+    }
+
     func testARecordingWithNoChatToKeepItForIsNotDescribed() async {
         let rig = Rig()
         await rig.recorder.start(sessionID: "chat-a")
@@ -816,7 +1198,7 @@ final class VoiceMessageLockTests: XCTestCase {
             directory: FileManager.default.temporaryDirectory.appendingPathComponent("VoiceMessages-\(UUID().uuidString)", isDirectory: true)
         )
 
-        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false) {
+        init(makeRecognizerGate: Gate? = nil, hangsOnStop: Bool = false, hearsWords: Bool = true, fails: FailingRecognizer.Moment? = nil) {
             let source = source
             let clock = clock
             var recognizerGate = makeRecognizerGate
@@ -828,7 +1210,8 @@ final class VoiceMessageLockTests: XCTestCase {
                     let gate = recognizerGate
                     recognizerGate = nil
                     await gate?.wait()
-                    return hangsOnStop ? HangingStopRecognizer() : FrameCountingRecognizer()
+                    if let fails { return FailingRecognizer(fails) }
+                    return hangsOnStop ? HangingStopRecognizer() : FrameCountingRecognizer(hearsWords: hearsWords)
                 },
                 now: { clock.now },
                 keptStore: store
@@ -859,16 +1242,24 @@ final class VoiceMessageLockTests: XCTestCase {
         let transport = TestTransport()
         var operations = ChatResumeLifecycleOperations(
             sendPrompt: { _, sessionID, text in
+                transport.attempts += 1
+                if transport.busyAfterDrop { throw HermesError.timeout("prompt.submit") }
                 if transport.refusesPrompts { throw URLError(.networkConnectionLost) }
                 transport.prompts.append((sessionID, text))
                 return .accepted
             }
         )
+        operations.probeActiveSessions = { _ in
+            guard transport.busyAfterDrop else { return [] }
+            transport.busyProbes += 1
+            return [LiveSessionStatus(runtimeSessionId: "chat-a", storedSessionId: "chat-a", status: "working")]
+        }
         operations.sendQueuedPrompt = { _, sessionID, text in
             transport.queuedPrompts.append(sessionID)
             transport.prompts.append((sessionID, text))
             return .accepted
         }
+        operations.steer = { _, _, text in transport.steers.append(text) }
         operations.uploadAttachment = { _, sessionID, _ in
             if transport.refusesUploads { throw URLError(.networkConnectionLost) }
             transport.uploads.append(sessionID)
@@ -931,8 +1322,13 @@ private final class TestTransport {
     var prompts: [(session: String, text: String)] = []
     /// The sessions prompts went to queued behind a running reply.
     var queuedPrompts: [String] = []
+    /// The words a running reply took in.
+    var steers: [String] = []
     /// Hermes refuses every prompt, as a dropped connection would.
     var refusesPrompts = false
+    var busyAfterDrop = false
+    var attempts = 0
+    var busyProbes = 0
     /// Every upload fails, before any prompt goes.
     var refusesUploads = false
     /// Holds each upload, once it is asked for, until it opens.
@@ -1018,6 +1414,12 @@ private final class FrameCountingRecognizer: DictationRecognizer {
     let holdsWordsWhileSettling = false
     private var input: CountingInput?
     private var onUpdate: (@MainActor (DictationUpdate) -> Void)?
+    /// False for a recording nothing was made out in.
+    private let hearsWords: Bool
+
+    init(hearsWords: Bool = true) {
+        self.hearsWords = hearsWords
+    }
 
     func begin(format: AVAudioFormat, onUpdate: @escaping @MainActor (DictationUpdate) -> Void) throws -> any DictationAudioInput {
         let input = CountingInput()
@@ -1030,12 +1432,48 @@ private final class FrameCountingRecognizer: DictationRecognizer {
         let frames = input?.frames ?? 0
         // Later, as a real recognizer's last words come.
         guard let onUpdate else { return }
-        Task { @MainActor in onUpdate(.text("heard \(frames) frames", isFinal: true)) }
+        let words = hearsWords ? "heard \(frames) frames" : ""
+        Task { @MainActor in onUpdate(.text(words, isFinal: true)) }
     }
 
     func cancel() {
         onUpdate = nil
         input = nil
+    }
+}
+
+/// Hears a few words, then fails: while the recording goes on, or as it
+/// settles its last words.
+@MainActor
+private final class FailingRecognizer: DictationRecognizer {
+    let settleTimeout: Duration = .seconds(2)
+    let holdsWordsWhileSettling = false
+    enum Moment: CaseIterable { case recording, settling }
+    private let moment: Moment
+    private var onUpdate: (@MainActor (DictationUpdate) -> Void)?
+
+    init(_ moment: Moment) {
+        self.moment = moment
+    }
+
+    func begin(format: AVAudioFormat, onUpdate: @escaping @MainActor (DictationUpdate) -> Void) throws -> any DictationAudioInput {
+        self.onUpdate = onUpdate
+        if moment == .recording { fail(with: .failed("gone")) }
+        return CountingInput()
+    }
+
+    func endAudio() {
+        if moment == .settling { fail(with: .cutShort) }
+    }
+
+    func cancel() {}
+
+    private func fail(with end: DictationUpdate) {
+        guard let onUpdate else { return }
+        Task { @MainActor in
+            onUpdate(.text("only the start", isFinal: false))
+            onUpdate(end)
+        }
     }
 }
 

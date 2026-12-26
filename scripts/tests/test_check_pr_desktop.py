@@ -126,7 +126,9 @@ class CheckPrDesktopTests(unittest.TestCase):
             workflow = fh.read()
         self.assertIn("PR_BODY: ${{ github.event.pull_request.body }}", workflow)
         self.assertIn("run: python3 scripts/check-pr-desktop.py\n", workflow)
-        self.assertEqual(workflow.count("github.event.pull_request.body"), 1)
+        # Every use is an environment line, the Discovery hint's included.
+        self.assertEqual(workflow.count("github.event.pull_request.body"),
+                         workflow.count("          PR_BODY: ${{ github.event.pull_request.body }}\n"))
         self.assertIn("edited", workflow)
 
     def test_main_reads_the_body_from_the_environment(self):

@@ -29,7 +29,7 @@ struct ComposerFullEditor<Attachments: View, DictateButton: View, ActionButton: 
     var onDropFiles: (([NSItemProvider]) -> Void)? = nil
     /// A long paste becomes an attachment, as in the inline field. Nil
     /// keeps it in the text.
-    var onLongTextPaste: ((String) -> Bool)? = nil
+    var onLongTextPaste: ((String, Bool) -> LongPasteOutcome)? = nil
     /// The staged attachments, so what Send will include stays visible
     /// and removable here.
     @ViewBuilder let attachments: () -> Attachments

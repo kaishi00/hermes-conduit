@@ -17,7 +17,10 @@ struct GuestChatView: View {
     @State private var draft = ""
     @State private var questionAnswer = ""
 
-    init(model: @autoclosure @escaping () -> GuestChatModel) {
+    @State private var classic: Bool
+
+    init(model: @autoclosure @escaping () -> GuestChatModel, classic: Bool = false) {
+        _classic = State(initialValue: classic)
         _model = StateObject(wrappedValue: model())
     }
 
@@ -40,7 +43,7 @@ struct GuestChatView: View {
                                             send: sendFollowUp)
                         }
                         ForEach(model.turns) { turn in
-                            GuestTurnRow(model: model, turn: turn, questionAnswer: $questionAnswer)
+                            GuestTurnRow(model: model, turn: turn, questionAnswer: $questionAnswer, classic: classic)
                                 .id(turn.id)
                         }
                         if let notice = model.notice {
@@ -49,6 +52,7 @@ struct GuestChatView: View {
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity)
                                 .accessibilityIdentifier("guest.chat.notice")
+                                .id("guest.chat.notice")
                         }
                     }
                     .padding(16)
@@ -56,8 +60,18 @@ struct GuestChatView: View {
                 .onChange(of: model.turns.last?.id) { _, last in
                     if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
                 }
+                // Why something didn't go, or a paste was left out, is under the last message: brought into view.
+                .onChange(of: model.noticesGiven) { _, _ in
+                    guard model.notice != nil else { return }
+                    // Once the row is in the list: this change is what puts it there.
+                    Task { withAnimation { proxy.scrollTo("guest.chat.notice", anchor: .bottom) } }
+                }
             }
-            GuestComposer(model: model, draft: $draft)
+            if classic {
+                GuestClassicBar(model: model) { classic = false }
+            } else {
+                GuestComposer(model: model, draft: $draft)
+            }
         }
         .background(ConduitBackdrop())
         .toolbar {
@@ -102,7 +116,7 @@ struct GuestChatView: View {
     }
 
     /// A card's follow-up or button can go: no reply running and no send waiting.
-    private var canSendCards: Bool { model.runningTurn == nil && !model.sending }
+    private var canSendCards: Bool { !classic && model.runningTurn == nil && !model.sending }
 
     /// A card's follow-up or button: sent as the guest's own message.
     private func sendFollowUp(_ text: String) {
@@ -158,6 +172,12 @@ struct GuestTurnRow: View {
     @ObservedObject var model: GuestChatModel
     let turn: GuestChatModel.Turn
     @Binding var questionAnswer: String
+    let classic: Bool
+
+    private var retryTitle: String {
+        model.session.sentTurns[turn.id]?.classic == nil ? AppLocalization.string("Retry")
+            : AppLocalization.string("Retry as text", table: .rooms)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -174,7 +194,7 @@ struct GuestTurnRow: View {
                     ForEach(turn.files.map { ($0.upload, $0.name, false) } + [turn.voice].compactMap { $0 }.map { ($0.upload, $0.name, true) },
                             id: \.0) { item in
                         Label {
-                            Text(verbatim: item.1).lineLimit(1)
+                            Text(verbatim: PastedText.shownName(item.1)).lineLimit(1)
                         } icon: {
                             Image(systemName: item.2 ? "waveform" : "paperclip")
                         }
@@ -213,7 +233,7 @@ struct GuestTurnRow: View {
             if !text.isEmpty { MarkdownText(source: text) }
             if !files.isEmpty { GuestFilesView(files: files, downloads: model.downloads) }
             if let cards {
-                GuestCardsView(cards: cards, chat: model.chat ?? "new", canSend: model.runningTurn == nil && !model.sending) { text in
+                GuestCardsView(cards: cards, chat: model.chat ?? "new", canSend: !classic && model.runningTurn == nil && !model.sending) { text in
                     Task { await model.send(text: text, uploads: [], voice: nil) }
                 }
             }
@@ -224,8 +244,8 @@ struct GuestTurnRow: View {
                 ForEach(tools, id: \.self) { line in
                     Text(verbatim: line).scaledFont(.footnote).foregroundStyle(.secondary)
                 }
-                if !turn.retried {
-                    Button(AppLocalization.string("Retry")) { Task { await model.retry(turn.id) } }
+                if !classic && !turn.retried {
+                    Button(retryTitle) { Task { await model.retry(turn.id) } }
                         .scaledFont(.footnote)
                         .accessibilityIdentifier("guest.retry")
                 }
@@ -234,8 +254,8 @@ struct GuestTurnRow: View {
             if !text.isEmpty { MarkdownText(source: text) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: GuestChatModel.notSent).scaledFont(.footnote.weight(.semibold))
-                if !turn.retried {
-                    Button(AppLocalization.string("Retry")) { Task { await model.retry(turn.id) } }
+                if !classic && !turn.retried {
+                    Button(retryTitle) { Task { await model.retry(turn.id) } }
                         .scaledFont(.footnote)
                         .accessibilityIdentifier("guest.retry")
                 }

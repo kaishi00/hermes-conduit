@@ -450,7 +450,7 @@ extension AppStateVoiceCapabilityTests {
             sent = body
             return ["ok": true, "prompts": []]
         }
-        XCTAssertEqual(sent["features"] as? [String], ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards", "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks", "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "pulse-added", "local-card-media", "live-card-frames", "pulse-prep", "card-code"])
+        XCTAssertEqual(sent["features"] as? [String], ["maps-navigate", "show-cards", "chat-cards", "info-cards", "media-cards", "live-cards", "text-drafts", "email-texts", "board-cards", "room-boards", "diff-cards", "composed-cards", "review-cards", "room-asks", "link-asks", "room-work", "pulse-looks", "pulse-more-shapes", "placed-boards", "reply-html", "pc-asks", "run-asks", "pulse-added", "local-card-media", "live-card-frames", "pulse-prep", "card-code", "ui-cards", "card-pictures", "card-data", "card-pages", "card-charts"])
     }
 
     func testRunWorksAskIsARoomsAskToStartWork() throws {
@@ -733,6 +733,90 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertFalse(prompt.isAsk, "no Say instead")
         XCTAssertNil(PresentedConfirm(json: ["id": "p", "title": "T"])?.computer)
         XCTAssertTrue(PresentedScreensSync.features.contains("pc-asks"))
+    }
+
+    /// notifier#1748: Run on this computer's ask, kept by Conduit for
+    /// desktop, is answered here as on the computer: Allow Once goes as a
+    /// confirm for that one action, and only on that ask.
+    func testRunOnThisComputersAskTakesAllowOnceAndOnlyItDoes() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var bodies: [[String: Any]] = []
+        let listed: [[String: Any]] = [
+            ["id": "run-1", "title": "Allow Atlas to work on Asuka?", "action_label": "Allow",
+             "pc": ["computer": "asuka-1", "name": "Asuka", "bot": "Atlas", "kind": "run"]],
+            ["id": "pc-1", "title": "Allow Atlas to control Asuka?", "action_label": "Allow",
+             "pc": ["computer": "asuka-1", "name": "Asuka", "bot": "Atlas"]],
+        ]
+        let exchange: PresentedScreensSync.Request = { _, body in
+            bodies.append(body)
+            return ["ok": true, "prompts": bodies.count == 1 ? listed : []]
+        }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        let run = try XCTUnwrap(sync.prompts.first { $0.id == "run-1" })
+        let control = try XCTUnwrap(sync.prompts.first { $0.id == "pc-1" })
+        XCTAssertEqual(run.computer, PresentedComputer(id: "asuka-1", name: "Asuka", bot: "Atlas", run: true))
+        XCTAssertEqual(control.computer?.run, false)
+        // Control from Hermes has no Allow Once: it stays waiting.
+        sync.answer(control, outcome: .allowOnce, via: .tap)
+        XCTAssertTrue(sync.prompts.contains { $0.id == "pc-1" })
+        sync.answer(run, outcome: .allowOnce, via: .tap)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        let results = try XCTUnwrap(bodies.last?["results"] as? [[String: Any]])
+        let sent = try XCTUnwrap(results.first { $0["id"] as? String == "run-1" })
+        XCTAssertEqual(sent["outcome"] as? String, "confirmed")
+        XCTAssertEqual(sent["scope"] as? String, "once")
+        XCTAssertNil(results.first { $0["id"] as? String == "pc-1" })
+        XCTAssertTrue(PresentedScreensSync.features.contains("run-asks"))
+    }
+
+    /// #5338 review: a spoken yes to Run on this computer's ask is Allow
+    /// Once, never the chat-wide Allow the button names.
+    func testASpokenYesToRunOnThisComputerAllowsOnlyThatAction() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var bodies: [[String: Any]] = []
+        let exchange: PresentedScreensSync.Request = { _, body in
+            bodies.append(body)
+            return ["ok": true, "prompts": bodies.count == 1 ? [[
+                "id": "run-2", "title": "Allow Atlas to work on Asuka?", "action_label": "Allow",
+                "pc": ["computer": "asuka-1", "name": "Asuka", "bot": "Atlas", "kind": "run"],
+            ]] : []]
+        }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        // The call is told a yes allows this one action.
+        XCTAssertEqual(PresentVoiceTool.describe(try XCTUnwrap(sync.prompts.first))["action"] as? String, "Allow Once")
+        sync.answer(try XCTUnwrap(sync.prompts.first), outcome: .confirmed, via: .voice)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        let sent = try XCTUnwrap((bodies.last?["results"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent["outcome"] as? String, "confirmed")
+        XCTAssertEqual(sent["scope"] as? String, "once")
+        XCTAssertEqual(sent["via"] as? String, "voice")
+    }
+
+    func testATapOnRunOnThisComputersPrimaryAllowsTheChat() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var bodies: [[String: Any]] = []
+        let exchange: PresentedScreensSync.Request = { _, body in
+            bodies.append(body)
+            return ["ok": true, "prompts": bodies.count == 1 ? [[
+                "id": "run-3", "title": "Allow Atlas to work on Asuka?", "action_label": "Allow",
+                "pc": ["computer": "asuka-1", "name": "Asuka", "bot": "Atlas", "kind": "run"],
+            ]] : []]
+        }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        sync.answer(try XCTUnwrap(sync.prompts.first), outcome: .confirmed, via: .tap)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "i", request: exchange)
+        let sent = try XCTUnwrap((bodies.last?["results"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent["outcome"] as? String, "confirmed")
+        XCTAssertNil(sent["scope"])
     }
 
     func testTheOpenChatsComputerIsFoundByAnyIdItGoesBy() {
@@ -1198,6 +1282,90 @@ extension AppStateVoiceCapabilityTests {
     }
 }
 
+/// A confirmed Go's directions look near the user only while they share their
+/// location, read again once the position is in (issue 5404). The settings and
+/// positions are made up: nothing of the phone's is read, changed or opened.
+extension AppStateVoiceCapabilityTests {
+    private func goSharing(talking: Bool = true, background: Bool = false, pausedUntil: Date? = nil) -> LocationSharedConfig {
+        var config = LocationSharedConfig()
+        config.settings.talking = talking
+        config.settings.background = background
+        config.settings.pausedUntil = pausedUntil
+        return config
+    }
+
+    private struct GoOpening {
+        let place: MapsPlaceRef
+        let mode: MapsRequest.Mode
+        let latitude: Double?
+    }
+
+    /// One confirmed Go to "the nearest Boots": how many positions it asked
+    /// for, and each Maps opening's place, mode and search hint. `meanwhile`
+    /// is what the user changes while the position is on its way.
+    private func go(
+        sharing: LocationSharedConfig, meanwhile: (inout LocationSharedConfig) -> Void = { _ in }
+    ) async throws -> (fixes: Int, opened: [GoOpening]) {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensGoMaps"), loadSavedConnection: false)
+        let prompt = try XCTUnwrap(PresentedConfirm(json: [
+            "id": "go", "title": "Go?", "maps": ["to": "the nearest Boots", "mode": "walking"],
+        ]))
+        var config = sharing
+        var fixes = 0
+        var opened: [GoOpening] = []
+        await state.openPresentedMaps(prompt, sharing: { config }, fix: {
+            fixes += 1
+            await Task.yield()
+            meanwhile(&config)
+            return CLLocation(latitude: 10.5, longitude: 20.5)
+        }, open: { place, mode, _, hint in
+            opened.append(GoOpening(place: place, mode: mode, latitude: hint?.latitude))
+            return .opened("Boots")
+        })
+        XCTAssertNil(state.errorMessage)
+        return (fixes, opened)
+    }
+
+    func testAGoWhoseLocationIsPausedDuringTheWaitOpensWithoutIt() async throws {
+        let went = try await go(sharing: goSharing()) { $0.settings.pausedUntil = .distantFuture }
+        XCTAssertEqual(went.fixes, 1)
+        XCTAssertEqual(went.opened.count, 1, "the directions they confirmed still open")
+        XCTAssertEqual(went.opened.first?.place, .text("the nearest Boots"))
+        XCTAssertEqual(went.opened.first?.mode, .walking)
+        XCTAssertNil(try XCTUnwrap(went.opened.first).latitude, "paused while the position was on its way")
+    }
+
+    func testAGoWhoseLocationIsTurnedOffDuringTheWaitOpensWithoutIt() async throws {
+        let talking = try await go(sharing: goSharing()) { $0.settings.talking = false }
+        XCTAssertEqual(talking.opened.count, 1)
+        XCTAssertNil(try XCTUnwrap(talking.opened.first).latitude)
+        let background = try await go(sharing: goSharing(talking: false, background: true)) { $0.settings.background = false }
+        XCTAssertEqual(background.opened.count, 1)
+        XCTAssertNil(try XCTUnwrap(background.opened.first).latitude)
+    }
+
+    func testAGoWhileLocationIsSharedStillLooksNearTheUser() async throws {
+        let unchanged = try await go(sharing: goSharing())
+        XCTAssertEqual(unchanged.fixes, 1)
+        XCTAssertEqual(unchanged.opened.map(\.latitude), [10.5])
+        // One of the two ways of sharing turned off leaves the other on.
+        let other = try await go(sharing: goSharing(background: true)) { $0.settings.talking = false }
+        XCTAssertEqual(other.opened.map(\.latitude), [10.5])
+        // A pause whose time has passed is no pause.
+        let over = try await go(sharing: goSharing(pausedUntil: Date(timeIntervalSinceNow: -60)))
+        XCTAssertEqual(over.opened.map(\.latitude), [10.5])
+    }
+
+    func testAGoWhileLocationIsOffOrPausedAsksForNoPosition() async throws {
+        for sharing in [goSharing(talking: false), goSharing(pausedUntil: .distantFuture)] {
+            let went = try await go(sharing: sharing)
+            XCTAssertEqual(went.fixes, 0)
+            XCTAssertEqual(went.opened.count, 1)
+            XCTAssertNil(try XCTUnwrap(went.opened.first).latitude)
+        }
+    }
+}
+
 /// `syncPresentedScreens`' own schedule, through AppState and a held bridge
 /// (issue 4591): the voice profile's exchange first and alone, then the
 /// other profiles at most `presentedScreensAtOnce` at a time; none starts
@@ -1263,8 +1431,7 @@ extension AppStateVoiceCapabilityTests {
 
     func testNoProfilesExchangeStartsAfterThePushWakesDeadline() async throws {
         let (appState, held) = try presentedScheduleApp(profiles: ["default", "a", "b", "c", "d", "e"])
-        // Past the cookie lookups' worst case (2 s each, the first alone,
-        // then four at once), so all five start before it.
+        // Long enough that all five start before it, on a loaded runner too.
         let deadline = Date().addingTimeInterval(8)
         let sweep = Task { await appState.syncPresentedScreens(everyProfile: true, deadline: deadline) }
         try await held.waitForRequests(1)
@@ -1295,5 +1462,144 @@ extension AppStateVoiceCapabilityTests {
         await sweep.value
         XCTAssertEqual(held.sent.count, 5, "the queued profile isn't asked of the dashboard left")
         XCTAssertTrue(other.sent.isEmpty, "nor of the new one: they aren't its profiles")
+    }
+}
+
+/// A tapped confirmation shows its panel, never a voice call (issue 5409):
+/// on the iPhone, and on the Watch, where opening Conduit can start one.
+extension AppStateVoiceCapabilityTests {
+    /// A confirmation's push and a call's, as the relay sends them
+    /// (notificationFor in the notifier's relay/src/server.mjs).
+    private static let confirmPush: [AnyHashable: Any] = {
+        let conduit: [String: Any] = ["type": "phone.changes", "profile": "code", "profile_name": "Atlas",
+                                      "dashboard_id": "5F1C2A7E-0000-4000-8000-000000000001"]
+        return ["aps": ["alert": ["title": "Send to Mei?", "subtitle": "Atlas", "body": "Running late"],
+                        "category": "PHONE_CHANGE"] as [String: Any],
+                "body": ["conduit": conduit], "conduit": conduit]
+    }()
+    private static let callPush: [String: Any] = [
+        "type": "call.requested", "session_id": "st-1", "profile": "code",
+        "call": ["id": "watch-12345", "kind": "done", "title": "Deploy", "session_ids": ["st-1"]] as [String: Any],
+    ]
+
+    func testAConfirmationsPushIsNoCallAndOpensNoChat() {
+        let sealed: [AnyHashable: Any] = ["conduit": ["type": "phone.changes", "e2e": 1] as [String: Any],
+                                          "body": ["conduit": ["type": "phone.changes", "e2e": 1] as [String: Any]]]
+        for push in [Self.confirmPush, sealed] {
+            XCTAssertTrue(AppState.isPhoneChangesPush(push), "The tap goes to the confirmations")
+            let target = PushNotificationService.parseNotificationTarget(
+                from: push, records: [], knownGatewayIDs: [], keysProvisioned: false)
+            XCTAssertNil(target, "Nothing for a chat's or a call's route")
+            XCTAssertNil(HermesCallNotifications.localTarget(from: push))
+        }
+    }
+
+    func testATappedConfirmationReplacesACallTapStillWaitingToOpen() throws {
+        let service = PushNotificationService(retryDelay: .zero)
+        let call = try XCTUnwrap(PushNotificationService.parseNotificationTarget(
+            from: ["body": ["conduit": Self.callPush], "conduit": Self.callPush],
+            records: [], knownGatewayIDs: [], keysProvisioned: false))
+        XCTAssertNotNil(call.call)
+
+        // Tapped with Hermes out of reach: it waits, with nothing else tapped.
+        service.routeAnsweredHermesCall(call)
+        service.notificationRouteAwaitsConnection(call)
+        XCTAssertEqual(service.pendingTarget, call)
+
+        // The call was answered on its ring: it isn't an old tap.
+        service.standDownWaitingCallTap(isAnswered: { $0 == call })
+        XCTAssertEqual(service.pendingTarget, call, "An answered call goes on")
+
+        service.standDownWaitingCallTap(isAnswered: { _ in false })
+        XCTAssertNil(service.pendingTarget, "No voice call once Hermes is back")
+    }
+
+    func testATappedConfirmationLeavesAChatStillWaitingToOpen() {
+        let service = PushNotificationService(retryDelay: .zero)
+        let chat = ConduitNotificationTarget(profile: "code", sessionId: "st-2", type: "response.ready")
+        service.routeChatLink(chat)
+        service.standDownWaitingCallTap(isAnswered: { _ in false })
+        XCTAssertEqual(service.pendingTarget, chat)
+        XCTAssertFalse(HermesNativeCalls.shared.isAnswered(chat))
+    }
+
+    func testOnlyACallsNotificationAsksTheWatchForACall() {
+        let tapped = "com.apple.UNNotificationDefaultActionIdentifier"
+        XCTAssertEqual(WatchCallOnOpen.callCategories,
+                       [HermesCallNotifications.categoryIdentifier, HermesCallNotifications.missedCategoryIdentifier])
+        for category in WatchCallOnOpen.callCategories {
+            XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: category, action: tapped), .call)
+            XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: category, action: HermesCallNotifications.talkActionIdentifier), .call)
+        }
+        XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: HermesCallNotifications.missedCategoryIdentifier,
+                                           action: HermesCallNotifications.openChatActionIdentifier), .onPhone)
+        for category in ["PHONE_CHANGE", "", ChatReplyNotifications.categoryIdentifier, ApprovalNotifications.categoryIdentifier] {
+            XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: category, action: tapped), .onPhone, category)
+        }
+        XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: ApprovalNotifications.categoryIdentifier,
+                                           action: ApprovalNotifications.reviewActionIdentifier), .onPhone)
+        XCTAssertEqual(WatchCallOnOpen.tap(identifier: "probe", category: ChatReplyNotifications.categoryIdentifier,
+                                           action: ChatReplyNotifications.replyActionIdentifier), .reply)
+    }
+
+    func testAMissedCallConduitCouldntReadStillAsksTheWatchForACall() {
+        let request = HermesCallNotifications.unreadableMissedCallRequest()
+        XCTAssertEqual(request.identifier, WatchCallOnOpen.unreadableMissedCall)
+        XCTAssertEqual(WatchCallOnOpen.tap(identifier: request.identifier, category: request.content.categoryIdentifier,
+                                           action: "com.apple.UNNotificationDefaultActionIdentifier"), .call)
+    }
+
+    func testOpeningTheWatchAppFromANotificationStartsNoCall() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        // Launched by the tap, which is told first.
+        var cold = WatchCallOnOpen()
+        XCTAssertFalse(cold.notificationTapped(at: now))
+        XCTAssertFalse(cold.becameActive(at: now.addingTimeInterval(3)))
+
+        // Back from the background, the tap told first; the next open by
+        // hand calls again.
+        cold.resignedActive(toBackground: true)
+        XCTAssertFalse(cold.notificationTapped(at: now.addingTimeInterval(100)))
+        XCTAssertFalse(cold.becameActive(at: now.addingTimeInterval(101)))
+        cold.resignedActive(toBackground: true)
+        XCTAssertTrue(cold.becameActive(at: now.addingTimeInterval(200)))
+
+        // The tap told just after the open: the call it started ends, once.
+        var late = WatchCallOnOpen()
+        XCTAssertTrue(late.becameActive(at: now))
+        late.startedCall(at: now)
+        XCTAssertTrue(late.notificationTapped(at: now.addingTimeInterval(0.5)))
+        XCTAssertFalse(late.notificationTapped(at: now.addingTimeInterval(1)))
+    }
+
+    func testAWatchNotificationTapLeavesOtherCallsAlone() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        // Opened by hand: a call, and a wrist raise starts no other.
+        var open = WatchCallOnOpen()
+        XCTAssertTrue(open.becameActive(at: now))
+        open.startedCall(at: now)
+        open.resignedActive(toBackground: false)
+        XCTAssertFalse(open.becameActive(at: now.addingTimeInterval(1)))
+        // A tap during that call, minutes in, doesn't end it.
+        XCTAssertFalse(open.notificationTapped(at: now.addingTimeInterval(120)))
+        // Nor one the user started, or answered, themselves.
+        var asked = WatchCallOnOpen()
+        XCTAssertTrue(asked.becameActive(at: now))
+        asked.startedCall(at: now)
+        asked.forgetStartedCall()
+        XCTAssertFalse(asked.notificationTapped(at: now.addingTimeInterval(1)))
+        // Nor one still on from an earlier open, after the crown and back.
+        for toBackground in [true, false] {
+            var reopened = WatchCallOnOpen()
+            XCTAssertTrue(reopened.becameActive(at: now))
+            reopened.startedCall(at: now)
+            reopened.resignedActive(toBackground: toBackground)
+            _ = reopened.becameActive(at: now.addingTimeInterval(2))
+            XCTAssertFalse(reopened.notificationTapped(at: now.addingTimeInterval(3)))
+        }
+        // A tap that never brought the app up doesn't hold back a later open.
+        var stale = WatchCallOnOpen()
+        XCTAssertFalse(stale.notificationTapped(at: now))
+        XCTAssertTrue(stale.becameActive(at: now.addingTimeInterval(WatchCallOnOpen.tapLifetime + 1)))
     }
 }

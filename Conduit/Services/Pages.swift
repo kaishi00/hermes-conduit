@@ -17,6 +17,9 @@ struct PageSummary: Identifiable, Equatable, Hashable {
     /// The version a page opens on.
     let current: Int
     let versionCount: Int
+    /// A reply's card kept as a page (KeptCards), drawn as that card rather
+    /// than as HTML.
+    let isCard: Bool
 
     init?(_ raw: [String: Any]) {
         guard let id = raw["id"] as? String, PagesClient.isPageID(id) else { return nil }
@@ -29,6 +32,7 @@ struct PageSummary: Identifiable, Equatable, Hashable {
         let versions = raw["versions"] as? [[String: Any]]
         current = (raw["current"] as? NSNumber)?.intValue ?? versions?.compactMap { ($0["n"] as? NSNumber)?.intValue }.max() ?? 1
         versionCount = (raw["version_count"] as? NSNumber)?.intValue ?? versions?.count ?? 1
+        isCard = raw["kind"] as? String == "card"
     }
 }
 
@@ -84,6 +88,8 @@ struct PagesClient {
 
     let profile: String
     let request: Request
+    /// Its plugin writes a card's words and tables out (CardExportAccess).
+    var exports = false
 
     @MainActor
     func list() async throws -> [PageSummary] {
@@ -110,6 +116,33 @@ struct PagesClient {
         guard let html = (answer["value"] as? String) ?? (answer["html"] as? String),
               !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.malformed }
         return html
+    }
+
+    /// Keeps a chat's card as a page: a new one, or the page the same card
+    /// was kept as before.
+    @MainActor
+    func keep(_ markup: String, sessionIDs: [String]) async throws -> PageMeta {
+        let answer = try await send(route(), "POST", ["markup": markup, "sessions": Array(sessionIDs.prefix(4))])
+        guard Self.isOK(answer), let meta = PageMeta(answer["page"] as? [String: Any] ?? [:]) else { throw Failure.malformed }
+        return meta
+    }
+
+    /// A card page's version, compiled; the current one without `version`.
+    @MainActor
+    func card(_ id: String, version: Int? = nil) async throws -> KeptCard {
+        try Self.kept(await send(route(id, "card", query: version.map { "v=\($0)" }), "GET"))
+    }
+
+    /// A card page with its live values asked again, unless they're younger
+    /// than `maxAge` seconds.
+    @MainActor
+    func refresh(_ id: String, maxAge: TimeInterval) async throws -> KeptCard {
+        try Self.kept(await send(route(id, "refresh"), "POST", ["max_age": maxAge]))
+    }
+
+    private static func kept(_ answer: [String: Any]) throws -> KeptCard {
+        guard isOK(answer), let card = KeptCard(answer["page"] as? [String: Any] ?? [:]) else { throw Failure.malformed }
+        return card
     }
 
     @MainActor
@@ -166,6 +199,17 @@ struct PagesClient {
     /// An answer without `ok`, or with it true, is the host's answer.
     private static func isOK(_ answer: [String: Any]) -> Bool {
         answer["ok"] as? Bool ?? true
+    }
+
+    /// The only Pages endpoint whose successful response can be raw HTML.
+    static func isHTMLRoute(_ route: String, serving version: Int) -> Bool {
+        guard let parts = URLComponents(string: route) else { return false }
+        for item in parts.queryItems ?? [] where item.name == "v" {
+            guard item.value == String(version) else { return false }
+        }
+        let resource = parts.percentEncodedPath
+        guard resource.hasPrefix(path + "/"), resource.hasSuffix("/html") else { return false }
+        return isPageID(String(resource.dropFirst(path.count + 1).dropLast("/html".count)))
     }
 
     /// The host's page ids: a slug and a suffix, `[a-z0-9-]{3,64}`.
@@ -294,7 +338,9 @@ final class PagesListModel: ObservableObject {
         let stores = app.pageSources
         if stores.isEmpty, app.notifierPlugin.state == .unknown {
             reset()
-            phase = .failed(AppLocalization.string("A network problem stopped that. Check your connection and try again."))
+            // Nothing here says why: the dashboard may be up and only its
+            // plugin's status unanswered.
+            phase = .failed(AppLocalization.string("Hermes didn’t answer. Pull down or try again.", table: .chat))
             return
         }
         await reloadPages(stores, in: app)

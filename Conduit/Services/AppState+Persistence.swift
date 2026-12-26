@@ -834,6 +834,12 @@ extension AppState {
 
     func restoreActiveSessionState(for profile: String) {
         clearPendingDecisionRestorationGuard()
+        // A launch that opens a new chat brings none back (issue 5004).
+        guard !chatResumeCoordinator.opensNewChat else {
+            adoptSessionReference(nil, for: profile)
+            activeSessionTitle = AppLocalization.string("New conversation")
+            return
+        }
         // A switch to Pulse's profile doesn't open Pulse's hidden chat either.
         if let home = pulseHomeChat, showsPulseScreen {
             forgetResumedPulseChat(home, profile: profile, among: sessions)
@@ -914,15 +920,50 @@ extension AppState {
               // a stray row of it is in the workspace's list
               // (`keepBotChatCopy` keeps its own).
               botStoreProfile(forSessionIDs: Array(identities)) == nil else { return }
+        // The saved list is kept beside the live one while its older pages
+        // load: a chat not in the live one yet goes by the id on screen, not
+        // by the row that lists it.
+        let listsEveryChat = savedChatListForActiveScope == nil
+        if let workstream = openWorkstreamSession {
+            // Hidden from the Chats list, so no row names its copy: the id
+            // the plugin lists it under does, which its next open asks for
+            // (`presentSavedWorkstreamWhileOpening`). Never the chat a
+            // launch with nothing to resume shows.
+            offlineChatCache.record(
+                dashboardID: dashboardID,
+                profile: activeProfile,
+                sessionID: workstream.id,
+                identities: workstream.ownIDs,
+                title: workstream.title,
+                messages: messages,
+                sessions: sessions,
+                listsEveryChat: listsEveryChat,
+                becomesLastOpened: false,
+                isWorkstream: true
+            )
+            return
+        }
         offlineChatCache.record(
             dashboardID: dashboardID,
             profile: activeProfile,
             sessionID: offlineChatDurableSessionID(identities: identities),
+            activeID: listsEveryChat ? offlineChatActiveID : ChatScrollIdentityNormalization.sessionID(activeSessionId),
             identities: identities,
             title: activeSessionTitle,
             messages: messages,
-            sessions: sessions
+            sessions: sessions,
+            listsEveryChat: listsEveryChat
         )
+    }
+
+    /// The open chat's id as a workstream, when it is one, every id it has
+    /// as its own, and its task's title. By those ids alone: the scroll
+    /// identity can still hold the ids of the chat it was opened from.
+    private var openWorkstreamSession: (id: String, ownIDs: Set<String>, title: String)? {
+        guard let activeSessionId else { return nil }
+        let ownIDs = chatOwnSessionIDs(for: activeSessionId).union([activeSessionId])
+        guard let id = ownIDs.filter(isWorkstreamSession).min() else { return nil }
+        return (id, ownIDs, botWork.workstream(forSession: [id])?.item.shownTitle ?? activeSessionTitle)
     }
 
     /// The key a saved transcript is stored under: the durable id of the
@@ -933,19 +974,28 @@ extension AppState {
     /// Nil when the live catalog has no row for this conversation: the store
     /// then resolves the key from its saved session list, or skips the write.
     private func offlineChatDurableSessionID(identities: Set<String>) -> String? {
-        let row = sessions.first { session in
-            identities.contains(session.id)
-                || session.storedSessionId.map(identities.contains) == true
-                || !identities.isDisjoint(with: session.alternateIds)
-        }
+        let row = SavedRowIdentity.row(
+            of: offlineChatActiveID,
+            identities: identities,
+            in: sessions,
+            ownIDs: { [$0.id, $0.storedSessionId].compactMap { $0 } },
+            aliases: \.alternateIds
+        )
         return row.map { $0.storedSessionId ?? $0.id }
+    }
+
+    /// The id the on-screen conversation goes by: the one on screen when a
+    /// row has it as its own, since the scroll identity takes the first row
+    /// that has or lists it (issue 5285).
+    private var offlineChatActiveID: String? {
+        let open = ChatScrollIdentityNormalization.sessionID(activeSessionId)
+        if let open, sessions.contains(where: { $0.id == open || $0.storedSessionId == open }) { return open }
+        return ChatScrollIdentityNormalization.sessionID(activeChatScrollSessionIdentity.canonicalSessionID) ?? open
     }
 
     /// Every identity the on-screen conversation is known under.
     func offlineChatIdentities() -> Set<String>? {
-        guard let active = ChatScrollIdentityNormalization.sessionID(
-            activeChatScrollSessionIdentity.canonicalSessionID ?? activeSessionId
-        ) else { return nil }
+        guard let active = offlineChatActiveID else { return nil }
         var identities = acceptedIdentitySessionIDs(forRequested: active)
         identities.formUnion(activeChatScrollSessionIdentity.equivalentSessionIDs)
         return identities
@@ -990,7 +1040,8 @@ extension AppState {
         // still standing in: never a workspace transcript that happens to
         // share its id.
         let resumesBotChat = activeSessionId.map { botConversationProfile(for: $0) != nil } ?? false
-        let displayed = resumesBotChat ? nil : Self.launchTranscriptID(in: snapshot, resuming: activeSessionId)
+        // Nor does a launch that opens a new chat show the last one.
+        let displayed = resumesBotChat || chatResumeCoordinator.opensNewChat ? nil : Self.launchTranscriptID(in: snapshot, resuming: activeSessionId)
         offlineChatPresentation = OfflineChatPresentation(
             dashboardID: dashboardID,
             profile: activeProfile,
@@ -1005,18 +1056,17 @@ extension AppState {
     /// or a saved row's alias, never another one. A Bot Chat keeps no copy
     /// here (its own is `launchBotChatCopy`), so resuming one finds none,
     /// not the workspace's last chat. With nothing to resume, the chat saved
-    /// last.
+    /// last (`OfflineChatSnapshot.launchTranscript`).
     static func launchTranscriptID(in snapshot: OfflineChatSnapshot, resuming sessionID: String?) -> String? {
         guard let sessionID = ChatScrollIdentityNormalization.sessionID(sessionID) else {
-            return snapshot.lastSessionID.flatMap { snapshot.transcript(for: $0) != nil ? $0 : nil }
-                ?? snapshot.transcripts.first?.sessionID
+            return snapshot.launchTranscript?.sessionID
         }
         if snapshot.transcript(for: sessionID) != nil { return sessionID }
         // A saved row owning the id without its rows shows none; an alias
         // stands in only for one row, as a profile switch's restore reads
         // it (`presentRestoredChatAfterProfileChange`).
         if snapshot.sessions.contains(where: { $0.id == sessionID }) { return nil }
-        let aliasRows = snapshot.sessions.filter { $0.matches([sessionID]) }
+        let aliasRows = snapshot.sessions.filter { $0.aliases.contains(sessionID) }
         guard aliasRows.count == 1, let row = aliasRows.first, snapshot.transcript(for: row.id) != nil else { return nil }
         return row.id
     }

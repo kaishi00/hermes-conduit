@@ -8,6 +8,7 @@
 //  on a thread line. New chat here starts in the project's folder.
 //
 
+import Combine
 import SwiftUI
 
 struct V2ProjectPage: View {
@@ -35,6 +36,11 @@ struct V2ProjectPage: View {
     @State private var reloadGeneration = 0
     /// Bumped by a pull or the page's own 20 s read: the Pinned section reads its board again.
     @State private var pinsRefresh = 0
+    @State private var pinActivity = ProjectPinActivity()
+    private var pinBoard: ProjectPinActivity.Board? {
+        guard appState.supportsProjectPins, let folder = ProjectPinsClient.folder(of: project) else { return nil }
+        return .init(dashboard: appState.activeDashboardID, folder: folder, profile: pageProfile)
+    }
     @State private var collapsedLanes: Set<String> = []
     /// The list scrolling, the last lane toggle, and the list's rebuilds,
     /// as the Chats list's sections keep them (issue 1583).
@@ -189,8 +195,9 @@ struct V2ProjectPage: View {
 
                 // The project's pinboard, which every new chat in its folder
                 // starts with (FEATURE_MAP "Project pinboard").
-                if appState.supportsProjectPins, let folder = ProjectPinsClient.folder(of: project) {
-                    V2ProjectPins(appState: appState, folder: folder, profile: pageProfile, refresh: pinsRefresh)
+                if let pinBoard {
+                    V2ProjectPins(appState: appState, board: pinBoard, activity: pinActivity, refresh: $pinsRefresh)
+                        .id(pinBoard)
                 }
 
                 if isLoading && detail == nil && lanes.isEmpty {
@@ -250,6 +257,8 @@ struct V2ProjectPage: View {
                 await reload(force: true)
             }
         }
+        .modifier(ProjectPinLifecycle(appState: appState, activity: pinActivity, board: pinBoard,
+                                      shows: pageShows, refresh: $pinsRefresh))
         .navigationTitle(project.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

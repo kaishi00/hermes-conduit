@@ -868,9 +868,9 @@ struct V2FeedReportLabel: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                let excerpt = report.body.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !excerpt.isEmpty {
-                    Text(verbatim: String(excerpt.prefix(300)))
+                let preview = FeedReport.rowPreview(report.body)
+                if !preview.isEmpty {
+                    Text(verbatim: preview)
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)

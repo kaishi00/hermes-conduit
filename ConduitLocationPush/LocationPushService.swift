@@ -9,7 +9,8 @@ import os
 /// This extension checks it the way the Notification Service Extension
 /// checks a notification, answers only for the dashboard and profile
 /// location sharing is bound to while background sharing is on and not
-/// paused, takes one fix at the background precision, seals it with the
+/// paused, takes one fix at the background precision (or the best the phone
+/// has when none that sharp comes in time), seals it with the
 /// key the app agreed with the host, and posts it straight to the host with
 /// the app's host pass (LocationHostClient). The relay never sees where the
 /// phone is. Anything that doesn't check out posts nothing.
@@ -24,6 +25,12 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
     private let lock = NSLock()
     private var completion: (() -> Void)?
     @MainActor private var manager: CLLocationManager?
+    /// Beside `manager` at Precise: the same request at a rougher accuracy,
+    /// which iOS answers sooner. Its fix is used only when `manager`'s
+    /// doesn't come.
+    @MainActor private var roughManager: CLLocationManager?
+    @MainActor private var roughFix: CLLocation?
+    @MainActor private var fixRequests = LocationFixRequests(withRough: false)
     @MainActor private var serviceSession: AnyObject?
     @MainActor private var fixWait: LocationFixWait<CLLocation>?
     private var work: Task<Void, Never>?
@@ -149,7 +156,7 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         guard !Task.isCancelled else { return Self.unanswered(id, "stopped by iOS", kind: "locate") }
         let (location, approximate) = await fix(precision: precision)
         guard !Task.isCancelled else { return Self.unanswered(id, "stopped by iOS", kind: "locate") }
-        guard let location else { return Self.unanswered(id, "no fix (Core Location failed, or none within \(Int(Self.fixTimeout)) s)", kind: "locate") }
+        guard let location else { return Self.unanswered(id, "no fix (Core Location failed, or none within \(Int(Self.fixTimeout)) s, and none from the last \(Int(LocationFixFallback.maxAge)) s)", kind: "locate") }
         // The area is a nicety: sent only if the geocoder answers quickly.
         var area: LocationArea?
         if precision != .places, !Task.isCancelled { area = await Self.area(for: location, timeout: Self.geocodeTimeout) }
@@ -315,7 +322,8 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
                 guard !Task.isCancelled else { return .failure(.timeout) }
                 let (location, approximate) = await fix(precision: precision)
                 if let location {
-                    me = .at(location, approximate ? precision.capped(at: .area) : precision)
+                    let detail = LocationFixFallback.mapsDetail(precision, at: location)
+                    me = .at(location, approximate ? detail.capped(at: .area) : detail)
                 } else {
                     me = .unavailable(.noLocation())
                 }
@@ -348,6 +356,9 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
 
     // MARK: One fix
 
+    /// One fix at about `precision`'s accuracy; when none comes in time, a
+    /// rougher one, else the last position iOS had if it's recent. Its
+    /// accuracy and time go with the answer.
     @MainActor
     private func fix(precision: LocationPrecision) async -> (CLLocation?, Bool) {
         guard !Task.isCancelled else { return (nil, false) }
@@ -359,12 +370,23 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         manager.desiredAccuracy = precision == .precise ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyHundredMeters
         self.manager = manager
         let approximate = manager.accuracyAuthorization == .reducedAccuracy
+        if precision == .precise, !approximate {
+            let rough = CLLocationManager()
+            rough.delegate = self
+            rough.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            roughManager = rough
+        }
+        fixRequests = LocationFixRequests(withRough: roughManager != nil)
 
         let wait = LocationFixWait<CLLocation>()
         self.fixWait = wait
         let location = await wait.wait(
             timeout: Self.fixTimeout,
-            start: { manager.requestLocation() },
+            start: {
+                manager.requestLocation()
+                self.roughManager?.requestLocation()
+            },
+            atTimeout: { self.fallbackFix() },
             teardown: { self.teardownLocation() }
         )
         return (location, approximate)
@@ -376,7 +398,16 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         fixWait = nil
         manager?.delegate = nil
         manager = nil
+        roughManager?.delegate = nil
+        roughManager = nil
+        roughFix = nil
         serviceSession = nil
+    }
+
+    /// The rougher fix, else the last position iOS had when it's recent.
+    @MainActor
+    private func fallbackFix() -> CLLocation? {
+        LocationFixFallback.recent(roughFix) ?? LocationFixFallback.recent(manager?.location)
     }
 
     @MainActor
@@ -384,16 +415,31 @@ final class LocationPushService: NSObject, CLLocationPushServiceExtension, CLLoc
         fixWait?.resolve(location)
     }
 
+    /// The rough request answered, or either failed: with none left to wait
+    /// for, the wait ends with what there is.
+    @MainActor
+    private func requestEnded(_ manager: CLLocationManager) {
+        guard manager === self.manager || manager === roughManager else { return }
+        if fixRequests.ended(rough: manager === roughManager) { resumeFix(fallbackFix()) }
+    }
+
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let location = locations.last
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { self.resumeFix(location) }
+            MainActor.assumeIsolated {
+                if manager === self.roughManager {
+                    self.roughFix = location
+                    self.requestEnded(manager)
+                } else if manager === self.manager {
+                    self.resumeFix(location)
+                }
+            }
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { self.resumeFix(nil) }
+            MainActor.assumeIsolated { self.requestEnded(manager) }
         }
     }
 

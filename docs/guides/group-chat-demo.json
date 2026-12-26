@@ -1,0 +1,19 @@
+{
+  "title": "See your bots talk to each other",
+  "level": "showcase",
+  "feature": "Bots Home",
+  "benefit": "Two bots in one chat answer you and each other, each with its own knowledge.",
+  "discover": "In a Bot Chat, once there is a second bot and no group chat yet.",
+  "needs": [
+    "Two or more bots"
+  ],
+  "success": "A group chat with a second bot is open, and both have answered.",
+  "apps": {
+    "ios": {
+      "status": "planned"
+    },
+    "desktop": {
+      "status": "planned"
+    }
+  }
+}

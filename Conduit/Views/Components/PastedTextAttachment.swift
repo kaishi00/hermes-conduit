@@ -12,6 +12,17 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// What a composer did with text too long for its field.
+enum LongPasteOutcome {
+    /// It goes in as an attachment.
+    case attached
+    /// It goes nowhere, and the composer says why: the field, and what was
+    /// selected in it, stay as they were.
+    case refused
+    /// It is the field's to insert, as any words.
+    case field
+}
+
 enum PastedText {
     /// Past this many UTF-16 units a paste becomes an attachment, Hermes
     /// Desktop's threshold (apps/desktop large-paste.ts), so a paste
@@ -20,6 +31,52 @@ enum PastedText {
 
     static func becomesAttachment(_ text: String) -> Bool {
         text.utf16.count > characterThreshold
+    }
+
+    /// The most text (UTF-16 units) a composer's field holds once a paste,
+    /// drop or keyboard action is in. Past it the field isn't an option, wherever
+    /// the text came from: a text view lays all of it out on the main
+    /// thread, and 790,000 characters on one line left the app barely
+    /// usable until they were sent (issue 5326).
+    static let fieldLimit = 50_000
+
+    static func fitsField(_ text: String) -> Bool {
+        text.utf16.count <= fieldLimit
+    }
+
+    /// Whether the field can hold `added` units more, `replaced` of its
+    /// `held` going: several long pastes can't pile up past the limit
+    /// either. Typing and short pastes always go in, so a draft already
+    /// past it can still be edited.
+    static func fieldHolds(adding added: Int, to held: Int, replacing replaced: Int, limit: Int = fieldLimit) -> Bool {
+        added <= characterThreshold || held - replaced + added <= limit
+    }
+
+    /// Where a long paste goes.
+    enum Destination: Equatable {
+        case attachment
+        case field
+        /// Too long for the field, and over the attachment limit.
+        case overAttachmentLimit
+        /// Too long for the field, where files can't be taken now.
+        case noFiles
+    }
+
+    /// `takesFiles`: the composer stages files now. `attachesPastes`: it
+    /// also takes an ordinary long paste as one (a chat being read back
+    /// takes files but keeps those as words, which can wait there as a
+    /// message). Where the field can't hold it (`fieldHolds`) it goes as a
+    /// file wherever one can be taken, and never into the field.
+    static func destination(of text: String, fitsField: Bool, takesFiles: Bool, attachesPastes: Bool, limitMegabytes: Int) -> Destination {
+        let fitsFile = fits(text, limitMegabytes: limitMegabytes)
+        if takesFiles, fitsFile, attachesPastes || !fitsField { return .attachment }
+        if fitsField { return .field }
+        return takesFiles ? .overAttachmentLimit : .noFiles
+    }
+
+    /// Why text too long for the field was left out where files can't go.
+    static var noFilesMessage: String {
+        AppLocalization.string("This text is too long for the message box and can't be attached as a file right now, so it wasn't added.", table: .chat)
     }
 
     /// Whether a chat composer takes a long paste as an attachment: not
@@ -39,6 +96,16 @@ enum PastedText {
     /// notice at once.
     static func fits(_ text: String, limitMegabytes: Int) -> Bool {
         AttachmentSizeLimit.allows(byteCount: Int64(text.utf8.count), megabytes: limitMegabytes)
+    }
+
+    /// Past this a sent paste opens in Quick Look, which reads a file as it
+    /// scrolls, instead of being laid out whole in a page.
+    static let maxReadableBytes = 1_000_000
+
+    /// Whether a sent paste's file is small enough to read in a page.
+    static func opensAsText(fileAt url: URL) -> Bool {
+        guard let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return false }
+        return bytes <= maxReadableBytes
     }
 
     /// Desktop's name for a saved paste, `pasted_content_<stamp>_<hex>.txt`,
@@ -65,6 +132,12 @@ enum PastedText {
     }
 
     static var displayName: String { AppLocalization.string("Pasted text", table: .chat) }
+
+    /// What a file of this name is called on screen: a paste by its own
+    /// name, any other file by its file name.
+    static func shownName(_ name: String) -> String {
+        isPastedText(name) ? displayName : name
+    }
 
     /// Stages a paste as a text attachment, checked against the attachment
     /// limit like a picked file.
@@ -192,14 +265,7 @@ struct PastedTextSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if actions == nil {
                     // Its upload has started: read and select, not edit.
-                    ScrollView {
-                        Text(text)
-                            .scaledFont(.body)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                    }
+                    PastedTextReader(text: text)
                 } else {
                     TextEditor(text: $text)
                         .scaledFont(.body)
@@ -210,7 +276,8 @@ struct PastedTextSheet: View {
             .navigationTitle(Text(PastedText.displayName))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if actions != nil, original != nil {
+                // Not for one the field couldn't hold (`fieldLimit`).
+                if actions != nil, original != nil, PastedText.fitsField(text) {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(AppLocalization.string("Paste as text", table: .chat)) {
                             Haptics.selection()
@@ -250,5 +317,60 @@ struct PastedTextSheet: View {
                 if text != original { actions.save(text) }
             }
         }
+    }
+}
+
+/// A paste to read and select.
+private struct PastedTextReader: View {
+    let text: String
+
+    var body: some View {
+        ScrollView {
+            Text(text)
+                .scaledFont(.body)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+        }
+    }
+}
+
+/// A sent message's paste, read back from the host: all of it to read,
+/// select or copy (issue 5111).
+struct SentPastedTextSheet: View {
+    let text: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+    /// A new tap starts the confirmation over.
+    @State private var copyCount = 0
+
+    var body: some View {
+        NavigationStack {
+            PastedTextReader(text: text)
+                .navigationTitle(Text(PastedText.displayName))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(copied ? AppLocalization.string("Copied") : AppLocalization.string("Copy")) {
+                            UIPasteboard.general.string = text
+                            Haptics.selection()
+                            copied = true
+                            copyCount += 1
+                        }
+                        .accessibilityIdentifier("chat.pastedText.copy")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(AppLocalization.string("Done")) { dismiss() }
+                    }
+                }
+        }
+        .task(id: copyCount) {
+            guard copyCount > 0 else { return }
+            await AskHermesPromptView.runCopiedConfirmation { copied = false }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 }

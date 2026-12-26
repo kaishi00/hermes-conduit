@@ -1,3 +1,5 @@
+import Combine
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -7,6 +9,55 @@ import XCTest
 /// route gives it, and a Bot Chat's work tool calls as transcript cards.
 /// An extension of BotModeTests, so the test plan gains no class.
 extension BotModeTests {
+    /// What one workstream passed on to another, and who chose to.
+    func testAPassedOnFindingSaysFromWhomAndWhoChose() throws {
+        func item(_ more: [String: Any]) throws -> BotWorkCoordination.Item {
+            let row: [String: Any] = ["id": "E9", "kind": "passed", "ref": "W2", "from": "W1", "text": "Python is 3.14 now", "at": 1_798_000_000]
+            return try XCTUnwrap(BotWorkCoordination.Item(row: row.merging(more) { _, new in new }))
+        }
+        let chosen = try item(["by": "model", "state": "delivered"])
+        XCTAssertEqual(chosen.headline, "Passed from W1 to W2")
+        XCTAssertEqual(chosen.stateText, "In its chat")
+        XCTAssertEqual(chosen.passedBy, "The decision model chose to pass this on.")
+        XCTAssertEqual(try item(["by": "model", "state": "waiting"]).stateText, "Not in its chat yet")
+        let own = try item(["by": "worker", "state": ""])
+        XCTAssertNil(own.stateText)
+        XCTAssertEqual(own.passedBy, "W1 passed this on itself.")
+        XCTAssertNil(try item(["kind": "sent", "state": "delivered"]).passedBy)
+        XCTAssertFalse(chosen.canAnswer)
+        XCTAssertEqual(try item(["kind": "flag", "ref": "W1"]).headline, "Noticed about W1")
+        let unnamed = try item(["kind": "passed", "ref": "W2", "from": "", "by": "worker"])
+        XCTAssertEqual(unnamed.headline, "Sent to W2")
+        XCTAssertNil(unnamed.passedBy)
+    }
+
+    /// Its turn ended with nothing awaited: its bot reads it next, so it's
+    /// neither Waiting nor a question for the user (Eric, 2026-12-24).
+    func testWorkLeftForItsBotSaysSoAndOnlyThatWork() throws {
+        func item(_ changes: [String: Any] = [:]) throws -> BotWorkItem {
+            let row: [String: Any] = ["ref": "W1", "kind": "workstream", "status": "waiting", "session_id": "s", "assignment_state": "blocked"]
+            return try XCTUnwrap(BotWorkItem(row: row.merging(changes) { $1 }))
+        }
+        let left = try item()
+        XCTAssertEqual(left.statusText, AppLocalization.string("Bot will check", table: .bots))
+        XCTAssertEqual(BotWorkLook.subtitle(left, botName: "Furina"), left.statusText)
+        XCTAssertEqual(BotWorkLook.symbol(left), "eye")
+        XCTAssertFalse(left.needsYou)
+        XCTAssertTrue(left.isActive)
+        let waiting = AppLocalization.string("Waiting", table: .bots)
+        let others: [[String: Any]] = [["assignment_state": ""], ["status": "running", "assignment_state": "waiting"], ["status": "running", "assignment_state": "recovering"]]
+        for other in others {
+            XCTAssertEqual(try item(other).statusText, waiting)
+            XCTAssertEqual(BotWorkLook.symbol(try item(other)), "hourglass")
+        }
+        XCTAssertEqual(try item(["status": "done"]).statusText, BotWorkItem.statusWord("done"))
+        XCTAssertEqual(try item(["status": "interrupted"]).statusText, BotWorkItem.statusWord("interrupted"))
+        XCTAssertEqual(try item(["closed": true]).statusText, AppLocalization.string("Resolved"))
+        let ask = try item(["kind": "ask_out"])
+        XCTAssertFalse(ask.isForItsBot)
+        XCTAssertNotEqual(ask.statusText, left.statusText)
+    }
+
     private func workResponse() -> [String: Any] {
         [
             "ok": true, "policy": "strict", "bot": "Furina", "bot_chat": "botchat",
@@ -37,6 +88,46 @@ extension BotModeTests {
         XCTAssertEqual(sent.query, "\(DashboardPath.conduitProfileParameter)=\(profile)")
         let data = try XCTUnwrap(sent.body)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    /// A card that finishes is the same row under its new heading, so the
+    /// Work panel's list moves it there instead of drawing another.
+    @MainActor
+    func testACardKeepsItsRowWhenItChangesSection() throws {
+        var response = workResponse()
+        let before = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(
+            BotWorkPanel.lines(before).map(\.id),
+            ["heading:active", "card:W2", "card:W1", "card:A1", "heading:recent", "card:W3"]
+        )
+        var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+        rows[0]["status"] = "done"
+        response["work"] = rows
+        let after = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(
+            BotWorkPanel.lines(after).map(\.id),
+            ["heading:active", "card:W2", "card:A1", "heading:recent", "card:W1", "card:W3"]
+        )
+
+        // Pinned, it's still the same row.
+        rows[1]["pinned"] = true
+        response["work"] = rows
+        XCTAssertEqual(
+            BotWorkPanel.lines(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))).map(\.id),
+            ["heading:pinned", "card:W2", "heading:active", "card:A1", "heading:recent", "card:W1", "card:W3"]
+        )
+        rows[1]["pinned"] = false
+
+        // The same rows with Show all open, past the three it shows folded.
+        response["work"] = rows + (4...6).map {
+            ["ref": "W\($0)", "kind": "workstream", "status": "done", "title": "Old \($0)", "session_id": "s\($0)", "actions": []]
+        }
+        let many = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(many.recent.count, 5)
+        let folded = BotWorkPanel.lines(many).map(\.id)
+        let all = BotWorkPanel.lines(many, allRecent: true).map(\.id)
+        XCTAssertEqual(all.count, folded.count + 2)
+        XCTAssertEqual(Array(all.prefix(folded.count)), folded)
     }
 
     func testWorkPanelReadsTheBotsWork() throws {
@@ -217,32 +308,321 @@ extension BotModeTests {
         XCTAssertNil(off?.stripText)
     }
 
-    func testALaptopDeckShowsTheRunningWorkstreams() throws {
-        // A Duo half open as a laptop: the deck's chips are the work still
-        // going or waiting, each with a chat to open.
-        let response: [String: Any] = [
-            "ok": true, "policy": "open", "bot": "Furina",
-            "work": [
-                ["ref": "w1", "kind": "workstream", "status": "running", "title": "Fix the build", "session_id": "s1"],
-                ["ref": "w2", "kind": "workstream", "status": "needs_you", "title": "Sign in", "session_id": "s2"],
-                ["ref": "w3", "kind": "workstream", "status": "done", "title": "Old", "session_id": "s3"],
-                ["ref": "w4", "kind": "workstream", "status": "running", "title": "No chat yet", "session_id": ""],
-                ["ref": "a1", "kind": "ask_out", "status": "waiting", "title": "Ask Nahida", "session_id": "s5"],
-                ["ref": "w6", "kind": "workstream", "status": "running", "title": "", "goal": "Tidy the notes", "session_id": "s6"],
-            ],
-            "counts": ["working": 2, "needs_you": 1],
-        ]
-        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
-        // What waits on the user first, as the Work panel's Active.
-        let items = ChatDeckWorkRow.items(snapshot)
-        XCTAssertEqual(items.map(\.ref), ["w2", "w1", "w6"])
+    private func barRow(_ ref: String, _ status: String, at: Double = 0, _ more: [String: Any] = [:]) -> [String: Any] {
+        ["ref": ref, "kind": "workstream", "status": status, "title": "Task \(ref)", "session_id": "s-\(ref)", "updated_at": at]
+            .merging(more) { $1 }
+    }
+
+    private func barRefs(_ rows: [[String: Any]], open: String? = nil) -> [String] {
+        let items = rows.compactMap(BotWorkItem.init(row:))
+        return BotWorkBarList.items(items, open: items.first { $0.ref == open }).map(\.ref)
+    }
+
+    /// The bar over a bot's composer (Eric 2026-12-23): what waits on the
+    /// user, what runs, then the last finished, three names at least.
+    func testTheWorkBarListsWhatRunsThenTheLastFinished() {
+        // Nothing running, as most bots are most of the time: it stays, with
+        // the last three finished. Old work left ready doesn't crowd them out.
+        let quiet = (1...6).map { barRow("W\($0)", $0 % 2 == 0 ? "ready" : "done", at: Double($0)) }
+        XCTAssertEqual(barRefs(quiet), ["W6", "W5", "W4"])
+        XCTAssertEqual(barRefs(quiet, open: "W1"), ["W6", "W5", "W4", "W1"], "an old one opened joins them")
+        XCTAssertEqual(barRefs(quiet, open: "W5"), ["W6", "W5", "W4"])
+        XCTAssertEqual(barRefs(quiet + [barRow("W9", "running")]), ["W9", "W6", "W5"])
+        XCTAssertEqual(barRefs(quiet + [barRow("W7", "done", ["pinned": true])]), ["W7", "W6", "W5"], "a pin keeps its place")
+        let busy = [barRow("W9", "running", at: 1), barRow("W12", "running", at: 99),
+                    barRow("W10", "needs_you", at: 5), barRow("W11", "waiting", at: 7)]
+        XCTAssertEqual(barRefs(quiet + busy), ["W10", "W12", "W11", "W9"], "the user's first, then the newest started")
+        // A job at its next step was changed last, and no name moves.
+        let moved = [barRow("W9", "running", at: 500)] + busy.dropFirst()
+        XCTAssertEqual(barRefs(quiet + moved), barRefs(quiet + busy))
+        // Only workstreams with a chat to open, and none of a call's jobs.
+        XCTAssertEqual(barRefs([
+            barRow("W1", "running", ["session_id": ""]), barRow("A2", "waiting", ["kind": "ask_out"]),
+            barRow("W3", "running", ["from_call": "phone"]), barRow("W4", "running", ["closed": true]),
+        ]), [])
+        XCTAssertEqual(barRefs([barRow("W4", "done", ["closed": true])], open: "W4"), ["W4"], "a resolved one, while it's open")
+        XCTAssertEqual(barRefs([]), [])
+    }
+
+    /// All says what waits on the user that the bar has no name for: a
+    /// question the bot asked in its chat.
+    func testTheWorkBarSaysWhatWaitsElsewhere() {
+        let shown = [barRow("W1", "needs_you"), barRow("W2", "running")].compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.waitingElsewhere(needsYouCount: 3, shown: shown), 2)
+        XCTAssertEqual(BotWorkBarList.waitingElsewhere(needsYouCount: 1, shown: shown), 0)
+        XCTAssertEqual(BotWorkBarList.waitingElsewhere(needsYouCount: 0, shown: shown), 0)
+    }
+
+    func testTheWorkBarsNamesAreALongTitlesFirstPart() {
+        XCTAssertEqual(BotWorkBarList.shortName("Login bug"), "Login bug")
+        XCTAssertEqual(BotWorkBarList.shortName("Contributor fixes: session titles, dictation"), "Contributor fixes")
+        XCTAssertEqual(BotWorkBarList.shortName("Conduit build 297 - opens the 2.7.0 train"), "Conduit build 297")
+        XCTAssertEqual(BotWorkBarList.shortName("Guest access, Classic calls and dashboards"), "Guest access")
+        XCTAssertEqual(BotWorkBarList.shortName("Conduit: rebuild the sidebar and the search"),
+                       "Conduit: rebuild the sidebar and the search", "one short word could be any of its work")
+        XCTAssertEqual(BotWorkBarList.shortName("Submit Conduit-chan for unlisted Devvit review"),
+                       "Submit Conduit-chan for unlisted Devvit review", "a hyphen isn't a dash")
+        // Two that would look the same, cut to a name's width, go by number.
+        let alike = [barRow("W1", "done", ["title": "Release notes: the iPhone app this week"]),
+                     barRow("W2", "done", ["title": "Release notes: the computer app this week"]),
+                     barRow("W4", "done", ["title": "Submit Conduit-chan for unlisted Devvit review"]),
+                     barRow("W5", "done", ["title": "submit Conduit-chan for listed review"]),
+                     barRow("W6", "done", ["title": "Login bug"])]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.names(alike), [
+            "W1": "W1 · Release notes", "W2": "W2 · Release notes",
+            "W4": "W4 · Submit Conduit-chan for unlisted Devvit review", "W5": "W5 · submit Conduit-chan for listed review",
+            "W6": "Login bug"
+        ])
+        XCTAssertEqual(BotWorkBarList.names([alike[0]])["W1"], "Release notes")
+        // One of the bot's that isn't in the bar could be taken for it too,
+        // so it has the same name without the other beside it.
+        XCTAssertEqual(BotWorkBarList.names([alike[0]], among: alike), ["W1": "W1 · Release notes"])
+        let away = [barRow("W2", "done", ["title": "Release notes: the computer app this week", "closed": true])]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.names([alike[0]], among: [alike[0]] + away), ["W1": "Release notes"], "that one was put away")
         // An untitled hand-off reads by its goal, as in the Work panel.
-        XCTAssertEqual(items.last?.shownTitle, "Tidy the notes")
-        // Workstreams off, or nothing read yet: no chips.
-        var off = response
-        off["policy"] = "off"
-        XCTAssertTrue(ChatDeckWorkRow.items(try XCTUnwrap(BotWorkSnapshot(response: off, profile: "furina"))).isEmpty)
-        XCTAssertTrue(ChatDeckWorkRow.items(nil).isEmpty)
+        let untitled = [barRow("W3", "running", ["title": "", "goal": "Tidy the notes"])].compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkBarList.names(untitled)["W3"], "Tidy the notes")
+    }
+
+    /// The bar's row starts on a name, with the open workstream whole, and
+    /// is never left half empty beside it.
+    func testTheWorkBarsRowStartsOnANameAndFills() {
+        func start(_ widths: [CGFloat], _ open: Int?, _ room: CGFloat) -> BotWorkBarList.Start {
+            BotWorkBarList.start(widths: widths, open: open, room: room, shortest: 60)
+        }
+        XCTAssertEqual(start([80, 90, 100], 2, 300), .init(), "all fit: it stays put")
+        XCTAssertEqual(start([110, 90, 115], 1, 212), .init(), "in reach beside the first")
+        XCTAssertEqual(start([110, 90, 115], 2, 212), .init(first: 1, tail: 7), "from the second, whole")
+        XCTAssertEqual(start([110, 120, 115], 2, 212), .init(first: 1, cut: 97), "the one before fills the gap, cut")
+        XCTAssertEqual(start([110, 150, 90, 40], 2, 230), .init(first: 1, cut: 100), "with names after it too")
+        XCTAssertEqual(start([110, 150, 90, 200], 2, 230), .init(first: 2), "the next one fills it")
+        XCTAssertEqual(start([110, 120, 160], 2, 212), .init(first: 2, tail: 52), "too little to know a name by")
+        XCTAssertEqual(start([110, 90, 250], 2, 212), .init(first: 2), "wider than the row: itself first")
+        XCTAssertEqual(start([110, 90, 115], nil, 212), .init(), "in the Bot Chat")
+        XCTAssertEqual(start([110], 4, 50), .init())
+        // Not measured yet: it starts at the front, so the measured answer
+        // is a change even when only the open one fits.
+        XCTAssertEqual(start([0, 0, 0], 2, -12), .init())
+        XCTAssertEqual(start([110, 90, 115], 2, 120), .init(first: 2, tail: 5))
+    }
+
+    /// The bar goes while someone types and comes back on the workstream
+    /// they're in, not on the first name with that one out of sight.
+    @MainActor
+    func testTheWorkBarComesBackOnTheOpenWorkstream() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: [
+            "ok": true, "policy": "strict", "bot": "Herta", "bot_chat": "botchat",
+            "counts": ["working": 1, "needs_you": 1, "ready": 1, "waiting": 0],
+            "work": [
+                barRow("W5", "needs_you", at: 9, ["title": "Faster startup"]), barRow("W6", "running", at: 8, ["title": "Login bug"]),
+                barRow("W4", "ready", at: 7, ["title": "Release notes"]), barRow("W3", "done", at: 6, ["title": "Tidy the inbox"]),
+            ],
+        ], profile: "herta")))
+        let typing = WorkBarTyping()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 300)
+        window.rootViewController = UIHostingController(rootView: WorkBarHost(
+            typing: typing, appState: appState,
+            place: BotWorkPlace(profile: "herta", openSession: "s-W3", farDashboardID: nil, botName: "Herta", picture: nil)
+        ))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func row(in view: UIView) -> UIScrollView? {
+            (view as? UIScrollView) ?? view.subviews.lazy.compactMap { row(in: $0) }.first
+        }
+        /// At its end, where the open one, the last, is whole.
+        func isOnTheOpenOne() -> Bool {
+            guard let names = row(in: window), names.contentOffset.x > 1 else { return false }
+            return abs(names.contentOffset.x + names.bounds.width - names.contentSize.width) < 1
+        }
+        func settle(until done: @MainActor () -> Bool) {
+            let end = Date().addingTimeInterval(3)
+            while !done(), Date() < end {
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+        }
+        settle(until: isOnTheOpenOne)
+        XCTAssertTrue(isOnTheOpenOne(), "opened on it")
+        typing.isTyping = true
+        settle(until: { row(in: window) == nil })
+        XCTAssertNil(row(in: window), "gone while words are typed")
+        typing.isTyping = false
+        settle(until: isOnTheOpenOne)
+        XCTAssertTrue(isOnTheOpenOne(), "back on it, not on the first name")
+    }
+
+    /// On a phone the bar steps aside while words are typed; a wide window
+    /// has the room.
+    func testTheWorkBarStepsAsideWhileTypingOnAPhone() {
+        XCTAssertTrue(ChatView.showsWorkBar(composerTyping: false, hasRoom: false))
+        XCTAssertFalse(ChatView.showsWorkBar(composerTyping: true, hasRoom: false))
+        XCTAssertTrue(ChatView.showsWorkBar(composerTyping: true, hasRoom: true))
+    }
+
+    /// The bar stands where the transcript is: a Bot Chat, a workstream of
+    /// its bot, and nowhere in an ordinary chat or without workstreams.
+    @MainActor
+    func testTheWorkBarStandsWhereTheTranscriptIs() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina")))
+        appState.botChatSessionProfiles["botchat"] = "furina"
+        appState.activeSessionId = "botchat"
+        XCTAssertNil(appState.botWorkPlace, "a host without workstreams")
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [BotWorkstreamsClient.capability]))
+        XCTAssertEqual(appState.botWorkPlace?.profile, "furina")
+        XCTAssertNil(appState.botWorkPlace?.openSession, "Main")
+        XCTAssertEqual(appState.botWorkPlace?.botName, "Furina")
+        appState.activeSessionId = "20261101_w1"
+        XCTAssertEqual(appState.botWorkPlace?.profile, "furina")
+        XCTAssertEqual(appState.botWorkPlace?.openSession, "20261101_w1")
+        appState.activeSessionId = "20261101_plain"
+        XCTAssertNil(appState.botWorkPlace)
+        appState.activeSessionId = nil
+    }
+
+    /// The Chats search finds a bot's workstreams by name or number; not a
+    /// call's job, which has its own chat, or one with no chat to open.
+    func testTheSearchFindsWorkstreamsByName() throws {
+        let items = [barRow("W1", "running", ["title": "Login bug"]), barRow("W12", "done", ["title": "Café notes"]),
+                     barRow("W3", "running", ["title": "Login call", "from_call": "phone"]),
+                     barRow("A4", "waiting", ["title": "Login ask", "kind": "ask_out"]),
+                     barRow("W5", "starting", ["title": "Login later", "session_id": ""])]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkSearch.named(items, query: "login ").map(\.ref), ["W1"])
+        XCTAssertEqual(BotWorkSearch.named(items, query: "cafe").map(\.ref), ["W12"], "without its accent")
+        XCTAssertEqual(BotWorkSearch.named(items, query: "w12").map(\.ref), ["W12"])
+        XCTAssertEqual(BotWorkSearch.named(items, query: "  "), [])
+        // What runs keeps its place as it moves on, over the last finished.
+        let order = [barRow("W1", "running", at: 90), barRow("W2", "waiting", at: 5), barRow("W3", "done", at: 7), barRow("W4", "ready", at: 6)]
+            .compactMap(BotWorkItem.init(row:))
+        XCTAssertEqual(BotWorkSearch.named(order, query: "task").map(\.ref), ["W2", "W1", "W3", "W4"])
+        // Hermes' name for its chat ends in a code nobody typed.
+        XCTAssertEqual(BotWorkSearch.name(fromChat: "Login bug · 6e69f0b9322f"), "Login bug")
+        XCTAssertEqual(BotWorkSearch.name(fromChat: "Login bug · part two"), "Login bug · part two")
+    }
+
+    /// A message found in a workstream shows as that workstream, a resolved
+    /// one known only by its chat too; a chat's match stays a chat's.
+    @MainActor
+    func testAMessageMatchInAWorkstreamShowsAsIt() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        var response = workResponse()
+        response["workstream_sessions"] = ["20261101_w1", "20261101_w2", "20261101_w3", "20261101_w9"]
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina")))
+        func found(_ id: String, _ title: String, root: String? = nil, in profile: String? = "furina") -> BotWorkMatch? {
+            var hit = SessionContentSearchHit(sessionID: id, lineageRootID: root, title: title,
+                                              snippet: SessionSearchSnippet(runs: []), lastActive: nil, isArchived: false)
+            hit.profile = profile
+            return appState.workstream(of: SessionContentSearchRow(hit: hit, session: nil))
+        }
+        let open = try XCTUnwrap(found("20261101_w1", "Login bug · 6e69f0b9322f"))
+        XCTAssertEqual(open.title, "Login bug")
+        XCTAssertEqual(open.place, "Furina · W1")
+        XCTAssertEqual(open.profile, "furina")
+        XCTAssertEqual(found("compacted", "Login bug", root: "20261101_w1")?.sessionID, "20261101_w1", "by its first chat's id")
+        let resolved = try XCTUnwrap(found("20261101_w9", "Old job · 91065264efe7"))
+        XCTAssertEqual(resolved.title, "Old job")
+        XCTAssertEqual(resolved.place, "Furina")
+        XCTAssertEqual(resolved.sessionID, "20261101_w9")
+        XCTAssertNil(found("20261101_plain", "A chat"))
+        // Two profiles can hold the same chat id: another's is a chat there.
+        XCTAssertNil(found("20261101_w1", "A chat", in: "atlas"))
+        XCTAssertNil(found("20261101_w9", "A chat", in: "atlas"), "nor by the list of every workstream's chat")
+        XCTAssertNil(found("20261101_w1", "A chat", in: nil), "found in the profile in use, which isn't its bot's")
+        // By name, only the bots whose chats the list is searching.
+        XCTAssertEqual(appState.workstreams(named: "login"), [], "another bot's profile is shown")
+        appState.activeProfile = "furina"
+        XCTAssertEqual(found("20261101_w1", "Login bug", in: nil)?.place, "Furina · W1")
+        XCTAssertEqual(appState.workstreams(named: "login").map(\.place), ["Furina · W1"])
+        XCTAssertEqual(appState.workstreams(named: "login").first?.status, "Working · step 2 of 2")
+        XCTAssertEqual(appState.workstreams(named: ""), [])
+    }
+
+    /// The Chats list works a search's rows out as it draws, so work that
+    /// moves on while it's searched has it draw again. With no search on, a
+    /// bot's every step redraws nothing.
+    @MainActor
+    func testAChatsSearchHearsItsWorkstreamsMoveOn() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.activeProfile = "furina"
+        func work(_ status: String) throws -> BotWorkSnapshot {
+            try XCTUnwrap(BotWorkSnapshot(response: [
+                "ok": true, "policy": "strict", "bot": "Furina", "bot_chat": "botchat",
+                "work": [barRow("W1", status, ["title": "Login bug"])],
+            ], profile: "furina"))
+        }
+        appState.followSearchedWork(true)
+        XCTAssertTrue(appState.searchedWorkFollowed.isEmpty, "read once it's connected")
+        appState.isConnected = true
+        appState.botWork.set(try work("starting"))
+        var draws = 0
+        let watch = appState.objectWillChange.sink { draws += 1 }
+        defer { watch.cancel() }
+        appState.botWork.set(try work("running"))
+        XCTAssertEqual(draws, 0, "nothing searches")
+        appState.followSearchedWork(true)
+        appState.botWork.set(try work("done"))
+        XCTAssertEqual(draws, 1)
+        XCTAssertEqual(appState.workstreams(named: "login").first?.status, "Done")
+        appState.botWork.set(try work("done"))
+        XCTAssertEqual(draws, 1, "it says the same")
+        appState.followSearchedWork(false)
+        appState.botWork.set(try work("running"))
+        XCTAssertEqual(draws, 1)
+    }
+
+    /// The Work list closes only over the chat it was opened on, and a
+    /// search marks only that one: another bot, or another dashboard, can
+    /// hold a chat of the same id.
+    @MainActor
+    func testAWorkstreamOnScreenIsItsOwnBots() throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_w1", profile: "furina", in: nil))
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina")))
+        appState.activeProfile = "furina"
+        appState.activeSessionId = "20261101_w1"
+        XCTAssertTrue(appState.isOnScreen(workstream: "20261101_w1", profile: "Furina", in: nil))
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_w2", profile: "furina", in: nil))
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_w1", profile: "atlas", in: nil))
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_w1", profile: "furina", in: UUID()))
+        // One put away before this list was read, known only by its chat.
+        appState.activeSessionId = "20261101_old"
+        XCTAssertTrue(appState.isOnScreen(workstream: "20261101_old", profile: "furina", in: nil))
+        XCTAssertFalse(appState.isOnScreen(workstream: "20261101_old", profile: "atlas", in: nil))
+    }
+
+    /// Under a workstream's title: the step its checklist is on while it
+    /// works, else where it stands.
+    func testAWorkstreamsTitleSaysTheStepItIsOn() throws {
+        let items = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina")).items
+        XCTAssertEqual(items[0].titleStatus, "Working · step 2 of 2")
+        XCTAssertEqual(items[1].titleStatus, "Interrupted")
+        let noList = try XCTUnwrap(BotWorkItem(row: barRow("W5", "running")))
+        XCTAssertEqual(noList.titleStatus, "Working")
     }
 
     /// A Stop moves the strip's counts at once, before the next read.
@@ -454,8 +834,87 @@ extension BotModeTests {
         XCTAssertEqual(back.resolvedCount, 4)
     }
 
-    /// A pin moves a row to Pinned; with only resolved work left the
-    /// title line still opens the panel; a reopen leaves the Resolved list.
+    /// Mark as resolved is on the card of work that's at rest or only says
+    /// it needs the user, never on work still going; resolved work has Reopen.
+    func testACardOffersOneFiling() throws {
+        func row(_ status: String, _ manage: [String], closed: Bool = false) throws -> BotWorkItem {
+            try XCTUnwrap(BotWorkItem(row: [
+                "ref": "W2", "kind": "workstream", "status": status, "session_id": "20261101_w2", "manage": manage,
+                "closed": closed, "checklist": [["step": "Ask which region", "state": "doing"]],
+            ]))
+        }
+        XCTAssertEqual(try row("needs_you", ["pin", "resolve", "leave_alone"]).filing, .resolve)
+        XCTAssertEqual(try row("done", ["unpin", "resolve"]).filing, .resolve)
+        XCTAssertNil(try row("running", ["pin", "leave_alone"]).filing)
+        XCTAssertNil(try row("stopped", [], closed: true).filing)
+        // Put away while it needed the user: Reopen, with nothing said to be going on.
+        let away = try row("needs_you", ["reopen"], closed: true)
+        XCTAssertEqual(away.filing, .reopen)
+        XCTAssertNil(away.doing)
+        XCTAssertFalse(away.needsYou)
+        XCTAssertEqual(away.statusText, AppLocalization.string("Resolved"))
+        XCTAssertEqual(try row("needs_you", ["resolve"]).doing, "Ask which region")
+    }
+
+    /// Marking a stale "Needs you" as resolved is one request to the plugin:
+    /// the row moves to Resolved and the Needs you list is read again. One
+    /// the plugin refuses stays, with its words.
+    @MainActor
+    func testMarkAsResolvedPutsAStaleNeedsYouAway() async throws {
+        let suite = "BotWorkstreamsResolveTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.isConnected = true
+        appState.setNotifierPluginStateForTesting(.reported(
+            version: "0.327.0", capabilities: [NeedsYouStore.capability, DashboardPath.dashboardProfilesCapability]
+        ))
+        var response = workResponse()
+        var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+        rows[1]["status"] = "needs_you"
+        rows[1]["manage"] = ["pin", "resolve"]
+        response["work"] = rows
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        appState.botWork.set(snapshot)
+        let item = try XCTUnwrap(snapshot.items.first { $0.ref == "W2" })
+        XCTAssertTrue(item.needsYou)
+
+        let refused = Task { await appState.actOnWorkstream(item, profile: "furina", action: .resolve) }
+        try await held.waitForRequests(1, method: "POST")
+        try await held.answer(["detail": "W2 is waiting for your answer right now.", "code": "still_running"],
+                              status: 409, toMethod: "POST")
+        let wasRefused = await refused.value
+        XCTAssertFalse(wasRefused)
+        XCTAssertEqual(appState.botWork.refusal("furina"), "W2 is waiting for your answer right now.")
+        XCTAssertTrue(appState.botWork.snapshot("furina")?.items.contains { $0.ref == "W2" } == true)
+        XCTAssertFalse(held.sent.contains { $0.path == NeedsYouStore.path }, "nothing changed for Needs you")
+
+        let resolved = Task { await appState.actOnWorkstream(item, profile: "furina", action: .resolve) }
+        try await held.waitForRequests(2, method: "POST")
+        let sent = try XCTUnwrap(held.requests(method: "POST").last)
+        XCTAssertEqual(sent.path, "\(BotWorkstreamsClient.path)/W2/resolve")
+        var closed = rows[1]
+        closed["closed"] = true
+        closed["closed_at"] = 1_800_000_100.0
+        closed["resolved_by"] = "user"
+        closed["manage"] = ["reopen"]
+        try await held.answer(["ok": true, "ref": "W2", "work": closed], toMethod: "POST")
+        let done = await resolved.value
+        XCTAssertTrue(done)
+        XCTAssertFalse(appState.botWork.snapshot("furina")?.items.contains { $0.ref == "W2" } == true)
+        XCTAssertEqual(appState.botWork.resolvedList("furina")?.items.first?.ref, "W2")
+        XCTAssertEqual(held.requests(method: "POST").count, 2, "no stop, answer or approval goes with it")
+        for _ in 0..<500 where !held.sent.contains(where: { $0.path == NeedsYouStore.path }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(held.sent.contains { $0.path == NeedsYouStore.path }, "Needs you is read again")
+    }
+
+    /// A pin moves a row to Pinned; with only resolved work left the bar
+    /// still shows, for All; a reopen leaves the Resolved list.
     @MainActor
     func testPinnedAndResolvedWorkStayReachable() throws {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
@@ -489,6 +948,60 @@ extension BotModeTests {
         fresh.fileResolved(resolved, profile: "furina")
         XCTAssertEqual(fresh.workstream(forSession: ["20261101_w3"])?.item.ref, "W3")
         XCTAssertEqual(fresh.resolvedList("furina")?.more, true)  // the rest pages in after it
+    }
+
+    /// The card ends where the runtime text begins, however the plugin words it, and shows what the user asked in another chat.
+    func testABriefEndsWhereTheRuntimeTextBegins() throws {
+        for after in ["a turn ending is not completion.", "never spend a step on work_progress alone."] {
+            let raw = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat."
+                + "\n\nThe user's message that asked for this, as they wrote it in W1's chat (this is the user speaking; the rest is Herta's):\n«Redo Settings too»"
+                + "\n\nOriginal assignment (later direction may amend it):\nInspect the build.\n\nAssignment runtime: " + after
+            let brief = try XCTUnwrap(WorkstreamBrief.parse(raw))
+            XCTAssertEqual(brief.task, "Inspect the build.")
+            XCTAssertEqual(brief.userWords, "Redo Settings too")
+        }
+    }
+
+    @MainActor
+    func testManagedCoordinatorRowsSurviveHistoryAndCache() throws {
+        let start = "You're working on a task for Herta, who coordinates the user's work in their Bot Chat."
+            + "\n" + String(repeating: "private instructions ", count: 430)
+            + "\n\nThe user's message that Herta is answering:\n«A quoted example:\n\nTask:\nold»"
+            + "\n\nOriginal assignment (later direction may amend it):\nInspect the build."
+            + "\nDirection order: current user instructions supersede history.\n\nAssignment runtime: a turn ending is not completion."
+        let update = "Herta, who coordinates this work, passes on:\nContinue the build."
+        let facts: [[String: Any]] = [["row_id": 1, "kind": "start", "bytes": start.utf8.count],
+                                      ["row_id": 2, "kind": "send", "bytes": update.utf8.count]]
+        let work = try XCTUnwrap(BotWorkItem(row: ["ref": "W1", "kind": "workstream", "session_id": "s", "coordinator_rows": facts]))
+        let raw: [[String: Any]] = [["role": "user", "row_id": 1, "content": start],
+                                    ["role": "user", "id": 2, "content": update, "display_kind": "steer"],
+                                    ["role": "user", "id": 3, "content": update]]
+        let messages = MessageNormalizer.normalizeMessages(raw.map(AnyCodable.from))
+        XCTAssertEqual(messages.count, 3)
+        for message in messages {
+            let cached = try XCTUnwrap(OfflineCachedMessage(message))
+            let reopened = try JSONDecoder().decode(OfflineCachedMessage.self, from: JSONEncoder().encode(cached)).chatMessage
+            for row in [message, reopened] {
+                XCTAssertNil(WorkstreamBrief.attributed(row, rows: [:]))
+                let card = WorkstreamBrief.attributed(row, rows: work.coordinatorRows)
+                if row.rowId == 1 {
+                    XCTAssertEqual(card?.task, "Inspect the build.")
+                    XCTAssertEqual(card?.bot, "Herta")
+                    XCTAssertEqual(row.content, start)
+                } else if row.rowId == 2 {
+                    XCTAssertTrue(row.isSteer)
+                    XCTAssertEqual(card?.isFollowUp, true)
+                    XCTAssertEqual(card?.task, "Continue the build.")
+                } else {
+                    XCTAssertNil(card)
+                    XCTAssertEqual(row.content, update)
+                }
+            }
+        }
+        // A row named twice proves nothing about who wrote it.
+        let repeated = WorkstreamBrief.receipts(facts + facts)
+        XCTAssertEqual(Set(repeated.values.map(\.kind)), [""])
+        for message in messages { XCTAssertNil(WorkstreamBrief.attributed(message, rows: repeated)) }
     }
 
     func testAWorkstreamsBriefReadsAsItsTask() throws {
@@ -785,6 +1298,48 @@ extension BotModeTests {
         XCTAssertEqual(appState.botWork.refusal("furina"),
                        AppLocalization.string("Couldn't reach this bot's work. Try again in a moment."))
         XCTAssertFalse(appState.botWork.isActing("W1", profile: "furina"))
+    }
+
+    @MainActor
+    func testManagedAssignmentIsNotAComposerTurn() async throws {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        app.activeSessionId = "20261101_w1"
+        for phase in ["waiting", "working", "recovering", "waiting"] {
+            var response = workResponse()
+            var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+            rows[0]["assignment_state"] = phase
+            response["work"] = rows
+            app.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina")))
+            let item = try XCTUnwrap(app.activeWorkstream?.item)
+            XCTAssertTrue(item.actions.contains(.stop) && item.actions.contains(.send))
+            XCTAssertEqual(item.statusText, BotWorkItem.statusWord(phase == "working" ? "running" : "waiting"))
+            XCTAssertNil(app.workstreamStoppedByComposer)
+            // Held up, it isn't drawn at work, on the step it stopped at.
+            XCTAssertEqual(item.isWorking, phase == "working")
+            XCTAssertEqual(BotWorkLook.drawsOrb(item), phase == "working")
+            if phase != "working" {
+                XCTAssertEqual(item.titleStatus, BotWorkItem.statusWord("waiting"))
+                XCTAssertTrue(item.isActive)
+            }
+            app.turnState = .idle
+            XCTAssertEqual(app.composerAction(hasText: false, hasAttachments: false), .unavailable)
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: false), .send)
+            app.turnState = .reconnecting
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: false), .unavailable)
+            app.turnState = .running
+            XCTAssertEqual(app.composerAction(hasText: false, hasAttachments: false), .stop)
+            XCTAssertEqual(app.composerAction(hasText: true, hasAttachments: true), .queue)
+        }
+        app.turnState = .idle
+        let open = try XCTUnwrap(app.activeWorkstream)
+        // The Work button still uses its own route. No real dashboard in this fixture.
+        let sent = await app.actOnWorkstream(open.item, profile: open.profile, action: .stop)
+        XCTAssertFalse(sent)
+        XCTAssertNotNil(app.botWork.refusal(open.profile))
+        XCTAssertFalse(app.botWork.isActing(open.item.ref, profile: open.profile))
     }
 
     /// A running workstream's chat has no bar: the composer's Stop stops it
@@ -1588,6 +2143,264 @@ extension BotModeTests {
         XCTAssertFalse(BotWorkSettingsView.showsWatchBudget(coordinationMissing))
     }
 
+    // MARK: The decision model
+
+    private func decisionResponse(_ route: Any?, _ model: [String: Any]?) -> [String: Any] {
+        var response: [String: Any] = ["ok": true, "policy": "lookups", "max_running": 3, "coordination": "auto"]
+        response["impact_route"] = route
+        response["decision_model"] = model
+        return response
+    }
+
+    func testDecisionModelNeedsAHostThatTakesOne() throws {
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse(nil, nil))).decision)
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", nil))).decision)
+        XCTAssertNil(try XCTUnwrap(BotWorkSettings(response: decisionResponse("sometimes", ["provider": "a", "model": "b"]))).decision)
+
+        let jev = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", [
+            "provider": "opencode-go", "model": "jev-1.16", "endpoint": "", "format": "systemone", "has_key": false
+        ]))?.decision)
+        XCTAssertEqual(jev, .init(isOn: true, provider: "opencode-go", model: "jev-1.16", format: .systemone))
+
+        // Hermes' "auto" is the bot's own model, which never decides.
+        let unset = try XCTUnwrap(BotWorkSettings(response: decisionResponse("off", ["provider": "auto", "model": "x"]))?.decision)
+        XCTAssertEqual(unset, .init(isOn: false))
+        XCTAssertNil(unset.formatCaption)
+    }
+
+    /// Nothing picked: Hermes chooses the helper, and only a host that
+    /// has one says so.
+    func testDecisionModelNotPickedIsHermesChoice() throws {
+        func model(_ row: [String: Any]) throws -> BotWorkSettings.DecisionModel {
+            try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", row))?.decision)
+        }
+        let automatic = try model(["provider": "", "model": "", "automatic": true])
+        XCTAssertTrue(automatic.isAutomatic)
+        XCTAssertEqual(automatic.shownModel, "Automatic")
+        XCTAssertEqual(try model(["provider": "", "model": ""]).shownModel, "Choose a Model")
+        let picked = try model(["provider": "p", "model": "m", "automatic": true])
+        XCTAssertFalse(picked.isAutomatic)
+        XCTAssertEqual(picked.shownModel, "m")
+        XCTAssertEqual(DecisionModelTest(response: ["works": true, "model": ""]).text, "It works: the helper model answered.")
+    }
+
+    // MARK: The tip on the helper model
+
+    private func helperSettings(_ more: [String: Any?] = [:]) throws -> BotWorkSettings {
+        var response = decisionResponse("on", ["provider": "", "model": "", "automatic": true])
+        response["managed_work"] = "on"
+        for (key, value) in more { response[key] = value }
+        return try XCTUnwrap(BotWorkSettings(response: response))
+    }
+
+    func testTheHelperTipIsForABotWhoseHelperWorksUnpicked() throws {
+        XCTAssertEqual(try helperSettings().helperUse, .decides)
+        XCTAssertNil(try helperSettings(["impact_route": "off"]).helperUse)
+        XCTAssertNil(try helperSettings(["coordination": "ask"]).helperUse, "the new way passes findings on only on Automatic")
+        XCTAssertNil(try helperSettings(["coordination": "off"]).helperUse)
+        XCTAssertNil(try helperSettings(["policy": "off"]).helperUse)
+        XCTAssertNil(try helperSettings(["unavailable": "Too old"]).helperUse)
+        XCTAssertEqual(try helperSettings(["managed_work": "off"]).helperUse, .reads)
+        XCTAssertEqual(try helperSettings(["managed_work": "off", "coordination": "ask"]).helperUse, .reads)
+        // Hosts from before either setting don't say, so nothing is claimed.
+        XCTAssertNil(try helperSettings(["managed_work": nil]).helperUse)
+        XCTAssertNil(try helperSettings(["decision_model": nil]).helperUse)
+
+        let unpicked = try helperSettings()
+        XCTAssertEqual([0, 1, 2, 5].map { unpicked.wantsHelperTip(openWork: $0) }, [false, false, true, true])
+        XCTAssertFalse(try helperSettings(["decision_model": ["provider": "opencode-go", "model": "jev-1.16"]]).wantsHelperTip(openWork: 5))
+        XCTAssertFalse(try helperSettings(["decision_model": ["provider": "", "model": ""]]).wantsHelperTip(openWork: 5), "a host that names no helper")
+    }
+
+    func testTheHelperTipCountsOnlyOpenWorkstreamsHermesJustGave() throws {
+        func row(_ ref: String, _ status: String, kind: String = "workstream") -> [String: Any] {
+            ["ref": ref, "kind": kind, "title": ref, "status": status, "session_id": "s-\(ref)"]
+        }
+        var snapshot = try XCTUnwrap(BotWorkSnapshot(response: [
+            "ok": true, "policy": "lookups", "bot": "Furina",
+            "work": [row("W1", "running"), row("W2", "waiting"), row("W3", "done"), row("A1", "running", kind: "ask_in"),
+                     row("W4", "running").merging(["from_call": "phone"]) { $1 }],
+        ], profile: "furina"))
+        XCTAssertEqual(HelperModelTip.openWork(snapshot), 2)
+        snapshot.isKept = true
+        XCTAssertEqual(HelperModelTip.openWork(snapshot), 0, "the phone's copy says nothing yet")
+        XCTAssertEqual(HelperModelTip.openWork(nil), 0)
+    }
+
+    @MainActor
+    func testTheHelperTipStaysAwayOnceDone() throws {
+        let suite = "HelperTip.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let tip = HelperModelTip(defaults: defaults)
+        XCTAssertFalse(tip.isDone)
+        tip.finish()
+        XCTAssertTrue(tip.isDone)
+        XCTAssertTrue(HelperModelTip(defaults: defaults).isDone, "the next launch")
+    }
+
+    func testTheHelpersSuggestions() {
+        func provider(_ name: String, _ models: [String], current: Bool = false) -> ProviderInfo {
+            ProviderInfo(name: name, models: models.map { ModelInfo(id: $0, label: nil, reasoningCapable: false) }, isCurrent: current)
+        }
+        func ids(_ picks: [HelperModelPicks.Pick]) -> [String] { picks.map { "\($0.provider) \($0.model)" } }
+        let providers = [
+            provider("openrouter", ["big/one", "typesafe/jev-1.9", "google/gemini-3-flash-image", "google/gemini-3-flash"]),
+            provider("opencode-go", ["jev-1.9", "jev-1.16", "jev-next", "glm-5.3", "deepseek-v4.1-flash"]),
+            provider("own", ["big-chat", "own-mini"], current: true),
+            provider("more", ["x-nano"]),
+        ]
+        let picks = HelperModelPicks(providers, decides: true)
+        XCTAssertEqual(ids(picks.decide), ["openrouter typesafe/jev-1.9", "opencode-go jev-1.16"])
+        XCTAssertEqual(ids(picks.chat), ["own own-mini", "openrouter google/gemini-3-flash", "opencode-go deepseek-v4.1-flash"])
+        XCTAssertTrue(HelperModelPicks(providers, decides: false).decide.isEmpty, "a helper that writes")
+        XCTAssertTrue(HelperModelPicks([provider("elsewhere", ["jev-1.16", "big"])], decides: true).isEmpty, "Conduit couldn't ask it there")
+        XCTAssertTrue(["gpt-5-mini", "claude-haiku-4.5", "x/grok-5-fast"].allSatisfy(HelperModelPicks.isSmallChatModel))
+        XCTAssertFalse(["minimax-m3", "gemini-3-pro", "gpt-5-mini-tts", "gemini-3-flash-image", "openai/o4-mini-deep-research"].contains(where: HelperModelPicks.isSmallChatModel))
+
+        // Signed out, hidden or unavailable: the next one.
+        var go = provider("opencode-go", ["jev-1.16", "jev-1.14", "a-mini", "b-mini"])
+        let hidden = HelperModelPicks([go], decides: true) { model, _ in ["jev-1.16", "a-mini"].contains(model) }
+        XCTAssertEqual(ids(hidden.decide + hidden.chat), ["opencode-go jev-1.14", "opencode-go b-mini"])
+        go.unavailableModels = ["jev-1.16", "a-mini"]
+        XCTAssertEqual(HelperModelPicks([go], decides: true), hidden)
+        go.isSignedOut = true
+        XCTAssertTrue(HelperModelPicks([go], decides: true).isEmpty)
+    }
+
+    func testTheHelpersCaptionSaysWhatItDoes() {
+        let decides = DecisionModelControls.about(.decides, automatic: true, botName: "Furina")
+        XCTAssertTrue(decides.hasPrefix("It only decides who hears about a finding."), decides)
+        XCTAssertTrue(decides.hasSuffix("Automatic normally uses Furina’s main chat model."), decides)
+        let reads = DecisionModelControls.about(.reads, automatic: false, botName: "Furina")
+        XCTAssertFalse(reads.contains("Jev") || reads.contains("Automatic"), reads)
+        // The helper's page says the job it was opened for.
+        let page = HelperModelJob(use: .decides, botName: "Furina")
+        XCTAssertEqual(page.title, "Decision Model")
+        XCTAssertTrue(page.caption.hasPrefix("It only decides who hears about a finding."), page.caption)
+        XCTAssertEqual(HelperModelJob(use: .reads, botName: "Furina").title, "Watch Model")
+    }
+
+    func testDecisionModelSwitchIsTheOnlyPartThePluginIsSent() throws {
+        let on = try XCTUnwrap(BotWorkSettings(response: decisionResponse("on", ["provider": "p", "model": "m"])))
+        var off = on
+        off.passesOnFindings = false
+        XCTAssertEqual(off.change(from: on) as? [String: String], ["impact_route": "off"])
+        var another = on
+        another.decision?.model = "other"
+        XCTAssertTrue(another.change(from: on).isEmpty)
+        // A host without one is never sent the switch.
+        let older = try XCTUnwrap(BotWorkSettings(response: decisionResponse(nil, nil)))
+        var tried = older
+        tried.passesOnFindings = true
+        XCTAssertTrue(tried.change(from: older).isEmpty)
+    }
+
+    func testTheNewWayOfWorkingIsSentOnlyWhenItsSwitchMoves() throws {
+        func settings(_ value: Any?) throws -> BotWorkSettings {
+            var response: [String: Any] = ["ok": true, "policy": "lookups", "max_running": 3]
+            response["managed_work"] = value
+            return try XCTUnwrap(BotWorkSettings(response: response))
+        }
+        let off = try settings("off")
+        var on = off
+        on.usesManagedWork = true
+        XCTAssertEqual(on.change(from: off) as? [String: String], ["managed_work": "on"])
+        XCTAssertEqual(off.change(from: on) as? [String: String], ["managed_work": "off"])
+        XCTAssertTrue(try settings("on").usesManagedWork)
+        // A plugin without it, or one that says something else, shows no switch and is sent nothing.
+        for value in [nil, "auto", true] as [Any?] {
+            let older = try settings(value)
+            XCTAssertNil(older.managedWork)
+            var tried = older
+            tried.usesManagedWork = true
+            XCTAssertTrue(tried.change(from: older).isEmpty)
+        }
+    }
+
+    @MainActor
+    func testConduitTurnsTheNewWayOnOncePerHermes() async {
+        let app = AppState(loadSavedConnection: false)
+        var plugin = NotifierPluginStatus()
+        plugin.state = .reported(version: "0.341.0", capabilities: [AppState.managedWorkCapability])
+        let home = UUID(), office = UUID()
+        var sent: [String] = []
+        func connect(_ plugin: NotifierPluginStatus, _ dashboard: UUID?, fails: Bool = false,
+                     answer: [String: Any] = ["ok": true, "managed_work_host": "on"]) async {
+            await app.turnOnManagedWork(on: plugin, dashboard: dashboard) { path, body in
+                XCTAssertEqual(body as? [String: String], ["managed_work_host": "on"])
+                sent.append(path)
+                if fails { throw URLError(.timedOut) }
+                return answer
+            }
+        }
+        await connect(NotifierPluginStatus(), home) // a plugin that hasn't got it
+        await connect(plugin, nil)
+        await connect(plugin, home, fails: true)
+        XCTAssertEqual(sent.count, 1)
+        await connect(plugin, home) // asked again after a failure
+        await connect(plugin, home)
+        await connect(plugin, office)
+        XCTAssertEqual(sent, Array(repeating: BotWorkSettingsClient.path, count: 3))
+        // Refused in its answer, it's asked again too; a Hermes that chose off has answered.
+        let shop = UUID()
+        await connect(plugin, shop, answer: ["ok": false, "error": "invalid"])
+        await connect(plugin, shop, answer: ["ok": true, "managed_work_host": "off"])
+        await connect(plugin, shop)
+        XCTAssertEqual(sent.count, 5)
+    }
+
+    func testAKeyIsCalledReadableOnlyWhereItIs() {
+        for address in ["http://192.168.1.20:9119", "HTTP://hermes.example.com", "http://[fd12:3456::1]:9119"] {
+            XCTAssertTrue(ConnectionURLPolicy.isReadableOnTheWay(address), address)
+        }
+        for address in ["https://hermes.example.com", "http://localhost:9119", "http://127.0.0.1", "http://100.101.102.103:9119",
+                        "http://box.tail1234.ts.net", "http://[fd7a:115c:a1e0::1]:9119", ""] {
+            XCTAssertFalse(ConnectionURLPolicy.isReadableOnTheWay(address), address)
+        }
+    }
+
+    func testDecisionModelEnteredByHand() {
+        var entry = DecisionModelEntry()
+        XCTAssertNotNil(entry.problem)
+        entry.model = " gpt-6-luna "
+        for address in ["api.openai.com/v1/decisions", "ftp://example.com/x", "https://", "https://me:pw@api.openai.com/v1/decisions"] {
+            entry.endpoint = address
+            XCTAssertNotNil(entry.problem, address)
+        }
+        entry.endpoint = " https://api.openai.com/v1/decisions "
+        XCTAssertNil(entry.problem)
+        // An empty key leaves the saved one alone, so it isn't sent.
+        XCTAssertEqual(entry.endpointBody, ["base_url": "https://api.openai.com/v1/decisions"])
+        entry.key = " sk-hand "
+        XCTAssertEqual(entry.endpointBody, ["base_url": "https://api.openai.com/v1/decisions", "api_key": "sk-hand"])
+        let body = entry.setting.assignmentBody(profile: "herta")
+        XCTAssertEqual(body["task"] as? String, "conduit_work_watch")
+        XCTAssertEqual(body["provider"] as? String, "custom")
+        XCTAssertEqual(body["model"] as? String, "gpt-6-luna")
+        XCTAssertFalse(String(describing: entry.setting).contains("sk-hand"))
+    }
+
+    func testDecisionModelTestSaysWhatHappened() {
+        XCTAssertEqual(DecisionModelTest(response: ["works": true, "model": "jev-1.16"]), .init(works: true, text: "It works: jev-1.16 answered."))
+        XCTAssertEqual(DecisionModelTest(response: ["works": false, "why": "http-401"]).text, "The provider refused the key.")
+        XCTAssertEqual(DecisionModelTest(response: [:]).text, "Couldn’t reach the model.")
+    }
+
+    @MainActor
+    func testDecisionModelTestAsksTheHostForTheBot() async throws {
+        var asked: [(String, String)] = []
+        let client = BotWorkSettingsClient(profile: "herta", parameter: "conduit_profile") { path, method, _ in
+            asked.append((path, method))
+            return ["ok": true, "works": true, "model": "jev-1.16"]
+        }
+        let answer = try await client.testDecisionModel()
+        XCTAssertTrue(answer.works)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertEqual(asked[0].1, "POST")
+        XCTAssertTrue(asked[0].0.hasPrefix("/api/plugins/conduit_push/workstreams/test-model?conduit_profile=herta"), asked[0].0)
+    }
+
     func testWatchBudgetPresetsCustomApplyAndCaptions() throws {
         XCTAssertEqual(BotWorkSettingsView.watchBudgetChoices().map(\.id),
                        [.economy, .standard, .high, .custom])
@@ -1619,6 +2432,56 @@ extension BotModeTests {
     }
 
     @MainActor
+    /// The steppers' values survive a failed Apply over a saved Custom pair,
+    /// so the retry sends the same pair.
+    func testAFailedCustomApplyKeepsItsStepsForTheRetry() throws {
+        let kept = try XCTUnwrap(BotWorkSettings.WatchBudget(reads: 45, wakeups: 20))
+        let settings = BotWorkSettings(policy: .lookups, coordination: .ask, watchBudget: kept)
+        var draft = WatchBudgetDraft(kept)
+        XCTAssertEqual(draft.choice(over: kept), .custom, "a saved Custom pair, before any step")
+        draft.reads = 60
+        let first = BotWorkSettingsView.customBudgetSettings(from: settings, reads: draft.reads, wakeups: draft.wakeups)
+
+        draft.apply()
+        XCTAssertEqual(draft.saving, .custom)
+        draft.finished(saved: false)
+        draft.committed(kept)
+
+        XCTAssertNil(draft.saving)
+        XCTAssertEqual([draft.reads, draft.wakeups], [60, 20])
+        XCTAssertEqual(draft.choice(over: kept), .custom)
+        let retry = BotWorkSettingsView.customBudgetSettings(from: settings, reads: draft.reads, wakeups: draft.wakeups)
+        XCTAssertNotNil(retry)
+        XCTAssertEqual(retry, first)
+
+        draft.apply()
+        draft.finished(saved: true)
+        let saved = try XCTUnwrap(retry?.watchBudget)
+        draft.committed(saved)
+        XCTAssertFalse(draft.isEditing)
+        XCTAssertEqual([draft.reads, draft.wakeups], [60, 20])
+        XCTAssertEqual(draft.choice(over: saved), .custom)
+    }
+
+    func testAPresetPickShowsWhileItSavesAndGoesBackWhenItFails() {
+        var draft = WatchBudgetDraft(.standard)
+        XCTAssertNil(draft.pick(.standard, over: .standard), "already that one")
+        XCTAssertNil(draft.saving)
+
+        XCTAssertEqual(draft.pick(.high, over: .standard), .high)
+        XCTAssertEqual(draft.choice(over: .standard), .high)
+        XCTAssertEqual(draft.saving, .high, "shown, not confirmed")
+        draft.finished(saved: false)
+        XCTAssertEqual(draft.choice(over: .standard), .standard)
+
+        XCTAssertNil(draft.pick(.custom, over: .standard), "Custom saves only on Apply")
+        XCTAssertNil(draft.saving)
+        XCTAssertEqual(draft.choice(over: .standard), .custom)
+        draft.reads = 99
+        XCTAssertEqual(draft.pick(.economy, over: .standard), .economy)
+        XCTAssertEqual(draft.reads, BotWorkSettings.WatchBudget.standard.reads, "steps not applied go")
+    }
+
     func testWatchBudgetSavesThroughSettingsRouteAndRejectsStaleAnswers() async throws {
         let suite = "BotWorkstreamsWatchBudgetSaveTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -2373,9 +3236,9 @@ extension BotModeTests {
     }
 
     /// A workstream opened from its Bot Chat shows in the same pushed
-    /// screen: it slides in from the trailing edge, and Back to the Bot
-    /// Chat slides that in from the leading one. Any other change of chat
-    /// just shows (Eric 2026-11-03).
+    /// screen: it slides in from the trailing edge, and Main slides the Bot
+    /// Chat in from the leading one. Any other change of chat just shows
+    /// (Eric 2026-11-03).
     func testABotChatAndItsWorkstreamsSlideLikeAPushAndAPop() {
         typealias Shown = BotChatSwap.Shown
         let botChat = Shown(botChat: "furina", workstreamOf: nil)
@@ -2844,88 +3707,142 @@ extension BotModeTests {
         XCTAssertFalse(SidewaysScrollTouchRecognizer.isFirstFinger([second], among: [first, second]))
     }
 
-    /// A workstream's screen holds back the zoom's own dismissals by their
-    /// UIKit names, so a slow swipe can't pop past its Bot Chat to Bots Home.
-    func testTheBackSwipeGateKnowsTheZoomsDismissals() {
+    /// UIKit's names for the zoom's own dismissals, by which the bar
+    /// keeper finds them.
+    func testTheZoomsDismissalsAreKnownByName() {
         for name in ["LeadingEdgePan", "SwipeDown", "Pinch"] {
-            XCTAssertTrue(SystemBackSwipeGate.isZoomDismissal("com.apple.UIKit.ZoomInteractiveDismiss" + name), name)
+            XCTAssertTrue(SystemBackSwipes.isZoomDismissal("com.apple.UIKit.ZoomInteractiveDismiss" + name), name)
         }
-        XCTAssertFalse(SystemBackSwipeGate.isZoomDismissal(nil))
-        XCTAssertFalse(SystemBackSwipeGate.isZoomDismissal("UINavigationController.edgeSwipe"))
+        XCTAssertFalse(SystemBackSwipes.isZoomDismissal(nil))
+        XCTAssertFalse(SystemBackSwipes.isZoomDismissal("UINavigationController.edgeSwipe"))
     }
 
-    /// The gate turns the page's back swipes off while blocked and back on
-    /// as it clears, leaving one that was already off as it was.
+    /// A bot's Bot Chat and its workstream W1, with the plugin serving
+    /// workstreams.
     @MainActor
-    func testTheBackSwipeGateTurnsOnOnlyWhatItTurnedOff() {
-        let root = UIViewController()
-        let page = UIViewController()
-        let navigation = UINavigationController()
-        navigation.setViewControllers([root, page], animated: false)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = navigation
-        window.isHidden = false
-        defer { window.isHidden = true }
-        window.layoutIfNeeded()
-        XCTAssertNotNil(page.view.window)
-
-        let zoom = UIPanGestureRecognizer()
-        zoom.name = SystemBackSwipeGate.zoomDismissalPrefix + "LeadingEdgePan"
-        let alreadyOff = UIPanGestureRecognizer()
-        alreadyOff.name = SystemBackSwipeGate.zoomDismissalPrefix + "SwipeDown"
-        alreadyOff.isEnabled = false
-        let other = UIPanGestureRecognizer()
-        [zoom, alreadyOff, other].forEach(page.view.addGestureRecognizer)
-
-        let gate = SystemBackSwipeGate.GateView()
-        page.view.addSubview(gate)
-        gate.blocked = true
-        XCTAssertFalse(zoom.isEnabled)
-        XCTAssertFalse(alreadyOff.isEnabled)
-        XCTAssertTrue(other.isEnabled, "only the system's back swipes")
-        XCTAssertEqual(navigation.interactivePopGestureRecognizer?.isEnabled, false)
-
-        gate.blocked = false
-        XCTAssertTrue(zoom.isEnabled)
-        XCTAssertFalse(alreadyOff.isEnabled, "it was off before the gate")
-        XCTAssertEqual(navigation.interactivePopGestureRecognizer?.isEnabled, true)
-
-        gate.blocked = true
-        gate.removeFromSuperview()
-        XCTAssertTrue(zoom.isEnabled, "a gate that leaves the screen lets go")
+    private func appStateWithWork(policy: String = "strict") throws -> AppState {
+        let suite = "BotWorkstreamsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        var response = workResponse()
+        response["policy"] = policy
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina")))
+        appState.botChatSessionProfiles["botchat"] = "furina"
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [BotWorkstreamsClient.capability]))
+        return appState
     }
 
-    /// A gate that comes on before its page is in the stack (a workstream
-    /// opened with its push) keeps looking, and holds the swipes once it is.
+    /// Back leaves the pushed screen from a workstream as it does from the
+    /// Bot Chat (Eric 2026-12-24): iOS's own Back button and swipes, all
+    /// on, in both, and still on after going from one to the other.
     @MainActor
-    func testTheBackSwipeGateWaitsForItsPageToBePushed() {
-        let navigation = UINavigationController(rootViewController: UIViewController())
-        let page = UIViewController()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = navigation
-        window.isHidden = false
-        defer { window.isHidden = true }
-        // On screen, but not yet the stack's.
-        window.addSubview(page.view)
-
-        let zoom = UIPanGestureRecognizer()
-        zoom.name = SystemBackSwipeGate.zoomDismissalPrefix + "SwipeDown"
-        page.view.addGestureRecognizer(zoom)
-        let gate = SystemBackSwipeGate.GateView()
-        page.view.addSubview(gate)
-        gate.blocked = true
-        XCTAssertTrue(zoom.isEnabled, "no page in a stack yet")
-
-        let held = expectation(description: "held once it's the stack's")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            navigation.addChild(page)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                if !zoom.isEnabled { held.fulfill() }
+    func testAWorkstreamsScreenGoesBackAsItsBotChatsDoes() throws {
+        let appState = try appStateWithWork()
+        appState.activeSessionId = "botchat"
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = UIHostingController(rootView: PushedConversationHost().environmentObject(appState))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            appState.activeSessionId = nil
+        }
+        func stack(in controller: UIViewController?) -> UINavigationController? {
+            guard let controller else { return nil }
+            return (controller as? UINavigationController)
+                ?? controller.children.lazy.compactMap { stack(in: $0) }.first
+        }
+        func settle(_ time: TimeInterval = 5, until done: @MainActor () -> Bool) {
+            let end = Date().addingTimeInterval(time)
+            while !done(), Date() < end {
+                window.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
             }
         }
-        wait(for: [held], timeout: 2)
-        gate.blocked = false
-        XCTAssertTrue(zoom.isEnabled)
+        func page() -> UIViewController? {
+            guard let navigation = stack(in: window.rootViewController), navigation.viewControllers.count == 2,
+                  navigation.transitionCoordinator == nil else { return nil }
+            return navigation.topViewController
+        }
+        settle(until: { page() != nil })
+        var botChatsSwipes: [Bool]?
+        for (chat, name) in [("botchat", "the Bot Chat"), ("20261101_w1", "its workstream"), ("botchat", "the Bot Chat again")] {
+            appState.activeSessionId = chat
+            settle(0.5, until: { false })
+            XCTAssertEqual(appState.activeWorkstream != nil, chat == "20261101_w1", name)
+            let shown = try XCTUnwrap(page(), "\(name): one screen, whichever shows")
+            XCTAssertFalse(shown.navigationItem.hidesBackButton, "\(name): iOS's own Back")
+            let swipes = SystemBackSwipes.swipes(of: shown).map(\.isEnabled)
+            XCTAssertTrue(swipes.contains(true), "\(name): iOS's own swipes")
+            XCTAssertEqual(swipes, botChatsSwipes ?? swipes, "\(name): as on the Bot Chat")
+            botChatsSwipes = botChatsSwipes ?? swipes
+        }
+    }
+
+    /// A workstream counts as its bot's for the portrait's zoom: opened
+    /// from the bot's overview it has landed by its push, so Back, which
+    /// leaves from it, still shrinks it home.
+    @MainActor
+    func testAWorkstreamShrinksHomeIntoItsBotsPortrait() throws {
+        let appState = try appStateWithWork()
+        appState.activeSessionId = "botchat"
+        XCTAssertEqual(appState.botZoomOpenKey, "furina")
+        appState.activeSessionId = "20261101_w1"
+        XCTAssertEqual(appState.botZoomOpenKey, "furina", "its workstream")
+        var arm = BotZoomArm()
+        arm.tap("furina")
+        arm.pushed(open: appState.botZoomOpenKey)
+        XCTAssertTrue(arm.landed)
+        appState.activeSessionId = "20261101_plain"
+        XCTAssertNil(appState.botZoomOpenKey, "an ordinary chat")
+        appState.activeSessionId = nil
+    }
+
+    /// Back from a workstream leaves it the open chat under Bots Home. Its
+    /// bot's portrait then opens the Bot Chat under a cover, with no slide
+    /// from the workstream; Main, in the same screen, still slides.
+    @MainActor
+    func testABotChatOpenedFromTheListOverItsWorkstreamDoesntSlide() throws {
+        let appState = try appStateWithWork()
+        appState.activeSessionId = "20261101_w1"
+        let botChat = BotChatSwap.Shown(botChat: "furina")
+        XCTAssertEqual(appState.botChatShownAsScreenOpens.workstreamOf, "furina", "opened on the workstream")
+        XCTAssertEqual(BotChatSwap.heard(botChat, after: appState.botChatShownAsScreenOpens, opened: true).swap, .back, "Main")
+        appState.beginOpeningBotChat("furina", label: "Furina")
+        XCTAssertEqual(appState.botChatShownAsScreenOpens, BotChatSwap.Shown())
+        let heard = BotChatSwap.heard(botChat, after: appState.botChatShownAsScreenOpens, opened: true)
+        XCTAssertNil(heard.swap)
+        XCTAssertEqual(heard.shown, botChat, "and a workstream opened from it slides in")
+        appState.endOpeningBotChat("furina")
+        appState.activeSessionId = nil
+    }
+
+    /// With a bot's work turned off its Bot Chat has no bar, but a
+    /// workstream's chat keeps it: beside the list on a wide window, Main
+    /// is the way to the Bot Chat. The classic shell, whose bar has no All,
+    /// does the same.
+    @MainActor
+    func testTheWorkBarStaysOverAWorkstreamWithWorkOff() throws {
+        let appState = try appStateWithWork(policy: "off")
+        XCTAssertEqual(appState.botWork.snapshot("furina")?.isOn, false)
+        let bars: [(shell: String, all: BotWorkBarGate.All?)] = [
+            ("V2", BotWorkBarGate.All(isOpen: false, opensBeside: false, toggle: {})), ("classic", nil),
+        ]
+        func barHeight(_ session: String?, all: BotWorkBarGate.All?) -> CGFloat {
+            UIHostingController(rootView: BotWorkBarGate(
+                appState: appState, work: appState.botWork, swapMotion: nil,
+                place: BotWorkPlace(profile: "furina", openSession: session, farDashboardID: nil, botName: "Furina", picture: nil),
+                shows: true, all: all
+            ).environmentObject(appState)).sizeThatFits(in: CGSize(width: 393, height: 600)).height
+        }
+        for (shell, all) in bars {
+            XCTAssertLessThan(barHeight(nil, all: all), 1, "\(shell): the Bot Chat")
+            XCTAssertGreaterThanOrEqual(barHeight("20261101_w1", all: all), BotWorkBar.height, "\(shell): its workstream")
+        }
     }
 
     /// A zoom dismissal let go that left the list's hidden bar over a chat
@@ -2945,7 +3862,7 @@ extension BotModeTests {
         window.layoutIfNeeded()
 
         let swipeDown = UIPanGestureRecognizer()
-        swipeDown.name = SystemBackSwipeGate.zoomDismissalPrefix + "SwipeDown"
+        swipeDown.name = SystemBackSwipes.zoomDismissalPrefix + "SwipeDown"
         page.view.addGestureRecognizer(swipeDown)
         let keeper = NavigationBarKeeper.KeeperView()
         page.view.addSubview(keeper)
@@ -4017,5 +4934,40 @@ private final class SwapStageRecorder: TranscriptSwapStage {
         showsChatRows = false
         rowsAreAway = false
         played = []
+    }
+}
+
+/// Whether someone is typing, as the chat screen tells the bar.
+private final class WorkBarTyping: ObservableObject {
+    @Published var isTyping = false
+}
+
+/// The conversation screen pushed over a list, as a tab's stack has it.
+private struct PushedConversationHost: View {
+    @State private var path = [0]
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Color.clear.navigationDestination(for: Int.self) { _ in V2ConversationScreen() }
+        }
+    }
+}
+
+/// The bar over a bot's composer alone, at the foot of a phone's width.
+private struct WorkBarHost: View {
+    @ObservedObject var typing: WorkBarTyping
+    let appState: AppState
+    let place: BotWorkPlace
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            BotWorkBarGate(
+                appState: appState, work: appState.botWork, swapMotion: nil, place: place, shows: !typing.isTyping,
+                all: BotWorkBarGate.All(isOpen: false, opensBeside: false, toggle: {})
+            )
+            .equatable()
+        }
+        .environmentObject(appState)
     }
 }

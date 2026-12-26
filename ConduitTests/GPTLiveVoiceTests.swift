@@ -446,6 +446,25 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(GPTLiveVoice.all.first { $0.name == "cove" }?.label.hasPrefix("Cove · "), true)
     }
 
+    /// Desktop issue 2301: a voice made in the user's OpenAI account is named
+    /// by its ID, kept and sent as it is.
+    func testGPTLiveTakesACustomVoiceByItsID() throws {
+        let id = "voice_AbC-123_x"
+        XCTAssertTrue(GPTLiveVoice.isCustom(id))
+        for other in ["cove", "", "voice_", "Voice_abc", "voice_a b", "voice_abc\n", "voice_" + String(repeating: "a", count: 65)] {
+            XCTAssertFalse(GPTLiveVoice.isCustom(other), "\(other) isn't a custom voice's ID")
+        }
+        XCTAssertEqual(GPTLiveVoice.displayName(id), id, "an ID is shown as it is")
+        XCTAssertEqual(GPTLiveVoice.displayName("cove"), "Cove")
+        XCTAssertNil(GPTLiveSession.voiceNote(requested: id, applied: id))
+        var preferences = VoiceProfilePreferences()
+        preferences.gptLiveVoice = id
+        preferences.gptLiveAPIVoice = id
+        let kept = try JSONDecoder().decode(VoiceProfilePreferences.self, from: JSONEncoder().encode(preferences))
+        XCTAssertEqual(kept.gptLiveVoice, id)
+        XCTAssertEqual(kept.gptLiveAPIVoice, id)
+    }
+
     func testGPTLiveOffersChatGPTsKoreanVoicesAndNamesAChosenVoiceWhenACallNeverStarts() {
         // Issue 2388: Codex's endpoint started calls with these IDs (a made-up one never connected).
         for name in ["haetsal", "hanul"] {
@@ -492,6 +511,62 @@ extension HermesVoiceGatewayTimeoutTests {
         }
         XCTAssertEqual(session.state, .dropped)
         XCTAssertTrue(peer.closed)
+    }
+
+    func testPartialBriefingAfterRevocationKeepsOnlyProvenClosingText() async throws {
+        let app = AppState(defaults: makeScratchDefaults("GPTPartialConsent"), loadSavedConnection: false)
+        app.activeProfile = "work"
+        for seededLanguage in [false, true] {
+            app.setGPTLiveMemoryEnabled(true)
+            app.gptLivePersonality = "SEEDED_PERSONA"
+            app.gptLiveMemoryContext = GeminiLiveMemoryContext(text: "PRIVATE_TEST_FACT", canRecall: true)
+            let closing = app.currentGPTLiveBriefing.closing
+            let language = try XCTUnwrap(closing.range(of: "\nLanguage: ", options: .backwards))
+            let rest = seededLanguage
+                ? String(closing[..<language.lowerBound].suffix(24)).trimmingCharacters(in: .whitespacesAndNewlines)
+                : String(closing[language.lowerBound...])
+            XCTAssertFalse(rest.isEmpty)
+            let client = FakeGPTLiveClient()
+            client.answerResult = .success(GPTLiveSessionAnswer(sessionID: "rtc_1", sdp: "v=0 answer",
+                briefingApplied: true, briefingRest: rest))
+            client.onSessionRequest = { app.setGPTLiveMemoryEnabled(false) }
+            let peer = FakeGPTLivePeer()
+            let session = GPTLiveSession(client: client, currentBriefing: { app.currentGPTLiveBriefing }, makePeer: { peer })
+            session.start()
+            defer { session.stop() }
+            await settle(until: { !peer.acceptedAnswers.isEmpty })
+            let posted = try XCTUnwrap(client.briefings.first ?? nil)
+            XCTAssertTrue(posted.contains("PRIVATE_TEST_FACT"))
+            XCTAssertEqual(session.briefingRest, rest)
+            XCTAssertFalse(session.briefingRestRebuilt)
+        }
+    }
+
+    /// A question listed while the request was on its way sits before the
+    /// part the host left over, whose text still matches. Once memory is
+    /// revoked the rules go whole, so the question's id isn't lost, and the
+    /// call trace can tell them from the host's rest (issue 5161).
+    func testAQuestionListedDuringTheRequestIsKeptWhenMemoryIsRevoked() async throws {
+        let rest = "[Call style: warm.]"
+        let before = "[Rules.]" + rest
+        let after = "[Rules.][Question q7 is waiting.]" + rest
+        let posted = UUID()
+        for (closing, revoked, expected, rebuilt) in [
+            (after, true, after, true), (before, true, rest, false), (after, false, rest, false),
+        ] {
+            var current: GPTLiveSession.Briefing = ("PRIVATE_TEST_FACT" + before, before, posted)
+            let client = FakeGPTLiveClient()
+            client.answerResult = .success(GPTLiveSessionAnswer(sessionID: "rtc_1", sdp: "v=0 answer",
+                briefingApplied: true, briefingRest: rest))
+            client.onSessionRequest = { current = (closing, closing, revoked ? UUID() : posted) }
+            let peer = FakeGPTLivePeer()
+            let session = GPTLiveSession(client: client, currentBriefing: { current }, makePeer: { peer })
+            session.start()
+            defer { session.stop() }
+            await settle(until: { !peer.acceptedAnswers.isEmpty })
+            XCTAssertEqual(session.briefingRest, expected)
+            XCTAssertEqual(session.briefingRestRebuilt, rebuilt)
+        }
     }
 
     func testGPTLiveOfferAndReconnectKeepRulesButDropRevokedMemory() async throws {
@@ -2839,6 +2914,100 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Issue 5324: "I've created the note" with no delegation isn't a send
+    /// Conduit may make itself, so the model is told nothing ran.
+    func testGPTLiveClaimingWorkItNeverDelegatedIsToldNothingRan() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, fake) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        for (request, claim) in [("Create an Obsidian note with the dimensions.", "I've created the Obsidian note."),
+                                 ("Make it forty centimetres high.", "Got it, I'll update it.")] {
+            let told = session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count
+            session.onEvent?(.turnDone(role: "user", transcript: request))
+            session.onEvent?(.turnDone(role: "assistant", transcript: claim))
+            controller.flushPendingContextIfIdle()
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told, "the model may still delegate")
+            current += 20
+            controller.flushPendingContextIfIdle()
+            controller.flushPendingContextIfIdle()
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told + 1, claim)
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Sorry, that isn't done yet."))
+            current += 20
+        }
+        await settle(40)
+        XCTAssertEqual(fake.created, 0, "Conduit sends nothing on a guess")
+        controller.stop()
+    }
+
+    func testGPTLiveHearsNothingOfAClaimWhenItDelegated() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Create an Obsidian note with the dimensions."))
+        session.onEvent?(.turnDone(role: "assistant", transcript: "Got it, I'll create it."))
+        session.onEvent?(.delegation(id: "del_1", text: "Create an Obsidian note with the dimensions."))
+        await settle(40)
+        current += 20
+        controller.flushPendingContextIfIdle()
+        XCTAssertFalse(session.appended.contains { $0.text == LiveWorkClaim.delegationNote })
+        controller.stop()
+    }
+
+    /// The tracker's own reading of a lookup's marker matches what routes it.
+    func testLookupsKnownToTheClaimCheckAreTheOnesTheBridgeRoutes() {
+        let forms = ["Look up: weather", "lookup: weather", "Look-up: weather", "Find chat: trip", "Find my chats: trip", "Find my chat: budget", "Open chats: 2", "Find the chat: trip",
+                     "Open chat: 2", "Open chat 2", "Open my chat 2", "Open conversation: 2", "Read chat: 2", "Find the note", "Create a note", "Job 2: blue"]
+        for form in forms {
+            let routed = GPTLiveDelegationBridge.lookUpMarker(in: form) != nil || VoiceChatToolText.findChatMarker(in: form) != nil
+                || VoiceChatToolText.openChatMarker(in: form) != nil
+            XCTAssertEqual(LiveWorkClaim.isLookup(delegation: form), routed, form)
+        }
+    }
+
+    /// "Phone Add:" adds the event itself, at once: "I've added it" is true,
+    /// and a note that nothing ran would have it added twice. A read of the
+    /// calendar adds nothing.
+    func testGPTLivePhoneToolThatActsSettlesTheRequestAndAReadDoesNot() async {
+        for (name, marker, told) in [("phone_add", "Phone Add: {}", 0), ("conduit_calendar", "Calendar: {}", 1)] {
+            var current = Date(timeIntervalSince1970: 1_000)
+            let (controller, session, supervisor, _) = makeGPTController(clock: { current })
+            supervisor.hostTools = [VoiceHostTool(name: name, description: "", parameters: [:], key: "phone")]
+            await controller.start()
+            session.becomeReady()
+            session.onEvent?(.turnDone(role: "user", transcript: "Add a dentist appointment on Tuesday."))
+            session.onEvent?(.delegation(id: "del_1", text: marker))
+            await settle(40)
+            session.onEvent?(.turnDone(role: "assistant", transcript: "I've added the dentist appointment."))
+            for _ in 0..<3 {
+                current += 20
+                controller.flushPendingContextIfIdle()
+            }
+            XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, told, name)
+            controller.stop()
+        }
+    }
+
+    /// A lookup delegated meanwhile isn't the note the model says it made.
+    func testGPTLiveLookupDoesNotTakeTheClaimBack() async {
+        var current = Date(timeIntervalSince1970: 1_000)
+        let (controller, session, _, _) = makeGPTController(clock: { current })
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.turnDone(role: "user", transcript: "Create a note with the dimensions."))
+        session.onEvent?(.turnDone(role: "assistant", transcript: "I've created the note."))
+        session.onEvent?(.delegation(id: "del_1", text: "Look up: weather in Boston"))
+        await settle(40)
+        for _ in 0..<3 {
+            current += 20
+            controller.flushPendingContextIfIdle()
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Here's the weather."))
+        }
+        XCTAssertEqual(session.speakable.filter { $0.text == LiveWorkClaim.delegationNote }.count, 1)
+        controller.stop()
+    }
+
     /// #945: only a turn that says it is passing the words on now counts.
     func testGPTLiveSendClaimsAreStatementsThatHermesGetsItNow() {
         let claims = [
@@ -3552,6 +3721,97 @@ extension VoiceConversationControllerTests {
         session.onEvent?(.delegation(id: "del_1", text: ""))
         XCTAssertEqual(controller.phase, .ending)
         await Task.yield()
+        XCTAssertEqual(fake.submissions.count, 0)
+        controller.stop()
+    }
+
+    /// GPT-Live can hand over before the user's turn is final: the whole
+    /// turn decides, with small talk before it still undelegated, and with
+    /// the model talking over it.
+    func testGPTLiveHangUpHandedOverBeforeItsFinalSendsHermesNothing() async {
+        let cases: [(pieces: [String], final: String, handedOver: String, ends: Bool)] = [
+            (["Hang up."], "Hang up.", "The user wants to end the call.", true),
+            (["Hang", "up"], "Hang up.", "The user is done.", true),
+            (["End the"], "End the call.", "End the call", true),
+            (["Don't hang up, check the weather."], "Don't hang up, check the weather.", "Check the weather.", false),
+            (["Don't", "hang up"], "Don't hang up, check the weather.", "Check the weather.", false),
+            (["Hang up"], "Hang up the laundry reminder.", "Add a laundry reminder.", false),
+            // Frameless can finish with an empty transcript, after the words.
+            (["Hang up the laundry reminder."], "", "Hang up", false),
+        ]
+        for each in cases {
+            let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+            await controller.start()
+            session.becomeReady()
+            session.onEvent?(.turnDone(role: "user", transcript: "How are you?"))
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Great, you?"))
+            for (index, piece) in each.pieces.enumerated() {
+                if index > 0 { session.onEvent?(.outputTranscript("Sure")) }
+                session.onEvent?(.inputTranscript(piece))
+            }
+            session.onEvent?(.delegation(id: "del_1", text: each.handedOver))
+            await settle(40)
+            XCTAssertNotEqual(controller.phase, .ending, "\(each.pieces): the turn isn't over")
+            session.onEvent?(.turnDone(role: "user", transcript: each.final))
+            await settle(40)
+            XCTAssertEqual(controller.phase == .ending, each.ends, each.final)
+            XCTAssertEqual(fake.submissions.count, each.ends ? 0 : 1, each.final)
+            controller.stop()
+        }
+    }
+
+    /// A second handoff during the wait: one request, with all the words.
+    func testGPTLiveSecondHandoffInAHeldTurnJoinsItsWait() async {
+        let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.inputTranscript("Hang up"))
+        session.onEvent?(.delegation(id: "del_1", text: "Laundry."))
+        session.onEvent?(.inputTranscript(" the laundry"))
+        session.onEvent?(.delegation(id: "del_2", text: "Laundry reminder."))
+        await settle(40)
+        XCTAssertEqual(fake.submissions.count, 0)
+        session.onEvent?(.turnDone(role: "user", transcript: "Hang up the laundry, remind me at five."))
+        await settle(40)
+        XCTAssertEqual(fake.submissions.count, 1)
+        XCTAssertTrue(fake.submissions.first.map { "\($0)".contains("remind me at five") } ?? false)
+        XCTAssertNotEqual(controller.phase, .ending)
+        controller.stop()
+    }
+
+    /// With a confirmation on screen the words may answer it, so only their
+    /// final decides, never the wait.
+    func testGPTLiveHangUpOverAWaitingConfirmationWaitsForItsFinal() async {
+        let (controller, session, supervisor, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+        controller.restOfWordsWait = 0.01
+        let prompt = PresentedConfirm(id: "c1", title: "Send it?", preview: "", actionLabel: "Send", spokenYes: ["send it"])
+        var answers = 0
+        supervisor.presentedConfirmForSpeech = { prompt }
+        supervisor.answerPresentedConfirmBySpeech = { _, _, _ in answers += 1; return true }
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.inputTranscript("Hang up"))
+        session.onEvent?(.delegation(id: "del_1", text: "The user wants to end the call."))
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertNotEqual(controller.phase, .ending)
+        session.onEvent?(.turnDone(role: "user", transcript: "Hang up."))
+        await settle(until: { controller.phase == .ending })
+        XCTAssertEqual(controller.phase, .ending)
+        XCTAssertEqual(answers, 0)
+        XCTAssertEqual(fake.submissions.count, 0)
+        controller.stop()
+    }
+
+    func testGPTLiveHangUpWhoseFinalNeverComesStillEndsTheCall() async {
+        let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+        controller.restOfWordsWait = 0.01
+        await controller.start()
+        session.becomeReady()
+        session.onEvent?(.inputTranscript("Hang up"))
+        session.onEvent?(.delegation(id: "del_1", text: "The user wants to end the call."))
+        session.onEvent?(.delegation(id: "del_2", text: "The user is done."))
+        await settle(until: { controller.phase == .ending })
+        XCTAssertEqual(controller.phase, .ending)
         XCTAssertEqual(fake.submissions.count, 0)
         controller.stop()
     }

@@ -168,6 +168,7 @@ extension AppState {
     /// Enabling takes effect on a new call. Revocation also fences reads
     /// already in flight, even if the setting is turned back on immediately.
     func setGPTLiveMemoryEnabled(_ enabled: Bool) {
+        if !enabled, connection == nil { disableOfflineWatchMemory(.gptLive) }
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: Bool? = enabled ? true : nil
         guard preferences.gptLiveMemory != stored else { return }
@@ -242,7 +243,7 @@ extension AppState {
                                                 timeoutMilliseconds: timeout, readsOnly: false,
                                                 beforeSend: { [weak self] in
                 try Task.checkCancellation()
-                guard let self, binding.matchesCall(self) else { throw CancellationError() }
+                guard let self, binding.matchesOffer(self) else { throw CancellationError() }
                 guard self.gptLiveMemoryRevision == revision else { throw GPTLiveSession.UnsentBriefingChanged() }
             })
         })
@@ -258,12 +259,14 @@ extension AppState {
     /// the context a host that doesn't take briefings gets, so both fit the
     /// plugin's size limit the same way.
     func gptLiveBriefing(dialect: GPTLiveProtocol.Dialect? = nil) -> String {
+        gptLiveBriefingParts(dialect: dialect).text
+    }
+
+    // Keep the part after memory separate at construction. Never find its
+    // boundary by parsing model-facing text, which can itself contain tags.
+    func gptLiveBriefingParts(dialect: GPTLiveProtocol.Dialect? = nil) -> (text: String, closing: String) {
         let resolvedDialect = dialect ?? (gptLiveCallBilling == .api ? .ga : .frameless)
-        return GPTLiveConversationController.briefing(
-            memory: callVoicePreferences.gptLiveMemory == true ? gptLiveMemoryContext : nil,
-            personality: gptLivePersonality,
-            answerLength: liveCallStyle.answerLength,
-            followedBy: (liveVoiceResumeContext?.summaryInstructionBlock ?? "")
+        let tail = (liveVoiceResumeContext?.summaryInstructionBlock ?? "")
                 + liveHermesCallInstructions(delegation: true)
                 + liveAskedQuestionsInstructions()
                 + livePresentedConfirmsInstructions(mode: .gptLive)
@@ -281,7 +284,15 @@ extension AppState {
                 + (voiceBackgroundJobSupervisor.liveThread != nil
                     ? "\n[When Conduit says it will handle a question in the chat this call is attached to, do not delegate its answer as a chat message or say it was sent before Conduit confirms. If Conduit reports no clear choice, ask again.]"
                     : "")
+        let vocabulary = DictationVocabulary.liveCallNote()
+        let language = LiveVoiceLanguage.current
+        let text = GPTLiveConversationController.briefing(
+            memory: callVoicePreferences.gptLiveMemory == true ? gptLiveMemoryContext : nil,
+            personality: gptLivePersonality,
+            answerLength: liveCallStyle.answerLength,
+            language: language, vocabulary: vocabulary, followedBy: tail
         )
+        return (text, tail + vocabulary + LiveVoiceLanguage.rule(language: language))
     }
 
     /// Opens GPT-Live instead of the other voice modes, which (with Read
@@ -307,6 +318,7 @@ extension AppState {
             // running one keeps what it had.
             voiceBackgroundJobSupervisor.attachLiveThread(thread)
             beginVoiceCallRecording(engine: .gptLive)
+            syncLiveCallReadsReplies(starting: .gptLive)
             CarPlayVoiceCoordinator.shared.conversationStartingOnPhone(in: self)
             let waited = liveCallOpens(.gptLive)
             Task {
@@ -336,7 +348,9 @@ extension AppState {
         // With no chat, a long chat's call takes its home here (notifier issue 1247).
         voiceBackgroundJobSupervisor.attachLiveThread(thread)
         beginVoiceCallRecording(engine: .gptLive)
+        syncLiveCallReadsReplies(starting: .gptLive)
         await gptLiveController.start()
+        syncLiveCallReadsReplies()
     }
 
     /// CarPlay went away. A GPT-Live call only CarPlay was presenting ends;
@@ -356,12 +370,14 @@ extension AppState {
             if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
             // A minimised call that failed has nothing left to show.
             if minimisedLiveVoice == .gptLive { minimisedLiveVoice = nil }
+            syncLiveCallReadsReplies()
         }
     }
 
     func closeGPTLiveConversation() {
         // A call that kept its profile across a switch gives its jobs back.
         defer { callEndedOffItsProfile() }
+        let stillAwaitingConsent = gptLiveControllerCreated && gptLiveController.awaitingConsent == .gptLive
         callOffWaitingCall(.gptLive)
         // Before the call stops, while its transcript still reads (#449).
         finishHermesCallbacks(engine: .gptLive)
@@ -370,7 +386,9 @@ extension AppState {
         if minimisedLiveVoice == .gptLive { minimisedLiveVoice = nil }
         voiceBackgroundJobSupervisor.detachLiveThread()
         dropGPTLiveHostContext()
+        syncLiveCallReadsReplies()
         if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
+        clearConsentFallbackOnClose(for: .gptLive, stillAwaitingConsent: stillAwaitingConsent)
     }
 
     /// Personal text (the host's memory and persona) isn't kept around
@@ -390,12 +408,14 @@ extension AppState {
         // to close, but its host text still goes at the boundary.
         guard showGPTLiveSheet || minimisedLiveVoice == .gptLive || isGPTLiveActive else {
             dropGPTLiveHostContext()
+            syncLiveCallReadsReplies()
             // Its recording still closes, so the call is saved, and its
             // work lets go of the call (#449).
             if voiceCallRecorder?.engine == .gptLive { finishVoiceCallRecording() }
             finishHermesCallbacks(engine: .gptLive)
             // Not while another mode's call runs: it may be attached.
             if !isLiveVoiceCallActive { voiceBackgroundJobSupervisor.detachLiveThread() }
+            clearConsentFallbackOnClose(for: .gptLive, stillAwaitingConsent: false)
             return
         }
         releaseWaitingCall(.gptLive)

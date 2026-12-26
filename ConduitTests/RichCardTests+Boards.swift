@@ -8,6 +8,7 @@
 //  test planner needs no new entry.
 //
 
+import Combine
 import XCTest
 @testable import Conduit
 
@@ -135,6 +136,109 @@ extension AppStateVoiceCapabilityTests {
         let plain: [String: Any] = ["ok": true, "cards": [["type": "callout", "callout": ["text": "Done."]]]]
         let later = ChatMessage(id: "b2", role: .tool, content: "", timestamp: "2026-11-03T22:00:02Z", tool: try boardTool(plain, id: "t2"))
         XCTAssertNil(RichBoard.followUpRow(in: [asked, board, later]), "only the turn's last board offers them")
+    }
+
+    func testOnlyRowsWithCardsTakeTapsInAChatKeptBeside() throws {
+        let answer: [String: Any] = ["ok": true, "cards": [["type": "callout", "callout": ["text": "Done."]]]]
+        let board = ChatMessage(id: "b1", role: .tool, content: "", timestamp: "2026-11-03T22:00:00Z", tool: try boardTool(answer))
+        let other = ChatMessage(id: "t2", role: .tool, content: "", timestamp: "2026-11-03T22:00:00Z",
+                                tool: ToolActivity(id: "t2", name: "terminal", input: "{}", output: "ok", status: .complete))
+        let reply = ChatMessage(id: "a1", role: .assistant, content: "Here.", timestamp: "2026-11-03T22:00:01Z")
+        let placing = ChatMessage(id: "a2", role: .assistant, content: "Look:", timestamp: "2026-11-03T22:00:02Z")
+        var boards = LineBoards.Placement()
+        XCTAssertTrue(BesideChatCards.holdsCards(board, boards: boards), "Hermes' conduit_show with its board")
+        XCTAssertFalse(BesideChatCards.holdsCards(other, boards: boards), "another tool's row")
+        XCTAssertFalse(BesideChatCards.holdsCards(reply, boards: boards), "a reply placing no board")
+        let writing = ChatMessage(id: "a3", role: .assistant, content: "```ui\n<Card>\n</Card>\n```", timestamp: "2026-11-03T22:00:03Z")
+        XCTAssertTrue(BesideChatCards.holdsCards(writing, boards: boards), "a reply that writes a card")
+        boards.placed = ["a2": ["k1"]]
+        XCTAssertFalse(BesideChatCards.holdsCards(placing, boards: boards), "a board the pane doesn't hold")
+        boards.shown = ["k1": try XCTUnwrap(RichBoard.board(for: try boardTool(answer)))]
+        XCTAssertTrue(BesideChatCards.holdsCards(placing, boards: boards), "a reply placing a board the pane holds")
+        let passed = "Herta, who coordinates this work, passes on:\nKeep the tests."
+        let note = ChatMessage(id: "u1", role: .user, content: passed, timestamp: "", rowId: 7)
+        XCTAssertTrue(BesideChatCards.holdsCards(note, boards: boards, workRows: [7: .init(kind: "send", bytes: passed.utf8.count)]), "what a workstream's bot told it")
+        let typed = ChatMessage(id: "u2", role: .user, content: "Keep the tests.", timestamp: "", rowId: 8)
+        XCTAssertFalse(BesideChatCards.holdsCards(typed, boards: boards, workRows: [7: .init(kind: "send", bytes: passed.utf8.count)]), "the user's own words")
+        let mine = "Keep the tests."
+        let joined = ChatMessage(id: "u3", role: .user, content: "\(passed)\n\(mine)", timestamp: "", rowId: 9)
+        let size = joined.content.utf8.count
+        let parts = [WorkstreamBrief.Receipt.Part(kind: "send", bytes: passed.utf8.count), .init(kind: "user", bytes: mine.utf8.count)]
+        XCTAssertTrue(BesideChatCards.holdsCards(joined, boards: boards, workRows: [9: .init(kind: "joined", bytes: size, parts: parts)]), "a note in a row Hermes joined")
+        XCTAssertFalse(BesideChatCards.holdsCards(joined, boards: boards, workRows: [9: .init(kind: "joined", bytes: size - 1, parts: parts)]), "a proof that doesn't fit the row")
+    }
+
+    /// A picture or a file in a kept chat (Studio's Room draws a film's chat
+    /// so) opens on a tap; words, a steer and a failed turn's card take none
+    /// (Eric, 2026-12-24).
+    func testRowsWithFilesTakeTapsInAChatKeptBeside() {
+        func reply(_ text: String) -> ChatMessage {
+            ChatMessage(id: "a", role: .assistant, content: text, timestamp: "2026-12-24T09:00:00Z")
+        }
+        let none = LineBoards.Placement()
+        XCTAssertTrue(BesideChatCards.takesTaps(reply("The take:\n\nMEDIA:/work/take.mp4"), boards: none))
+        XCTAssertTrue(BesideChatCards.takesTaps(reply("![still](https://example.com/still.png)"), boards: none))
+        XCTAssertFalse(BesideChatCards.takesTaps(reply("Only words, and https://example.com/docs."), boards: none))
+
+        XCTAssertFalse(BesideChatCards.takesTaps(
+            reply("Asked the chat: Look at https://example.com/still.png. [Open chat](conduit://session/s)"), boards: none),
+            "a call's note opens a chat, not a file")
+
+        let file = Attachment(id: "f", name: "brief.pdf", uri: "/work/brief.pdf", mimeType: nil, kind: .document)
+        var sent = ChatMessage(id: "u", role: .user, content: "Use this.", timestamp: "2026-12-24T09:00:00Z")
+        XCTAssertFalse(BesideChatCards.takesTaps(sent, boards: none), "the user's words")
+        sent.attachments = [file]
+        XCTAssertTrue(BesideChatCards.takesTaps(sent, boards: none), "a file they sent")
+
+        // In the row, only the block a tap opens takes one.
+        XCTAssertTrue(MarkdownBlock.image(url: "MEDIA: /work/take.mp4", alt: "take.mp4").opensFile)
+        XCTAssertTrue(MarkdownBlock.htmlPreview(path: "/work/page.html").opensFile)
+        XCTAssertFalse(MarkdownBlock.paragraph("Only words.").opensFile)
+        XCTAssertFalse(MarkdownBlock.code(language: "swift", source: "let a = 1").opensFile)
+    }
+
+    @MainActor
+    func testAWorkstreamKeptBesideKnowsWhichRowsItsBotWrote() throws {
+        let app = AppState(loadSavedConnection: false)
+        let row: [String: Any] = ["ref": "W1", "kind": "workstream", "status": "running", "title": "Lab", "session_id": "stored-1",
+                                  "coordinator_rows": [["row_id": 7, "kind": "send", "bytes": 5]]]
+        app.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: ["ok": true, "work": [row]], profile: "default")))
+        let dashboard = app.dashboardIDOnScreen ?? UUID()
+        func kept(_ ids: Set<String>, _ stored: String?, _ profile: String) -> BackgroundChat {
+            BackgroundChat(sessionIDs: ids, durableSessionID: stored, title: "Lab", dashboardID: dashboard, profile: profile, isBotChat: false, state: ChatState())
+        }
+        // Open under a newer id, it's still found by the one it's stored as.
+        let chat = kept(["runtime-9"], "stored-1", "default")
+        XCTAssertEqual(app.keptChatCoordinatorRows(chat), [7: .init(kind: "send", bytes: 5)])
+        XCTAssertEqual(ChatRowState.beside(app, profile: "default", isBusy: false, chat: chat).coordinatorRows.count, 1)
+        XCTAssertEqual(app.keptChatCoordinatorRows(kept(["other"], nil, "default")), [:])
+        XCTAssertEqual(app.keptChatCoordinatorRows(kept(["stored-1"], nil, "raiden")), [:], "another bot's chat")
+    }
+
+    @MainActor
+    func testAWorkstreamsWindowIsRedrawnWhenItsRowsAreProved() throws {
+        let app = AppState(loadSavedConnection: false)
+        let dashboard = app.dashboardIDOnScreen ?? UUID()
+        func snapshot(_ rows: [[String: Any]]) throws -> BotWorkSnapshot {
+            let row: [String: Any] = ["ref": "W1", "kind": "workstream", "status": "running", "title": "Lab", "session_id": "stored-1",
+                                      "coordinator_rows": rows]
+            return try XCTUnwrap(BotWorkSnapshot(response: ["ok": true, "work": [row]], profile: "default"))
+        }
+        app.botWork.set(try snapshot([]))
+        app.backgroundChats = [BackgroundChat(sessionIDs: ["stored-1"], durableSessionID: "stored-1", title: "Lab", dashboardID: dashboard,
+                                              profile: "default", isBotChat: false, state: ChatState())]
+        app.windowChatIDs = [["stored-1"]]
+        app.windowChatOwners = ["stored-1": FarChatOwner(dashboardID: dashboard, profile: "default")]
+        XCTAssertTrue(app.isKeptChat(app.backgroundChats[0]))
+        var redrawn = 0
+        let watching = app.objectWillChange.sink { redrawn += 1 }
+        defer { watching.cancel() }
+        let proved = try snapshot([["row_id": 7, "kind": "send", "bytes": 5]])
+        app.whileKeepingTitle { app.botWork.set(proved) }
+        let once = redrawn
+        XCTAssertGreaterThan(once, 0)
+        app.whileKeepingTitle { app.botWork.set(proved) }
+        XCTAssertEqual(redrawn, once, "nothing changed")
     }
 
     @MainActor

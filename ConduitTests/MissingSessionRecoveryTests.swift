@@ -76,11 +76,13 @@ final class MissingSessionRecoveryTests: XCTestCase {
         catalog: [SessionSummary],
         open: @escaping @MainActor (String) throws -> SessionResumeResult,
         persistedTranscript: (@MainActor (String, String, String) async -> PersistedTranscriptFetchOutcome)? = nil,
-        requests: Requests
+        catalogHasOlderPages: Bool = false,
+        requests: Requests,
+        behavior: ChatResumeBehavior = .continueWhereLeftOff
     ) -> Fixture {
         let defaults = makeScratchDefaults("MissingSessionRecoveryTests")
         let store = ChatResumeStore(defaults: defaults)
-        store.setBehavior(.continueWhereLeftOff)
+        store.setBehavior(behavior)
         let scheduler = Scheduler()
         var operations = ChatResumeLifecycleOperations(
             loadCatalog: { _, _ in catalog },
@@ -90,8 +92,10 @@ final class MissingSessionRecoveryTests: XCTestCase {
                 return try open(id)
             },
             persistedTranscript: persistedTranscript,
-            refreshContext: { _, _ in }
+            refreshContext: { _, _ in },
+            loadBotRoster: {}
         )
+        operations.catalogHasOlderPages = catalogHasOlderPages
         operations.createSession = { [unowned requests] _, _ in
             requests.createCalls += 1
             if let state = requests.appState {
@@ -133,6 +137,56 @@ final class MissingSessionRecoveryTests: XCTestCase {
     /// The automatic resume of a cold launch.
     private func coldLaunchSync(_ f: Fixture) async {
         await f.appState.syncSession(purpose: .automaticReturn, using: nil, automaticWorkToken: nil)
+    }
+
+    // MARK: - New chat (issue 5004)
+
+    func testALaunchOnNewChatOpensANewChatAndThenKeepsToIt() async {
+        let requests = Requests()
+        requests.create = { "fresh" }
+        let f = makeFixture(
+            saved: "last",
+            catalog: [session("last"), session("other")],
+            open: { self.resumed($0) },
+            requests: requests,
+            behavior: .newChat
+        )
+        XCTAssertNil(f.appState.offlineChatPresentation?.displayedTranscript, "the last chat's copy isn't shown first")
+        // A launch has read the bots by the time it opens a chat. Without
+        // that, the new chat is saved as one that may be a bot's, and the
+        // next sync, whose list lacks it, opens the last chat instead.
+        f.appState.botModePhase = .available
+        f.appState.botRosterVerifiedForCurrentConnection = true
+
+        await coldLaunchSync(f)
+        XCTAssertEqual(requests.ids, [])
+        XCTAssertEqual(requests.createCalls, 1)
+        XCTAssertEqual(f.appState.activeSessionId, "fresh")
+
+        // A sign-in again, say, isn't a return to Conduit: it stays there.
+        await coldLaunchSync(f)
+        XCTAssertEqual(requests.createCalls, 1)
+        XCTAssertEqual(requests.ids, ["fresh"])
+        XCTAssertEqual(f.appState.activeSessionId, "fresh")
+    }
+
+    /// Picked in Settings with a chat open, New chat waits for the next launch.
+    func testPickingNewChatLeavesTheOpenChatAlone() {
+        let store = ChatResumeStore(defaults: makeScratchDefaults("MissingSessionRecoveryTests"))
+        let coordinator = ChatResumeCoordinator(store: store)
+        coordinator.setBehavior(.newChat)
+        XCTAssertEqual(coordinator.behavior, .newChat)
+        XCTAssertEqual(coordinator.pick, .continueWhereLeftOff)
+
+        let next = ChatResumeCoordinator(store: store)
+        XCTAssertEqual(next.pick, .newChat)
+        next.rememberSession(nil, for: "default")
+        XCTAssertEqual(next.pick, .newChat, "no chat is open yet")
+        next.relabelSession(.bot(botName: "work", label: "Renamed", sessionID: "saved"), for: "default")
+        XCTAssertEqual(next.lastSessionID(for: "default"), "saved")
+        XCTAssertEqual(next.pick, .newChat, "a rename opens no chat")
+        next.noteChatOpen()
+        XCTAssertEqual(next.pick, .continueWhereLeftOff)
     }
 
     // MARK: - Catalog lists the saved session but the gateway cannot resume it
@@ -524,6 +578,242 @@ final class MissingSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(requests.ids, ["kept"], "only session.resume 4007 is authoritative")
         XCTAssertEqual(f.store.lastSessionID(for: "default"), "kept")
         XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
+    // MARK: - The session authority's not_found (issue 5227)
+
+    override func setUp() async throws {
+        try await super.setUp()
+        let delay = AppState.resumeAskAgainDelay
+        AppState.resumeAskAgainDelay = .zero
+        addTeardownBlock { @MainActor in AppState.resumeAskAgainDelay = delay }
+    }
+
+    private let authorityNotFound = RpcError(code: 4001, message: "not_found", reason: "not_found", method: "session.resume")
+
+    /// Opening a chat said "Hermes refused session.resume (not_found)", and
+    /// opening it again worked: Conduit asks again itself.
+    func testAChatTheAuthorityDidNotFindOnceIsAskedForAgain() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "other",
+            catalog: [session("chat"), session("other")],
+            open: { id in
+                if requests.ids.count == 1 { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+        f.appState.sessions = [session("chat"), session("other")]
+
+        let opened = await f.appState.requestOpenSession("chat").value
+
+        XCTAssertTrue(opened)
+        XCTAssertEqual(requests.ids, ["chat", "chat"])
+        XCTAssertEqual(f.appState.activeSessionId, "chat")
+        XCTAssertNil(f.appState.errorMessage, "no banner for a refusal the second ask got past")
+    }
+
+    /// A second not_found is the chat gone: the open fails and says so.
+    func testAChatTheAuthorityDoesNotFindTwiceFailsItsOpen() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "other",
+            catalog: [session("chat"), session("other")],
+            open: { _ in throw self.authorityNotFound },
+            requests: requests
+        )
+        f.appState.sessions = [session("chat"), session("other")]
+        var wasNotFound: Bool?
+
+        let opened = await f.appState.requestOpenSession("chat", onFailure: { wasNotFound = $0 }).value
+
+        XCTAssertFalse(opened)
+        XCTAssertEqual(requests.ids, ["chat", "chat"], "asked once more, no further")
+        XCTAssertEqual(wasNotFound, true, "a link or a push says the chat is gone, as for 4007")
+        XCTAssertNotNil(f.appState.errorMessage)
+    }
+
+    /// The authority also says not_found while it hands a chat over: one the
+    /// list still has is asked for again later, never given up for another.
+    func testAListedChatTheAuthorityDoesNotFindIsKeptAndTriedAgain() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "gone",
+            catalog: [session("gone"), session("other")],
+            open: { id in
+                if id == "gone" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["gone", "gone"])
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+        XCTAssertFalse(f.appState.conversationIsGone(sessionIDs: ["gone"], dashboardID: f.appState.activeDashboardID, profile: "default"),
+                       "a message waiting for it stays its own")
+    }
+
+    /// One the list doesn't have either is gone: a cold launch opens another.
+    func testAnUnlistedChatTheAuthorityDoesNotFindFallsBackToAnother() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "gone",
+            catalog: [session("other")],
+            open: { id in
+                if id == "gone" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["gone", "gone", "other"])
+        XCTAssertEqual(f.appState.activeSessionId, "other")
+        XCTAssertNil(f.appState.errorMessage)
+        XCTAssertEqual(f.scheduler.scheduledCount, 0)
+    }
+
+    /// A list read that lands while the chat is asked for may bring it.
+    func testAChatListedWhileItWasAskedForIsKept() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "late",
+            catalog: [session("other")],
+            open: { id in
+                if id == "late" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+        requests.onOpen = { id in
+            if id == "late" { f.appState.sessions = [self.session("late"), self.session("other")] }
+        }
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["late", "late"])
+        XCTAssertEqual(f.store.lastSessionID(for: "default"), "late")
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
+    /// The Bot Chat left off in is asked for by its saved id, listed or not.
+    /// While the list has it, it's kept too.
+    func testAListedBotChatTheAuthorityDoesNotFindIsKept() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "bot-chat",
+            catalog: [session("bot-chat"), session("other")],
+            open: { id in
+                if id == "bot-chat" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            requests: requests
+        )
+        f.store.setLastSession(.bot(botName: "atlas", label: "Atlas", sessionID: "bot-chat"), for: "default")
+
+        await coldLaunchSync(f)
+
+        XCTAssertFalse(requests.ids.isEmpty)
+        XCTAssertEqual(Set(requests.ids), ["bot-chat"], "no other chat opens in its place")
+        XCTAssertEqual(f.store.lastSessionID(for: "default"), "bot-chat")
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
+    /// The list's newest page doesn't have it, but the older ones, read after
+    /// the sync, still may.
+    func testAChatTheNewestPageLacksIsKeptWhileOlderPagesAreUnread() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "older",
+            catalog: [session("other")],
+            open: { id in
+                if id == "older" { throw self.authorityNotFound }
+                return self.resumed(id)
+            },
+            catalogHasOlderPages: true,
+            requests: requests
+        )
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["older", "older"])
+        XCTAssertEqual(f.store.lastSessionID(for: "default"), "older")
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
+    /// A chat left mid-reply keeps its rows when Hermes only says not_found:
+    /// opening it again shows them. A 4007 lets it go.
+    func testAFollowedChatTheAuthorityDoesNotFindGoesOnBeingFollowed() async {
+        for (error, followed) in [(authorityNotFound, 1), (notFound, 0)] {
+            let requests = Requests()
+            let f = makeFixture(
+                saved: "other",
+                catalog: [session("left"), session("other")],
+                open: { _ in throw error },
+                requests: requests
+            )
+            let dashboard = UUID()
+            f.appState.savedDashboardRegistry.activeDashboardID = dashboard
+            f.appState.sessions = [session("left"), session("other")]
+            f.appState.backgroundChats = [BackgroundChat(
+                sessionIDs: ["left"], durableSessionID: "left", title: "Left", dashboardID: dashboard,
+                profile: "default", isBotChat: false,
+                rows: [ChatMessage(id: "u1", role: .user, content: "Tell me a story", timestamp: "1")],
+                streamingText: "Once"
+            )]
+
+            let opened = await f.appState.requestOpenSession("left").value
+
+            XCTAssertFalse(opened)
+            XCTAssertEqual(f.appState.backgroundChats.count, followed, error.message)
+        }
+    }
+
+    /// Its stored id is asked for once after its runtime id's two.
+    func testAListedChatIsAskedForByItsStoredIDWithoutAnotherWait() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "stored-a",
+            catalog: [session("runtime-old", storedID: "stored-a"), session("other")],
+            open: { _ in throw self.authorityNotFound },
+            requests: requests
+        )
+
+        await coldLaunchSync(f)
+
+        XCTAssertEqual(requests.ids, ["runtime-old", "runtime-old", "stored-a"])
+        XCTAssertEqual(f.scheduler.scheduledCount, 1)
+    }
+
+    /// A tapped row whose runtime Hermes has dropped opens by its stored id.
+    func testATappedChatWhoseRuntimeIDIsGoneOpensByItsStoredID() async {
+        let requests = Requests()
+        let f = makeFixture(
+            saved: "other",
+            catalog: [session("runtime-old", storedID: "stored-a"), session("other")],
+            open: { id in
+                if id == "runtime-old" { throw self.notFound }
+                return SessionResumeResult(
+                    sessionId: "runtime-new",
+                    storedSessionId: "stored-a",
+                    messages: [ChatMessage(id: "a-m", role: .user, content: "hi", timestamp: "1")],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)])
+                )
+            },
+            requests: requests
+        )
+        f.appState.sessions = [session("runtime-old", storedID: "stored-a"), session("other")]
+
+        let opened = await f.appState.requestOpenSession("runtime-old").value
+
+        XCTAssertTrue(opened)
+        XCTAssertEqual(requests.ids, ["runtime-old", "stored-a"])
+        XCTAssertEqual(f.appState.activeSessionId, "runtime-new")
+        XCTAssertNil(f.appState.errorMessage)
     }
 
     func testOpeningAnotherSessionFromSidebarWorksWhileSavedCopyIsUp() async {

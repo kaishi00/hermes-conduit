@@ -242,6 +242,23 @@ extension AppState {
         return tail ?? stored
     }
 
+    /// What the tools in an agent's stored transcript returned, by row id,
+    /// from the agent's own stored messages: the transcript names each call
+    /// but not its result. Nil when they couldn't be read.
+    func delegateAgentToolResults(for tail: SubagentTail) async -> [String: String]? {
+        if let routed = await onChatRuntime(unreachable: Optional<[String: String]>.none, { await self.delegateAgentToolResults(for: tail) }) { return routed }
+        guard let session = tail.childSessionID, !session.isEmpty, let bridge = dashboardTicketBridge else { return nil }
+        // The transcript page's 40 rows, and the 64 results Hermes may add
+        // to it. Hermes cuts each long result to what a row shows.
+        let query = "?order=latest&limit=120&include_compacted=true&inline_images=false"
+            + "&tool_preview_chars=\(SubagentTail.shownCharacters)"
+        let path = Self.sessionMessagesPath(sessionId: session, profile: activeBotChatProfile ?? activeProfile, query: query)
+        guard let answer = try? await bridge.requestJSON(path: path, timeoutMilliseconds: 8_000),
+              dashboardTicketBridge === bridge,
+              let rows = Self.persistedMessageRows(in: answer) else { return nil }
+        return SubagentTail.results(fromMessageRows: rows, for: tail.entries)
+    }
+
     /// Whether Hermes is holding new delegate agents, or nil when this
     /// Hermes can't say (#820).
     func loadDelegationPaused() async -> Bool? {

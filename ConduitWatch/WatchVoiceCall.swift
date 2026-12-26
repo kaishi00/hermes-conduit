@@ -131,10 +131,14 @@ final class WatchVoiceCall: ObservableObject {
         didSet { UserDefaults.standard.set(startsOnOpen, forKey: Self.startsOnOpenKey) }
     }
     static let startsOnOpenKey = "watchStartsCallOnOpen"
-    /// The app has been in front since launch.
-    private var hasBeenActive = false
-    /// The app went to the background since it was last in front.
-    private var wasBackgrounded = false
+    /// Whether coming to the front is an open that starts a call.
+    private var callOnOpen = WatchCallOnOpen()
+    /// The tapped notification the Watch says is the iPhone's, over
+    /// whatever screen is up, until the user has read it (issue 5409).
+    @Published private(set) var tappedNotification: WatchCallOnOpen.Tap?
+    /// The start handed to the call's model, which begins on a later turn
+    /// of the main queue.
+    private var startTask: Task<Void, Never>?
     /// A call on open was skipped for the microphone permission: logged
     /// once a launch.
     private var loggedOpenSkip = false
@@ -164,6 +168,7 @@ final class WatchVoiceCall: ObservableObject {
     @Published private(set) var transcript: [WatchVoiceWire.DirectTurn] = []
     @Published private(set) var isMuted = false
     @Published private(set) var jobsRunning = 0
+    @Published private(set) var startUnconfirmed = false
     @Published private(set) var pendingApproval: WatchJobAnswer.Approval?
     /// When the call connected, for the call timer.
     @Published private(set) var liveSince: Date?
@@ -239,6 +244,8 @@ final class WatchVoiceCall: ObservableObject {
     /// for; nil for the hands-free profile.
     func start(ring: String? = nil, answer: HermesRingAnswer? = nil, engine chosen: WatchVoiceEngine? = nil, agent: WatchPhoneContext.WatchAgent? = nil) {
         guard !isActive else { return }
+        callOnOpen.forgetStartedCall()
+        startUnconfirmed = false
         callEngine = chosen ?? engine
         callAgent = ring == nil ? agent : nil
         answersRing = ring != nil
@@ -261,12 +268,17 @@ final class WatchVoiceCall: ObservableObject {
         phase = .preparing
         previousModelCall = modelCallID
         let profile = callAgent?.profile
-        switch callEngine {
-        case .geminiLive: Task { await direct.start(engine: .gemini, ring: ring, answer: answer, profile: profile) }
-        case .qwenLive: Task { await direct.start(engine: .qwen, ring: ring, answer: answer, profile: profile) }
-        case .grokLive: Task { await direct.start(engine: .grok, ring: ring, answer: answer, profile: profile) }
-        case .localLive: Task { await direct.start(engine: .localLive, ring: ring, answer: answer, profile: profile) }
-        case .gptLive: Task { await bridge.start(ring: ring, answer: answer, profile: profile) }
+        let engine = callEngine
+        startTask = Task {
+            // Taken back before the model had begun it (takeBackCall).
+            guard !Task.isCancelled else { return }
+            switch engine {
+            case .geminiLive: await direct.start(engine: .gemini, ring: ring, answer: answer, profile: profile)
+            case .qwenLive: await direct.start(engine: .qwen, ring: ring, answer: answer, profile: profile)
+            case .grokLive: await direct.start(engine: .grok, ring: ring, answer: answer, profile: profile)
+            case .localLive: await direct.start(engine: .localLive, ring: ring, answer: answer, profile: profile)
+            case .gptLive: await bridge.start(ring: ring, answer: answer, profile: profile)
+            }
         }
     }
 
@@ -366,7 +378,10 @@ final class WatchVoiceCall: ObservableObject {
         // to Clock runs out (WatchKit, "Taking advantage of frontmost app
         // state").
         scenePhase = newPhase
-        if newPhase == .background { wasBackgrounded = true }
+        if newPhase != .active { callOnOpen.resignedActive(toBackground: newPhase == .background) }
+        // Said when it was tapped: old news at the next open. A reply that
+        // wasn't sent is said until it's read.
+        if newPhase == .background, tappedNotification == .onPhone { tappedNotification = nil }
         if newPhase == .active {
             if let request = pendingRequest {
                 pendingRequest = nil
@@ -377,9 +392,7 @@ final class WatchVoiceCall: ObservableObject {
                     WatchCallLog.shared.note("callRequestExpired", ["source": request.source, "seconds": Int(age)])
                 }
             }
-            if !hasBeenActive || wasBackgrounded { startOnOpenIfWanted() }
-            hasBeenActive = true
-            wasBackgrounded = false
+            if callOnOpen.becameActive() { startOnOpenIfWanted() }
         }
         // Call diagnostics only: an idle wrist raise isn't worth a line.
         guard isActive else { return }
@@ -438,6 +451,35 @@ final class WatchVoiceCall: ObservableObject {
         WatchCallLog.shared.note("callStartedOnOpen", ["engine": engine.rawValue])
         dismissEnded()
         start()
+        callOnOpen.startedCall()
+    }
+
+    /// A notification mirrored from the iPhone was tapped here, which opens
+    /// Conduit: only a call from Hermes starts a call (issue 5409). The
+    /// rest are the iPhone's, and the Watch says so.
+    func notificationTapped(identifier: String, category: String, action: String) {
+        let tap = WatchCallOnOpen.tap(identifier: identifier, category: category, action: action)
+        WatchCallLog.shared.note("notificationTapped", ["tap": "\(tap)", "screen": scenePhase.map { "\($0)" } ?? "launching"])
+        guard tap != .call else { return }
+        // A call the user is in goes on.
+        if callOnOpen.notificationTapped(), isActive { takeBackCall() }
+        tappedNotification = tap
+    }
+
+    func dismissTappedNotification() { tappedNotification = nil }
+
+    /// Ends the call this open just started, all of it at once, so the next
+    /// call can start: straight back to the home screen, with no summary of
+    /// a call nobody asked for.
+    private func takeBackCall() {
+        WatchCallLog.shared.note("callOnOpenTakenBack")
+        startTask?.cancel()
+        summaryDismissed = true
+        switch callEngine {
+        case .geminiLive, .qwenLive, .grokLive, .localLive: direct.end()
+        case .gptLive: bridge.endAtOnce()
+        }
+        phase = .idle
     }
 
     // MARK: Screenshot fixture
@@ -517,12 +559,14 @@ final class WatchVoiceCall: ObservableObject {
             transcript = direct.transcript
             isMuted = direct.isMuted
             jobsRunning = direct.runningJobs + direct.relayJobsRunning
+            startUnconfirmed = direct.starts.unconfirmed
             pendingApproval = direct.pendingApproval
         case .gptLive:
             caption = bridge.caption
             transcript = bridge.transcript
             isMuted = bridge.isMuted
             jobsRunning = bridge.relayJobsRunning
+            startUnconfirmed = bridge.starts.unconfirmed
             pendingApproval = bridge.pendingApproval
         }
         if case .ended(.some(WatchCallEnd.onPhone)) = next {
@@ -531,6 +575,7 @@ final class WatchVoiceCall: ObservableObject {
             transcript = []
             isMuted = false
             jobsRunning = 0
+            startUnconfirmed = false
             liveSince = Date()
             WKInterfaceDevice.current().play(.start)
             phase = .onPhone

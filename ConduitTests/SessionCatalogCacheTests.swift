@@ -285,6 +285,48 @@ final class SessionCatalogCacheTests: XCTestCase {
         XCTAssertEqual(plan(due: false, cached: false, chat: true), [false, false])
     }
 
+    /// A tapped notification's chat waits for no cron read, with or without
+    /// cron rows on hand, and a due one is owed after it (issue 5173).
+    func testATapNeverWaitsForACronRead() {
+        func plan(due: Bool, rows: Int?) -> [Bool] {
+            let plan = SessionCatalogCache.cronReadPlan(due: due, cachedRows: rows, followsTheChat: false, followsTheTap: true)
+            return [plan.reusesCached, plan.deferred]
+        }
+        XCTAssertEqual(plan(due: true, rows: 3), [true, true])
+        XCTAssertEqual(plan(due: true, rows: 0), [true, true])
+        XCTAssertEqual(plan(due: true, rows: nil), [true, true], "a launch from the notification: none read yet")
+        XCTAssertEqual(plan(due: false, rows: 3), [true, false], "not due: nothing owed after")
+        let failed = SessionCatalogCache.cronReadPlan(
+            due: true, cachedRows: nil, followsTheChat: false, followsTheTap: true, failedLately: true
+        )
+        XCTAssertTrue(failed.reusesCached)
+        XCTAssertFalse(failed.deferred, "one that just failed isn't owed after the open either")
+    }
+
+    /// A cron read that failed isn't sent again by the next reads nobody
+    /// asked for: each repeated the same slow query on the host.
+    func testAFailedCronReadWaitsAMinuteBeforeItGoesAgain() {
+        var cache = SessionCatalogCache()
+        let failedAt = Date(timeIntervalSince1970: 1_000)
+        XCTAssertFalse(cache.cronReadFailedLately(forKey: "default:cron", now: failedAt))
+
+        cache.noteCronRead(forKey: "default:cron", failed: true, at: failedAt)
+        XCTAssertTrue(cache.cronReadFailedLately(forKey: "default:cron", now: failedAt.addingTimeInterval(59)))
+        XCTAssertFalse(cache.cronReadFailedLately(forKey: "work:cron", now: failedAt), "another profile's own")
+        XCTAssertFalse(cache.cronReadFailedLately(forKey: "default:cron", now: failedAt.addingTimeInterval(60)))
+        for rows in [nil, 0, 3] as [Int?] {
+            let plan = SessionCatalogCache.cronReadPlan(due: true, cachedRows: rows, followsTheChat: true, failedLately: true)
+            XCTAssertTrue(plan.reusesCached)
+            XCTAssertFalse(plan.deferred, "nothing is owed right after the sync")
+        }
+
+        cache.noteCronRead(forKey: "default:cron", failed: false, at: failedAt)
+        XCTAssertFalse(cache.cronReadFailedLately(forKey: "default:cron", now: failedAt))
+        cache.noteCronRead(forKey: "default:cron", failed: true, at: failedAt)
+        cache.removeAll()
+        XCTAssertFalse(cache.cronReadFailedLately(forKey: "default:cron", now: failedAt), "another host starts afresh")
+    }
+
     func testFailedCronFetchDoesNotPoisonTheCronCache() {
         var cache = SessionCatalogCache()
         let live = session(id: "live-id", title: "Live")

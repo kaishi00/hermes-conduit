@@ -307,6 +307,13 @@ final class WatchDirectCallModel: ObservableObject {
     /// doesn't count as a new connection there, but calls made on the
     /// broken one can't be answered on it.
     private var generationOffset = 0
+    private var pendingMemoryTools: Set<String> = []
+    private var memoryTicket: UUID?
+    private var memoryRead: WatchMemoryRead? {
+        guard isActive, endRequestedAt == nil, session?.isReady == true,
+              let generation = liveGeneration, let memoryTicket else { return nil }
+        return WatchMemoryRead(callID: callID, ticket: memoryTicket, generation: generation)
+    }
 
     // Conversation
     private var suppressingModelTurn = false
@@ -380,6 +387,12 @@ final class WatchDirectCallModel: ObservableObject {
     private var startJobsTakenSilently = 0
     private var withdrawnToolIDs: Set<String> = []
     private var quietQueue: [QuietItem] = []
+    /// The user's request the model talks about but never hands over, as
+    /// on the iPhone (issue 5324).
+    private var workClaim = LiveWorkClaim()
+    /// The model's words since it last finished or was cut off: the user's
+    /// words, coming in late, close its open line.
+    private var replyWords = ""
     /// A quiet send, with the settled job whose outcome it says (#1210).
     private struct QuietItem {
         let outgoing: WatchVoiceWire.DirectOutgoing
@@ -418,7 +431,9 @@ final class WatchDirectCallModel: ObservableObject {
     /// The call's lookups through the push relay while the iPhone can't be
     /// reached (WatchToolRelayClient). Nil without a grant, or once it
     /// ended; the iPhone's path then takes every call.
-    private var toolRelay: WatchToolRelayClient?
+    private var toolRelay: WatchToolRelayClient? {
+        didSet { link.renewMemory(callID, relay: toolRelay) }
+    }
     /// A Grok session that fails this close to its grant's end doesn't
     /// rejoin: the relay closes the bridge at the deadline anyway.
     static let grantEndMargin: TimeInterval = 5
@@ -471,7 +486,7 @@ final class WatchDirectCallModel: ObservableObject {
     private var newsInFlight = false
     private var nextNewsAt: TimeInterval = 0
     /// Jobs this call started through the relay, for the user's cap.
-    private var relayJobsStarted = 0
+    @Published private(set) var starts = WatchJobStarts()
     /// The relay jobs this call started, for its saved transcript.
     private var jobLog = WatchVoiceWire.DirectJobLog()
     private var jobCallsViaRelay = 0
@@ -485,7 +500,16 @@ final class WatchDirectCallModel: ObservableObject {
 
     // Audio
     private var pendingSamples: [Int16] = []
+    /// The newest seconds the send cap turned away since a send last
+    /// completed. A connection that turns out to be dead hands them to the
+    /// next one (issue 5207); one that was only slow never sends them, as
+    /// the model can't use speech that late.
+    private var heldBackSamples: [Int16] = []
     private var sendsInFlight = 0
+    /// Counts the connections this call's audio went out on. A hung send
+    /// can finish after its connection was given up on, and says nothing
+    /// about the next one's.
+    private var uplinkConnection = 0
     private var lastPlaybackEndedAt: TimeInterval?
     private var activity = WatchVoiceActivity()
     private var speechEndAtTurnStart: TimeInterval?
@@ -551,6 +575,7 @@ final class WatchDirectCallModel: ObservableObject {
         // The id the start sent through the relay named.
         self.answer = answer
         if let answer { callID = answer.callID }
+        if engine != .localLive { link.prepareMemory(callID) }
         phase = .preparing
         // Before the audio session, to see what activating it changes.
         startPathMonitor()
@@ -660,6 +685,9 @@ final class WatchDirectCallModel: ObservableObject {
         modelTurnActive = false
         lastModelTurnEndedAt = now
         lastPlaybackEndedAt = now
+        // What was said before the tap was heard, and isn't the next reply's.
+        if engine != .localLive { workClaim.said(replyWords, at: now) }
+        replyWords = ""
         openAssistantLine = nil
         awaitingFirstAudio = false
         if phase == .speaking { phase = .listening }
@@ -670,6 +698,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard isActive else { return }
         isMuted.toggle()
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         activity.reset()
         // The server ends the user's turn now instead of waiting for audio.
@@ -700,7 +729,7 @@ final class WatchDirectCallModel: ObservableObject {
         case .gemini: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
         case .qwen: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, provider: .qwen, profile: profile)
         case .grok: return .grokStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
-        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile)
+        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.localLiveVersion, ring: ring, profile: profile)
         }
     }
 
@@ -801,6 +830,7 @@ final class WatchDirectCallModel: ObservableObject {
             finish(String(localized: "The iPhone's session couldn't be read. Update Conduit on both devices."))
             return
         }
+        memoryTicket = direct.memoryTicket
         openingPrompt = direct.openingPrompt
         endPhrases = direct.endPhrases ?? []
         let tokens = WatchDirectTokens(first: token)
@@ -836,6 +866,7 @@ final class WatchDirectCallModel: ObservableObject {
             toolRelay = WatchToolRelayClient(grant)
             if toolRelay?.hasJobs == true { jobsGrant = toolRelay }
         }
+        link.admitMemory(callID, ticket: memoryTicket, relay: toolRelay)
         WatchCallLog.shared.note("directSession", [
             "afterTapMs": Int((now - callStartedAt) * 1000),
             "requests": sessionRequests,
@@ -872,6 +903,7 @@ final class WatchDirectCallModel: ObservableObject {
             finish(String(localized: "Update the Hermes notifier plugin and Conduit to matching versions."))
             return
         }
+        memoryTicket = grok.memoryTicket
         openingPrompt = grok.openingPrompt
         endPhrases = grok.endPhrases ?? []
         let bridge = WatchGrokBridge(url: url, grantID: grok.grant.grantID, root: root, watchKey: grok.grant.watchKey, voice: grok.voice)
@@ -906,6 +938,7 @@ final class WatchDirectCallModel: ObservableObject {
         // (renewGrantIfDue skips Grok calls).
         hadToolGrant = true
         toolRelay = relay
+        link.admitMemory(callID, ticket: memoryTicket, relay: relay)
         if relay.hasJobs { jobsGrant = relay }
         WatchCallLog.shared.note("directSession", [
             "engine": "grok",
@@ -1112,6 +1145,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard isActive else { return }
         switch state {
         case .ready:
+            pendingMemoryTools.removeAll()
             let at = now
             if firstReadyAt == nil {
                 firstReadyAt = at
@@ -1132,6 +1166,18 @@ final class WatchDirectCallModel: ObservableObject {
                 WatchCallLog.shared.note("directHandoff", ["ms": Int((at - since) * 1000), "screen": "\(scenePhase)"])
             }
             connectionReadyAt = at
+            // Never put memory into Gemini's reusable setup, Qwen's repeated
+            // keepalive or Grok's session.update. A note asks for no reply.
+            if let read = memoryRead {
+                link.readMemory(read, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+                    guard let text, !text.isEmpty else { return }
+                    guard let self else { return }
+                    let admitted = self.link.dispatchGate(read)
+                    self.session?.sendPrivate(.contextNote(text), permitted: { [weak self] in
+                        admitted() && self?.memoryRead == read
+                    }, onFailure: nil)
+                }
+            }
             // A later reconnect may ask the relay once again.
             tokens?.allowRelayTry()
             if phase == .connecting || phase == .reconnecting { phase = restingPhase }
@@ -1166,6 +1212,12 @@ final class WatchDirectCallModel: ObservableObject {
                     drops += 1
                     if firstDropAt == nil { firstDropAt = now }
                 }
+            }
+            uplinkConnection += 1
+            sendsInFlight = 0
+            if !heldBackSamples.isEmpty {
+                pendingSamples = Self.newest(heldBackSamples + pendingSamples)
+                heldBackSamples = []
             }
             // The answer the drop cut off stops playing and its turn is
             // over, as on the iPhone, so job news and the unanswered check
@@ -1251,6 +1303,7 @@ final class WatchDirectCallModel: ObservableObject {
         rejoinCause = cause
         samplesDroppedWhileDown += pendingSamples.count
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         phase = .lost
         let relayToken = !wristDownRejoinFailed && canMintThroughRelay
@@ -1337,6 +1390,8 @@ final class WatchDirectCallModel: ObservableObject {
         // Calls made on the broken session can't be answered on the fresh
         // one: their answers go out as text updates instead.
         generationOffset += 1
+        uplinkConnection += 1
+        sendsInFlight = 0
         phase = .reconnecting
         WatchCallLog.shared.note("directRejoin", ["rejoin": rejoins, "wristDown": rejoinWristDown, "screen": "\(scenePhase)"])
         // Starts over without the resumption handle, on a token from the
@@ -1352,12 +1407,14 @@ final class WatchDirectCallModel: ObservableObject {
         // connection carries on in: a recap would be a turn of its own.
         guard let session, engine != .localLive else {
             pendingSamples = []
+            heldBackSamples = []
             cancelFlushTimer()
             return
         }
         // Whatever the microphone kept while the call was down would
         // talk over that.
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         let text = WatchRejoin.prompt(transcript, after: rejoinCause)
         // Told once: a later drop is an ordinary one.
@@ -1542,7 +1599,9 @@ final class WatchDirectCallModel: ObservableObject {
                 replyOwedSince = now
                 silentTurnSinceUser = false
             }
+            let continues = openUserLine != nil
             appendTranscript(.user, text)
+            if let line = openUserLine, transcript.indices.contains(line) { workClaim.heard(transcript[line].text, at: now, more: continues) }
         case .outputTranscription(let text):
             guard !suppressingModelTurn else { return }
             modelActed(now)
@@ -1551,6 +1610,7 @@ final class WatchDirectCallModel: ObservableObject {
             awaitingReplySince = nil
             awaitingAnswerSince = nil
             appendTranscript(.assistant, text)
+            replyWords = engine == .gemini ? Self.joinTranscriptChunk(replyWords, text) : replyWords + text
             if let line = openAssistantLine { caption = String(transcript[line].text.suffix(160)) }
         case .interrupted:
             audio.stopPlayback()
@@ -1585,9 +1645,13 @@ final class WatchDirectCallModel: ObservableObject {
         case .toolCall(let calls):
             modelActed(now)
             turnTools += calls.count
-            for call in calls { toolCalled(call) }
+            for call in calls {
+                workClaim.acted(tool: call.name, at: now)
+                toolCalled(call)
+            }
         case .toolCallCancellation(let ids):
             // Answers still coming for these are dropped.
+            pendingMemoryTools.subtract(ids)
             withdrawnToolIDs.formUnion(toolsInFlight.intersection(ids))
             wristQueue.removeAll { ids.contains($0.call.id) }
             link.send(.directToolCancel(callID: callID, ids: ids))
@@ -1604,6 +1668,10 @@ final class WatchDirectCallModel: ObservableObject {
             if scenePhase != .active { turnsWhileScreenOff += 1 }
         }
         turnRecordEnded(end)
+        // Not Local Live's: Hermes answers those turns itself, with its own
+        // tools.
+        if engine != .localLive { workClaim.said(replyWords, at: now) }
+        replyWords = ""
         modelTurnActive = false
         lastModelTurnEndedAt = now
         openUserLine = nil
@@ -1791,6 +1859,34 @@ final class WatchDirectCallModel: ObservableObject {
         toolCalledAt[call.id] = now
         if modelTurnActive { toolCallsSpokenFor.insert(call.id) }
         let generation = liveGeneration
+        if call.name == WatchToolAnswer.recallMemory {
+            // Never put a private answer in a reconnect or wrist-up queue.
+            var backendFailed = false
+            let respond: (String?) -> Void = { [weak self] text in
+                guard let self, self.liveGeneration == generation, let session = self.session, session.isReady else { return }
+                self.awaitingAnswerSince = self.now
+                if self.replyOwedSince == nil { self.replyOwedSince = self.now }
+                let denied = LiveVoiceClientMessage.toolResponse(id: call.id, name: call.name,
+                    result: ["error": backendFailed ? "The memory backend failed" : "Hermes memory is not available"], scheduling: .whenIdle)
+                guard let text, let read = self.memoryRead else { session.send(denied); return }
+                let admitted = self.link.dispatchGate(read)
+                session.sendPrivate(.toolResponse(id: call.id, name: call.name, result: ["results": text], scheduling: .whenIdle),
+                    permitted: { [weak self] in admitted() && self?.memoryRead == read }, onFailure: { [weak self] in
+                        guard let self, self.memoryRead == read, !admitted() else { return }
+                        self.session?.send(denied)
+                    })
+            }
+            guard let read = memoryRead, let query = WatchToolAnswer.query(name: call.name, arguments: call.arguments) else {
+                respond(nil)
+                return
+            }
+            guard pendingMemoryTools.insert(call.id).inserted else { return }
+            link.readMemory(read, query: query, failed: { backendFailed = true }, current: { [weak self] in self?.memoryRead }) { [weak self] text in
+                guard let self, self.pendingMemoryTools.remove(call.id) != nil else { return }
+                respond(text)
+            }
+            return
+        }
         // Sampled as the call arrives: the link can drop later for other
         // reasons, with the wrist still up.
         let wristDown = scenePhase != .active
@@ -1839,6 +1935,18 @@ final class WatchDirectCallModel: ObservableObject {
         }
         if call.name == WatchJobAnswer.answerApproval {
             answerApprovalByVoice(call, generation: generation)
+            return
+        }
+        // Intercept before phone fallback: a replacement grant (or the
+        // phone) cannot establish what happened to the original start.
+        if call.name == WatchJobAnswer.startJob, starts.needsCheck(wire.userWords) {
+            guard let relay = toolRelay, relay.canRun(WatchJobAnswer.listJobs),
+                  let check = starts.retry(grant: relay.grantID, spoken: wire.userWords) else {
+                answer(.toolResponse(id: call.id, name: call.name, result: WatchJobStarts.unknown,
+                                     scheduling: GeminiLiveProtocol.Scheduling.whenIdle.rawValue, fallback: nil), generation: generation)
+                return
+            }
+            runJobThroughRelay(wire, relay: relay, generation: generation, wristDown: wristDown, check: check)
             return
         }
         // Jobs go to Hermes through the relay wrist up or down: their news
@@ -2075,11 +2183,11 @@ final class WatchDirectCallModel: ObservableObject {
     /// answers it. A start_job that may have reached Hermes never goes the
     /// iPhone's way as well: that could start it twice. The log carries
     /// the tool, the time and how it went: never the task or the answer.
-    private func runJobThroughRelay(_ wire: WatchVoiceWire.DirectToolCall, relay: WatchToolRelayClient, generation: Int?, wristDown: Bool) {
+    private func runJobThroughRelay(_ wire: WatchVoiceWire.DirectToolCall, relay: WatchToolRelayClient, generation: Int?, wristDown: Bool, check: WatchJobStarts.Request? = nil) {
         let isStart = wire.name == WatchJobAnswer.startJob
         let whenIdle = GeminiLiveProtocol.Scheduling.whenIdle.rawValue
         let isFollowUp = wire.name == WatchJobAnswer.interruptJob
-        guard var arguments = WatchJobAnswer.arguments(name: wire.name, wire.arguments) else {
+        guard var arguments = check?.arguments ?? WatchJobAnswer.arguments(name: wire.name, wire.arguments) else {
             answer(.toolResponse(id: wire.id, name: wire.name, result: WatchJobAnswer.missingArguments(name: wire.name, wire.arguments), scheduling: whenIdle, fallback: nil), generation: generation)
             return
         }
@@ -2105,11 +2213,11 @@ final class WatchDirectCallModel: ObservableObject {
                 return
             }
         }
-        if isStart, relayJobsStarted >= relay.maxJobs {
+        if isStart, check == nil, starts.reserved >= relay.maxJobs {
             WatchCallLog.shared.note("directJobRelay", ["name": wire.name, "outcome": "capped", "maxJobs": relay.maxJobs])
             answer(.toolResponse(id: wire.id, name: wire.name, result: [
                 "status": "not_started",
-                "message": "This call has started \(relay.maxJobs) jobs, the most the user allows per call. Tell them; they can raise it in Conduit's Watch settings or start more from their iPhone.",
+                "message": "This call has used all \(relay.maxJobs) job slots, including any unconfirmed starts. Tell them; they can raise it in Conduit's Watch settings or start more from their iPhone.",
             ], scheduling: whenIdle, fallback: nil), generation: generation)
             return
         }
@@ -2117,8 +2225,11 @@ final class WatchDirectCallModel: ObservableObject {
         let sentAt = now
         toolsInFlight.insert(wire.id)
         jobCallsViaRelay += 1
+        let start = check ?? (isStart ? starts.begin(grant: relay.grantID, spoken: wire.userWords, arguments: arguments) : nil)
         Task { [weak self] in
-            let outcome = await relay.run(name: wire.name, arguments: arguments)
+            let outcome: WatchToolRelayClient.Outcome
+            if let start { outcome = await relay.start(start) }
+            else { outcome = await relay.run(name: wire.name, arguments: arguments) }
             guard let self else { return Self.relayToolAbandoned(wire, outcome: outcome, callEnded: true) }
             guard self.callID == id, self.isActive else { return Self.relayToolAbandoned(wire, outcome: outcome, callEnded: !self.isActive) }
             self.toolsInFlight.remove(wire.id)
@@ -2131,6 +2242,24 @@ final class WatchDirectCallModel: ObservableObject {
                 "reachable": self.link.isReachable,
                 "grantCalls": relay.callsSent,
             ]
+            if let start {
+                fields["receiptCheck"] = start.retry
+                if self.starts.finish(start, outcome) {
+                    fields["status"] = "unconfirmed"
+                    fields["outcome"] = outcome.logLabel
+                    if case .unavailable(let reason, _, _) = outcome {
+                        fields["reason"] = reason
+                        self.relayFailures += 1
+                    }
+                    if case .timedOut = outcome { self.relayTimeouts += 1 }
+                    if !relay.isGone || self.mayBeCarried(relay) { self.followJobs(on: self.jobsHolder(relay)) }
+                    WatchCallLog.shared.note("directJobRelay", fields)
+                    guard !withdrawn else { return }
+                    self.answer(.toolResponse(id: wire.id, name: wire.name, result: WatchJobStarts.unknown,
+                                              scheduling: whenIdle, fallback: nil), generation: generation)
+                    return
+                }
+            }
             let result: [String: String]
             switch outcome {
             case .answered(let body):
@@ -2147,7 +2276,6 @@ final class WatchDirectCallModel: ObservableObject {
                 // "accepted": Hermes is still taking it, and its outcome
                 // comes as news.
                 if isStart, result["status"] == "started" || result["status"] == "accepted" {
-                    self.relayJobsStarted += 1
                     if let jobID = result["job_id"] { self.jobLog.started(jobID: jobID, title: result["title"] ?? "") }
                     self.followJobs(on: self.jobsHolder(relay))
                 } else if wire.name == WatchJobAnswer.cancelJob {
@@ -2155,14 +2283,9 @@ final class WatchDirectCallModel: ObservableObject {
                     self.nextNewsAt = self.now
                 }
             case .timedOut:
-                // Hermes has the call: a start may be running there.
                 self.relayTimeouts += 1
                 fields["outcome"] = "timedOut"
-                if isStart {
-                    self.relayJobsStarted += 1
-                    self.followJobs(on: self.jobsHolder(relay))
-                    result = WatchJobAnswer.accepted
-                } else if isFollowUp {
+                if isFollowUp {
                     result = WatchJobAnswer.followUpResult(.failed("Hermes took too long to answer"))
                 } else {
                     result = WatchToolAnswer.tookTooLong
@@ -2180,14 +2303,11 @@ final class WatchDirectCallModel: ObservableObject {
                 fields["sent"] = sent
                 WatchCallLog.shared.note("directJobRelay", fields)
                 if isStart, sent {
-                    // It may have reached Hermes.
-                    self.relayJobsStarted += 1
-                    if !grantGone || self.mayBeCarried(relay) { self.followJobs(on: self.jobsHolder(relay)) }
+                    // A definite refusal never falls through to a second route.
                     guard !withdrawn else { return }
-                    self.answer(.toolResponse(id: wire.id, name: wire.name, result: [
-                        "status": "unknown",
-                        "message": "Hermes didn't confirm the job. Tell the user it may or may not have started; they can ask you to list their jobs.",
-                    ], scheduling: whenIdle, fallback: nil), generation: generation)
+                    self.answer(.toolResponse(id: wire.id, name: wire.name,
+                                              result: ["status": "not_started", "message": WatchBridgeDelegation.grantRanOut],
+                                              scheduling: whenIdle, fallback: nil), generation: generation)
                     return
                 }
                 guard !withdrawn else { return }
@@ -2273,7 +2393,7 @@ final class WatchDirectCallModel: ObservableObject {
         if let index = jobRelays.firstIndex(where: { $0 === old }) {
             jobRelays[index] = new
             nextNewsAt = now
-        } else if relayJobsStarted > 0 {
+        } else if starts.reserved > 0 {
             // Dropped while it waited (its last seconds): followed again
             // on the new grant, which stops at once if nothing runs.
             followJobs(on: new)
@@ -2884,7 +3004,7 @@ final class WatchDirectCallModel: ObservableObject {
         // take a while over one (tools, a long reply).
         guard engine != .localLive, stallPromptedAt == nil, endRequestedAt == nil, phase == .listening,
               let session, session.isReady,
-              !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty,
+              !modelTurnActive, !audio.isPlaying, toolsInFlight.isEmpty, pendingMemoryTools.isEmpty,
               !modelWorking,
               WatchStall.isDue(owedSince: replyOwedSince, lastHeardAt: lastUserSpeechAt, now: now) else { return }
         // A tool's answer or an update just went out: its reply comes first.
@@ -2985,7 +3105,12 @@ final class WatchDirectCallModel: ObservableObject {
 
     /// Job news and the like go out only while nobody is speaking.
     private func flushQuietQueue() {
-        guard !quietQueue.isEmpty, let session, session.isReady, isQuiet else { return }
+        guard !quietQueue.isEmpty || workClaim.isWaiting, let session, session.isReady, isQuiet else { return }
+        if quietQueue.isEmpty {
+            guard workClaim.take(at: now) else { return }
+            WatchCallLog.shared.note("directWorkClaim", ["screen": "\(scenePhase)"])
+            quietQueue.append(QuietItem(outgoing: .textWhenIdle(LiveWorkClaim.toolNote)))
+        }
         let queued = quietQueue.removeFirst()
         let item = queued.outgoing
         guard let message = item.clientMessage else { return }
@@ -3001,6 +3126,9 @@ final class WatchDirectCallModel: ObservableObject {
             switch item {
             case .textWhenIdle(let text):
                 self.noteTextSent("update", text)
+                // The model's next reply is about this, which can say work
+                // is done.
+                if text != LiveWorkClaim.toolNote { self.workClaim.told(at: sentAt) }
             case .contextWhenIdle(let text):
                 self.noteTextSent("context", text)
             case .toolResponse, .endConversation:
@@ -3018,6 +3146,12 @@ final class WatchDirectCallModel: ObservableObject {
             guard let self, self.callID == id else { return }
             // Nothing went, so no answer is owed for it.
             self.awaitingAnswerSince = waitedSince
+            // Never kept as text: by the next connection the work may have
+            // been handed over.
+            if case .textWhenIdle(LiveWorkClaim.toolNote) = item {
+                self.workClaim.notSent(at: self.now)
+                return
+            }
             self.quietQueue.insert(queued, at: 0)
         })
     }
@@ -3058,7 +3192,7 @@ final class WatchDirectCallModel: ObservableObject {
         // The model owes an answer: to the user's turn (until it counts as
         // unanswered), to a tool it called and is waiting on, or to what
         // just went to it. A text turn sent meanwhile would take its place.
-        if awaitingReplySince != nil { return false }
+        if awaitingReplySince != nil || !pendingMemoryTools.isEmpty { return false }
         if let oldest = toolsInFlight.compactMap({ toolCalledAt[$0] }).min(), at - oldest < Self.toolHoldLimit { return false }
         if let sent = awaitingAnswerSince, at - sent < Self.replyWait { return false }
         if let spoke = lastUserSpeechAt, at - spoke < Self.userQuietInterval { return false }
@@ -3145,26 +3279,36 @@ final class WatchDirectCallModel: ObservableObject {
         return false
     }
 
+    /// The last `preRoll` seconds of `samples`.
+    private static func newest(_ samples: [Int16]) -> [Int16] {
+        Array(samples.suffix(Int(WatchAudio.captureRate * preRoll)))
+    }
+
     private func flushUplink() {
         guard let session, session.isReady, !pendingSamples.isEmpty else { return }
         let samples = pendingSamples
         pendingSamples = []
         guard sendsInFlight < Self.maxSendsInFlight else {
             chunksDropped += 1
+            heldBackSamples = Self.newest(heldBackSamples + samples)
             return
         }
         let pcm = samples.withUnsafeBufferPointer { Data(buffer: $0) }
         chunksUp += 1
         sendsInFlight += 1
         let id = callID
+        let connection = uplinkConnection
         session.send(.audio(pcm), onSent: { [weak self] in
             guard let self, self.callID == id else { return }
-            self.sendsInFlight = max(0, self.sendsInFlight - 1)
             self.chunksSent += 1
+            guard self.uplinkConnection == connection else { return }
+            self.sendsInFlight = max(0, self.sendsInFlight - 1)
+            self.heldBackSamples = []
         }, onFailure: { [weak self] in
             guard let self, self.callID == id else { return }
-            self.sendsInFlight = max(0, self.sendsInFlight - 1)
             self.sendFailures += 1
+            guard self.uplinkConnection == connection else { return }
+            self.sendsInFlight = max(0, self.sendsInFlight - 1)
         })
     }
 
@@ -3198,6 +3342,7 @@ final class WatchDirectCallModel: ObservableObject {
                 return
             }
             pendingSamples = []
+            heldBackSamples = []
             cancelFlushTimer()
             activity.reset()
             microphoneStopped = true
@@ -3485,6 +3630,7 @@ final class WatchDirectCallModel: ObservableObject {
         guard endRequestedAt == nil, isActive else { return }
         endRequestedAt = now
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         phase = .ending
     }
@@ -3584,6 +3730,9 @@ final class WatchDirectCallModel: ObservableObject {
         rejoinsHung = 0
         samplesDroppedWhileDown = 0
         generationOffset = 0
+        uplinkConnection = 0
+        memoryTicket = nil
+        pendingMemoryTools.removeAll()
         suppressingModelTurn = false
         modelTurnActive = false
         modelWorking = false
@@ -3626,6 +3775,8 @@ final class WatchDirectCallModel: ObservableObject {
         startJobsTakenSilently = 0
         withdrawnToolIDs = []
         quietQueue = []
+        workClaim = LiveWorkClaim()
+        replyWords = ""
         unsaidNews = []
         lostAnswers = [:]
         toolCalls = 0
@@ -3668,7 +3819,7 @@ final class WatchDirectCallModel: ObservableObject {
         pendingApproval = nil
         newsInFlight = false
         nextNewsAt = 0
-        relayJobsStarted = 0
+        starts = WatchJobStarts()
         jobLog.reset()
         jobCallsViaRelay = 0
         jobNewsAsks = 0
@@ -3679,6 +3830,7 @@ final class WatchDirectCallModel: ObservableObject {
         approvalsByVoice = 0
         approvalFailures = 0
         pendingSamples = []
+        heldBackSamples = []
         cancelFlushTimer()
         sendsInFlight = 0
         lastPlaybackEndedAt = nil
@@ -3705,6 +3857,7 @@ final class WatchDirectCallModel: ObservableObject {
 
     private func finish(_ reason: String?) {
         guard isActive else { return }
+        link.endMemory(callID)
         timers.forEach { $0.invalidate() }
         timers = []
         cancelFlushTimer()
@@ -3850,7 +4003,11 @@ final class WatchDirectCallModel: ObservableObject {
             "polls": polls,
             "pollsFailed": pollsFailed,
             "jobCallsViaRelay": jobCallsViaRelay,
-            "jobsViaRelay": relayJobsStarted,
+            "jobsViaRelay": starts.started,
+            "jobStartAttempts": starts.attempts,
+            "jobsAccepted": starts.accepted,
+            "jobStartsUncertain": starts.uncertain,
+            "jobStartsOutstanding": starts.outstanding.count,
             "jobsCarried": jobsCarried,
             "relayJobsStillRunning": relayJobsLeft,
             "jobNewsAsks": jobNewsAsks,

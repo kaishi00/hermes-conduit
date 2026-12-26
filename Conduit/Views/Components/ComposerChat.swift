@@ -37,6 +37,8 @@ protocol ComposerChat: AnyObject, Sendable {
     var composerWaitsForResync: Bool { get }
     var composerTakesText: Bool { get }
     var composerSendIsChecking: Bool { get }
+    /// Its Hermes lets a message with files stop the reply, not only wait.
+    var composerFilesInterrupt: Bool { get }
     func composerAction(hasText: Bool, hasAttachments: Bool) -> ComposerAction
     var composerPlaceholder: String { get }
     var composerShortPlaceholder: String { get }
@@ -75,6 +77,8 @@ protocol ComposerChat: AnyObject, Sendable {
     var slashSubcommands: [String: [String]] { get }
     var composerMentionCandidates: [MentionAutocomplete.Candidate] { get }
     var planAlertOnScreen: PlanAlertShown? { get }
+    /// The reasoning levels its model takes.
+    var reasoningLevelsOnScreen: [ReasoningEffortLevel] { get }
     @discardableResult
     func refreshContextUsage() async -> ContextBreakdown?
     func noteComposerUserEdit()

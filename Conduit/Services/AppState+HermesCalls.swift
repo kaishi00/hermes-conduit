@@ -640,20 +640,42 @@ extension AppState {
     static let hermesCallPresenceSeconds = 90
     static let hermesCallPresenceRenewal: Duration = .seconds(30)
 
-    /// A live call is starting: nothing Hermes calls about rings over it
-    /// (it sends the usual notification instead). Renewed while voice is
-    /// in use.
+    /// Holds the presence while a live or Classic call runs, and lets go of
+    /// it otherwise. Run as Classic starts or stops being in use, and when
+    /// the plugin's report lands: a call begun before it (a CarPlay cold
+    /// start) couldn't tell yet that the host takes one (issue 5271).
+    func syncHermesCallPresence() {
+        if hermesCallbackEngine != nil {
+            // The report read is the dashboard on screen's.
+            if callDashboardOffScreen == nil { beginHermesCallPresence() }
+        } else if voiceConversationController.isConversationInUse {
+            beginHermesCallPresence()
+        } else {
+            endHermesCallPresence()
+        }
+    }
+
+    /// Classic ended or went to the background: what its supervisor knew of
+    /// its chat's turns goes, and what an ended call never got to say.
+    func forgetPausedClassicCall() {
+        guard !voiceConversationController.isConversationInUse else { return }
+        voiceBackgroundJobSupervisor.classicCallPaused(ended: !voiceConversationController.hasConversationSession)
+    }
+
+    /// A call is starting: nothing Hermes calls about rings over it (it
+    /// sends the usual notification instead). Renewed while voice is in use.
     func beginHermesCallPresence() {
         guard supportsHermesCallPresence else { return }
-        // The call's profile, read once as it starts: the renewals keep
-        // naming it across a profile switch the call goes on over.
+        // The call's profile and dashboard, read once as it starts: the
+        // renewals and the "away" keep naming them across a switch.
         let profile = voiceCallProfile
+        let dashboardID = voiceCallDashboardID
         // The same call reconnecting keeps the presence it has.
-        if hermesCallPresenceTask != nil, hermesCallPresenceProfile == profile { return }
+        if hermesCallPresenceTask != nil, hermesCallPresenceProfile == profile,
+           hermesCallPresenceDashboardID == dashboardID { return }
         endHermesCallPresence()
         hermesCallPresenceProfile = profile
-        // On the call's own dashboard, which another may cover meanwhile.
-        let client = callHermesCallsClient
+        hermesCallPresenceDashboardID = dashboardID
         // A call started right after the last one hung up: its "away" lands
         // first, never over this call's presence.
         let release = hermesCallPresenceRelease
@@ -661,7 +683,10 @@ extension AppState {
             await release?.value
             while !Task.isCancelled {
                 do {
-                    try await client.setPresence(profile: profile, seconds: Self.hermesCallPresenceSeconds)
+                    // Read each time: a reconnect can replace it.
+                    guard let bridge = self?.callPresenceBridge(on: dashboardID) else { throw DashboardTicketBridgeError.notReady }
+                    try await Self.callPresenceClient(over: bridge)
+                        .setPresence(profile: profile, seconds: Self.hermesCallPresenceSeconds)
                 } catch {
                     hermesCallsStateLogger.notice("Call presence not set: \(LogRedaction.message(error), privacy: .public)")
                 }
@@ -676,22 +701,52 @@ extension AppState {
         }
     }
 
-    /// The live call hung up: Hermes may call again. Sent after any renewal
-    /// still on its way, so it lands last.
+    /// The call hung up: Hermes may call again. Sent after any renewal still
+    /// on its way, so it lands last.
     func endHermesCallPresence() {
         guard let task = hermesCallPresenceTask, let profile = hermesCallPresenceProfile else { return }
         task.cancel()
+        // Taken now: the dashboard on screen can change before it's sent.
+        let bridge = callPresenceBridge(on: hermesCallPresenceDashboardID)
         hermesCallPresenceTask = nil
         hermesCallPresenceProfile = nil
-        let client = callHermesCallsClient
+        hermesCallPresenceDashboardID = nil
         let end = beginVoiceTranscriptBackgroundTask(named: "conduit.hermesCalls.presence")
         let previous = hermesCallPresenceRelease
         hermesCallPresenceRelease = Task {
             await previous?.value
             await task.value
-            try? await client.setPresence(profile: profile, seconds: 0)
+            if let bridge { try? await Self.callPresenceClient(over: bridge).setPresence(profile: profile, seconds: 0) }
             end()
         }
+    }
+
+    /// How long a dashboard switch waits for the "away" of the call it ends.
+    static let hermesCallPresenceSwitchWait: Duration = .seconds(2)
+
+    /// A switch to `id` ends the call: its "away" goes first, since the
+    /// switch retires the connection it goes over. True when there was one to
+    /// send. Past the wait the switch goes on, and the presence runs out.
+    func releaseHermesCallPresence(beforeSwitchTo id: UUID) async -> Bool {
+        guard id != activeDashboardID, !callSurvivesDashboardSwitch(to: id) else { return false }
+        let held = hermesCallPresenceTask != nil
+        endHermesCallPresence()
+        // One a hang-up just before sent may still be on its way too.
+        if let release = hermesCallPresenceRelease {
+            await LocationSharingController.waitAtMost(Self.hermesCallPresenceSwitchWait, for: release)
+        }
+        return held
+    }
+
+    /// The bridge to one dashboard, whichever is on screen.
+    private func callPresenceBridge(on dashboardID: UUID?) -> DashboardTicketBridge? {
+        dashboardID == nil ? callBridge : runtime(for: dashboardID)?.dashboardTicketBridge
+    }
+
+    private static func callPresenceClient(over bridge: DashboardTicketBridge) -> HermesCallsClient {
+        HermesCallsClient(request: { path, method, body in
+            try await bridge.requestJSON(path: path, method: method, body: body)
+        })
     }
 
     // MARK: Answering by voice (#449 step 4)

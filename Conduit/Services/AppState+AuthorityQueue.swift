@@ -49,7 +49,8 @@ extension AppState {
             // They wait after all: as that snapshot said, nothing runs.
             self.inChat(state) {
                 self.adoptOwnQueuedSends(store.rows)
-                if self.turnState.isRunning {
+                // A turn being stopped for one of them still runs.
+                if self.turnState.isRunning, !store.startsBehindTurn {
                     // As a turn's end does (no turn ran, so this is usually nothing).
                     self.settleReasoningSegmentIntoTranscript()
                     self.resetReasoningSegment()

@@ -394,6 +394,8 @@ final class ComposerDictationService: ObservableObject {
         case .failed(let message):
             onFailure?(message)
             finish()
+        case .cutShort:
+            finish()
         }
     }
 

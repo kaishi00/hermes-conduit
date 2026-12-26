@@ -1,4 +1,127 @@
 import Foundation
+import Observation
+
+/// The page owns queued file work, not an individual, recyclable List row.
+/// Polling replaces prior reads without interrupting the user's uploads.
+@MainActor
+@Observable
+final class ProjectPinActivity {
+    struct Board: Hashable {
+        let dashboard: UUID?
+        let folder: String
+        let profile: String
+    }
+
+    @ObservationIgnored private(set) var lifetime = UUID()
+    @ObservationIgnored private var latest: UUID?
+    @ObservationIgnored private var writeFailure: (board: Board, message: String)?
+
+    /// The board the section shows, as last read, and the list's own
+    /// trouble, which each read replaces. Kept here, so a List rebuild
+    /// draws them at once.
+    private var shown: (board: Board, pins: [ProjectPin]?, failure: String?)?
+    /// How many changes each board has on their way.
+    private var writing: [Board: Int] = [:]
+
+    /// Another board's rows and trouble never show under this one.
+    func pins(on board: Board) -> [ProjectPin]? { shown?.board == board ? shown?.pins : nil }
+    func failure(on board: Board) -> String? { shown?.board == board ? shown?.failure : nil }
+    func isWriting(_ board: Board) -> Bool { writing[board, default: 0] > 0 }
+
+    /// A read's answer; one that failed keeps the rows already shown.
+    func show(_ rows: [ProjectPin]?, failure: String?, on board: Board) {
+        shown = (board, rows ?? pins(on: board), failure)
+    }
+
+    /// What was wrong with the file last picked or opened. A read says
+    /// nothing about it, so it stays until the next pick or open, a List
+    /// rebuild included.
+    private(set) var fileFailure: String?
+    @ObservationIgnored private var fileAttempt = 0
+
+    /// A pick or an open begins (or the board changes): the last one's
+    /// message goes, and one still running reports nothing.
+    @discardableResult
+    func beginFile() -> Int {
+        fileAttempt += 1
+        fileFailure = nil
+        return fileAttempt
+    }
+
+    func fileFailed(_ problem: String, attempt: Int) {
+        guard attempt == fileAttempt else { return }
+        fileFailure = problem
+    }
+
+    // A failed write belongs to its board, not to the first (possibly
+    // superseded) GET after it. Consume it only when a read actually lands.
+    func read(_ board: Board, client: ProjectPinsClient,
+              publish: ([ProjectPin]?, String?) -> Void) async {
+        guard !Task.isCancelled else { return }
+        let token = beginRead()
+        let rows: [ProjectPin]?
+        var problem: String?
+        do {
+            rows = try await client.list(folder: board.folder, profile: board.profile)
+        } catch {
+            if error is CancellationError { return }
+            rows = nil
+            problem = Self.failureText(error)
+        }
+        guard accepts(token) else { return }
+        if writeFailure?.board == board { problem = writeFailure?.message }
+        publish(rows, problem)
+        if writeFailure?.board == board { writeFailure = nil }
+    }
+
+    func write(_ board: Board, step: @MainActor () async throws -> Void, refresh: () -> Void) async -> String? {
+        var problem: String?
+        writing[board, default: 0] += 1
+        defer { writing[board, default: 1] -= 1 }
+        do {
+            try await step()
+        } catch is CancellationError {
+            // Stop the caller without replaying a retired action as a host refusal.
+            return Self.failureText(CancellationError())
+        } catch {
+            problem = Self.failureText(error)
+        }
+        latest = nil
+        if let problem { writeFailure = (board, problem) }
+        refresh()
+        return problem
+    }
+
+    static func failureText(_ error: Error) -> String {
+        AppLocalization.string("Couldn’t update the pinboard: \(error.localizedDescription)")
+    }
+
+    func beginRead() -> UUID {
+        let token = UUID()
+        latest = token
+        return token
+    }
+
+    func accepts(_ token: UUID) -> Bool { latest == token && !Task.isCancelled }
+
+    func canContinue(_ batch: UUID, board: Board, dashboard: UUID?, connected: Bool) -> Bool {
+        batch == lifetime && board.dashboard == dashboard && connected && !Task.isCancelled
+    }
+
+    /// Read one file at a time. A List rebuild keeps this page-owned queue;
+    /// navigation and disconnect retire it, even if the first write succeeds.
+    func upload(_ urls: [URL], lifetime batch: UUID, pin: @MainActor (URL) async -> Bool) async {
+        for url in urls {
+            guard batch == lifetime, !Task.isCancelled else { return }
+            guard await pin(url) else { return }
+        }
+    }
+
+    func invalidate() {
+        latest = nil
+        lifetime = UUID()
+    }
+}
 
 /// One item on a project's pinboard: a note, a file or a link.
 struct ProjectPin: Identifiable, Equatable {

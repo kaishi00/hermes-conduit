@@ -12,6 +12,7 @@
 //  (desktop#2064) showed the need, kept on one Mac.
 //
 
+import Combine
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -19,23 +20,26 @@ import UniformTypeIdentifiers
 
 struct V2ProjectPins: View {
     let appState: AppState
-    let folder: String
-    let profile: String
+    let board: ProjectPinActivity.Board
+    let activity: ProjectPinActivity
+    private var folder: String { board.folder }
+    private var profile: String { board.profile }
     /// Changes when the page is pulled to refresh or reads itself again: the board is read again too.
-    var refresh = 0
+    @Binding var refresh: Int
 
-    @State private var pins: [ProjectPin]?
-    @State private var failure: String?
+    private var pins: [ProjectPin]? { activity.pins(on: board) }
+    private var failure: String? { activity.failure(on: board) }
+    private var changes: ProjectPinChanges {
+        ProjectPinChanges(appState: appState, board: board, activity: activity) { refresh += 1 }
+    }
+
     @State private var editing: PinDraft?
     @State private var importingFile = false
     @State private var takingPhoto = false
     @State private var photo: PhotosPickerItem?
     @State private var pendingUnpin: ProjectPin?
-    @State private var busy = false
     @State private var opening: String?
     @Environment(\.openURL) private var openURL
-
-    private var client: ProjectPinsClient { appState.projectPinsClient }
 
     var body: some View {
         Group {
@@ -43,7 +47,7 @@ struct V2ProjectPins: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-            if let pins, pins.isEmpty, failure == nil {
+            if let pins, pins.isEmpty, failure == nil, activity.fileFailure == nil {
                 Text("Pin notes, files and links every new chat in this project starts with.")
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
@@ -51,8 +55,8 @@ struct V2ProjectPins: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
             }
-            if let failure {
-                Text(failure)
+            ForEach([failure, activity.fileFailure].compactMap { $0 }, id: \.self) { problem in
+                Text(problem)
                     .scaledFont(.footnote)
                     .foregroundStyle(.red)
                     .listRowBackground(Color.clear)
@@ -65,7 +69,7 @@ struct V2ProjectPins: View {
                     .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
             }
         }
-        .task(id: "\(folder)|\(profile)|\(appState.isConnected)|\(refresh)") { await reload() }
+        .task(id: "\(folder)|\(profile)|\(appState.isConnected)|\(refresh)") { await changes.reload() }
         .sheet(item: $editing) { draft in
             V2ProjectPinEditor(draft: draft) { fields in
                 await save(draft, fields: fields)
@@ -73,25 +77,31 @@ struct V2ProjectPins: View {
         }
         .fileImporter(isPresented: $importingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            Task { await pinFiles(urls) }
+            let lifetime = activity.lifetime
+            Task { await changes.pinFiles(urls, lifetime: lifetime) }
         }
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraCapture { image in
                 guard let data = image.jpegData(compressionQuality: 0.85) else { return }
-                Task { await pinData(data, name: Self.photoName("jpg")) }
+                let attempt = activity.beginFile()
+                let lifetime = activity.lifetime
+                Task { await changes.pinData(data, name: Self.photoName("jpg"), lifetime: lifetime, attempt: attempt) }
             }
             .ignoresSafeArea()
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
             photo = nil
+            let attempt = activity.beginFile()
+            let lifetime = activity.lifetime
             Task {
                 guard let data = try? await item.loadTransferable(type: Data.self) else {
-                    failure = AppLocalization.string("This file couldn't be opened.")
+                    guard changes.active(lifetime) else { return }
+                    activity.fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
                     return
                 }
                 let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-                await pinData(data, name: Self.photoName(ext))
+                await changes.pinData(data, name: Self.photoName(ext), lifetime: lifetime, attempt: attempt)
             }
         }
         .confirmationDialog(
@@ -102,7 +112,8 @@ struct V2ProjectPins: View {
             Button("Unpin", role: .destructive) {
                 guard let pin = pendingUnpin else { return }
                 pendingUnpin = nil
-                Task { await change { try await client.remove(pin, folder: folder, profile: profile) } }
+                let changes = self.changes
+                Task { await changes.change { try await changes.client.remove(pin, folder: folder, profile: profile) } }
             }
             Button("Cancel", role: .cancel) { pendingUnpin = nil }
         }
@@ -133,7 +144,7 @@ struct V2ProjectPins: View {
                 Image(systemName: "plus.circle")
                     .imageScale(.large)
             }
-            .disabled(busy || !appState.isConnected)
+            .disabled(activity.isWriting(board) || !appState.isConnected)
             .accessibilityLabel(Text("Add"))
         }
     }
@@ -174,80 +185,18 @@ struct V2ProjectPins: View {
         }
     }
 
-    // MARK: - Reading and changing
-
-    /// Reads the board; a change's failure stays shown through the read that follows it.
-    private func reload(keeping kept: String? = nil) async {
-        guard appState.isConnected else { return }
-        do {
-            pins = try await client.list(folder: folder, profile: profile)
-            failure = kept
-        } catch {
-            // A read the next one replaced (a refresh, the 20 s tick) says nothing.
-            if Task.isCancelled || error is CancellationError { return }
-            failure = kept ?? Self.failureText(error)
-        }
-    }
-
-    /// Runs one change, then reads the board again whatever happened; nil
-    /// when it was made, else what went wrong.
-    @discardableResult
-    private func change(_ step: () async throws -> Void) async -> String? {
-        busy = true
-        defer { busy = false }
-        var problem: String?
-        do {
-            try await step()
-        } catch {
-            problem = Self.failureText(error)
-        }
-        await reload(keeping: problem)
-        return problem
-    }
+    // MARK: - Changing
 
     private func save(_ draft: PinDraft, fields: [String: Any]) async -> String? {
         if let pin = draft.pin {
-            return await change { try await client.edit(pin, fields: fields, folder: folder, profile: profile) }
+            let changes = self.changes
+            return await changes.change { try await changes.client.edit(pin, fields: fields, folder: folder, profile: profile) }
         }
         var body = fields
         body["kind"] = draft.kind.rawValue
-        body["by"] = Self.pinnedBy
-        return await change { try await client.add(body, folder: folder, profile: profile) }
-    }
-
-    private func pinFiles(_ urls: [URL]) async {
-        for url in urls {
-            // Its size first, inside the file's access scope: a file past the
-            // host's limit (or one whose size can't be told) is never read.
-            let read = await Task.detached(priority: .userInitiated) { () -> (tooLarge: Bool, data: Data?) in
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                // One whose size can't be told is treated as unreadable.
-                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return (false, nil) }
-                guard size <= ProjectPinsClient.maxFileBytes else { return (true, nil) }
-                return (false, try? Data(contentsOf: url))
-            }.value
-            if read.tooLarge {
-                failure = AppLocalization.string("Too large to open on this phone")
-                return
-            }
-            guard let data = read.data else {
-                failure = AppLocalization.string("This file couldn't be opened.")
-                return
-            }
-            guard await pinData(data, name: url.lastPathComponent) else { return }
-        }
-    }
-
-    @discardableResult
-    private func pinData(_ data: Data, name: String) async -> Bool {
-        guard data.count <= ProjectPinsClient.maxFileBytes else {
-            failure = AppLocalization.string("Too large to open on this phone")
-            return false
-        }
-        let encoded = await Task.detached(priority: .userInitiated) { data.base64EncodedString() }.value
-        let body: [String: Any] = ["kind": "file", "name": name, "data": encoded, "by": Self.pinnedBy]
-        return await change { try await client.add(body, folder: folder, profile: profile) } == nil
+        body["by"] = ProjectPinChanges.pinnedBy
+        let changes = self.changes
+        return await changes.change { try await changes.client.add(body, folder: folder, profile: profile) }
     }
 
     private func open(_ pin: ProjectPin) {
@@ -259,6 +208,7 @@ struct V2ProjectPins: View {
         case .file:
             guard let path = pin.path, opening == nil else { return }
             opening = pin.id
+            let attempt = activity.beginFile()
             let resolver = GatewayMediaDataURLResolver(appState: appState, profile: profile)
             Task {
                 defer { opening = nil }
@@ -269,7 +219,7 @@ struct V2ProjectPins: View {
                 }
                 guard let dataURL = await resolver.dataURL(for: path),
                       await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: pin.title) else {
-                    failure = AppLocalization.string("This file couldn't be opened.")
+                    activity.fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
                     return
                 }
             }
@@ -278,8 +228,6 @@ struct V2ProjectPins: View {
 
     // MARK: - Helpers
 
-    private static var pinnedBy: String { UIDevice.current.localizedModel }
-
     static func photoName(_ ext: String, now: Date = Date()) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -287,8 +235,115 @@ struct V2ProjectPins: View {
         return "Photo \(formatter.string(from: now)).\(ext)"
     }
 
-    private static func failureText(_ error: Error) -> String {
-        AppLocalization.string("Couldn’t update the pinboard: \(error.localizedDescription)")
+}
+
+/// A board's reads and changes for its section, each for the page's
+/// connection, dashboard and board as they were when it began.
+@MainActor
+struct ProjectPinChanges {
+    let appState: AppState
+    let board: ProjectPinActivity.Board
+    let activity: ProjectPinActivity
+    /// Asks the section on screen to read its board again.
+    let refresh: () -> Void
+
+    static var pinnedBy: String { UIDevice.current.localizedModel }
+
+    func active(_ lifetime: UUID) -> Bool {
+        activity.canContinue(lifetime, board: board, dashboard: appState.activeDashboardID, connected: appState.isConnected)
+    }
+
+    var client: ProjectPinsClient {
+        let lifetime = activity.lifetime
+        return appState.projectPinsClient { [weak appState, activity, board] in
+            guard let appState, activity.canContinue(lifetime, board: board, dashboard: appState.activeDashboardID,
+                                                     connected: appState.isConnected) else { throw CancellationError() }
+        }
+    }
+
+    func reload() async {
+        let lifetime = activity.lifetime
+        guard active(lifetime) else { return }
+        await activity.read(board, client: client) { rows, problem in
+            guard active(lifetime) else { return }
+            activity.show(rows, failure: problem, on: board)
+        }
+    }
+
+    /// Trigger a read on the currently mounted section, including if a
+    /// reconnect replaced the section while this HTTP write was pending.
+    @discardableResult
+    func change(_ step: @MainActor () async throws -> Void) async -> String? {
+        guard active(activity.lifetime) else { return ProjectPinActivity.failureText(DashboardTicketBridgeError.notReady) }
+        return await activity.write(board, step: step, refresh: refresh)
+    }
+
+    func pinFiles(_ urls: [URL], lifetime: UUID) async {
+        let attempt = activity.beginFile()
+        await activity.upload(urls, lifetime: lifetime) { url in
+            guard active(lifetime) else { return false }
+            // Its size first, inside the file's access scope: a file past the
+            // host's limit (or one whose size can't be told) is never read.
+            let read = await Task.detached(priority: .userInitiated) { () -> (tooLarge: Bool, data: Data?) in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                // One whose size can't be told is treated as unreadable.
+                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return (false, nil) }
+                guard size <= ProjectPinsClient.maxFileBytes else { return (true, nil) }
+                return (false, try? Data(contentsOf: url))
+            }.value
+            guard active(lifetime) else { return false }
+            if read.tooLarge {
+                activity.fileFailed(AppLocalization.string("Too large to open on this phone"), attempt: attempt)
+                return false
+            }
+            guard let data = read.data else {
+                activity.fileFailed(AppLocalization.string("This file couldn't be opened."), attempt: attempt)
+                return false
+            }
+            return await pinData(data, name: url.lastPathComponent, lifetime: lifetime, attempt: attempt)
+        }
+    }
+
+    @discardableResult
+    func pinData(_ data: Data, name: String, lifetime: UUID, attempt: Int) async -> Bool {
+        guard active(lifetime) else { return false }
+        guard data.count <= ProjectPinsClient.maxFileBytes else {
+            activity.fileFailed(AppLocalization.string("Too large to open on this phone"), attempt: attempt)
+            return false
+        }
+        let encoded = await Task.detached(priority: .userInitiated) { data.base64EncodedString() }.value
+        guard active(lifetime) else { return false }
+        let body: [String: Any] = ["kind": "file", "name": name, "data": encoded, "by": Self.pinnedBy]
+        return await change { try await client.add(body, folder: board.folder, profile: board.profile) } == nil
+    }
+}
+
+/// What retires a page's pin reads and uploads, and what reads the board
+/// again: a drop and a reconnect, another board, and the page leaving.
+struct ProjectPinLifecycle: ViewModifier {
+    let appState: AppState
+    let activity: ProjectPinActivity
+    let board: ProjectPinActivity.Board?
+    let shows: Bool
+    @Binding var refresh: Int
+
+    func body(content: Content) -> some View {
+        content
+            .onDisappear { activity.invalidate() }
+            .onChange(of: board) { _, _ in
+                activity.invalidate()
+                activity.beginFile()
+                refresh += 1
+            }
+            // Scroll recovery rebuilds the List, not the board. Keep its upload queue.
+            // V2ShownUpdates can fold a quick drop and reconnect into one draw.
+            .onReceive(appState.isConnectedValues.removeDuplicates().dropFirst()) { connected in
+                if connected { refresh += 1 } else { activity.invalidate() }
+            }
+            .onChange(of: shows) { _, shown in
+                if !shown { activity.invalidate() }
+            }
     }
 }
 
