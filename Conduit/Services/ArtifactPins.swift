@@ -103,6 +103,13 @@ struct ArtifactPinsClient {
         return limited.isEmpty ? nil : limited
     }
 
+    /// Whether a saved row of `item` has no copy to open once its file goes.
+    /// `saved` is the profiles' whole saved sets: a chat's list shows only
+    /// its own chats' rows, but deleting the file takes it from every one.
+    static func savedWithoutCopy(_ item: ArtifactItem, in saved: [ArtifactItem]) -> Bool {
+        saved.contains { $0.hostID == item.hostID && $0.keptPath == nil }
+    }
+
     /// What Saved lists for `sources`, from each source's profile's saved
     /// set (`saved[i]` for `sources[i]`, nil for one not read): a store read
     /// for some chats lists only theirs, as the list does. Each artifact
