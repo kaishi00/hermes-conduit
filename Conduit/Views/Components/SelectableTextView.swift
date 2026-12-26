@@ -31,6 +31,14 @@ struct SelectableTextView: UIViewRepresentable {
     /// view would be); `lineSpacing` and `textAlignment` fill the rest.
     /// Off, they replace every paragraph's style.
     let keepsParagraphStyles: Bool
+    /// A heading of a reply: VoiceOver's Headings rotor stops at it.
+    private(set) var isHeading = false
+
+    func heading(_ on: Bool) -> SelectableTextView {
+        var view = self
+        view.isHeading = on
+        return view
+    }
 
     init(
         attributedText: NSAttributedString,
@@ -287,6 +295,13 @@ struct SelectableTextView: UIViewRepresentable {
         let textView = uiView.mountedTextView
         textView.delegate = coordinator
         configureSelectionBridge(for: textView, coordinator: coordinator)
+        // A SwiftUI trait doesn't reach a text view, and a recycled one may
+        // have been a heading before.
+        if isHeading {
+            textView.accessibilityTraits.insert(.header)
+        } else if textView.accessibilityTraits.contains(.header) {
+            textView.accessibilityTraits.remove(.header)
+        }
 
         // Presentation identity: when every input that materially affects
         // text styling/layout is unchanged, `configure` is a no-op-by-rebuild

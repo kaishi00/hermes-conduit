@@ -1,6 +1,6 @@
 import XCTest
 
-/// Every icon-only button or menu under Conduit/Views has a spoken name, so
+/// Every icon-only button or menu under Conduit/Views and Conduit/Cards has a spoken name, so
 /// VoiceOver never reads a bare "Button" or the SF Symbol's name.
 ///
 /// Text-level, like PrivacyManifestTests: it reads the Swift sources, not the
@@ -46,18 +46,20 @@ final class AccessibilityLabelAuditTests: XCTestCase {
     }
 
     func testIconOnlyButtonsHaveAccessibilityLabels() throws {
-        let viewsDir = Self.repoRoot.appendingPathComponent("Conduit/Views")
-        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: viewsDir, includingPropertiesForKeys: nil))
-        let viewsRoot = viewsDir.resolvingSymlinksInPath().path
         var flagged: [Site] = []
-        var scanned = 0
-        for case let url as URL in enumerator where url.pathExtension == "swift" {
-            let path = "Conduit/Views" + url.resolvingSymlinksInPath().path.dropFirst(viewsRoot.count)
-            let source = try String(contentsOf: url, encoding: .utf8)
-            flagged += Self.unnamedIconButtons(in: source, path: path)
-            scanned += 1
+        for (folder, atLeast) in [("Conduit/Views", 50), ("Conduit/Cards", 5)] {
+            let directory = Self.repoRoot.appendingPathComponent(folder)
+            let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
+            let root = directory.resolvingSymlinksInPath().path
+            var scanned = 0
+            for case let url as URL in enumerator where url.pathExtension == "swift" {
+                let path = folder + url.resolvingSymlinksInPath().path.dropFirst(root.count)
+                let source = try String(contentsOf: url, encoding: .utf8)
+                flagged += Self.unnamedIconButtons(in: source, path: path)
+                scanned += 1
+            }
+            XCTAssertGreaterThan(scanned, atLeast, "Found too few view sources under \(directory.path)")
         }
-        XCTAssertGreaterThan(scanned, 50, "Found too few view sources under \(viewsDir.path)")
 
         let unresolved = flagged.filter { !Self.allowed.contains($0.key) }
         XCTAssertTrue(

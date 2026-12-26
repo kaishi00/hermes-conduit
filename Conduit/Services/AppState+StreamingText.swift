@@ -485,6 +485,11 @@ extension AppState {
             ?? messages.last(where: { $0.isAssistantReply })?.id {
             messageReadAloudController.adoptLiveReply(sessionID: sessionId, messageID: rowID)
         }
+        // With no words and no row of its own, the turn drew no reply to say.
+        if let settledRowIndex, messages.indices.contains(settledRowIndex),
+           turnFailure != nil || shownRowID != nil || !displayContent.isEmpty {
+            noteFinishedReply(sessionID: sessionId, messageID: messages[settledRowIndex].id)
+        }
         clearStreamingText()
         shownChat.activeAssistantMessageId = nil
         resetReasoningTurn()

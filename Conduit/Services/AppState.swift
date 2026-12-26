@@ -3973,6 +3973,17 @@ final class AppState: ObservableObject {
     }
     var responseHapticConclusionTask: Task<Void, Never>?
     var responseHaptics = ResponseHapticState()
+    /// Replies that ended in the open chat, for its screen to say with
+    /// VoiceOver (ChatAnnouncements.swift).
+    let finishedReplies = PassthroughSubject<FinishedReply, Never>()
+    /// The requests VoiceOver was told of, by id: Hermes sends one again.
+    var announcedWaits: Set<String> = []
+    /// Says a card that waits, ahead of what VoiceOver is saying. Tests
+    /// listen here.
+    /// False when nobody was there to hear it.
+    var sayInChat: @MainActor (String) -> Bool = { ChatAnnouncement.post($0, first: true) }
+    /// The replies already told of, by row: Hermes can repeat a completion.
+    var toldReplies: Set<String> = []
     var scenePhaseTask: Task<Void, Never>?
     var scenePhaseAttemptID: UUID?
     /// Keeps the chat socket answering Hermes' pings for a short while

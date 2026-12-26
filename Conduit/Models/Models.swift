@@ -1951,7 +1951,14 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     /// when a visual materially improves understanding, even without an
     /// explicit request. Conduit's own key; unset is off.
     var proactiveBoards = false
+    /// `display.conduit_read_whole_replies`: VoiceOver (a screen reader on a
+    /// computer) says a finished reply whole, or only that it's ready.
+    /// Conduit's own key; unset is whole.
+    var readsWholeReplies = true
 
+    static let wholeRepliesConfigName = "conduit_read_whole_replies"
+    /// The settings row's key, the config value itself.
+    static let wholeRepliesConfigKey = "display.\(wholeRepliesConfigName)"
     static let foldNotesConfigName = "conduit_fold_progress_notes"
     /// The settings row's key, the config value itself.
     static let foldNotesConfigKey = "display.\(foldNotesConfigName)"
@@ -2009,12 +2016,13 @@ extension ProfileDisplayPreferences {
             openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true,
             openThinking: ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName]),
             foldsProgressNotes: display[Self.foldNotesConfigName] as? Bool ?? false,
-            proactiveBoards: display[Self.proactiveBoardsConfigName] as? Bool ?? false
+            proactiveBoards: display[Self.proactiveBoardsConfigName] as? Bool ?? false,
+            readsWholeReplies: display[Self.wholeRepliesConfigName] as? Bool ?? true
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking, foldsProgressNotes, proactiveBoards
+        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking, foldsProgressNotes, proactiveBoards, readsWholeReplies
     }
 
     /// Kept on the device: a field an older Conduit didn't keep takes its
@@ -2031,7 +2039,8 @@ extension ProfileDisplayPreferences {
             openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps,
             openThinking: ThinkingOpenMode(configValue: try container.decodeIfPresent(String.self, forKey: .openThinking)),
             foldsProgressNotes: try container.decodeIfPresent(Bool.self, forKey: .foldsProgressNotes) ?? defaults.foldsProgressNotes,
-            proactiveBoards: try container.decodeIfPresent(Bool.self, forKey: .proactiveBoards) ?? defaults.proactiveBoards
+            proactiveBoards: try container.decodeIfPresent(Bool.self, forKey: .proactiveBoards) ?? defaults.proactiveBoards,
+            readsWholeReplies: try container.decodeIfPresent(Bool.self, forKey: .readsWholeReplies) ?? defaults.readsWholeReplies
         )
     }
 }

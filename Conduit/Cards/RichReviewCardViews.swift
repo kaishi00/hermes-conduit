@@ -792,6 +792,12 @@ struct RichReviewSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .contentShape(Rectangle())
                     .onTapGesture { choose(option.id, in: decision) }
+                    // The picture is what picks an option: VoiceOver says
+                    // which it is, that it can be picked and whether it is.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: spokenOption(option)))
+                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { choose(option.id, in: decision) }
                 Button {
                     fullScreen = RichReviewFullPage(option: option, html: html, light: light)
                 } label: {
@@ -802,7 +808,7 @@ struct RichReviewSheet: View {
                 }
                 .buttonStyle(.plain)
                 .padding(6)
-                .accessibilityLabel(Text("Open full screen"))
+                .accessibilityLabel(Text("Open full screen") + Text(verbatim: ", \(option.name)"))
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -828,6 +834,10 @@ struct RichReviewSheet: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func spokenOption(_ option: RichReviewOption) -> String {
+        option.recommended ? "\(option.name), \(AppLocalization.string("Recommended"))" : option.name
+    }
+
     private func markControls(_ decision: RichReviewDecision) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -850,6 +860,8 @@ struct RichReviewSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
+                    // The option an approval or a change goes to.
+                    .accessibilityValue(Text(verbatim: kind == .skip ? "" : decision.option(choice(decision))?.name ?? ""))
                 }
             }
             if let mark = marks[decision.id], mark.kind != .skip, let option = decision.option(mark.option) {
@@ -984,6 +996,8 @@ struct RichReviewSheet: View {
         // On to the next decision not marked yet.
         if kind != .change, let next = decisions.indices.first(where: { $0 > decisionIndex && marks[decisions[$0].id] == nil }) {
             decisionIndex = next
+            // The buttons stay where they are, for another decision now.
+            ChatAnnouncement.post(decisions[next].title)
         }
     }
 

@@ -911,7 +911,17 @@ jobs:
             - Force unwraps (!) and implicitly unwrapped optionals
             - Concurrency issues (data races, MainActor violations, Swift 6 strict concurrency)
             - SwiftUI lifecycle bugs (onAppear side effects, state management, body re-renders)
-            - Accessibility (missing labels, traits, dynamic type support)
+            - Accessibility (missing labels, traits, dynamic type support).
+              CONTRIBUTING.md, "VoiceOver and keyboard", has the rules: for a
+              change to what's on screen, ask what VoiceOver says and what it
+              can press. Each of these is a major finding when ordinary use
+              meets it: an action only a tap gesture, drag or color offers,
+              a control with no name or two alike side by side, a choice
+              that isn't said to be selected, something that waits on the
+              user or fails in the open chat unsaid, or text that streams or
+              ticks announced as it changes. A secret or a tool's raw output
+              that is announced is major too. Never say it works with
+              VoiceOver: a review reads code, and only hearing it shows that.
             - Memory leaks and resource cleanup
             - Connected features: docs/FEATURE_MAP.md lists what changes together.
               If it has an entry for what this PR changes, check the PR's
