@@ -3752,6 +3752,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         }
         let before = jobs[index]
         guard before.status.isActive else { return }
+        if case .queuedMessageWithdrawn(_, let withdrawn) = event {
+            noteWithdrawn(withdrawn)
+            return
+        }
         // In a chat others type in too, a turn of another admission (one
         // typed on another device between the busy check and the submit)
         // isn't this request's: the call hears it as the chat's (issue 4338).
@@ -3922,6 +3926,24 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             noticeMayBePending()
             if settledThreadTurn { pumpThreadTurns() }
         }
+    }
+
+    /// A message was taken back from a chat's queue: the request it was, if
+    /// one of the call's, won't be answered. Never another request in that
+    /// chat, nor a turn running there. One taken back before its own receipt
+    /// is left to the liveness poll: cancelled while it is being sent, it
+    /// would stop whatever runs in the chat (issue 2295).
+    private func noteWithdrawn(_ admissionID: String) {
+        // Words the call sent on after it run under an admission of their own.
+        guard let index = jobs.firstIndex(where: { $0.status.isActive && $0.admissionID == admissionID }),
+              jobs[index].followUp == nil else { return }
+        let job = jobs[index]
+        jobs[index].status = .cancelled
+        jobs[index].heldCompletion = nil
+        jobs[index].waitingApproval = nil
+        jobs[index].waitingQuestion = nil
+        noticeMayBePending()
+        if runsInCallChat(job) { pumpThreadTurns() }
     }
 
     // MARK: Chat context (#363)
@@ -4231,6 +4253,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         switch event {
         case .messageStart(let id), .messageDelta(let id, _), .messageInterim(let id, _, _), .reasoningDelta(let id, _),
              .messageComplete(let id, _, _, _, _), .messageError(let id, _), .messageInterrupted(let id),
+             .queuedMessageWithdrawn(let id, _),
              .toolStart(let id, _, _, _), .toolComplete(let id, _, _, _),
              .approval(let id, _), .clarify(let id, _), .inputPrompt(let id, _), .connection(let id, _):
             return id

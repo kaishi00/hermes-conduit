@@ -755,6 +755,9 @@ private final class LocalLiveTurnScript {
     var busyReadFails = false
     /// Runs while a correction is on its way to Hermes.
     var duringRedirect: (() -> Void)?
+    /// What Hermes admits the next send as, and what runs before it says.
+    var admission: String?
+    var duringSubmit: (() -> Void)?
     private(set) var submitted: [String] = []
     private(set) var redirected: [String] = []
     private(set) var spoken: [String] = []
@@ -772,6 +775,8 @@ private final class LocalLiveTurnScript {
             },
             submit: { [unowned self] _, text in
                 self.submitted.append(text)
+                self.duringSubmit?()
+                if let admission = self.admission { SubmissionReceipts.current?.note(admission) }
                 return self.submission
             },
             redirect: { [unowned self] _, text in
@@ -867,6 +872,33 @@ extension VoiceConversationControllerTests {
         // The reply goes on and answers the turn that said yes.
         runner.observe(.messageDelta(sessionId: "rt-1", text: "Done."))
         XCTAssertEqual(script.spoken.last, "t2:Done.")
+    }
+
+    /// The words waited in the chat's queue and were taken back there: the
+    /// turn ends, so a later reply in the chat isn't spoken as its answer.
+    /// Another message withdrawn, a background update say, ends nothing.
+    func testLocalLiveTurnEndsWhenItsOwnWaitingMessageIsWithdrawn() async {
+        let script = LocalLiveTurnScript()
+        script.admission = "adm-1"
+        let runner = script.makeRunner()
+        runner.start(turnID: "t1", text: "What's next?")
+        await localLiveSettle(until: { script.submitted.count == 1 })
+        runner.observe(.queuedMessageWithdrawn(sessionId: "rt-1", admissionID: "adm-update"))
+        XCTAssertTrue(runner.isFollowingReply)
+        XCTAssertEqual(script.done, [])
+        runner.observe(.queuedMessageWithdrawn(sessionId: "rt-1", admissionID: "adm-1"))
+        XCTAssertFalse(runner.isFollowingReply)
+        XCTAssertEqual(script.done, ["t1"])
+        runner.observe(.messageDelta(sessionId: "rt-1", text: "Someone else's answer."))
+        XCTAssertEqual(script.spoken, [])
+
+        // Withdrawn before Hermes' receipt came back.
+        script.admission = "adm-2"
+        script.duringSubmit = { runner.observe(.queuedMessageWithdrawn(sessionId: "rt-1", admissionID: "adm-2")) }
+        runner.start(turnID: "t2", text: "And after that?")
+        await localLiveSettle(until: { script.done.count == 2 })
+        XCTAssertEqual(script.done, ["t1", "t2"])
+        XCTAssertFalse(runner.isFollowingReply)
     }
 
     func testLocalLiveTurnStreamsHermesReplyAsItIsWritten() async {
