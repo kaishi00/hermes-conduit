@@ -29,6 +29,8 @@ struct ChatView: View {
     /// call's bar (on a Mac or a hardware keyboard, only while the
     /// field holds words, since it keeps focus after a send).
     @State private var composerTyping = false
+    /// The composer holds words.
+    @State private var composerHoldsDraft = false
     @Environment(\.accessibilityReduceMotion) private var composerReduceMotion
     /// V2: the composer floats over the transcript, which scrolls on under
     /// it and fades, instead of ending at a hard edge above it.
@@ -438,6 +440,21 @@ struct ChatView: View {
             // their turn, and a turn a gateway restart cut off; on hermes
             // dashboard, the gateway's queue as the plugin reads it.
             AuthorityQueueDock(store: appState.authorityQueue, appState: appState, openChatID: appState.activeSessionId)
+            // Introducing Workstreams, in the place of the bar it's about.
+            // With the shell whose menu has it again.
+            if composerFloats {
+                WorkstreamsGuideDock(
+                    appState: appState,
+                    work: appState.botWork,
+                    place: appState.workstreamsGuidePlace,
+                    mayCome: appState.workstreamsGuideMayCome,
+                    isBusy: appState.chatOnScreenIsBusy,
+                    onScreen: appState.workstreamOnScreenRef,
+                    isTyping: composerTyping,
+                    hasWords: composerHoldsDraft,
+                    isAtEnd: { [weak scroller] in scroller?.showsJumpToLatest == false }
+                )
+            }
             // A bot's chat and its workstreams', a tap apart. Next to the
             // composer, so nothing that comes and goes above it moves it.
             if let place = appState.botWorkPlace {
@@ -448,7 +465,7 @@ struct ChatView: View {
                     place: place,
                     shows: Self.showsWorkBar(
                         composerTyping: composerTyping, hasRoom: composerStaysExpanded || shell.hasChatBeside
-                    ),
+                    ) && !DiscoveryGuides.shared.showsDrawing,
                     all: allWork
                 )
                 .equatable()
@@ -640,6 +657,9 @@ struct ChatView: View {
             withAnimation(ConduitMotion.ease(reduceMotion: composerReduceMotion)) {
                 composerTyping = typing
             }
+        }
+        .onPreferenceChange(V2ComposerDraftKey.self) { holds in
+            withAnimation(ConduitMotion.makeRoom(reduceMotion: composerReduceMotion)) { composerHoldsDraft = holds }
         }
         .environment(\.chatTextSize, chatTextSize)
         .environment(\.markdownTablePlainCells, true)

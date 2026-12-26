@@ -18,15 +18,24 @@ final class TipQueue {
     static let shared = TipQueue()
 
     /// Every tip, in the order they take turns when two could show: the one
-    /// in a panel the person opened first.
-    nonisolated static let order: [String] = [HelperModelTip.id, BotsHomeGesturesTip().id, AvatarShapeTip().id]
+    /// in a panel the person opened first, then the Workstreams guide's
+    /// offer in the chat (WorkstreamsGuide), then those in the Bots list.
+    nonisolated static let order: [String] = [
+        HelperModelTip.id, WorkstreamsGuide.id, BotsHomeGesturesTip().id, AvatarShapeTip().id
+    ]
 
     /// Ready places, by tip id, each with how many places hold it.
     private var ready: [String: Int] = [:]
+    /// A guide is open in the chat: the tips wait.
+    private var guideOpen = false
+
+    func setGuideOpen(_ isOpen: Bool) {
+        if guideOpen != isOpen { guideOpen = isOpen }
+    }
 
     /// Whether `id`'s card shows now (its place still has to be ready).
     func shows(_ id: String) -> Bool {
-        Self.turn(ready: Set(ready.keys)) == id
+        !guideOpen && Self.turn(ready: Set(ready.keys)) == id
     }
 
     func setReady(_ id: String, _ isReady: Bool) {

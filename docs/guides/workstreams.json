@@ -1,0 +1,53 @@
+{
+  "title": "Ask for the next thing while the first one runs",
+  "level": "guided",
+  "feature": "Bot workstreams",
+  "benefit": "One chat keeps several jobs going. Each has a name to go back into and change, and says by itself when it’s done.",
+  "discover": "Once, over the message box of a bot’s chat or a session of its, at rest and read at its end, when the bot has never run a workstream. Any time after from the chat’s ••• menu, as Discover Workstreams.",
+  "needs": [
+    "The Conduit plugin on the bot’s Hermes",
+    "Coordinate Work on for the bot, which it is unless someone turned it off"
+  ],
+  "ready": "The bot’s work settings say whether workstreams are on and can run. By itself the guide only comes up where they can; asked for from the menu, it shows the one step that’s missing.",
+  "setup": [
+    "Install the Conduit plugin on its own page in Settings",
+    "Turn on Coordinate Work, right in the guide"
+  ],
+  "resume": "Discover Workstreams in the chat’s ••• menu goes on at the step it was left at, for a day.",
+  "success": "The person asks for a second thing while the first still runs, and opens one of the two workstreams.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "tip": "WorkstreamsGuide",
+      "opens": "conduit://settings/plugin",
+      "code": [
+        "Conduit/Views/WorkstreamsGuide.swift#struct WorkstreamsGuideDock",
+        "Conduit/Views/WorkstreamsStory.swift#struct WorkstreamsStory",
+        "Conduit/Services/DiscoveryGuide.swift#enum WorkstreamsGuideRules",
+        "ConduitTests/WorkstreamsGuideTests.swift"
+      ],
+      "strings": [
+        "Discover Workstreams",
+        "Ask for the next thing while the first one runs",
+        "Show me where",
+        "Try it"
+      ]
+    },
+    "desktop": {
+      "status": "available",
+      "tip": "workstreams",
+      "opens": "desktop/src/renderer/src/components/ConduitPluginPage.tsx",
+      "code": [
+        "desktop/src/renderer/src/components/WorkstreamsGuide.tsx",
+        "desktop/src/renderer/src/state/discovery.ts",
+        "desktop/src/renderer/src/state/orbitStory.ts",
+        "desktop/test/workstreamsGuide.test.ts"
+      ],
+      "strings": [
+        "Discover Workstreams",
+        "Ask for the next thing while the first one runs",
+        "Try it"
+      ]
+    }
+  }
+}

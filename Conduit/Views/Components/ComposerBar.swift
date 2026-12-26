@@ -665,6 +665,7 @@ struct ComposerBar: View {
             hasText: hasText,
             keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend()
         ))
+        .preference(key: V2ComposerDraftKey.self, value: hasText)
         .onChange(of: composerInUse, initial: true) { _, inUse in
             guard restsWhenIdle else { return }
             composerUseChanged(inUse)

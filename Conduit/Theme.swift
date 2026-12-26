@@ -361,6 +361,17 @@ enum ConduitMotion {
         reduceMotion ? settle : easeSpring
     }
 
+    /// Room that opens or closes over the composer: no overshoot.
+    static func makeRoom(reduceMotion: Bool) -> Animation {
+        reduceMotion ? settle : .spring(response: 0.36, dampingFraction: 1)
+    }
+
+    /// The same as the on-screen keyboard moves, at its pace (measured on
+    /// iOS 27): at another, the messages between the two bounce.
+    static func withKeyboard(reduceMotion: Bool) -> Animation {
+        reduceMotion ? settle : .spring(response: 0.25, dampingFraction: 1)
+    }
+
     static func overshoot(reduceMotion: Bool) -> Animation {
         reduceMotion ? settle : overshootSpring
     }
