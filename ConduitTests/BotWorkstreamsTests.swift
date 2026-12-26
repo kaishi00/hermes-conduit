@@ -675,15 +675,19 @@ extension BotModeTests {
         XCTAssertNil(old.freeText)
         XCTAssertFalse(old.tellsWaits)
         XCTAssertEqual(old.stripText, "1 working · 1 needs you")
-        for wrong in [countedResponse(free: 11), countedResponse(held: -1, free: 13), countedResponse(waiting: 3)] {
+        for wrong in [countedResponse(free: 11), countedResponse(held: -1, free: 13), countedResponse(waiting: 3),
+                      countedResponse(held: .max, free: 0, waiting: .max, unclear: 1)] {
             let snapshot = try XCTUnwrap(BotWorkSnapshot(response: wrong, profile: "furina"))
             XCTAssertNil(snapshot.capacity)
             XCTAssertNil(snapshot.freeText)
             XCTAssertEqual(snapshot.workingCount, 1)
+            XCTAssertGreaterThan(snapshot.waitingCount, 0, "a wait is still one")
         }
         var part = countedResponse()
         part["capacity"] = ["limit": 12, "held": 2]
-        XCTAssertNil(try XCTUnwrap(BotWorkSnapshot(response: part, profile: "furina")).freeText)
+        let partly = try XCTUnwrap(BotWorkSnapshot(response: part, profile: "furina"))
+        XCTAssertNil(partly.freeText)
+        XCTAssertEqual(partly.waitingCount, 1, "read off its rows")
     }
 
     /// The counts follow the user's own tap before the next read: one that
@@ -693,10 +697,36 @@ extension BotModeTests {
         let snapshot = try XCTUnwrap(BotWorkSnapshot(response: countedResponse(), profile: "furina"))
         let stopped = snapshot.replacing(try XCTUnwrap(BotWorkItem(row: barRow("W2", "stopped"))))
         XCTAssertEqual([stopped.workingCount, stopped.waitingCount], [1, 0])
-        XCTAssertEqual(stopped.freeText, "10 free")
         let again = stopped.replacing(try XCTUnwrap(BotWorkItem(row: barRow("W2", "running"))))
         XCTAssertEqual([again.workingCount, again.waitingCount], [2, 0])
-        XCTAssertNil(again.freeText)
+    }
+
+    /// The free number goes with a tap that may change it, whatever comes
+    /// of the tap, and with a read that failed; the next answer has it back.
+    @MainActor
+    func testTheFreeNumberLastsOnlyAsLongAsItsRead() throws {
+        let store = BotWorkStore()
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: countedResponse(), profile: "furina"))
+        for change in [store.noteAction, store.noteUnread] {
+            store.set(snapshot)
+            XCTAssertEqual(store.snapshot("furina")?.freeText, "10 free")
+            change("furina")
+            XCTAssertNil(store.snapshot("furina")?.freeText)
+            XCTAssertEqual(store.snapshot("furina")?.waitingCount, 1)
+        }
+        store.set(snapshot)
+        XCTAssertEqual(store.snapshot("furina")?.stripText, "1 working · 1 waiting · 10 free")
+    }
+
+    /// Work the plugin can't read isn't listed, so the line under the title
+    /// still leads to where it's named.
+    func testUnreadableWorkAloneStillShows() throws {
+        var response = countedResponse(held: 1, free: 11, waiting: 0, unclear: 1)
+        response["work"] = [] as [[String: Any]]
+        response["counts"] = ["working": 0, "at_work": 0, "needs_you": 0, "ready": 0]
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        XCTAssertEqual(snapshot.freeText, "11 free · 1 unclear")
+        XCTAssertNotNil(snapshot.stripText)
     }
 
     /// On Bots Home a bot whose workstreams only wait is still, with no

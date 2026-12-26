@@ -603,9 +603,6 @@ struct BotWorkCapacity: Equatable {
     let held: Int
     /// How many more it could start now.
     let freeCount: Int
-    /// Those that go on by themselves (a background job, an answer, their
-    /// agents), which keep their place meanwhile.
-    let waiting: Int
     /// Those whose records the plugin can't read, counted as in use.
     let unclearCount: Int
 
@@ -614,11 +611,11 @@ struct BotWorkCapacity: Equatable {
     init?(_ row: [String: Any]?) {
         guard let row, let limit = row["limit"] as? Int, let held = row["held"] as? Int, let free = row["free"] as? Int,
               let waiting = row["waiting"] as? Int, let unclear = row["unclear"] as? Int,
-              min(limit, held, waiting, unclear) >= 0, free == max(0, limit - held), waiting + unclear <= held else { return nil }
+              min(limit, held, waiting, unclear) >= 0, free == max(0, limit - held),
+              waiting <= held, unclear <= held - waiting else { return nil }
         self.limit = limit
         self.held = held
         freeCount = free
-        self.waiting = waiting
         unclearCount = unclear
     }
 
@@ -642,8 +639,8 @@ struct BotWorkSnapshot: Equatable {
     /// Those in a turn now, a call's jobs too. A plugin before 0.350.0
     /// counts the ones that only wait in.
     private(set) var workingCount: Int
-    /// Nil from a plugin that doesn't say, and while a row the user just
-    /// started again isn't counted yet.
+    /// Nil from a plugin that doesn't say, and once the read it came from
+    /// may no longer hold (`forgetFree`).
     private(set) var capacity: BotWorkCapacity?
     /// Those that wait on something that starts them again by itself (a
     /// background job, an answer, their agents); 0 where `tellsWaits` is off.
@@ -693,7 +690,9 @@ struct BotWorkSnapshot: Equatable {
         tellsWaits = counts["at_work"] is NSNumber
         workingCount = ((counts["at_work"] ?? counts["working"]) as? NSNumber)?.intValue ?? 0
         capacity = BotWorkCapacity(response["capacity"] as? [String: Any])
-        waitingCount = tellsWaits ? capacity?.waiting ?? 0 : 0
+        // Apart from the free count, which may not add up: a wait is still one.
+        let waits = (response["capacity"] as? [String: Any])?["waiting"] as? Int
+        waitingCount = !tellsWaits ? 0 : waits.flatMap { $0 >= 0 ? $0 : nil } ?? items.filter { !$0.isClosed && $0.isHeldUp }.count
         questionCount = max(0, (counts["questions"] as? NSNumber)?.intValue ?? 0)
         needsYouCount = ((counts["needs_you"] as? NSNumber)?.intValue ?? 0) + questionCount
         readyCount = (counts["ready"] as? NSNumber)?.intValue ?? 0
@@ -715,6 +714,11 @@ struct BotWorkSnapshot: Equatable {
     /// with its workstreams off.
     var freeText: String? { isOn && !isKept ? capacity?.text : nil }
 
+    /// How many are free is only as good as the read that said it: after a
+    /// read that failed or a tap that may have changed it, nothing says so
+    /// until the plugin answers again.
+    mutating func forgetFree() { capacity = nil }
+
     /// The list with one row as an action left it, its counts moved by the
     /// row's change, as the plugin counts them, so the strip follows a Stop
     /// at once.
@@ -734,9 +738,6 @@ struct BotWorkSnapshot: Equatable {
         copy.waitingCount = max(0, waitingCount - counts(old, "waiting") + counts(item, "waiting"))
         copy.needsYouCount = max(0, needsYouCount - counts(old, "needs_you") + counts(item, "needs_you"))
         copy.readyCount = max(0, readyCount - counts(old, "ready") + counts(item, "ready"))
-        // Started again, it may take a place: how many are free is the next
-        // read's to say. One stopped only frees one, so the number stays.
-        if counts(item, "working") > counts(old, "working") { copy.capacity = nil }
         return copy
     }
 
@@ -773,7 +774,6 @@ struct BotWorkSnapshot: Equatable {
         copy.items.insert(item, at: 0)
         copy.resolvedCount = max(0, resolvedCount - 1)
         copy.add(item, sign: 1)
-        copy.capacity = nil
         return copy
     }
 
@@ -827,7 +827,8 @@ struct BotWorkSnapshot: Equatable {
         if readyCount > 0 { parts.append(AppLocalization.string("\(readyCount) ready", table: .bots)) }
         // Resolved work alone still opens the panel, for its Resolved list,
         // and so do processes running with no workstream (issue 4125).
-        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 || backgroundCount > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
+        // One whose records can't be read isn't listed, only counted.
+        if parts.isEmpty, !items.isEmpty || resolvedCount > 0 || backgroundCount > 0 || (capacity?.unclearCount ?? 0) > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
         if !parts.isEmpty, let freeText { parts.append(freeText) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

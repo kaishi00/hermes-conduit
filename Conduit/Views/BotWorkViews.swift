@@ -648,7 +648,8 @@ struct BotWorkPanel: View {
             if let snapshot = held ?? work.snapshot(profile) {
                 // A question alone is something that needs them, and processes still run with no
                 // workstream (a Bot Chat can start one itself): never "No work yet" above either.
-                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 {
+                // Nor does a bot with nothing going hide how many it could start.
+                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 || snapshot.freeText != nil {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             countChip(AppLocalization.string("Needs you"), snapshot.needsYouCount, tint: .orange)

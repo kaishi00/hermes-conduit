@@ -106,7 +106,15 @@ final class BotWorkStore: ObservableObject {
 
     func mark(_ profile: String) -> ReadMark { ReadMark(epoch: epoch, actions: actions[profile, default: 0]) }
     func isCurrent(_ mark: ReadMark, profile: String) -> Bool { mark == self.mark(profile) }
-    func noteAction(_ profile: String) { actions[profile, default: 0] += 1 }
+    func noteAction(_ profile: String) {
+        actions[profile, default: 0] += 1
+        forgetFree(profile)
+    }
+
+    /// The bot's free places aren't known until its work is read again.
+    private func forgetFree(_ profile: String) {
+        if snapshots[profile]?.capacity != nil { snapshots[profile]?.forgetFree() }
+    }
 
     /// How many lists Hermes has answered for the bot: one asked since a
     /// count was taken is newer than it, where a read that failed keeps the
@@ -122,8 +130,10 @@ final class BotWorkStore: ObservableObject {
         snapshots[snapshot.profile] = snapshot
     }
 
-    /// A read that got nothing: said only while there's no list to show.
+    /// A read that got nothing: said only while there's no list to show. The
+    /// list kept up stops saying how many are free.
     func noteUnread(_ profile: String) {
+        forgetFree(profile)
         guard snapshots[profile] == nil, !unread.contains(profile) else { return }
         unread.insert(profile)
     }
