@@ -68,6 +68,34 @@ extension GuestFilesView {
 enum GuestFileWords {
     static var unavailable: String { AppLocalization.string("No longer available", table: .rooms) }
     static var failed: String { AppLocalization.string("This file couldn't be opened.") }
+
+    static func trouble(_ outcome: GuestDownloads.Outcome) -> String? {
+        switch outcome {
+        case .unavailable: unavailable
+        case .failed: failed
+        case .none, .fetching, .ready: nil
+        }
+    }
+
+    /// How a press for a file ended when it brought none, and which file: VoiceOver's cursor may be elsewhere by then.
+    static func spokenTrouble(_ outcome: GuestDownloads.Outcome, name: String) -> String? {
+        trouble(outcome).map { "\($0) \(name)" }
+    }
+
+    /// Tries a file again and says it if that brought none, unless the tile or row it was pressed on has gone.
+    @MainActor
+    static func retry(_ file: GuestFile, _ downloads: GuestDownloads) -> Task<Void, Never> {
+        Task {
+            await downloads.fetch(file)
+            sayTrouble(file, downloads)
+        }
+    }
+
+    @MainActor
+    static func sayTrouble(_ file: GuestFile, _ downloads: GuestDownloads) {
+        guard !Task.isCancelled, let words = spokenTrouble(downloads.outcome(file), name: file.name) else { return }
+        ChatAnnouncement.post(words, first: true)
+    }
 }
 
 struct GuestPictureTile: View {
@@ -75,9 +103,57 @@ struct GuestPictureTile: View {
     @ObservedObject var downloads: GuestDownloads
     @State private var image: UIImage?
     @State private var undecodable = false
+    @State private var retrying: Task<Void, Never>?
+
+    enum Press: Equatable {
+        case open(URL)
+        case retry
+    }
+
+    /// What a press on the tile does; nil while the picture is on its way, or gone.
+    static func press(_ outcome: GuestDownloads.Outcome) -> Press? {
+        switch outcome {
+        case .ready(let url): .open(url)
+        case .failed: .retry
+        case .none, .fetching, .unavailable: nil
+        }
+    }
+
+    /// What VoiceOver says after the picture's name: nothing once it shows.
+    static func spokenState(_ outcome: GuestDownloads.Outcome, isDrawn: Bool, undecodable: Bool) -> String {
+        if let trouble = GuestFileWords.trouble(outcome) { return trouble }
+        guard case .ready = outcome else { return AppLocalization.string("Loading…") }
+        if undecodable { return GuestFileWords.failed }
+        return isDrawn ? "" : AppLocalization.string("Loading…")
+    }
 
     var body: some View {
         let outcome = downloads.outcome(file)
+        let press = Self.press(outcome)
+        // One button whatever the outcome, so VoiceOver's cursor stays on the tile through a retry. It's called one
+        // only while a press does something.
+        Button {
+            switch press {
+            case .open(let url): _ = MediaPreviewPresenter.shared.present(fileURL: url, title: file.name)
+            case .retry: retrying = GuestFileWords.retry(file, downloads)
+            case nil: break
+            }
+        } label: {
+            tile(outcome)
+        }
+        .buttonStyle(.plain)
+        .task(id: file.offer) { await downloads.fetch(file) }
+        .accessibilityLabel(Text(verbatim: file.name))
+        .accessibilityValue(Text(verbatim: Self.spokenState(outcome, isDrawn: image != nil, undecodable: undecodable)))
+        .accessibilityHint(press == .retry ? Text(AppLocalization.string("Try Again")) : Text(verbatim: ""))
+        .accessibilityAddTraits(.isImage)
+        .accessibilityRemoveTraits(press == nil ? .isButton : [])
+        // Nor does a keyboard stop at it then. Not `disabled`, which would dim the words.
+        .accessibilityRespondsToUserInteraction(press != nil)
+        .onDisappear { retrying?.cancel() }
+    }
+
+    private func tile(_ outcome: GuestDownloads.Outcome) -> some View {
         ZStack {
             Rectangle().fill(.quaternary)
             switch outcome {
@@ -96,22 +172,13 @@ struct GuestPictureTile: View {
             case .unavailable:
                 Text(verbatim: GuestFileWords.unavailable).scaledFont(.caption2).foregroundStyle(.secondary).padding(6)
             case .failed:
-                Button { Task { await downloads.fetch(file) } } label: {
-                    Text(verbatim: GuestFileWords.failed).scaledFont(.caption2).padding(6)
-                }
+                Text(verbatim: GuestFileWords.failed).scaledFont(.caption2).foregroundStyle(.tint).padding(6)
             case .none, .fetching:
                 ProgressView()
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
-        .onTapGesture {
-            if case .ready(let url) = outcome { _ = MediaPreviewPresenter.shared.present(fileURL: url, title: file.name) }
-        }
-        .task(id: file.offer) { await downloads.fetch(file) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: file.name))
-        .accessibilityAddTraits([.isImage, .isButton])
     }
 }
 
@@ -139,10 +206,12 @@ struct GuestMissingPicturesTile: View {
 struct GuestSoundRow: View {
     let file: GuestFile
     @ObservedObject var downloads: GuestDownloads
+    @State private var retrying: Task<Void, Never>?
 
     var body: some View {
         let outcome = downloads.outcome(file)
-        Group {
+        // A stack, not a Group: the row goes when all of it does, not when its button turns into the wait.
+        VStack(alignment: .leading, spacing: 0) {
             switch outcome {
             case .ready(let url):
                 InlineAudioClipView(id: "guest:" + file.offer, name: file.name, filename: file.name, style: .card, opening: false,
@@ -151,12 +220,17 @@ struct GuestSoundRow: View {
             case .unavailable:
                 Text(verbatim: GuestFileWords.unavailable).scaledFont(.footnote).foregroundStyle(.secondary)
             case .failed:
-                Button(GuestFileWords.failed) { Task { await downloads.fetch(file) } }.scaledFont(.footnote)
+                Button(GuestFileWords.failed) { retrying = GuestFileWords.retry(file, downloads) }
+                .scaledFont(.footnote)
+                // Several can fail: VoiceOver says which file, too.
+                .accessibilityValue(Text(verbatim: file.name))
+                .accessibilityHint(Text(AppLocalization.string("Try Again")))
             case .none, .fetching:
                 HStack { ProgressView(); Text(verbatim: file.name).scaledFont(.footnote).foregroundStyle(.secondary) }
             }
         }
         .task(id: file.offer) { await downloads.fetch(file) }
+        .onDisappear { retrying?.cancel() }
     }
 }
 
@@ -223,6 +297,7 @@ struct GuestFileRow: View {
         await downloads.fetch(file)
         guard !Task.isCancelled else { return }
         if case .ready(let url) = downloads.outcome(file) { _ = MediaPreviewPresenter.shared.present(fileURL: url, title: file.name) }
+        GuestFileWords.sayTrouble(file, downloads)
     }
 }
 

@@ -83,9 +83,9 @@ extension AppState {
         }
     }
 
-    /// An approval without an id was just asked: a new wait, also when the
-    /// same command was said and settled a moment ago.
-    func noteAskedAnew(_ approval: ChatMessage) {
+    /// An approval without an id is known by its words. Asked just now, or
+    /// gone from its card, the same words are a new wait the next time.
+    func forgetSaidWait(_ approval: ChatMessage) {
         announcedWaits.remove(approval.waitID)
     }
 
@@ -171,16 +171,88 @@ struct OpenChatAnnouncer: ViewModifier {
 }
 
 private struct ErrorAnnouncer: ViewModifier {
+    @EnvironmentObject private var appState: AppState
     let error: String?
+    let key: String
     let alreadyThere: Bool
     @Environment(\.v2Shell) private var shell
     @Environment(\.isInSheetOverChat) private var isInSheet
 
+    /// The key too: the next press can be refused in the same words before
+    /// the view is drawn without them.
+    private struct Shown: Equatable {
+        let error: String?
+        let key: String
+    }
+
     func body(content: Content) -> some View {
-        content.onChange(of: error, initial: alreadyThere) { _, now in
-            guard let now, !now.isEmpty, shell.chatTakesKeys, isInSheet || KeyboardCommands.nothingInFront else { return }
-            ChatAnnouncement.post(now, first: true)
+        content.onChange(of: Shown(error: error, key: key), initial: true) { before, now in
+            if before.key != now.key { appState.forgetSaidError(before.key) }
+            guard let words = now.error, !words.isEmpty else { return appState.forgetSaidError(now.key) }
+            // As the view comes, both are the same.
+            guard before != now || alreadyThere,
+                  shell.chatTakesKeys, isInSheet || KeyboardCommands.nothingInFront else { return }
+            appState.sayError(words, key: now.key)
         }
+    }
+}
+
+/// Says the errors of a card answered in the deck under a Duo's crease. Being
+/// sent, the card leaves the deck, and what drew it can't see how that ended:
+/// it comes back with its error, or stays in the transcript, expired and out
+/// of sight. This watches it all along.
+struct DeckCardErrors: View {
+    @EnvironmentObject private var appState: AppState
+    let cardInDeck: String?
+    @State private var watched: String?
+
+    var body: some View {
+        let card = watched.flatMap { id in appState.messages.last { $0.id == id } }
+        ZStack {
+            ForEach(card?.cardErrors ?? []) { error in
+                Color.clear.announcesError(error.words, key: error.id)
+            }
+        }
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+        .onChange(of: cardInDeck, initial: true) { _, id in
+            if let id { watched = id }
+        }
+    }
+}
+
+extension ChatMessage {
+    struct CardError: Identifiable, Equatable {
+        /// `announcesError`'s key, as the card itself has it.
+        let id: String
+        let words: String?
+    }
+
+    static func questionErrorKey(card: String, question: String) -> String { "\(card)|\(question)" }
+
+    /// Each error this card can show, with none yet too.
+    var cardErrors: [CardError] {
+        if let approval { return [CardError(id: id, words: approval.error.map(ApprovalDisplayText.revealingHidden))] }
+        if let inputPrompt { return [CardError(id: id, words: inputPrompt.error)] }
+        guard let clarify else { return [] }
+        return [CardError(id: id, words: clarify.error)] + clarify.questions.map {
+            CardError(id: Self.questionErrorKey(card: id, question: $0.id), words: $0.error)
+        }
+    }
+}
+
+extension AppState {
+    /// Says an error once for all the views that draw it: a card moves
+    /// between the transcript and a Duo's deck, and a workstream's refusal is
+    /// on the Work panel and on its chat's bar.
+    func sayError(_ words: String, key: String) {
+        guard saidErrors[key] != words, sayInChat(words) else { return }
+        saidErrors[key] = words
+    }
+
+    /// The error is gone: the same one is news when it comes back.
+    func forgetSaidError(_ key: String) {
+        saidErrors[key] = nil
     }
 }
 
@@ -188,10 +260,12 @@ extension View {
     /// Says a card's error as it comes: it's drawn below the button pressed.
     /// Not from under another tab, Settings or a sheet; a sheet that has such
     /// cards of its own sets `isInSheetOverChat`.
+    /// `key`: what the error is of, the same in every view that draws it, so
+    /// it's said once.
     /// `alreadyThere`: one that came while the view was away too. Not for a
     /// chat's rows, whose old errors would be said as they scroll in.
-    func announcesError(_ error: String?, alreadyThere: Bool = false) -> some View {
-        modifier(ErrorAnnouncer(error: error, alreadyThere: alreadyThere))
+    func announcesError(_ error: String?, key: String, alreadyThere: Bool = false) -> some View {
+        modifier(ErrorAnnouncer(error: error, key: key, alreadyThere: alreadyThere))
     }
 }
 

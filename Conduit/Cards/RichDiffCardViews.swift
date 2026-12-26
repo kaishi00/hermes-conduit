@@ -369,6 +369,7 @@ struct RichDiffLineView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(kindName), \(line.text)"))
+        .accessibilityAction(named: AppLocalization.string("Copy Line", table: .chat)) { UIPasteboard.general.string = line.text }
     }
 
     private func number(_ value: Int?) -> some View {

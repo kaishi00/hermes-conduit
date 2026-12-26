@@ -102,7 +102,8 @@ Everything a tap does, VoiceOver can do, and what matters is said once.
 - **Taps.** Use a `Button`: VoiceOver and an iPad's keyboard both reach it. A
   tap gesture needs `.accessibilityAddTraits(.isButton)` at least, a drag an
   `.accessibilityAction`, and a range `.accessibilityAdjustableAction`. The one
-  chosen gets `.isSelected`.
+  chosen gets `.isSelected`. `.accessibilityElement(children: .ignore)` hides the
+  buttons inside: make the whole view the button, or offer each as an action.
 - **Said by itself.** `Services/ChatAnnouncements.swift` says what the open chat
   waits on once, a finished reply once, and a card's error, only while that
   chat is what's on screen

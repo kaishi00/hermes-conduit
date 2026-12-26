@@ -477,6 +477,7 @@ struct ChatView: View {
         }
         .chatFoldDeck(foldDeck)
         .animation(ConduitMotion.ease(reduceMotion: composerReduceMotion), value: cardInDeckID)
+        .background { DeckCardErrors(cardInDeck: cardInDeckID) }
         // ⌘. stops the reply, as the composer's Stop does, a draft in the
         // field or not. Only the chat on screen: a hidden tab keeps its
         // screens mounted, split Settings covers the chat without taking it
@@ -5115,6 +5116,7 @@ struct ClarifyCard: View {
                             ? { answer in appState.answerInComposer(expiredQuestion: question.question, answer: answer) }
                             : nil
                     )
+                    .announcesError(question.error, key: ChatMessage.questionErrorKey(card: message.id, question: question.id))
                 }
 
                 if showsForm {
@@ -5174,7 +5176,7 @@ struct ClarifyCard: View {
                         .foregroundStyle(.red)
                 }
             }
-            .announcesError(clarify.error)
+            .announcesError(clarify.error, key: message.id)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: .conduitAccent.opacity(0.08))
             .onChange(of: Set(clarify.questions.filter(\.isFreeText).map(\.id))) { previousFreeTextIDs, _ in
@@ -5396,7 +5398,6 @@ struct ClarifyQuestionRow: View {
                 }
             }
         }
-        .announcesError(question.error)
         .padding(showsTitle ? 12 : 0)
         .background {
             if showsTitle {
@@ -5973,7 +5974,7 @@ struct ApprovalCard: View {
                         .foregroundStyle(.red)
                 }
             }
-            .announcesError(approval.error.map(ApprovalDisplayText.revealingHidden))
+            .announcesError(approval.error.map(ApprovalDisplayText.revealingHidden), key: message.id)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: statusColor(for: approval.status).opacity(0.08))
             .confirmationDialog(
@@ -6242,7 +6243,7 @@ struct InputPromptCard: View {
                         .foregroundStyle(.red)
                 }
             }
-            .announcesError(prompt.error)
+            .announcesError(prompt.error, key: message.id)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: statusColor(for: prompt.status).opacity(0.08))
             .onChange(of: prompt.status) { _, status in
