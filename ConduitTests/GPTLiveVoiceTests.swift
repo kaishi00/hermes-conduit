@@ -2224,6 +2224,7 @@ extension VoiceConversationControllerTests {
         _ sessions: [FakeGPTLiveSessionControl],
         recoveryLine: String = "The deploy finished.",
         speakLine: @escaping @MainActor (String) async -> Void,
+        endPhrases: [String] = [],
         clock: @escaping () -> Date
     ) -> GPTLiveConversationController {
         var left = sessions
@@ -2239,6 +2240,7 @@ extension VoiceConversationControllerTests {
             supervisor: supervisor,
             requestPermission: { true },
             now: clock,
+            endConversationPhrases: { endPhrases },
             headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute()),
             reconnectDelay: { _ in }
         )
@@ -3741,6 +3743,11 @@ extension VoiceConversationControllerTests {
             (["Hang up"], "Hang up the laundry reminder.", "Add a laundry reminder.", false),
             // Frameless can finish with an empty transcript, after the words.
             (["Hang up the laundry reminder."], "", "Hang up", false),
+            // Talked over, the empty final leaves the turn in its pieces.
+            (["Hang up", " the laundry reminder."], "", "Laundry.", false),
+            (["Hang up", " the laundry " + String(repeating: "and the coats ", count: 200)], "", "Laundry.", false),
+            // Only the first word was written when it was handed over.
+            (["Hang"], "Hang up.", "The user is finishing up.", true),
         ]
         for each in cases {
             let (controller, session, _, fake) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
@@ -3761,6 +3768,53 @@ extension VoiceConversationControllerTests {
             XCTAssertEqual(fake.submissions.count, each.ends ? 0 : 1, each.final)
             controller.stop()
         }
+    }
+
+    /// Issue 5431: on an API key a delegation closes the user's turn, so
+    /// its last words come after it.
+    func testGPTLiveAPIKeyLastWordsAreReadWithTheOnesHandedOver() async {
+        for (first, last, ends) in [("Please don't", " hang up.", false), ("What's the weather?", " Goodbye.", true)] {
+            let (controller, session, _, _) = makeGPTController(endPhrases: ["goodbye"], clock: Date.init)
+            session.dialect = .ga
+            await controller.start()
+            session.becomeReady()
+            session.onEvent?(.inputTranscript(first))
+            session.onEvent?(.turnDone(role: "user", transcript: first))
+            session.onEvent?(.delegation(id: "del_1", text: ""))
+            session.onEvent?(.inputTranscript(last))
+            session.onEvent?(.turnDone(role: "user", transcript: last))
+            XCTAssertEqual(controller.phase == .ending, ends, first + last)
+            controller.stop()
+        }
+    }
+
+    /// A request in one drop and a goodbye in the next: the goodbye counts.
+    func testGPTLiveGoodbyeSaidInASecondDropEndsTheCall() async {
+        let sessions = (0..<3).map { _ in FakeGPTLiveSessionControl() }
+        let transcriber = GatedLiveCallGapTranscriber()
+        let controller = makeDroppingGPTController(sessions, speakLine: { _ in }, endPhrases: ["goodbye"], clock: Date.init)
+        var inputs: [FakeGeminiLiveInput] = []
+        controller.makeGapInput = { let input = FakeGeminiLiveInput(); inputs.append(input); return input }
+        controller.gapTranscriber = transcriber
+        await controller.start()
+        sessions[0].becomeReady()
+        sessions[0].onStateChange?(.dropped)
+        inputs.last?.onChunk?(Self.speechChunk())
+        await settle(until: { sessions[1].started == 1 })
+        sessions[1].becomeReady()
+        await settle(until: { transcriber.waiting == 1 })
+        // Down again before the first words are written.
+        sessions[1].onStateChange?(.dropped)
+        inputs.last?.onChunk?(Self.speechChunk())
+        transcriber.answer(0, "Take the next exit.")
+        await settle(until: { sessions[2].started == 1 })
+        sessions[2].becomeReady()
+        await settle(until: { transcriber.waiting == 2 })
+        transcriber.answer(1, "Goodbye.")
+        await settle(until: { controller.phase == .ending })
+        XCTAssertEqual(controller.phase, .ending)
+        XCTAssertTrue(sessions[2].speakable.isEmpty, "never told it's back")
+        controller.stop()
     }
 
     /// A second handoff during the wait: one request, with all the words.

@@ -27,6 +27,36 @@ final class GPTLiveTurnAssemblerTests: XCTestCase {
         XCTAssertEqual(turns.flushUserTurn(), .turnDone(role: "user", transcript: "Now the route"))
     }
 
+    /// Issue 5431: a handoff made on words that may go on waits for the turn.
+    func testAHandoffOnWordsThatMayBeAHangUpFollowsTheWholeTurn() {
+        let first = GPTLiveProtocol.ServerEvent.delegation(id: "one", text: "")
+        let second = GPTLiveProtocol.ServerEvent.delegation(id: "two", text: "")
+        var phone = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true, endPhrases: ["goodbye"])
+        _ = phone.receive(.inputTranscript("Hang up"), now: 1)
+        XCTAssertEqual(phone.receive(first, now: 1.1), [])
+        XCTAssertEqual(phone.receive(first, now: 1.2), [], "a replay isn't held twice")
+        _ = phone.receive(.inputTranscript(" the laundry"), now: 1.5)
+        XCTAssertEqual(phone.receive(second, now: 1.6), [], "joins the wait")
+        XCTAssertEqual(phone.flushUserTurn(), .turnDone(role: "user", transcript: "Hang up the laundry"))
+        XCTAssertEqual(phone.takeHeld(), [first, second])
+        XCTAssertEqual(phone.takeHeld(), [])
+
+        var watch = GPTLiveProtocol.TurnAssembler(endPhrases: ["goodbye"])
+        _ = watch.receive(.inputTranscript("Hang"), now: 1)
+        XCTAssertEqual(watch.receive(first, now: 1.1), [])
+        _ = watch.receive(.inputTranscript(" up."), now: 1.3)
+        XCTAssertEqual(watch.receive(.outputTranscript("Bye!"), now: 2), [
+            .turnDone(role: "user", transcript: "Hang up."), first, .outputTranscript("Bye!")])
+
+        // Finished sentences, other words, and a call whose end phrases are
+        // off hand over at once, as before.
+        for (words, phrases) in [("Hang up.", ["goodbye"]), ("Check the weather", ["goodbye"]), ("Hang up", [])] {
+            var turns = GPTLiveProtocol.TurnAssembler(endPhrases: phrases)
+            _ = turns.receive(.inputTranscript(words), now: 1)
+            XCTAssertEqual(turns.receive(first, now: 1.1), [.turnDone(role: "user", transcript: words), first], words)
+        }
+    }
+
     func testPhoneKeepsTheWholeQuestionAcrossAssistantSpeech() {
         var turns = GPTLiveProtocol.TurnAssembler(keepsUserTurnAcrossAssistantSpeech: true)
         XCTAssertEqual(turns.receive(.inputTranscript("Am I aller")), [.inputTranscript("Am I aller")])

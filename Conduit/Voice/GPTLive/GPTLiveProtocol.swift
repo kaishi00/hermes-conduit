@@ -182,9 +182,12 @@ enum GPTLiveProtocol {
     /// Decodes one data-channel message. Nil for anything Conduit doesn't
     /// use (or can't parse).
     static func decode(_ text: String) -> ServerEvent? {
-        guard let data = text.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = object["type"] as? String else { return nil }
+        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
+        return decode(object)
+    }
+
+    static func decode(_ object: [String: Any]) -> ServerEvent? {
+        guard let type = object["type"] as? String else { return nil }
         switch type {
         case "session.started", "session.updated":
             return .sessionStarted(id: (object["session"] as? [String: Any])?["id"] as? String)
@@ -354,9 +357,14 @@ enum GPTLiveProtocol {
         private var tailUntil: TimeInterval?
         private var isDelegatedTail = false
         private var delegationIDs: Set<String> = []
+        /// The call's end phrases: a handoff made on words that may still
+        /// go on ("Hang up… the laundry") follows the turn once it closes.
+        private let endPhrases: [String]
+        private var held: [ServerEvent] = []
 
-        init(keepsUserTurnAcrossAssistantSpeech: Bool = false) {
+        init(keepsUserTurnAcrossAssistantSpeech: Bool = false, endPhrases: [String] = []) {
             self.keepsUserTurnAcrossAssistantSpeech = keepsUserTurnAcrossAssistantSpeech
+            self.endPhrases = endPhrases
         }
 
         var hasOpenUserTurn: Bool { userText != nil }
@@ -374,8 +382,7 @@ enum GPTLiveProtocol {
             switch event {
             case .speechStarted:
                 tailUntil = nil
-                guard isDelegatedTail, let done = flushUserTurn() else { return [event] }
-                return [done, event]
+                return (isDelegatedTail ? closeUserTurn() : []) + [event]
             case .inputTranscript(let fragment):
                 let done = flushAssistantTurn()
                 if userText == nil {
@@ -389,23 +396,27 @@ enum GPTLiveProtocol {
                 // A spent tail must not be folded into a fresh follow-up when the
                 // phone's longer user-quiet timer fires. Keep unspent questions open.
                 if !fragment.isEmpty { tailUntil = nil }
-                let done = keepsUserTurnAcrossAssistantSpeech && !(isDelegatedTail && !fragment.isEmpty) ? nil : flushUserTurn()
+                let done = keepsUserTurnAcrossAssistantSpeech && !(isDelegatedTail && !fragment.isEmpty) ? [] : closeUserTurn()
                 if assistantText == nil { assistantText = "" }
                 assistantText?.append(fragment)
-                return done.map { [$0, event] } ?? [event]
+                return done + [event]
             case .delegation(let id, _):
                 guard delegationIDs.insert(id).inserted else { return [] }
+                if let userText, !held.isEmpty || VoiceSpokenCommands.mayGoOnToHangUp(userText, endPhrases: endPhrases) {
+                    held.append(event)
+                    return []
+                }
                 guard let done = flushUserTurn() else { return [event] }
                 tailUntil = now + LiveDelegationAdmission.tailWindow
                 return [done, event]
             case .sessionClosed:
-                return [flushUserTurn(), flushAssistantTurn()].compactMap { $0 } + [event]
+                return closeUserTurn() + [flushAssistantTurn()].compactMap { $0 } + [event]
             case .turnDone(let role, _):
                 // An explicit completion owns its speaker's text. On Watch
                 // this also preserves the existing single open turn rule.
                 if !keepsUserTurnAcrossAssistantSpeech || role == "user" { userText = nil }
                 if !keepsUserTurnAcrossAssistantSpeech || role == "assistant" { assistantText = nil }
-                return [event]
+                return [event] + (userText == nil ? takeHeld() : [])
             default:
                 return [event]
             }
@@ -414,6 +425,18 @@ enum GPTLiveProtocol {
         /// Closes the single open turn used by the Watch's timer.
         mutating func flush() -> ServerEvent? {
             flushUserTurn() ?? flushAssistantTurn()
+        }
+
+        /// The handoffs that waited for the user's turn, to pass on right
+        /// after the `turnDone` a flush returned.
+        mutating func takeHeld() -> [ServerEvent] {
+            defer { held = [] }
+            return held
+        }
+
+        private mutating func closeUserTurn() -> [ServerEvent] {
+            guard let done = flushUserTurn() else { return [] }
+            return [done] + takeHeld()
         }
 
         mutating func flushUserTurn() -> ServerEvent? {

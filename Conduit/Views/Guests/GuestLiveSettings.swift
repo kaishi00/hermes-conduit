@@ -10,12 +10,16 @@ final class GuestLiveSettings: ObservableObject {
 
     /// Counts each bot's changes: a read that began before one doesn't undo it.
     private var changes: [String: Int] = [:]
+    /// Counts the reads: only the newest one's answer is shown.
+    private var reads = 0
 
     /// A plugin without Live calls, or one that can't be read, shows no switch.
     func load(_ bots: [String], client: GuestsClient) async {
         let before = changes
+        reads += 1
+        let mine = reads
         let read = try? await client.live(bots: bots)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, mine == reads else { return }
         var now = read ?? [:]
         for bot in bots where changes[bot] != before[bot] { now[bot] = settings[bot] }
         settings = now
@@ -35,7 +39,11 @@ final class GuestLiveSettings: ObservableObject {
         } catch {
             self.error = GuestsError.message(for: error)
             // A lost answer may still have changed it: the switch shows what the host has now.
-            if let read = try? await client.live(bots: [bot]), let now = read[bot] { settings[bot] = now }
+            if let read = try? await client.live(bots: [bot]), let now = read[bot] {
+                settings[bot] = now
+            } else if GuestsError.from(error) == nil {
+                self.error = AppLocalization.string("We don't know if this changed. Check your connection, then set it again.", table: .rooms)
+            }
         }
     }
 

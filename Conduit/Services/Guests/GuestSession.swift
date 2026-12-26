@@ -168,11 +168,11 @@ final class GuestSession: ObservableObject {
 
     /// The turns one chat draws below its page, oldest first: those sent to it, or, for a new chat,
     /// this bot's turns no accept has named a chat for yet (and one the model is adopting now).
-    func sentTurns(inChat chat: String?, bot: String, including adopting: String? = nil) -> [GuestOpenTurn] {
+    func sentTurns(inChat chat: String?, bot: String, including adopting: [String] = []) -> [GuestOpenTurn] {
         sentTurns.values.filter { sent in
             let runsIn = chatOfTurn[sent.turn] ?? sent.chat
             if let chat, chat != "new" { return runsIn == chat }
-            if let adopting, sent.turn == adopting { return sent.bot == bot }
+            if adopting.contains(sent.turn) { return sent.bot == bot }
             return runsIn == "new" && sent.bot == bot
         }
         .sorted { ($0.sentAt, sendOrder[$0.turn] ?? 0) < ($1.sentAt, sendOrder[$1.turn] ?? 0) }
@@ -1057,9 +1057,14 @@ final class GuestSession: ObservableObject {
                     self.closed(turn: turn)
                     return
                 }
-                if let data = try? await self.sendTurn(open) {
+                do {
+                    let data = try await self.sendTurn(open)
                     self.accept(turn: turn, chat: data["chat"]?.string ?? open.chat)
-                }
+                } catch let error as GuestRequestError where error.code == "call_ended" {
+                    // A call's request goes only while that call is on: it won't run.
+                    self.transcripts[turn]?.fail(code: error.code)
+                    self.closed(turn: turn)
+                } catch {}
             }
         case "not_yours", "revoked":
             transcripts[turn]?.fail(code: code)

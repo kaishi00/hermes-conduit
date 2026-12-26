@@ -133,6 +133,36 @@ enum VoiceSpokenCommands {
         return matchesSpokenCommand(utterance, phrases: endPhrases + hangUpPhrases)
     }
 
+    /// "Hang", "End the": the start of asking to hang up, before the rest
+    /// is written. Not "you can" or "go ahead": they answer things too.
+    static func startsAHangUp(_ utterance: String, endPhrases: [String]) -> Bool {
+        guard !endPhrases.isEmpty else { return false }
+        var words = commandWords(utterance)
+        while words.count > 1, leadingCourtesies.contains([words[0]]) { words.removeFirst() }
+        guard let first = words.first, ["hang", "end", "close"].contains(first) else { return false }
+        return hangUpPhrases.contains { phrase in
+            let whole = phrase.split(separator: " ").map(String.init)
+            return words.count < whole.count && Array(whole.prefix(words.count)) == words
+        }
+    }
+
+    /// Whether words handed over before their turn ended may still turn
+    /// into a hang-up, or out of one ("Hang up… the laundry").
+    static func mayGoOnToHangUp(_ open: String, endPhrases: [String]) -> Bool {
+        !endsASentence(open) && (asksToEndCall(open, endPhrases: endPhrases) || startsAHangUp(open, endPhrases: endPhrases))
+    }
+
+    /// Whether the last words of a turn already handed over end the call: a
+    /// goodbye of its own after a finished sentence, else what they make of
+    /// the words before them ("Please don't" … "hang up.").
+    static func tailEndsCall(_ tail: String, after before: String, endPhrases: [String]) -> Bool {
+        asksToEndCall(endsASentence(before) ? tail : before + " " + tail, endPhrases: endPhrases)
+    }
+
+    private static func endsASentence(_ text: String) -> Bool {
+        text.last { !$0.isWhitespace }.map { ".!?\u{3002}\u{FF01}\u{FF1F}\u{2026}".contains($0) } ?? true
+    }
+
     /// "End call:" at the very start of a GPT-Live delegation: the model,
     /// having said its goodbye, asks Conduit to close the call (GPT-Live
     /// has no function tools, so this stands in for end_conversation).
@@ -180,5 +210,38 @@ enum VoiceSpokenCommands {
             result.append(trimmed)
         }
         return result
+    }
+}
+
+/// GPT-Live can hand over before the user's last words are written, and
+/// "Hang up" may go on ("… the laundry"): handoffs made on words that would
+/// end the call as they stand, or start to, wait for the turn's final, or
+/// for `wait` when none comes. The iPhone's and the Watch's calls share it.
+struct LiveHeldHandoffs {
+    static let wait: TimeInterval = 3
+    private(set) var items: [(id: String, text: String)] = []
+    private(set) var since: TimeInterval?
+
+    var isEmpty: Bool { items.isEmpty }
+
+    /// Keeps the handoff, and returns true, when `open` (the user's turn as
+    /// heard so far) has to finish first. Another handoff in the same turn
+    /// joins the wait, never extends it, also one that carries no text.
+    mutating func hold(id: String, text: String, open: String, endPhrases: [String], at time: TimeInterval) -> Bool {
+        guard !open.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !VoiceSpokenCommands.isEndCallMarker(text),
+              !items.isEmpty
+                || !text.isEmpty && (VoiceSpokenCommands.asksToEndCall(open, endPhrases: endPhrases)
+                    || VoiceSpokenCommands.startsAHangUp(open, endPhrases: endPhrases)
+                    || VoiceSpokenCommands.asksToEndCall(text, endPhrases: endPhrases)) else { return false }
+        items.append((id, text))
+        since = since ?? time
+        return true
+    }
+
+    func isDue(at time: TimeInterval) -> Bool { since.map { time - $0 >= Self.wait } ?? false }
+
+    mutating func take() -> [(id: String, text: String)] {
+        defer { self = Self() }
+        return items
     }
 }

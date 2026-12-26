@@ -44,9 +44,9 @@ struct OwnerGuest: Equatable, Identifiable, Sendable {
     var turnsThisMonth: Int
     var allowed: [Allowed]
     var revoked: Bool
-    /// Live calls this month: seconds, and the most OpenAI bills for them in US dollars.
+    /// Live calls this month: seconds, and the most OpenAI bills for them in US dollars (nil: the host doesn't say).
     var callSecondsThisMonth = 0
-    var callCostThisMonth = 0.0
+    var callCostThisMonth: Double?
 
     var lastSeen: Date? { devices.compactMap(\.lastSeen).max() }
     /// Authoritative stale IDs only; empty when the plugin omitted the field.
@@ -315,7 +315,7 @@ struct GuestsClient {
                           allowed: allowed, revoked: row["revoked"] as? Bool ?? false)
         let monthly = usage?["month"] as? [String: Any]
         guest.callSecondsThisMonth = max(0, (monthly?["call_seconds"] as? NSNumber)?.intValue ?? 0)
-        guest.callCostThisMonth = max(0, (monthly?["call_cost_usd"] as? NSNumber)?.doubleValue ?? 0)
+        guest.callCostThisMonth = (monthly?["call_cost_usd"] as? NSNumber).map { max(0, $0.doubleValue) }
         return guest
     }
 }

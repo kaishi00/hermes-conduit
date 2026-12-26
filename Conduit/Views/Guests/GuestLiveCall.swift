@@ -268,7 +268,8 @@ final class GuestLiveCall: ObservableObject {
     }
 
     private func received(_ text: String, _ call: String, _ model: GuestChatModel) {
-        let type = Self.type(of: text)
+        guard let message = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return }
+        let type = message["type"] as? String
         // A call that can't start says why here; one that's on goes on, as the owner's own does.
         if type == "error" {
             if phase == .connecting { end("live_failed") }
@@ -286,7 +287,7 @@ final class GuestLiveCall: ObservableObject {
         default:
             break
         }
-        switch GPTLiveProtocol.decode(text) {
+        switch GPTLiveProtocol.decode(message) {
         case .inputTranscript(let said):
             words.heard(said)
             // The voice can't end the call, so Conduit reads a hang-up itself, whatever the voice makes of it.
@@ -309,10 +310,6 @@ final class GuestLiveCall: ObservableObject {
         default:
             break
         }
-    }
-
-    private static func type(of text: String) -> String? {
-        (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?["type"] as? String
     }
 
     private func handOver(_ delegation: String, _ call: String, _ model: GuestChatModel) async {

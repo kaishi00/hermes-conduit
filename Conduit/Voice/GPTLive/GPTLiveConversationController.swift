@@ -31,6 +31,8 @@ protocol GPTLiveSessionControlling: AnyObject {
     var onStateChange: (@MainActor (GPTLiveSession.State) -> Void)? { get set }
     /// The call's audio paused for another sound (`true`) or came back.
     var onAudioPaused: (@MainActor (Bool) -> Void)? { get set }
+    /// The call's end phrases, for a session that builds the turns itself.
+    var endPhrases: [String] { get set }
     var isReady: Bool { get }
     /// Set when the host didn't use the voice the user chose.
     var voiceNote: String? { get }
@@ -75,6 +77,10 @@ protocol GPTLiveSessionControlling: AnyObject {
 
 extension GPTLiveSessionControlling {
     func resumeAudio() {}
+    var endPhrases: [String] {
+        get { [] }
+        set {}
+    }
     var briefingRestRebuilt: Bool { false }
     var greetingApplied: Bool { false }
     var billing: GPTLiveBilling { .subscription }
@@ -806,6 +812,7 @@ final class GPTLiveConversationController: ObservableObject {
         session.onEvent = { [weak self] in self?.handle($0) }
         session.onStateChange = { [weak self] in self?.sessionStateChanged($0) }
         session.onAudioPaused = { [weak self] in self?.audioPauseChanged($0) }
+        session.endPhrases = activeEndPhrases
         audioPaused = false
         self.session = session
         if isMicrophoneMuted { session.setMicrophoneEnabled(false) }
@@ -1011,8 +1018,10 @@ final class GPTLiveConversationController: ObservableObject {
             transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
             workClaim.heard(words, at: now().timeIntervalSinceReferenceDate)
             finishedTurn = FinishedTurn(speaker: .user, text: words)
-            // They asked to hang up while it was down.
-            if VoiceSpokenCommands.asksToEndCall(words, endPhrases: activeEndPhrases) { return requestEnd() }
+            // They asked to hang up while it was down, or while it was
+            // down again after a request it still carries.
+            if VoiceSpokenCommands.asksToEndCall(words, endPhrases: activeEndPhrases)
+                || said.map({ VoiceSpokenCommands.asksToEndCall($0, endPhrases: activeEndPhrases) }) == true { return requestEnd() }
         } else if heardSpeech {
             // The user spoke, though nothing could be transcribed: it still
             // counts as speaking, so an earlier call's job notices may follow.
@@ -1669,10 +1678,10 @@ final class GPTLiveConversationController: ObservableObject {
     private var deferredCardDelegations: [(id: String, text: String)] = []
 
     /// Delegations made while the user's words so far would end the call.
-    private var handoffsAwaitingWords: [(id: String, text: String)] = []
+    private var handoffsAwaitingWords = LiveHeldHandoffs()
     private var restOfWordsTask: Task<Void, Never>?
     /// How long a turn that never becomes final holds a delegation back.
-    var restOfWordsWait: TimeInterval = 3
+    var restOfWordsWait: TimeInterval = LiveHeldHandoffs.wait
 
     /// The user's turn as heard so far, whole across the model's
     /// interruptions, until its final comes.
@@ -1680,20 +1689,14 @@ final class GPTLiveConversationController: ObservableObject {
         transcript.filter { userTurnEntries.contains($0.id) }.map(\.text).joined(separator: " ")
     }
 
-    /// GPT-Live can hand over before the user's last words are written, and
-    /// "Hang up" may go on ("… the laundry"): the final decides
-    /// (`userFinished`), or this wait when none comes. The API key's
-    /// delegations carry no text and close the turn themselves.
+    /// The final decides (`userFinished`), or this wait when none comes
+    /// (LiveHeldHandoffs). With the GA events, whose delegations carry no
+    /// text and close the turn, the session holds them (TurnAssembler).
     private func waitsForTheWholeTurn(id: String, text: String) -> Bool {
-        let open = openUserTurn
         // Words that may answer a card wait in its own queue.
-        guard !text.isEmpty, !open.isEmpty, endRequestedAt == nil, cardSpeechTarget == nil, confirmSpeechTarget == nil,
-              !VoiceSpokenCommands.isEndCallMarker(text),
-              // Another handoff in the same turn joins the wait, never extends it.
-              !handoffsAwaitingWords.isEmpty
-                || VoiceSpokenCommands.asksToEndCall(open, endPhrases: activeEndPhrases)
-                || VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) else { return false }
-        handoffsAwaitingWords.append((id, text))
+        guard endRequestedAt == nil, cardSpeechTarget == nil, confirmSpeechTarget == nil,
+              handoffsAwaitingWords.hold(id: id, text: text, open: openUserTurn, endPhrases: activeEndPhrases,
+                                         at: now().timeIntervalSinceReferenceDate) else { return false }
         guard restOfWordsTask == nil else { return true }
         let call = session
         let wait = restOfWordsWait
@@ -1711,12 +1714,9 @@ final class GPTLiveConversationController: ObservableObject {
     }
 
     private func takeHandoffsAwaitingWords() -> [(id: String, text: String)] {
-        defer {
-            handoffsAwaitingWords = []
-            restOfWordsTask?.cancel()
-            restOfWordsTask = nil
-        }
-        return handoffsAwaitingWords
+        restOfWordsTask?.cancel()
+        restOfWordsTask = nil
+        return handoffsAwaitingWords.take()
     }
 
     static let questionAnsweredHere = "Do not send or announce a question answer yourself. Conduit handles the user's finalized answer and will report the result."
@@ -1863,7 +1863,7 @@ final class GPTLiveConversationController: ObservableObject {
                                           channel: .speakable, delegationID: nil)
                         return true
                     }
-                    return userFinished(finished)
+                    return userFinished(finished, after: wordsHandedOver(before: turnEntries.first))
                 } ?? false
                 if handledLocally {
                     workClaim.settled(at: now().timeIntervalSinceReferenceDate)
@@ -2410,9 +2410,11 @@ final class GPTLiveConversationController: ObservableObject {
     /// spoken job commands ("job status", "cancel background jobs") are
     /// answered here rather than becoming Hermes jobs. Returns true for a
     /// command handled locally, which also excludes it from memory recall.
-    private func userFinished(_ text: String) -> Bool {
+    /// `before`: the words just handed over, when `text` is that turn's end.
+    private func userFinished(_ text: String, after before: String? = nil) -> Bool {
         guard endRequestedAt == nil else { return true }
-        if VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) {
+        if before.map({ VoiceSpokenCommands.tailEndsCall(text, after: $0, endPhrases: activeEndPhrases) })
+            ?? VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) {
             requestEnd()
             return true
         }
@@ -2952,6 +2954,15 @@ final class GPTLiveConversationController: ObservableObject {
     /// Each user line as heard, before its corrections.
     private var rawUserText: [UUID: String] = [:]
 
+    /// With the GA events a delegation closes the user's turn, so its last
+    /// words make an entry of their own, spent when it was made: the entry
+    /// they finish. Nil for a turn of its own.
+    private func wordsHandedOver(before entry: UUID?) -> String? {
+        guard session?.dialect == .ga, let entry, delegatedEntries.contains(entry),
+              let index = transcript.firstIndex(where: { $0.id == entry }) else { return nil }
+        return transcript[..<index].last { $0.speaker == .user }?.text
+    }
+
     /// `turn.done` carries the whole turn: it becomes the turn's first entry
     /// and replaces the fragments streamed into any later ones (or adds the
     /// turn when none arrived). Returns its text.
@@ -2965,7 +2976,14 @@ final class GPTLiveConversationController: ObservableObject {
             if speaker == .user { numberUserEntry(entry.id) }
             return final
         }
-        guard !final.isEmpty else { return transcript[index].text }
+        // An empty final leaves the turn in the pieces it came in, all of
+        // them its words: "Hang up" alone isn't what was said when the
+        // model talked over "… the laundry".
+        guard !final.isEmpty else {
+            let pieces = Set(entries)
+            return transcript.filter { pieces.contains($0.id) }
+                .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: " ")
+        }
         transcript[index].text = final
         if speaker == .user { rawUserText[first] = trimmed }
         let later = Set(entries.dropFirst())
