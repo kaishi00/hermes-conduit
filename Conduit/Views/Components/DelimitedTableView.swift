@@ -17,14 +17,16 @@ struct DelimitedTableView: View {
     @FocusState private var filtering: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.columnText) private var columnText
-    /// One monospaced caption character, growing with Dynamic Type.
-    @ScaledMetric(relativeTo: .caption) private var character: CGFloat = 7.4
+    /// One monospaced caption character, a little over its 7.42 points so a
+    /// number never breaks at its last digit; it grows with Dynamic Type.
+    @ScaledMetric(relativeTo: .caption) private var character: CGFloat = 7.5
 
     /// A change of rows fades in, unless Reduce Motion is on.
     private var motion: Animation? { reduceMotion ? nil : .easeOut(duration: 0.16) }
     private var unit: CGFloat { character * (columnText?.scale ?? 1) }
     private var numberWidth: CGFloat { unit * CGFloat(max(2, String(model.table.rows.count).count)) + 20 }
-    private func width(_ column: Int) -> CGFloat { unit * CGFloat(model.widths[column]) + 20 }
+    /// Two characters past the longest value: a heading's sort arrow.
+    private func width(_ column: Int) -> CGFloat { unit * CGFloat(model.widths[column] + 2) + 20 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,7 +47,6 @@ struct DelimitedTableView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: table, initial: true) { _, next in model.show(next) }
-        .accessibilityIdentifier("delimited.table")
     }
 
     private var controls: some View {
@@ -196,6 +197,9 @@ struct DelimitedTableView: View {
             .frame(width: numberWidth, alignment: .trailing)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(Color(.systemBackground))
+            .overlay(alignment: .trailing) {
+                Rectangle().fill(Color(.separator)).frame(width: 0.5)
+            }
             .zIndex(1)
             .visualEffect { content, proxy in
                 content.offset(x: max(0, -proxy.frame(in: .named("delimited.table")).minX))
