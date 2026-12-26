@@ -40,7 +40,6 @@ enum ChatUpdateStatus: Equatable {
     }
 
     struct TailCheck {
-        let id = UUID()
         let dashboard: UUID?
         let conversation: ChatScrollSessionKey
         let viewportGeneration: UInt64
@@ -56,10 +55,12 @@ extension AppState {
         let copy = showsOfflineChatCopy ? offlineChatPresentation : nil
         if let copy, copy.dashboardID != composerOwnerDashboardID { return false }
         if chatIsRecoveringConnection, copy != nil || turnState == .reconnecting { return true }
-        if let check = chatOnScreen.chatUpdateTailCheck,
-           check.dashboard == composerOwnerDashboardID, check.conversation == conversation,
-           check.viewportGeneration == chatViewportTransitionGeneration, check.clientEpoch == activeClientEpoch,
-           check.reconciliationToken == nil || check.reconciliationToken == reconciliation?.token { return true }
+        let hasMatchingTailCheck = chatOnScreen.chatUpdateTailChecks.values.contains { check in
+            check.dashboard == composerOwnerDashboardID && check.conversation == conversation
+                && check.viewportGeneration == chatViewportTransitionGeneration && check.clientEpoch == activeClientEpoch
+                && (check.reconciliationToken == nil || check.reconciliationToken == reconciliation?.token)
+        }
+        if hasMatchingTailCheck { return true }
 
         // An any-session boundary also buffers events for an observation-only
         // runtime probe. Only reconcile's addressed resume reads the transcript.
@@ -72,7 +73,7 @@ extension AppState {
     }
 
     /// Show activity only for the bounded read, not for its caller's entire
-    /// submit or foreground transaction. An older read can't clear a newer one.
+    /// submit or foreground transaction. Overlapping reads each own a mark.
     func readChatUpdateTail(
         sessionId: String,
         profile: String,
@@ -85,15 +86,14 @@ extension AppState {
               let conversation = activeChatScrollSessionIdentity.canonicalSessionKey else {
             return await foregroundPersistedTailOutcome(sessionId: sessionId, profile: profile, using: bridge)
         }
-        let check = ChatUpdateStatus.TailCheck(
+        let id = UUID()
+        chat.chatUpdateTailChecks[id] = .init(
             dashboard: composerOwnerDashboardID, conversation: conversation,
             viewportGeneration: chatViewportTransitionGeneration, clientEpoch: activeClientEpoch,
             reconciliationToken: reconciliationToken
         )
-        chat.chatUpdateTailCheck = check
-        let id = check.id
         let clear: @MainActor @Sendable () -> Void = {
-            if chat.chatUpdateTailCheck?.id == id { chat.chatUpdateTailCheck = nil }
+            if chat.chatUpdateTailChecks[id] != nil { chat.chatUpdateTailChecks.removeValue(forKey: id) }
         }
         defer { clear() }
         return await withTaskCancellationHandler {

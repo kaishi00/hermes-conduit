@@ -86,7 +86,7 @@ extension AppState {
     func resetTranscriptLifecycleEvidence() {
         transcriptFreshnessIsStale = false
         shownChat.chatUpdateRead = nil
-        shownChat.chatUpdateTailCheck = nil
+        shownChat.chatUpdateTailChecks.removeAll()
         shownChat.locallyOwnedInFlightTurn = nil
         shownChat.persistedOrderingFrontier = PersistedOrderingFrontier()
         shownChat.pendingLocalOrderingDebt = nil

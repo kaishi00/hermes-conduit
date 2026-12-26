@@ -2034,6 +2034,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
             harness.appState.messages, messagesBefore,
             "An unchanged tail must not replace the transcript"
         )
+        XCTAssertNotNil(harness.appState.chatOnScreen.chatUpdateRead, "The unchanged bounded read proves the tail")
         XCTAssertEqual(harness.appState.turnState, .idle)
         XCTAssertTrue(harness.appState.composerIsEnabled)
         XCTAssertFalse(harness.appState.turnStateIsStale)
@@ -5332,7 +5333,17 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         box.client.disconnect()
     }
 
-    func testCancelledTailReadDoesNotClearTheNewerCheck() async {
+    func testOverlappingTailReadsStayCheckingUntilBothFinishInEitherOrder() async {
+        await assertOverlappingTailReads(newestFirst: false)
+        await assertOverlappingTailReads(newestFirst: true)
+    }
+
+    func testCancellingOneTailReadDoesNotClearTheOtherCheck() async {
+        await assertOverlappingTailReads(newestFirst: false, cancel: true)
+        await assertOverlappingTailReads(newestFirst: true, cancel: true)
+    }
+
+    private func assertOverlappingTailReads(newestFirst: Bool, cancel: Bool = false) async {
         let firstGate = LifecycleSuspension()
         let secondGate = LifecycleSuspension()
         var reads = 0
@@ -5356,16 +5367,23 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
             _ = await state.readChatUpdateTail(sessionId: active.id, profile: key.profile, using: nil)
         }
         await secondGate.waitUntilSuspended()
-        first.cancel()
-        firstGate.resume()
-        await first.value
+        let earlierFinish = newestFirst ? second : first
+        let laterFinish = newestFirst ? first : second
+        let earlierGate = newestFirst ? secondGate : firstGate
+        let laterGate = newestFirst ? firstGate : secondGate
+        if cancel { earlierFinish.cancel() }
+        earlierGate.resume()
+        await earlierFinish.value
         XCTAssertTrue(state.chatUpdateIsChecking(conversation: key))
-        second.cancel()
-        let deadline = ContinuousClock.now + .seconds(1)
-        while state.chatUpdateIsChecking(conversation: key), ContinuousClock.now < deadline { await Task.yield() }
-        XCTAssertFalse(state.chatUpdateIsChecking(conversation: key), "Cancellation clears the mark even before the read returns")
-        secondGate.resume()
-        await second.value
+        if cancel {
+            laterFinish.cancel()
+            let deadline = ContinuousClock.now + .seconds(1)
+            while state.chatUpdateIsChecking(conversation: key), ContinuousClock.now < deadline { await Task.yield() }
+            XCTAssertFalse(state.chatUpdateIsChecking(conversation: key), "Cancellation clears the mark even before the read returns")
+        }
+        laterGate.resume()
+        await laterFinish.value
+        XCTAssertFalse(state.chatUpdateIsChecking(conversation: key))
     }
 
     func testBusyResumeThenBufferedIdleDoesNotConfirmTheTranscript() async {
