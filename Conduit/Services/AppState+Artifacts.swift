@@ -157,6 +157,34 @@ extension AppState {
         notifierPlugin.reports(ArtifactPinsClient.capability)
     }
 
+    /// Whether the host's notifier plugin takes an artifact out of the lists
+    /// and leaves its file alone.
+    var supportsArtifactRemove: Bool {
+        notifierPlugin.reports(ArtifactRemovalClient.removeCapability)
+    }
+
+    /// Whether the host's notifier plugin deletes an artifact's file, once
+    /// it has said which file that is.
+    var supportsArtifactDelete: Bool {
+        notifierPlugin.reports(ArtifactRemovalClient.deleteCapability)
+    }
+
+    /// Removals and deletes on `dashboard`, the one on screen as they
+    /// began: once another is, nothing more is sent, least of all there.
+    func artifactRemovalClient(on dashboard: UUID?) -> ArtifactRemovalClient {
+        ArtifactRemovalClient(request: { [weak self] path, body, readsOnly in
+            guard let self, self.activeDashboardID == dashboard, let bridge = self.dashboardTicketBridge else {
+                throw ArtifactRemovalClient.Failure.movedOn
+            }
+            return try await bridge.requestJSON(
+                path: path, method: "POST", body: body, timeoutMilliseconds: 35_000, readsOnly: readsOnly,
+                beforeSend: { [weak self] in
+                    guard self?.activeDashboardID == dashboard else { throw ArtifactRemovalClient.Failure.movedOn }
+                }
+            )
+        })
+    }
+
     /// Whether the host's notifier plugin keeps project pinboards
     /// (capability `project-pins`, FEATURE_MAP "Project pinboard").
     var supportsProjectPins: Bool {
