@@ -1490,11 +1490,22 @@ extension AppState {
     /// stored id it is wins over one that only carries it among its
     /// aliases, and an alias two rows carry is neither's (issue 2602, as the
     /// saved list's restore does).
+    /// Asked for each streamed event while a second chat is followed, so it
+    /// reads the two lists where they are: copying their rows into one list
+    /// cost the whole catalog on every word (issue 1723).
     func owningSessionRow(for sessionID: String) -> SessionSummary? {
-        let rows = Array([sessions, cronSessions].joined())
-        if let own = rows.first(where: { $0.id == sessionID || $0.storedSessionId == sessionID }) { return own }
-        let borrowers = rows.filter { $0.alternateIds.contains(sessionID) }
-        return borrowers.count == 1 ? borrowers.first : nil
+        var borrower: SessionSummary?
+        var borrowers = 0
+        for rows in [sessions, cronSessions] {
+            // By index: iterating the rows would copy each one.
+            for index in rows.indices {
+                if rows[index].id == sessionID || rows[index].storedSessionId == sessionID { return rows[index] }
+                guard borrowers < 2, rows[index].alternateIds.contains(sessionID) else { continue }
+                borrowers += 1
+                borrower = rows[index]
+            }
+        }
+        return borrowers == 1 ? borrower : nil
     }
 
     /// The ids a followed copy of `sessionID`'s chat answers to and saves
@@ -1518,9 +1529,14 @@ extension AppState {
     /// An alias at least two listed rows carry, none as its own id or
     /// stored id: it is neither's chat (issue 2602).
     func isSharedAlias(_ sessionID: String) -> Bool {
-        let rows = Array([sessions, cronSessions].joined())
-        guard !rows.contains(where: { $0.id == sessionID || $0.storedSessionId == sessionID }) else { return false }
-        return rows.filter { $0.alternateIds.contains(sessionID) }.count > 1
+        var borrowers = 0
+        for rows in [sessions, cronSessions] {
+            for index in rows.indices {
+                if rows[index].id == sessionID || rows[index].storedSessionId == sessionID { return false }
+                if borrowers < 2, rows[index].alternateIds.contains(sessionID) { borrowers += 1 }
+            }
+        }
+        return borrowers > 1
     }
 
     func knownSessionIDs(for sessionID: String) -> Set<String> {
