@@ -953,6 +953,7 @@ struct VoiceApprovalPanel: View {
             if let message = approvals.first {
                 ChatWaitingCard(message: message)
                     .chatRows()
+                    .environment(\.isInSheetOverChat, true)
                 .id(message.id)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }

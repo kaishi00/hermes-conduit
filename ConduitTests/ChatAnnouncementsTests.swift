@@ -139,6 +139,12 @@ final class ChatAnnouncementsTests: XCTestCase {
         // The turn goes on, with the settled card still above it.
         appState.announceWaits()
         XCTAssertEqual(said.count, 3)
+        // Answered and asked again before the chat is looked at.
+        appState.messages[appState.messages.count - 1].approval?.status = .approved
+        appState.applyApprovalActivity(second, authoritative: false, commitsStreamedText: true)
+        appState.announceWaits()
+        appState.announceWaits()
+        XCTAssertEqual(said.count, 4)
     }
 
     // MARK: - Replies

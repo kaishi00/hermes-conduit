@@ -83,6 +83,12 @@ extension AppState {
         }
     }
 
+    /// An approval without an id was just asked: a new wait, also when the
+    /// same command was said and settled a moment ago.
+    func noteAskedAnew(_ approval: ChatMessage) {
+        announcedWaits.remove(approval.waitID)
+    }
+
     /// Tells the chat's screen that a reply ended, once.
     func noteFinishedReply(sessionID: String, messageID: String) {
         guard actingOnChatOnScreen, let message = messages.last(where: { $0.id == messageID }), message.isAssistantReply else { return }
@@ -151,8 +157,12 @@ struct OpenChatAnnouncer: ViewModifier {
                     ChatAnnouncement.post(AppLocalization.string("The reply didn't finish.", table: .chat))
                     return
                 }
-                // Read replies aloud reads it.
+                // Read replies aloud reads it, or an earlier one is being read.
                 guard !(ReadRepliesAloud.isOn(appState.appDefaults) && appState.readAloudUnavailableReason == nil) else { return }
+                switch appState.messageReadAloudController.state {
+                case .preparing, .playing: return
+                case .idle, .failed: break
+                }
                 ChatAnnouncement.post(ChatAnnouncement.reply(
                     reply.text, from: appState.conversationAgentIdentity.name,
                     whole: appState.chatDisplayPreferences.readsWholeReplies))
@@ -160,13 +170,33 @@ struct OpenChatAnnouncer: ViewModifier {
     }
 }
 
+private struct ErrorAnnouncer: ViewModifier {
+    let error: String?
+    let alreadyThere: Bool
+    @Environment(\.v2Shell) private var shell
+    @Environment(\.isInSheetOverChat) private var isInSheet
+
+    func body(content: Content) -> some View {
+        content.onChange(of: error, initial: alreadyThere) { _, now in
+            guard let now, !now.isEmpty, shell.chatTakesKeys, isInSheet || KeyboardCommands.nothingInFront else { return }
+            ChatAnnouncement.post(now, first: true)
+        }
+    }
+}
+
 extension View {
     /// Says a card's error as it comes: it's drawn below the button pressed.
+    /// Not from under another tab, Settings or a sheet; a sheet that has such
+    /// cards of its own sets `isInSheetOverChat`.
     /// `alreadyThere`: one that came while the view was away too. Not for a
     /// chat's rows, whose old errors would be said as they scroll in.
     func announcesError(_ error: String?, alreadyThere: Bool = false) -> some View {
-        onChange(of: error, initial: alreadyThere) { _, now in
-            if let now, !now.isEmpty { ChatAnnouncement.post(now, first: true) }
-        }
+        modifier(ErrorAnnouncer(error: error, alreadyThere: alreadyThere))
     }
+}
+
+extension EnvironmentValues {
+    /// These cards are in a sheet (a call's, a bot's overview), not in the
+    /// chat under it, which has the same ones.
+    @Entry var isInSheetOverChat = false
 }

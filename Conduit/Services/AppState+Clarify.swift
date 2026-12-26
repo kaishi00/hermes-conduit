@@ -693,6 +693,7 @@ extension AppState {
             timestamp: Self.localTimestamp(),
             approval: activity
         ))
+        if !authoritative, activity.requestId == nil { noteAskedAnew(messages[messages.count - 1]) }
     }
 
     /// How a clarification activity reached AppState. Replay defenses for the
