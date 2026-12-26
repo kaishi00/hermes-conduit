@@ -863,10 +863,15 @@ struct V2FeedReportLabel: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                let named: [String?] = showsFeed ? [report.feedName, row.source.label] : []
-                let origin: [String] = (named + [report.filedBy]).compactMap { $0 }.filter { !$0.isEmpty }
-                if !origin.isEmpty {
-                    Text(verbatim: origin.joined(separator: " · "))
+                if showsFeed {
+                    Text(verbatim: [report.feedName, row.source.label].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                // Its own line, so a long feed name never cuts it off.
+                if let filedBy = report.filedBy {
+                    Text(verbatim: filedBy)
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1352,6 +1357,9 @@ struct V2FeedSettingsForm: View {
         .onChange(of: FeedSettingsListing.Seen(listed: isListed, dashboard: model.dashboard, leaves: model.leaves), initial: true) { _, seen in
             if listing.closes(seen) { close() }
         }
+        // As the host has it now: Hermes may have been let file, or stopped,
+        // in a chat since the last read.
+        .task { await appState.refreshFeeds() }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 // It closes once the host took the name and group; a
@@ -1498,6 +1506,8 @@ struct V2FeedSettingsForm: View {
             return true
         } catch {
             failure = FeedsListModel.describe(error)
+            // Unanswered, the host may still have taken it: shown as it is there.
+            Task { await appState.refreshFeeds() }
             return false
         }
     }

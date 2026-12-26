@@ -174,9 +174,9 @@ struct FeedReport: Identifiable, Hashable {
     /// filed it in its own words (`filedBy`).
     var shownBody: String {
         guard byHermes else { return body }
-        let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.hasSuffix(Self.hermesSigned) else { return body }
-        return String(text.dropLast(Self.hermesSigned.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if body == Self.hermesSigned { return "" }
+        let footer = "\n\n" + Self.hermesSigned
+        return body.hasSuffix(footer) ? String(body.dropLast(footer.count)) : body
     }
 
     /// "Filed by Hermes" for a report Hermes filed itself; nil for a script's.

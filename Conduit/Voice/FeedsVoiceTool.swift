@@ -96,6 +96,7 @@ enum FeedsVoiceTool {
             ]
             if row.report.severity != .info { entry["severity"] = row.report.severity.rawValue }
             if let label = row.source.label { entry["from"] = oneLine(label) }
+            if row.report.byHermes { entry["filed_by"] = "Hermes" }
             return entry
         }
         var lines = ["Unread: \(total)."]

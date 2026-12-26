@@ -279,7 +279,10 @@ final class FeedsTests: XCTestCase {
         XCTAssertEqual(hers.shownBody, "- One\n- Two")
         XCTAssertEqual(FeedReport.rowPreview(hers.shownBody), "One Two")
         XCTAssertEqual(try read(["by": "hermes", "body": "*Filed by Hermes*"]).shownBody, "")
-        XCTAssertEqual(try read(["by": "hermes", "body": "No signature"]).shownBody, "No signature")
+        // Only the host's own last line goes, never words of the report's.
+        for body in ["No signature", "Status: *Filed by Hermes*", "    code\n\nmore"] {
+            XCTAssertEqual(try read(["by": "hermes", "body": body]).shownBody, body)
+        }
 
         // A script that writes the words is still a script, its text as sent.
         for mark in [NSNull(), "someone"] as [Any] {
@@ -297,6 +300,10 @@ final class FeedsTests: XCTestCase {
         XCTAssertTrue(spoken.contains("Filed by: Hermes"))
         XCTAssertFalse(spoken.contains("*Filed by Hermes*"))
         let script = FeedReportRow(source: FeedSource(profile: "default"), report: try read([:]))
+        // The list says it as well: opening a report to find out would mark it read.
+        let list = try XCTUnwrap(FeedsVoiceTool.listing([FeedReportRow(source: FeedSource(profile: "default"), report: long), script],
+                                                        total: 2, unreadable: [])["result"])
+        XCTAssertEqual(list.components(separatedBy: #""filed_by":"Hermes""#).count, 2)
         XCTAssertFalse(try XCTUnwrap(FeedsVoiceTool.readout(script, marked: true)["result"]).contains("Filed by"))
     }
 
