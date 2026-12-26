@@ -87,6 +87,24 @@ final class TurnStateTests: XCTestCase {
         XCTAssertEqual(ComposerSendChoice.choices(for: .queue, hasAttachments: true, isSlashCommand: false), [])
     }
 
+    /// Where Hermes can stop the reply for a message with files, Interrupt
+    /// does, and holding Send offers the other of Queue and Interrupt.
+    func testAttachmentsWhileRunningFollowInterruptWhereHermesCan() {
+        for mode in BusyInputMode.allCases {
+            XCTAssertEqual(
+                TurnState.running.composerAction(hasText: true, hasAttachments: true, busyInputMode: mode, filesInterrupt: true),
+                mode == .interrupt ? .interrupt : .queue
+            )
+        }
+        let choices = { (action: ComposerAction, slash: Bool) in
+            ComposerSendChoice.choices(for: action, hasAttachments: true, isSlashCommand: slash, filesInterrupt: true)
+        }
+        XCTAssertEqual(choices(.interrupt, false), [.queue])
+        XCTAssertEqual(choices(.queue, false), [.interrupt])
+        XCTAssertEqual(choices(.send, false), [])
+        XCTAssertEqual(choices(.interrupt, true), [])
+    }
+
     /// Hermes treats an unset or unknown `display.busy_input_mode` as
     /// interrupt, so the app does too.
     func testBusyInputModeDefaultsToInterruptLikeHermes() {

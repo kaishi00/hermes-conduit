@@ -21,6 +21,7 @@ extension AppState {
             // Applied first: a starting push's exemption ends with this read.
             authorityQueue.apply(rows, for: target)
             adoptOwnQueuedSends(rows)
+            if !authorityQueue.starting.isEmpty { scheduleStartingGrace(for: shownChat) }
         }
         besideChatLive.moved(chat)
     }

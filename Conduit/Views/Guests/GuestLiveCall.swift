@@ -47,8 +47,10 @@ struct GuestHeardWords {
         // What was handed over is done with: only words that plainly go on belong to it.
         let silent = Self.isBlank(voice) && !lines.isEmpty
         let goesOn = near && (silent ? !(Self.ended(said) && Self.startsWithLetter(text)) : Self.goesOn(said, with: text))
-        // However long the voice talked over them: "Don't… hang up" isn't a hang-up.
-        said = goesOn || (!said.isEmpty && Self.goesOn(said, with: text)) ? said + text : text
+        // However long the voice talked over them: "Don't… hang up" isn't a hang-up. In silence, words
+        // this far apart are two things.
+        let talkedOver = !said.isEmpty && !Self.isBlank(voice) && Self.goesOn(said, with: text)
+        said = goesOn || talkedOver ? said + text : text
         if goesOn, !lines.isEmpty {
             lines[lines.count - 1] += text
         } else {

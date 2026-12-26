@@ -191,9 +191,13 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var openTurns: [GuestOpenTurn]
     /// Closed turns kept across a relaunch until the page holds them (stage 2 leftovers).
     var keptTurns: [GuestKeptTurn]? = nil
-    /// What the owner's plugin takes beyond text ("files", "push"), from the welcome and each bots reply.
+    /// What the owner's plugin takes beyond text ("files", "push", "reminders"), from the welcome and each bots reply.
     /// Nil on an owner whose plugin sends none (0.309 or older), or a record from before stage 3.
     var featureList: [String]? = nil
+    /// Arrived `guest.reminder` cards, newest first, until dismissed (stage 5). Nil on older records.
+    var arrivedReminders: [GuestArrivedReminder]? = nil
+    /// Envelope ids of arrived reminders already shown, newest last, so a redelivery never shows twice.
+    var seenReminderIDs: [String]? = nil
     /// The id this device's notifications pairing for this owner is minted under, made once.
     var pushDashboardID: UUID? = nil
     /// When the current notification pairing registration started; a crash before
@@ -214,6 +218,7 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }
     var takesPush: Bool { features.contains("push") }
+    var takesReminders: Bool { features.contains("reminders") }
 
     struct PendingJoin: Codable, Equatable, Sendable {
         let req: String

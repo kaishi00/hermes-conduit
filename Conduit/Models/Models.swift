@@ -1716,17 +1716,22 @@ enum TurnState: Equatable {
         return running ? .running : .idle
     }
 
-    func composerAction(hasText: Bool, hasAttachments: Bool, busyInputMode: BusyInputMode) -> ComposerAction {
+    /// `filesInterrupt`: this Hermes lets a message with files stop the
+    /// reply (`HermesClient.interruptibleAdmission`).
+    func composerAction(
+        hasText: Bool, hasAttachments: Bool, busyInputMode: BusyInputMode, filesInterrupt: Bool = false
+    ) -> ComposerAction {
         switch self {
         case .synchronizing, .reconnecting, .unsupportedGateway:
             return .unavailable
         case .idle:
             return hasText || hasAttachments ? .send : .unavailable
         case .running:
-            // Attachments go only as Queue (#1146): Hermes' steer takes
-            // text alone, and a busy prompt.submit carrying staged images
+            // Attachments go as Queue (#1146), or stop the reply with
+            // Interrupt: Hermes' steer takes text alone, and on `hermes
+            // dashboard` a busy prompt.submit carrying staged images
             // always queues them as their own turn, whatever the mode.
-            if hasAttachments { return .queue }
+            if hasAttachments { return filesInterrupt && busyInputMode == .interrupt ? .interrupt : .queue }
             guard hasText else { return .stop }
             return busyInputMode.composerAction
         }
@@ -1848,11 +1853,17 @@ enum ComposerSendChoice: String, CaseIterable, Identifiable {
 
     /// The other ways to send a typed message, in menu order. While Hermes
     /// works: the busy modes the tap doesn't use, then the side agents.
-    /// While idle: the side agents. None for attachments (only Queue takes
-    /// them, and the tap already does) or a slash command (it runs as
-    /// typed).
-    static func choices(for action: ComposerAction, hasAttachments: Bool, isSlashCommand: Bool) -> [ComposerSendChoice] {
-        guard !hasAttachments, !isSlashCommand else { return [] }
+    /// While idle: the side agents. Attachments take Queue, and Interrupt
+    /// where Hermes can (`filesInterrupt`), so only the one of those two the
+    /// tap doesn't use. None for a slash command (it runs as typed).
+    static func choices(
+        for action: ComposerAction, hasAttachments: Bool, isSlashCommand: Bool, filesInterrupt: Bool = false
+    ) -> [ComposerSendChoice] {
+        guard !isSlashCommand else { return [] }
+        if hasAttachments {
+            guard filesInterrupt else { return [] }
+            return action == .interrupt ? [.queue] : action == .queue ? [.interrupt] : []
+        }
         switch action {
         case .send:
             return [.background, .btw]
