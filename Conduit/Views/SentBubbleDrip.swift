@@ -387,12 +387,6 @@ final class SentBubbleFlight {
     }
 
     private func takePicture(of cell: UIView, onto origin: UIView) -> Bool {
-        // Drawing a layer lays out what waits for it first, the transcript
-        // too, whose pass can move the bubble or give its cell away: before
-        // the picture, so it's of the bubble as it stands.
-        cell.layoutIfNeeded()
-        guard !hasEnded else { return false }
-        if let mark, mark.isDescendant(of: cell) { bubbleInCell = mark.convert(mark.bounds, to: cell) }
         let source: UIView = (cell as? TranscriptCell)?.hosting?.view ?? cell
         let area = cell.convert(bubbleInCell, to: source)
         guard area.width > 0, area.height > 0 else { return false }
@@ -404,8 +398,9 @@ final class SentBubbleFlight {
             context.cgContext.translateBy(x: -area.minX, y: -area.minY)
             source.layer.render(in: context.cgContext)
         }
-        // Ended by a pass the drawing itself ran: nothing would take the
-        // picture off the composer again.
+        // Drawing a layer first lays out what waits for it, the transcript
+        // too, whose pass can give this cell to another row (`end`): nothing
+        // would take the picture off the composer again.
         guard !hasEnded else { return false }
         let image = UIImageView(image: picture)
         image.frame = CGRect(origin: .zero, size: area.size)

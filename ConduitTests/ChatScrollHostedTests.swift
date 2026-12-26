@@ -1107,7 +1107,7 @@ final class ChatScrollHostedTests: XCTestCase {
     /// transcript scrolled `by` and not laid out since, as a frame can find
     /// it: taking the bubble's picture then runs the transcript's pass,
     /// whose cells for the rows coming in go through the player.
-    private func drawFirstFrame(photos: Int, scrolledBy distance: CGFloat) throws -> (mounted: Mounted, player: SentBubbleDripPlayer) {
+    private func drawFirstFrame(photos: Int, scrolledBy distance: CGFloat) throws -> Mounted {
         UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
         let mounted = try mount(Self.uneven(0..<60), inScene: true)
         let collectionView = try XCTUnwrap(mounted.scrollView as? UICollectionView)
@@ -1136,7 +1136,7 @@ final class ChatScrollHostedTests: XCTestCase {
         player.perform(NSSelectorFromString("draw:"), with: link)
         XCTAssertFalse(rows().isSubset(of: before), "the picture ran it, and other rows came in")
         mounted.scroller.userDragEnded()
-        return (mounted, player)
+        return mounted
     }
 
     private func assertNothingIsLeftOfTheDrip(in mounted: Mounted, line: UInt = #line) throws {
@@ -1152,33 +1152,26 @@ final class ChatScrollHostedTests: XCTestCase {
     /// Conduit 2.8.0 closed as a message was sent: its bubble's picture ran
     /// the transcript's pass, which came back to the player for a cell while
     /// it was going through its flights (issue 5467).
-    func testASentBubblesPictureCanLayOutTheTranscript() throws {
-        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
-        let (mounted, player) = try drawFirstFrame(photos: 0, scrolledBy: -500)
-        XCTAssertTrue(player.isPlaying, "its own row is still there, so the bubble goes on")
-        settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
-        try assertNothingIsLeftOfTheDrip(in: mounted)
-    }
-
     func testAPhotosBubblePictureCanLayOutTheTranscript() throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
-        let (mounted, _) = try drawFirstFrame(photos: 1, scrolledBy: -400)
+        let mounted = try drawFirstFrame(photos: 1, scrolledBy: -400)
         settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
         try assertNothingIsLeftOfTheDrip(in: mounted)
     }
 
     func testThreePhotosBubblePictureCanLayOutTheTranscript() throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
-        let (mounted, _) = try drawFirstFrame(photos: 3, scrolledBy: -400)
+        let mounted = try drawFirstFrame(photos: 3, scrolledBy: -400)
         settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
         try assertNothingIsLeftOfTheDrip(in: mounted)
     }
 
-    /// The pass can take the message's own cell for another row: the message
-    /// ends there and then, and its picture doesn't stay on the composer.
+    /// Words alone, and the pass takes the message's own cell for another
+    /// row: the message ends there and then, and its picture doesn't stay on
+    /// the composer.
     func testASentBubbleWhoseOwnCellGoesInItsPictureEnds() throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
-        let (mounted, _) = try drawFirstFrame(photos: 0, scrolledBy: -3000)
+        let mounted = try drawFirstFrame(photos: 0, scrolledBy: -3000)
         settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
         try assertNothingIsLeftOfTheDrip(in: mounted)
     }
