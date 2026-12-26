@@ -1338,6 +1338,8 @@ struct WorkspaceFileSheet: View {
     let entry: WorkspaceEntry
 
     @State private var showsSource = false
+    @State private var tables = DelimitedTableReader()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// A Markdown file's pictures, which a tapped one pages through.
     @State private var imageGallery = ImageGallerySource()
     @State private var drafts: [String: WorkspaceFileDraft] = [:]
@@ -1393,6 +1395,14 @@ struct WorkspaceFileSheet: View {
                     // view updates never takes a tab with changes.
                     explorer.keepsOpen = unsavedPaths
                 })
+    }
+
+    /// A CSV or TSV file as a table. A file read only in part stays text, and
+    /// so does one opened at a search match's line, which a table can't mark.
+    private var table: DelimitedTable? {
+        guard let preview = explorer.preview, !preview.binary, !preview.truncated, preview.resolvedPath != nil,
+              explorer.viewedLine == nil else { return nil }
+        return tables.table(path: shown.path, text: preview.text)
     }
 
     private var canEdit: Bool {
@@ -1693,12 +1703,15 @@ struct WorkspaceFileSheet: View {
                 }
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                if WorkspaceFileKind(name: shown.name) == .markdown, explorer.preview != nil {
+                let formatted = WorkspaceFileKind(name: shown.name) == .markdown && explorer.preview != nil
+                if formatted || table != nil {
                     Button {
-                        showsSource.toggle()
+                        withAnimation(formatted || reduceMotion ? nil : .easeOut(duration: 0.16)) { showsSource.toggle() }
                     } label: {
-                        Image(systemName: showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                        Image(systemName: !showsSource ? "chevron.left.forwardslash.chevron.right"
+                                          : formatted ? "doc.richtext" : "tablecells")
                     }
+                    .accessibilityIdentifier("document.source")
                     .accessibilityLabel(showsSource ? AppLocalization.string("Show Formatted", table: .chat) : AppLocalization.string("Show Source", table: .chat))
                 }
                 if explorer.preview != nil || explorer.previewError != nil {
@@ -1754,6 +1767,21 @@ struct WorkspaceFileSheet: View {
                             .scaledFont(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                }
+            } else if !showsSource, let table {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        metadata(preview)
+                        if let reloadError = explorer.reloadError {
+                            Label(AppLocalization.string("Refresh failed: \(reloadError)"), systemImage: "exclamationmark.circle")
+                                .scaledFont(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    DelimitedTableView(table: table)
+                        .id(shown.path)
                 }
             } else {
                 ScrollViewReader { proxy in

@@ -1284,6 +1284,16 @@ private struct ArtifactsList: View {
             guard let download = HeldListOpen.downloadToShow(read, stillOwned: !Task.isCancelled && stillOwns(key)) else {
                 return false
             }
+            let table = await DelimitedDocument.read(fileAt: download.file, name: item.name, filename: path)
+            guard !Task.isCancelled, stillOwns(key) else {
+                MediaPreviewPresenter.removeDirectory(download.directory)
+                return false
+            }
+            if let table {
+                MediaPreviewPresenter.removeDirectory(download.directory)
+                markdown = table
+                return true
+            }
             if MediaPreviewPresenter.shared.present(downloaded: download) { return true }
         case .tooLarge:
             if showFailure { openFailed(item, tooLarge: true, key: key) }
@@ -1299,6 +1309,12 @@ private struct ArtifactsList: View {
             return false
         }
         guard !Task.isCancelled, stillOwns(key) else { return false }
+        let table = await DelimitedDocument.read(dataURL: dataURL, name: item.name, filename: path)
+        guard !Task.isCancelled, stillOwns(key) else { return false }
+        if let table {
+            markdown = table
+            return true
+        }
         let shown = await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: item.name)
         if !shown, showFailure { openFailed(item, key: key) }
         return shown

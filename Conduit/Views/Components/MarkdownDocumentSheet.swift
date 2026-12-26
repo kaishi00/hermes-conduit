@@ -119,6 +119,8 @@ struct MarkdownDocumentSheet: View {
     @State private var editFailure: String?
 
     private var formatted: Bool { MarkdownArtifact.isMarkdown(path) }
+    /// A CSV or TSV file's text as a table; nil shows the text.
+    private var table: DelimitedTable? { tables.table(path: path, text: text) }
     private var isEnvironmentFile: Bool { WorkspaceDocumentPolicy.isEnvironmentFile(path, resolvedPath: resolvedPath) }
     private var isConfiguration: Bool { WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath) }
     private var isHidden: Bool { isConfiguration && !revealsConfiguration }
@@ -128,6 +130,8 @@ struct MarkdownDocumentSheet: View {
     /// the chat's the sheet was opened over.
     @State private var imageGallery = ImageGallerySource()
     @State private var showsSource = false
+    @State private var tables = DelimitedTableReader()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shareURL: URL?
     @State private var shareDirectory: URL?
     @State private var shareFailed = false
@@ -177,6 +181,8 @@ struct MarkdownDocumentSheet: View {
                     .disabled(saving)
                 } else if formatted && !showsSource {
                     reader
+                } else if !showsSource, let table {
+                    DelimitedTableView(table: table)
                 } else {
                     source
                 }
@@ -298,12 +304,14 @@ struct MarkdownDocumentSheet: View {
             } else if editor != nil && text.utf8.count <= WorkspaceDocumentEditing.maxBytes && !isHidden {
                 Button(AppLocalization.string("Edit"), action: beginEditing)
             }
-            if formatted && !isHidden && draft == nil {
+            if !isHidden && !isEnvironmentFile && draft == nil && (formatted || table != nil) {
                 Button {
-                    showsSource.toggle()
+                    withAnimation(formatted || reduceMotion ? nil : .easeOut(duration: 0.16)) { showsSource.toggle() }
                 } label: {
-                    Image(systemName: showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                    Image(systemName: !showsSource ? "chevron.left.forwardslash.chevron.right"
+                                      : formatted ? "doc.richtext" : "tablecells")
                 }
+                .accessibilityIdentifier("document.source")
                 .accessibilityLabel(showsSource ? AppLocalization.string("Show Formatted", table: .chat) : AppLocalization.string("Show Source", table: .chat))
             }
             if let shareURL, shareText != nil {

@@ -3078,6 +3078,8 @@ struct UserDocumentAttachmentChip: View {
     @State private var tooLarge = false
     @State private var openTask: Task<Void, Never>?
     @State private var paste: SentPaste?
+    /// A sent CSV or TSV file, read as a table.
+    @State private var table: MarkdownDocument?
     /// In a chat kept beside, the file is that chat's, not the open chat's.
     @Environment(\.chatRowsKeptChat) private var keptChat
 
@@ -3103,6 +3105,8 @@ struct UserDocumentAttachmentChip: View {
     private var isHostFile: Bool { AppState.namesHostFile(attachment.uri) }
 
     private var isPastedText: Bool { PastedText.isPastedText(attachment) }
+
+    private var previewName: String { AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri) }
 
     /// Audio the user attached plays in place, like the agent's (#439).
     private var isAudio: Bool {
@@ -3137,6 +3141,7 @@ struct UserDocumentAttachmentChip: View {
             loading = false
         }
         .sheet(item: $paste) { SentPastedTextSheet(text: $0.text) }
+        .sheet(item: $table) { MarkdownDocumentSheet(document: $0) }
     }
 
     private var chip: some View {
@@ -3204,7 +3209,8 @@ struct UserDocumentAttachmentChip: View {
     }
 
     private func open() {
-        if let localFileURL, !(isPastedText && PastedText.opensAsText(fileAt: localFileURL)) {
+        if let localFileURL, !DelimitedTable.names(previewName),
+           !(isPastedText && PastedText.opensAsText(fileAt: localFileURL)) {
             tooLarge = false
             failed = !MediaPreviewPresenter.shared.present(fileURL: localFileURL, title: AttachmentTypePolicy.displayName(for: attachment))
             return
@@ -3227,7 +3233,14 @@ struct UserDocumentAttachmentChip: View {
     }
 
     private func fetchAndPresent() async -> OpenOutcome {
-        if let localFileURL { return await presentPaste(fileAt: localFileURL) }
+        if let localFileURL {
+            if isPastedText, PastedText.opensAsText(fileAt: localFileURL) { return await presentPaste(fileAt: localFileURL) }
+            if await presentTable(fileAt: localFileURL) { return .presented }
+            guard !Task.isCancelled else { return .failed }
+            return MediaPreviewPresenter.shared.present(
+                fileURL: localFileURL, title: AttachmentTypePolicy.displayName(for: attachment)
+            ) ? .presented : .failed
+        }
         guard isHostFile, let gatewayResolver else { return .failed }
         for path in await gatewayResolver.hostPaths(ofSentFile: attachment.uri, keptChat: keptChat) {
             guard !Task.isCancelled else { return .failed }
@@ -3247,6 +3260,11 @@ struct UserDocumentAttachmentChip: View {
                     MediaPreviewPresenter.removeDirectory(download.directory)
                     return outcome
                 }
+                let isTable = await presentTable(fileAt: download.file)
+                guard !isTable, !Task.isCancelled else {
+                    MediaPreviewPresenter.removeDirectory(download.directory)
+                    return isTable ? .presented : .failed
+                }
                 return MediaPreviewPresenter.shared.present(downloaded: download) ? .presented : .failed
             case .tooLarge:
                 return .tooLarge
@@ -3261,12 +3279,25 @@ struct UserDocumentAttachmentChip: View {
                     DataURLLimits.decodeBase64DataURL(dataURL).map { String(decoding: $0, as: UTF8.self) }
                 }.value)
             }
-            return await MediaPreviewPresenter.shared.present(
-                dataURL: dataURL,
-                filename: AttachmentPreviewFilename.make(name: attachment.name, uri: attachment.uri)
-            ) ? .presented : .failed
+            if let read = await DelimitedDocument.read(
+                dataURL: dataURL, name: AttachmentTypePolicy.displayName(for: attachment), filename: previewName
+            ) {
+                table = read
+                return .presented
+            }
+            guard !Task.isCancelled else { return .failed }
+            return await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: previewName) ? .presented : .failed
         }
         return .failed
+    }
+
+    /// Opens a CSV or TSV file as a table; false leaves it to Quick Look.
+    private func presentTable(fileAt url: URL) async -> Bool {
+        guard let read = await DelimitedDocument.read(
+            fileAt: url, name: AttachmentTypePolicy.displayName(for: attachment), filename: previewName
+        ) else { return false }
+        table = read
+        return true
     }
 
     private func presentPaste(fileAt url: URL) async -> OpenOutcome {
