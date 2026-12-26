@@ -3471,6 +3471,15 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(seen, [5, 5])
         XCTAssertEqual(client.runningTurnGeneration(for: "sess-1"), 5, "A delta leaves the turn running")
 
+        // A background update behind it, replaced by a newer one: no turn's
+        // end.
+        try await deliverFrame([
+            "jsonrpc": "2.0", "method": "event",
+            "params": ["type": "message.complete", "session_id": "sess-1", "admission_id": "adm-2",
+                       "payload": ["text": "", "content": "", "admission_id": "adm-2", "outcome": "cancelled"]]
+        ], to: socket)
+        XCTAssertEqual(client.runningTurnGeneration(for: "sess-1"), 5, "A withdrawn message leaves the turn running")
+
         try await deliverFrame([
             "jsonrpc": "2.0", "method": "event",
             "params": ["type": "message.complete", "session_id": "sess-1", "execution_generation": 5,
