@@ -720,6 +720,15 @@ final class GuestChatModel: ObservableObject {
         throw CancellationError()
     }
 
+    /// What a Live call's voice handed over, as this guest's own turn. Its reply reaches the voice
+    /// from the owner's Hermes; a refusal shows here, and is false.
+    func liveRequest(_ words: String, marker: String, live: GuestLiveTurn) async -> Bool {
+        guard !closed, session.isLive else { return false }
+        // A late accept may have named the chat the call goes on in.
+        followLateAccept()
+        return await send(words, retryOf: nil, classic: marker, live: live) != nil
+    }
+
     /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).
     @discardableResult
     func send(_ text: String) async -> Bool {
@@ -987,6 +996,8 @@ final class GuestChatModel: ObservableObject {
             AppLocalization.string("This message is too long to send.", table: .rooms)
         case "already_retried":
             AppLocalization.string("This reply was already retried.", table: .rooms)
+        case "call_ended":
+            AppLocalization.string("The call ended before this could be sent, so it didn't run.", table: .rooms)
         case "not_sent":
             AppLocalization.string("This message didn't reach the bot. Retry to send it again.", table: .rooms)
         case "not_yours":
@@ -1032,7 +1043,7 @@ final class GuestChatModel: ObservableObject {
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
     @discardableResult
     private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?,
-                      classic: String? = nil, started: ((String) -> Void)? = nil) async -> (turn: String, accepted: Bool)? {
+                      classic: String? = nil, live: GuestLiveTurn? = nil, started: ((String) -> Void)? = nil) async -> (turn: String, accepted: Bool)? {
         notice = nil
         // Its files can take a while to go: the sharing they were for may be over by now.
         guard !sharingEnded else {
@@ -1041,8 +1052,10 @@ final class GuestChatModel: ObservableObject {
         }
         sending = true
         defer { sending = false }
+        // A call can ask again before its first request's answer: refused, it leaves that one to name the chat.
+        let naming = newChatTurn
         do {
-            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic,
+            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic, live: live,
                                               onTurn: { [weak self] turn in
                 started?(turn)
                 self?.startedHere.insert(turn)
@@ -1053,9 +1066,11 @@ final class GuestChatModel: ObservableObject {
             if sent.chat != "new" { chat = sent.chat } else { newChatTurn = sent.turn }
             return (sent.turn, sent.accepted)
         } catch let error as GuestRequestError {
+            newChatTurn = naming
             take(error)
             return nil
         } catch {
+            newChatTurn = naming
             return nil
         }
     }

@@ -240,6 +240,7 @@ struct ShareWithGuestSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model: ShareWithGuestModel
+    @StateObject private var live = GuestLiveSettings()
 
     init(model: @autoclosure @escaping () -> ShareWithGuestModel) {
         _model = StateObject(wrappedValue: model())
@@ -266,9 +267,11 @@ struct ShareWithGuestSheet: View {
             }
         }
         .interactiveDismissDisabled(model.phase == .making)
+        .task(id: liveBots.map(\.id)) { await live.load(liveBots.map(\.id), client: model.checks.client) }
     }
 
     private var bot: String { model.botLabel }
+    private var liveBots: [GuestBot] { model.bots.filter { !model.staleBots.contains($0.id) } }
 
     private var guestFields: some View {
         ConduitSettingsSection(title: AppLocalization.string("Guest", table: .rooms), symbol: "person.badge.plus", tint: .conduitAccent) {
@@ -370,6 +373,11 @@ struct ShareWithGuestSheet: View {
         Group {
             guestFields
             botFields
+            if GuestLiveRows.shows(liveBots, in: live) {
+                ConduitSettingsSection(title: AppLocalization.string("Live calls", table: .rooms), symbol: "phone.badge.waveform", tint: .conduitAccent) {
+                    GuestLiveRows(live: live, client: model.checks.client, bots: liveBots)
+                }
+            }
             sharingFields
             if let error = model.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")

@@ -173,6 +173,23 @@ extension GuestAccessTests {
         }
     }
 
+    /// Asking to hang up ends the call and is never a message; words that only hold it are one.
+    @MainActor
+    func testClassicCallHangsUpWhenAskedAndSendsNothing() async throws {
+        for (words, ends) in [("Hang up.", true), ("Please end the call", true), ("Hang up the laundry", false), ("Don't hang up", false)] {
+            try await classicCall(.reply("Hello"), words: words) { call, parts, mailbox in
+                parts.speak()
+                if ends {
+                    try await self.waitUntil { call.phase == .ready }
+                    XCTAssertEqual(parts.captures.count, 1, words)
+                } else {
+                    try await self.waitUntil { parts.captures.count == 2 && call.phase == .listening }
+                }
+                XCTAssertEqual(mailbox.kinds.contains("guest.classic"), !ends, words)
+            }
+        }
+    }
+
     /// The host's refusal or a failed reply points to the chat, which says why; losing the
     /// microphone points to the setup (issue 5204).
     @MainActor

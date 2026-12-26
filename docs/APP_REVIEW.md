@@ -29,6 +29,15 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   goes to the shared bot, like a guest chat. Replies are spoken locally.
   A compatible host and on-device speech support are required. End call
   stops audio; Stop cancels a running reply. No provider account is needed.
+- **Live calls.** Shown only for a bot whose owner turned on Live calls. Before
+  each call the guest reads that OpenAI hears them and speaks, on the owner's
+  OpenAI account, and that what they ask goes into the chat the owner can
+  read; nothing is recorded or sent until they tap Call. The owner's Hermes
+  makes the call and can end it; no key reaches the guest's device. What the
+  voice passes to the bot runs as the guest's own chat message, and anything needing an OK shows
+  buttons in the chat. End call, leaving the chat or the app going to the
+  background stops the microphone at once. Conduit keeps no recording. The
+  owner reads the price, and OpenAI's rules on minors, before turning it on.
 - **Pictures, files and voice messages.** A guest can send pictures,
   documents and voice messages (up to 10 a message, 16 MB each) and see what
   the bot sends back. Everything goes to the owner's own Hermes through its
