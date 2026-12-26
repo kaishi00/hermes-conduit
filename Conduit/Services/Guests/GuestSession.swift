@@ -475,7 +475,7 @@ final class GuestSession: ObservableObject {
               files.count <= GuestFilesProtocol.maxFilesPerSend else { throw GuestRequestError(code: "too_large") }
         let turn = "t" + GuestJoin.randomID(21)
         let sent = GuestOpenTurn(turn: turn, chat: chat, bot: bot ?? "", text: text, lastContiguous: -1, sentAt: now(), retryOf: retryOf,
-                                 files: files.isEmpty ? nil : files, voice: voice, classic: classic)
+                                 files: files.isEmpty ? nil : files, voice: voice, classic: classic, share: bot.flatMap(share(of:)))
         access.openTurns.append(sent)
         transcripts[turn] = GuestTranscript(turn: turn)
         sentTurns[turn] = sent
@@ -859,7 +859,7 @@ final class GuestSession: ObservableObject {
         GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
                       lastContiguous: open.lastContiguous, sentAt: open.sentAt,
                       retryOf: open.retryOf, files: open.files, voice: open.voice,
-                      accepted: accepted ?? open.accepted, classic: open.classic)
+                      accepted: accepted ?? open.accepted, classic: open.classic, share: open.share)
     }
 
     /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.
@@ -991,7 +991,9 @@ final class GuestSession: ObservableObject {
     private func syncRefused(turn: String, code: String) {
         switch code {
         case "unknown":
-            guard let open = access.openTurns.first(where: { $0.turn == turn }), !resentUnknown.contains(turn) else {
+            // Never under a later sharing of its bot than the one it was sent under: the guest can Retry it.
+            guard let open = access.openTurns.first(where: { $0.turn == turn }), !resentUnknown.contains(turn),
+                  open.share == share(of: open.bot) else {
                 transcripts[turn]?.fail(code: "not_sent")
                 closed(turn: turn)
                 return

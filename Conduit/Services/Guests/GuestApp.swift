@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UserNotifications
 
 /// What the root shows (RootView): the full app once there's a dashboard,
 /// the guest app when this device only has guest access, else sign-in.
@@ -45,7 +46,7 @@ struct GuestRevokedNotice: Identifiable, Equatable {
 /// you both read it.
 @MainActor
 final class GuestApp: ObservableObject {
-    static let shared = GuestApp()
+    static let shared = GuestApp(shareDefaults: ShareDraftSettings.groupDefaults, shareInbox: ShareDraftInbox.production)
 
     let store: GuestAccessStore
     @Published private(set) var sessions: [String: GuestSession] = [:]
@@ -60,6 +61,12 @@ final class GuestApp: ObservableObject {
     @Published var wantsOwnLogin = false
     /// An invite link another app opened (a tap in Messages, the Camera's scan): Join as guest shows its card.
     @Published var linkedInvite: GuestLinkedInvite?
+    /// What another app shared to one of these bots, in its new chat, over whatever is on screen (GuestShares).
+    @Published var sharedChat: GuestSharedChat?
+    /// Something shared that couldn't open.
+    @Published var shareNotice: GuestShareNotice?
+    /// Shares closed while their files were still going: not opened again meanwhile.
+    @Published var sharesUnderWay: Set<UUID> = []
 
     /// Takes a `conduit://guest#…` or `https://hermesconduit.app/join#…` link; false for any other link. The person still taps Join.
     @discardableResult
@@ -88,7 +95,11 @@ final class GuestApp: ObservableObject {
     /// Where fetched files and bot pictures are kept (a temp folder in tests).
     private let downloadsRoot: URL
     /// Where staged upload copies are kept (a temp folder in tests).
-    private let uploadsRoot: URL
+    let uploadsRoot: URL
+    /// Where the bots are listed for the share sheet and Siri, and the share sheet's drafts: the app's own only.
+    private let shareDefaults: UserDefaults?
+    private let shareInbox: ShareDraftInbox?
+    private var publishedTargets: [SharedBotListing]?
     private var watching: AnyCancellable?
     @Published private var finishing: Set<String> = []
     /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
@@ -101,12 +112,14 @@ final class GuestApp: ObservableObject {
 
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
          finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot,
-         uploadsRoot: URL = GuestUploads.defaultRoot) {
+         uploadsRoot: URL = GuestUploads.defaultRoot, shareDefaults: UserDefaults? = nil, shareInbox: ShareDraftInbox? = nil) {
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
         self.downloadsRoot = downloadsRoot
         self.uploadsRoot = uploadsRoot
+        self.shareDefaults = shareDefaults
+        self.shareInbox = shareInbox
         // Whatever reads the app (its route, Shared with you) reads the store through it,
         // so a record forgotten in the background redraws them too.
         watching = self.store.$all.sink { [weak self] _ in
@@ -134,6 +147,7 @@ final class GuestApp: ObservableObject {
     /// cut off before its welcome is finished in the background.
     func refresh() {
         deliverLandedRevocations()
+        publishShareTargets()
         let joined = store.joined
         let inboxes = Set(joined.map(\.ownerInbox))
         for (inbox, session) in sessions where !inboxes.contains(inbox) {
@@ -141,6 +155,8 @@ final class GuestApp: ObservableObject {
             sessions.removeValue(forKey: inbox)
             forgetFiles(of: session.access)
         }
+        // Its owner revoked or left: what was shared to their bot closes with it.
+        if let open = sharedChat, sessions[open.owner] !== open.model.session { sharedChat = nil }
         for access in joined where sessions[access.ownerInbox] == nil {
             let session = GuestSession(access: access, store: store, mailbox: mailbox(access.mailbox))
             session.onRevoked = { [weak self] gone in
@@ -182,6 +198,20 @@ final class GuestApp: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Tells the share sheet and Siri which bots there are now. A record that can't be read says nothing.
+    private func publishShareTargets() {
+        guard let shareDefaults, !store.unreadable else { return }
+        let targets = store.joined.flatMap { access in
+            access.bots.filter(\.isUsable).map {
+                SharedBotListing(guest: ShareDraftGuest(owner: access.ownerInbox, bot: $0.id, share: access.botShares?[$0.id]), ownerName: access.ownerName, botName: $0.name)
+            }
+        }
+        guard targets != publishedTargets else { return }
+        publishedTargets = targets
+        GuestShareTargets.publish(targets, to: shareDefaults)
+        SiriProfileShortcuts.refresh()
     }
 
     /// The final reservation isn't a failure until the in-flight attempt returns.
@@ -247,6 +277,8 @@ final class GuestApp: ObservableObject {
         // store has no records in memory, and a replacement for the same owner must start clean).
         try? FileManager.default.removeItem(at: uploadsRoot)
         try? FileManager.default.removeItem(at: downloadsRoot)
+        dropShares { _ in true }
+        sharedChat = nil
         downloads.removeAll()
         sessions.removeAll()
         revokedNotice = nil
@@ -264,7 +296,7 @@ final class GuestApp: ObservableObject {
         openRoute = route
     }
 
-    /// Leave or revoke: this owner's notification key, fetched files and staged uploads go.
+    /// Leave or revoke: this owner's notification key, fetched files, staged uploads and waiting shares go.
     private func forgetFiles(of access: GuestAccess) {
         forgetFiles(owner: access.ownerInbox, pushKid: access.pushKid)
     }
@@ -279,8 +311,19 @@ final class GuestApp: ObservableObject {
         }
     }
 
+    /// Shares waiting for these bots go, and their "Draft ready" notifications.
+    private func dropShares(for gone: (ShareDraftGuest) -> Bool) {
+        guard let shareInbox else { return }
+        let ids = shareInbox.pending().filter { $0.envelope.guest.map(gone) ?? false }.map(\.envelope.id)
+        guard !ids.isEmpty else { return }
+        ids.forEach(shareInbox.remove(id:))
+        UNUserNotificationCenter.current().removeDeliveredNotifications(
+            withIdentifiers: ids.map { ShareDraftInbox.notificationIdentifierPrefix + $0.uuidString })
+    }
+
     private func forgetFiles(owner inbox: String, pushKid: String?) {
         if let kid = pushKid { GuestNotifications.removeKey(kid: kid) }
+        dropShares { $0.owner == inbox }
         if let kept = downloads.removeValue(forKey: inbox) {
             kept.wipe()
         } else {

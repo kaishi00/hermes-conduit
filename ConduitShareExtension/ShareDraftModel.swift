@@ -29,22 +29,32 @@ final class ShareDraftModel: ObservableObject {
     /// the composer), or sort it out or remember it (sent in a new chat
     /// once Conduit opens).
     @Published var action: ShareDraftAction = .chat
+    /// The shared bot it goes to (guest access) instead of one's own Hermes.
+    @Published private(set) var guest: ShareDraftGuest?
     /// Whether a notification will take the user back to Conduit.
     @Published private(set) var notifiesWhenSaved = false
     var onFinish: ((Outcome) -> Void)?
 
     let snapshot: WidgetSnapshot?
+    /// The bots other people share with this device.
+    let guests: [SharedBotListing]
+    /// Whether to offer one's own Hermes: not on a device that only uses shared bots.
+    let offersHermes: Bool
     let fileByteLimit: Int64
     let composerLimitMegabytes: Int?
     private let inbox: ShareDraftInbox?
     private var staging: ShareDraftStagingFolder?
 
-    init(snapshot: WidgetSnapshot?, inbox: ShareDraftInbox?, composerLimitMegabytes: Int?) {
+    init(snapshot: WidgetSnapshot?, inbox: ShareDraftInbox?, composerLimitMegabytes: Int?,
+         guests: [SharedBotListing] = [], hasDashboard: Bool = true, appLanguage: String? = nil) {
         self.snapshot = snapshot
+        self.guests = guests
+        offersHermes = hasDashboard || guests.isEmpty
         self.inbox = inbox
         self.composerLimitMegabytes = composerLimitMegabytes
         fileByteLimit = ShareDraftLimits.fileByteLimit(composerMegabytes: composerLimitMegabytes)
-        AppLocalization.adopt(appLanguage: snapshot?.appLanguage)
+        AppLocalization.adopt(appLanguage: snapshot?.appLanguage ?? appLanguage)
+        if !offersHermes { guest = guests.first?.guest }
         let workspaces = snapshot?.workspaces ?? []
         if let current = snapshot?.currentWorkspaceID, workspaces.contains(where: { $0.id == current }) {
             workspaceID = current
@@ -60,9 +70,25 @@ final class ShareDraftModel: ObservableObject {
     func selectWorkspace(_ id: WidgetWorkspaceID) {
         guard id != workspaceID else { return }
         workspaceID = id
+        guest = nil
         // A chat from the other workspace can't come along.
         target = .newChat
     }
+
+    /// One's own Hermes: a new chat or a recent one.
+    func select(_ target: ShareDraftTarget) {
+        guest = nil
+        self.target = target
+    }
+
+    /// A shared bot, which gets a draft in a new chat: Sort it out and
+    /// Remember it are for one's own Hermes.
+    func select(_ guest: ShareDraftGuest) {
+        self.guest = guest
+        action = .chat
+    }
+
+    var owners: [GuestShareOwner] { GuestShareOwner.groups(guests) }
 
     deinit {
         if let staging { inbox?.discard(staging) }
@@ -109,11 +135,12 @@ final class ShareDraftModel: ObservableObject {
         phase = .saving
         let envelope = ShareDraftEnvelope(
             createdAt: Date(),
-            workspace: workspace?.id,
-            target: workspace == nil || action.sendsOnPickup ? .newChat : target,
+            workspace: guest == nil ? workspace?.id : nil,
+            target: guest != nil || workspace == nil || action.sendsOnPickup ? .newChat : target,
             text: collection.text,
             attachments: collection.attachments,
-            action: action
+            action: action,
+            guest: guest
         )
         do {
             try inbox.commit(envelope, from: staging)

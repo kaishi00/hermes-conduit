@@ -128,6 +128,8 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     /// The owner took the turn (set at accept): its staged copies are done and never reload.
     var accepted: Bool? = nil
     var classic: String? = nil
+    /// Which sharing of its bot it was sent under (`GuestAccess.botShares`): never sent again under a later one.
+    var share: String? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,
