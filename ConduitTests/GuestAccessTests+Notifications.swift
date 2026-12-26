@@ -474,38 +474,34 @@ extension GuestAccessTests {
         XCTAssertEqual(sent?["files"]?.array?.count ?? 0, 0)
     }
 
-    /// A refused recording waits in the box. A newer one that goes takes its place, so the next text carries no
-    /// voice message (issue 5441); one refused as well leaves both. A file picked meanwhile stays either way.
+    /// A refused recording waits in the box, which then offers Send and no microphone: a newer one can't be made
+    /// beside it (issue 5441). Taken off, or sent after all, the box is empty and offers it again.
     @MainActor
-    func testANewerRecordingThatGoesReplacesARefusedOne() async throws {
-        for refusedAgain in [false, true] {
-            let (model, session, mailbox) = try chatFixture(features: ["files"])
-            defer { session.stop() }
-            var refuses = true
-            mailbox.respond = { opened in
-                switch opened.kind {
-                case "guest.attach": return Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a")]))
-                case "guest.send" where refuses:
-                    return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
-                default: return Self.acceptOnly(opened)
-                }
+    func testARefusedRecordingLeavesNoRoomForANewerOne() async throws {
+        let (model, session, mailbox) = try chatFixture(features: ["files"])
+        defer { session.stop() }
+        var refuses = true
+        mailbox.respond = { opened in
+            switch opened.kind {
+            case "guest.attach": return Self.ok(opened, .obj(["stored": .bool(true), "size": .int(10), "name": .string("a")]))
+            case "guest.send" where refuses:
+                return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
+            default: return Self.acceptOnly(opened)
             }
-            func record() async throws -> GuestUploadItem {
-                let staged = await model.stage(try Self.sampleFile(10, name: "v.m4a"), name: "Voice message.m4a", voice: true, words: "Hi")
-                return try XCTUnwrap(staged)
-            }
-            let older = try await record()
-            let olderSent = await model.sendRecording(older)
-            XCTAssertFalse(olderSent)
-            XCTAssertEqual(model.uploads.items.map(\.id), [older.id], "kept to send again")
-            refuses = refusedAgain
-            let newer = try await record()
-            let newerSent = await model.sendRecording(newer)
-            XCTAssertEqual(newerSent, !refusedAgain)
-            XCTAssertEqual(mailbox.bodies("guest.send").last?["voice"]?["upload"]?.string, newer.id)
-            XCTAssertEqual(model.uploads.items.map(\.id), refusedAgain ? [older.id, newer.id] : [])
-            XCTAssertEqual(GuestUploads.exists(owner: session.access.ownerInbox, root: model.uploads.root, id: older.id), refusedAgain)
         }
+        XCTAssertTrue(GuestComposer.offersMic(draft: " ", items: model.uploads.items))
+        let staged = await model.stage(try Self.sampleFile(10, name: "v.m4a"), name: "Voice message.m4a", voice: true, words: "Hi")
+        let recorded = try XCTUnwrap(staged)
+        let sent = await model.send("")
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.uploads.items.map(\.id), [recorded.id], "kept to send again")
+        XCTAssertFalse(GuestComposer.offersMic(draft: "", items: model.uploads.items))
+        XCTAssertTrue(GuestComposer.canSend(draft: "", items: model.uploads.items, sending: model.sending))
+        refuses = false
+        let again = await model.send("")
+        XCTAssertTrue(again)
+        XCTAssertEqual(mailbox.bodies("guest.send").last?["voice"]?["upload"]?.string, recorded.id)
+        XCTAssertTrue(GuestComposer.offersMic(draft: "", items: model.uploads.items))
     }
 
     @MainActor

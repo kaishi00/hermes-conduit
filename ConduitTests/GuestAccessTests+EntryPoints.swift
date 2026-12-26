@@ -433,7 +433,7 @@ extension GuestAccessTests {
         XCTAssertEqual(uploadsKept(e), [])
     }
 
-    /// A saved shortcut keeps the name of a bot taken back, while its owner still shares another; Leave forgets it.
+    /// A saved shortcut keeps the name of a bot taken back, while its owner still shares another, and no longer.
     @MainActor
     func testASavedShortcutKeepsTheNameOfABotTakenBack() async throws {
         let e = try entry()
@@ -448,8 +448,11 @@ extension GuestAccessTests {
         XCTAssertEqual(gone?.name, "Furina")
         XCTAssertNil(gone?.ownerName, "it still says she isn't shared")
         XCTAssertEqual(gone?.guest.bot, "furina")
-        try e.mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+        // Nothing of the owner's is shared any more, though the phone is still their guest.
+        e.mailbox.respond = { Self.roster($0, []) }
+        await e.session.refreshBots()
         try await waitUntil { GuestShareTargets.names(from: e.defaults).isEmpty }
+        XCTAssertTrue(e.app.hasAccess)
     }
 
     /// Emoji count twice in the box and once in a message: words that fit a message aren't lost with an owner who

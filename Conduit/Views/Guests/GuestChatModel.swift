@@ -773,18 +773,6 @@ final class GuestChatModel: ObservableObject {
         }
     }
 
-    /// Sends the recording just made, with the draft's files. Once it went, an older one kept from a send
-    /// that was refused goes, as on the desktop: the next text would have taken it along. When this one is
-    /// refused too, both stay.
-    @discardableResult
-    func sendRecording(_ item: GuestUploadItem) async -> Bool {
-        let others = uploads.items.filter { !$0.voice }.map(\.id)
-        let older = Set(uploads.items.filter { $0.voice && $0.id != item.id }.map(\.id)).intersection(unsentFiles)
-        guard await send(text: "", uploads: others, voice: (id: item.id, name: item.name, words: item.words)) else { return false }
-        uploads.finished(Array(older))
-        return true
-    }
-
     private static func isFailed(_ state: GuestUploadItem.State) -> Bool {
         if case .failed = state { return true }
         return false

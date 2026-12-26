@@ -51,13 +51,14 @@ struct GuestShareOwner: Equatable, Identifiable {
 enum GuestShareTargets {
     static let key = "share.guestBots"
     /// What a bot was called, by owner and bot (`nameKey`), for a saved
-    /// shortcut whose bot was taken back. Kept only for `owners`, who still
-    /// share something with this device: the rest goes on Leave or a revoke.
+    /// shortcut whose bot was taken back. Kept only while its owner still
+    /// shares another bot.
     static let namesKey = "share.guestBotNames"
 
     static func nameKey(_ guest: ShareDraftGuest) -> String { guest.owner + "|" + guest.bot }
 
-    static func publish(_ targets: [SharedBotListing], owners: Set<String>, to defaults: UserDefaults) {
+    static func publish(_ targets: [SharedBotListing], to defaults: UserDefaults) {
+        let owners = Set(targets.map(\.guest.owner))
         var kept = names(from: defaults).filter { name in owners.contains { name.key.hasPrefix($0 + "|") } }
         for target in targets { kept[nameKey(target.guest)] = target.botName }
         if kept.isEmpty {

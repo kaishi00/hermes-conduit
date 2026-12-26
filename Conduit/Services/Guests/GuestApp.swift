@@ -100,7 +100,6 @@ final class GuestApp: ObservableObject {
     private let shareDefaults: UserDefaults?
     private let shareInbox: ShareDraftInbox?
     private var publishedTargets: [SharedBotListing]?
-    private var publishedOwners: Set<String>?
     private var watching: AnyCancellable?
     @Published private var finishing: Set<String> = []
     /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
@@ -209,11 +208,9 @@ final class GuestApp: ObservableObject {
                 SharedBotListing(guest: ShareDraftGuest(owner: access.ownerInbox, bot: $0.id, share: access.botShares?[$0.id]), ownerName: access.ownerName, botName: $0.name)
             }
         }
-        let owners = Set(store.joined.map(\.ownerInbox))
-        guard targets != publishedTargets || owners != publishedOwners else { return }
+        guard targets != publishedTargets else { return }
         publishedTargets = targets
-        publishedOwners = owners
-        GuestShareTargets.publish(targets, owners: owners, to: shareDefaults)
+        GuestShareTargets.publish(targets, to: shareDefaults)
         SiriProfileShortcuts.refresh()
         dropSharesOfEndedSharings()
     }

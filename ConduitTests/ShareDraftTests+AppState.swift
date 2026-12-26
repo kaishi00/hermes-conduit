@@ -727,7 +727,7 @@ extension ShareDraftTests {
         XCTAssertTrue(ShareDraftSettings.hasDashboard(from: defaults))
     }
 
-    /// Changed with the share sheet open beside Conduit: it's told at once, not at the next return.
+    /// Changed with another app beside Conduit: the next share sheet is in it, without leaving Conduit first.
     @MainActor
     func testTheShareSheetFollowsTheAppLanguage() throws {
         let appState = try makeAppState(active: home, dashboards: [home])
