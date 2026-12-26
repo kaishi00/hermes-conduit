@@ -624,12 +624,27 @@ final class ConnectionRepairTests: XCTestCase {
         let first = try await repair(.native(candidate(ticket: "one", revision: 4, generation: 2)))
         let again = try await repair(.native(candidate(ticket: "two", revision: 5, generation: 3)))
         XCTAssertEqual(again, first)
-        let browser = try await repair(.browserSignIn(
-            ticket: "browser-ticket",
-            baseURL: ConnectionRepairTests.failedURL,
-            configuration: ConnectionSetupResult(serverURL: ConnectionRepairTests.failedURL, username: "", password: "")
-        ))
-        XCTAssertNotEqual(browser, first)
+        func browser() async throws -> String {
+            try await repair(.browserSignIn(
+                ticket: "browser-ticket",
+                baseURL: ConnectionRepairTests.failedURL,
+                configuration: ConnectionSetupResult(serverURL: ConnectionRepairTests.failedURL, username: "", password: "")
+            ))
+        }
+        // The earlier account's password, then its native grant, is still
+        // saved while the browser's sign-in connects.
+        let id = try XCTUnwrap(harness.appState.resolveDashboardID(forURL: ConnectionRepairTests.failedURL, registerIfMissing: false))
+        KeychainHelper.saveCredentials(DashboardCredentials(
+            baseURL: ConnectionRepairTests.failedURL, username: "u", password: "p", requiresFaceID: false), dashboardID: id)
+        let afterPassword = try await browser()
+        XCTAssertNotEqual(afterPassword, first)
+        let tokens = oauthTokens("one")
+        CodeAccounts(defaults: harness.defaults).signInStarted(id)
+        CodeAccounts(defaults: harness.defaults).connected(id, provider: tokens.provider, user: tokens.userID)
+        let grant = try XCTUnwrap(harness.appState.codeResumeOwner?.account)
+        KeychainHelper.saveNativeOAuthTokens(tokens, dashboardID: id)
+        let afterGrant = try await browser()
+        XCTAssertEqual(Set([first, afterPassword, grant, afterGrant]).count, 4)
     }
 
     func testRepairToAnotherSavedDashboardsAddressConnectsAndWritesNothing() async {

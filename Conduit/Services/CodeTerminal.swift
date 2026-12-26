@@ -221,6 +221,15 @@ protocol CodeSocket: AnyObject {
     func cancel()
 }
 
+/// What a new sign-in says about its account, for `CodeAccounts`.
+enum CodeSignIn {
+    /// Hermes just accepted this user's password.
+    case password(String)
+    /// A browser session, which can be anyone's. What is still saved from an
+    /// earlier sign-in (a password, a native grant) says nothing about it.
+    case browser
+}
+
 /// Whose tabs, pins and saved commands a dashboard's Code page shows. Kept per
 /// dashboard, so a reconnect, a relaunch or a return to a kept dashboard finds
 /// them again. Only a new sign-in moves on to another account's. It holds

@@ -27,7 +27,7 @@ A Hermes restart or update may end its shells. Conduit cannot recover a process 
 
 ## Resume a session
 
-Open **Code** or tap **Switch terminal** to see the terminal picker. Choose **Resume last terminal** (⇧⌘T on a hardware keyboard) or search by name. Conduit checks the running terminals for this dashboard, profile and folder. It never starts a replacement shell when a session is gone.
+Open **Code** or tap **Switch terminal** to see the terminal picker. Choose **Resume last terminal** (⇧⌘T on a hardware keyboard, while the search field is empty) or search by name. Conduit checks the running terminals for this dashboard, profile and folder. It never starts a replacement shell when a session is gone.
 
 - **Pin terminal** keeps a frequently used shell near the top. **Recent** remembers up to ten sessions on this device.
 - **Hide terminal** closes the local tab and skips it in the current folder’s picker. It remains available through **Sessions**. Open **Hidden terminals** and choose **Restore terminal** to bring it back.
@@ -39,7 +39,7 @@ Saved commands, tabs and pins belong to this dashboard, profile, folder and sign
 
 ## Save a command
 
-In **Command shortcuts**, choose **Add shortcut**, give it a name and save a single line such as `tmux attach -t build`. Search by name or command, then use **Copy** or **Insert**. You can still open the list and copy without a connection. Insert types into the active terminal without pressing Return. Check the prompt and folder first. Save only commands you want stored on this device. Keep passwords and tokens out of shortcuts.
+In **Command shortcuts**, choose **Add shortcut**, give it a name and save a single line such as `tmux attach -t build`. Search by name or command, then use **Copy** or **Insert**. You can still open the list and copy without a connection. **Insert** shows when you open the shortcuts from a live terminal’s **…** menu. Insert types into the active terminal without pressing Return. Check the prompt and folder first. Save only commands you want stored on this device. Keep passwords and tokens out of shortcuts.
 
 Use `tmux ls` to find a running tmux session, then insert `tmux attach -t ` and add the session name at a shell prompt. For Claude Code, `claude --resume` opens the conversation picker and `claude --continue` continues the latest conversation in the directory. These commands require the respective tools on your host. They are separate from resuming a running Hermes terminal.
 

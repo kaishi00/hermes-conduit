@@ -240,7 +240,7 @@ extension AppState {
                 authenticatedConnection.commitCookies(dashboardID: scopedDashboardID)
             }
             await connect(with: HermesConnection(baseUrl: credentials.baseURL, ticket: authenticatedConnection.ticket),
-                          profile: activeProfile, verifiedPasswordUser: credentials.username)
+                          profile: activeProfile, codeSignIn: .password(credentials.username))
         } catch is CancellationError {
             // A superseded connect owns the flow from here; fall back to the
             // login screen silently — but only if THIS restore still owns

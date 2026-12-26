@@ -834,7 +834,7 @@ extension CrossProfilePresentationCacheTests {
         let (appState, mac, vps, outgoing, _) = try await combinedDashboards(operations: operations)
         appState.client = nil   // handed to connect, as a kept one is
         await appState.connect(with: HermesConnection(baseUrl: mac.normalizedURL, ticket: "saved-ticket"),
-                               reusing: outgoing, verifiedPasswordUser: "alice")
+                               reusing: outgoing, codeSignIn: .password("alice"))
         let account = try XCTUnwrap(appState.codeResumeOwner?.account)
 
         await appState.switchDashboard(to: vps.id)

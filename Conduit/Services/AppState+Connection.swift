@@ -467,7 +467,7 @@ extension AppState {
     func connect(
         with conn: HermesConnection, profile: String = "default", reusing keptClient: HermesClient? = nil,
         showingKept keptLists: DashboardRuntime? = nil,
-        verifiedPasswordUser: String? = nil
+        codeSignIn: CodeSignIn? = nil
     ) async {
         await connect(
             with: conn,
@@ -476,7 +476,7 @@ extension AppState {
             cancelsResumeRestoration: true,
             reusing: keptClient,
             showingKept: keptLists,
-            verifiedPasswordUser: verifiedPasswordUser
+            codeSignIn: codeSignIn
         )
     }
 
@@ -490,7 +490,7 @@ extension AppState {
         isRenewal: Bool = false,
         reusing keptClient: HermesClient? = nil,
         showingKept keptLists: DashboardRuntime? = nil,
-        verifiedPasswordUser: String? = nil
+        codeSignIn: CodeSignIn? = nil
     ) async {
         // A kept client this connect stops before taking up closes, rather
         // than staying open with nothing holding it.
@@ -573,7 +573,7 @@ extension AppState {
         continueConnectionTimeline("sign-in")
         noteConnectionStep("Connecting")
         prepareDashboardBridge(for: conn.baseUrl)
-        noteCodeAccount(dashboardID: adoptedDashboardID, verifiedPasswordUser: verifiedPasswordUser)
+        noteCodeAccount(dashboardID: adoptedDashboardID, signIn: codeSignIn, takenUp: keptClient != nil)
         if chatResumeLifecycleOperations.connectClient == nil {
             sendStartupReads(profile: profile)
         }
@@ -886,12 +886,12 @@ extension AppState {
             outcome = await activateRepairedConnection(with: HermesConnection(
                 baseUrl: candidate.configuration.serverURL,
                 ticket: candidate.nativeConnection.ticket
-            ), verifiedPasswordUser: candidate.configuration.username)
+            ), codeSignIn: .password(candidate.configuration.username))
         case .browserSignIn(let ticket, let baseURL, _):
             outcome = await activateRepairedConnection(with: HermesConnection(
                 baseUrl: baseURL,
                 ticket: ticket
-            ))
+            ), codeSignIn: .browser)
         case .nativeOAuth(let result, let baseURL, _):
             guard let dashboardID = registerRepairDashboard(forURL: baseURL) else {
                 return .failed(.unexpectedServerResponse)
@@ -1073,7 +1073,7 @@ extension AppState {
     /// automatic retry), the remembered dashboard URL is restored, and the
     /// caller stays in Repair.
     private func activateRepairedConnection(
-        with conn: HermesConnection, verifiedPasswordUser: String? = nil
+        with conn: HermesConnection, codeSignIn: CodeSignIn? = nil
     ) async -> ConnectionRepairActivationOutcome {
         // A repair is a new sign-in, maybe another account's.
         if let id = resolveDashboardID(forURL: conn.baseUrl, registerIfMissing: false) {
@@ -1089,7 +1089,7 @@ extension AppState {
             profile: repairTargetProfile(for: conn.baseUrl),
             syncPurpose: .preserveCurrent,
             cancelsResumeRestoration: false,
-            verifiedPasswordUser: verifiedPasswordUser
+            codeSignIn: codeSignIn
         )
         guard isConnected else {
             if let rememberedURL { defaults.set(rememberedURL, forKey: dashboardURLKey) }
@@ -1735,7 +1735,7 @@ extension AppState {
                             automaticWorkToken: continuationAutomaticWorkToken,
                             automaticReconnectOperationID: automaticOperationID,
                             isRenewal: true,
-                            verifiedPasswordUser: credentials.username
+                            codeSignIn: .password(credentials.username)
                         )
                         guard refreshTransportContinuation() else { return }
                         return

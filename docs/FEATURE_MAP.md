@@ -1453,7 +1453,8 @@ Artifacts panel beside a chat (not needed: its own field) · the Kanban
 model override sheet (done: it shows the shared Model page, the field under
 its title too) · a Duo's status strip (done: the
 field is no toolbar button there) · Add a provider and the Kanban task
-composer's pickers (not needed: sheets, no tabs over them) · the drawer
+composer's pickers (not needed: sheets, no tabs over them) ·
+Code’s Command shortcuts (not needed: a sheet, no tabs over it, #5187) · the drawer
 shell's lists (not needed: no tab bar) · the Chats list's, the Tasks board's,
 the Capabilities page's and Settings home's own search (not needed: their own
 fields in the page; Settings search's is at the top of Settings home, #3533) · Watch and CarPlay (not needed: no
@@ -1472,7 +1473,7 @@ such pages) · text: no caption or doc says where the field sits
 **Open gaps**
 - Not yet seen on a device or simulator: the source check can't show where iOS draws the field.
 
-**Checked:** 2026-12-09, #4214 (the Live Pages list searches through pageSearchable wherever it shows); 2026-11-29, #3533 (Settings home's own field, Settings search); 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
+**Checked:** 2026-12-25, #5187 (Code’s Command shortcuts sheet searches its own list; the test names the view that owns each bare search; desktop: not needed); 2026-12-09, #4214 (the Live Pages list searches through pageSearchable wherever it shows); 2026-11-29, #3533 (Settings home's own field, Settings search); 2026-11-11, #2185 (the sheets that show a shared page, the board's and Capabilities' own fields, the test by prompt); added at #2180.
 
 ## Settings home
 
@@ -7229,7 +7230,7 @@ keys (screen-local, unchanged), the Watch and CarPlay (no keyboard)
 **Desktop app:** has it: keyboard shortcuts and their sheet (`desktop/src/renderer/src/components/ShortcutsSheet.tsx`, desktop#25); ⌘1 to ⌘6 (Ctrl+1 to Ctrl+6) follow the rail's pinned sections in the user's order, the Mac's View menu and the sheet's Go to rows with them, and an unpinned section has no key (desktop#470); ⌘\ or Ctrl+\ also shows or hides the chat list, desktop only (desktop#224); Ctrl with the scroll wheel (a trackpad's pinch) also steps the chat text size, in the main window and a chat's own, desktop only (desktop#510); Settings > Live Call picks global keys that start a call in a small window from anywhere, listed in the sheet and beside the tray's Start Live Call, with Quick Ask's beside them, the phone's equivalents being Siri and the Action button (desktop#663); Call in This Chat's keys start one in the chat on screen, listed in the sheet too (desktop#803); ⌘⇧R (Ctrl+Shift+R) records in the composer on screen (the main window, a chat's own, a docked chat or Quick Ask) and ends a recording as Dictate, ⌘Enter (Ctrl+Enter) while recording sends the voice message, and ⌘K (Ctrl+K) also opens the sheet (desktop#1275, desktop issue 1173); ⌘⇧N (Ctrl+Shift+N) is New Window, a saved Hermes in a window of its own, desktop only (A window per dashboard, desktop#1382); with dashboard windows open, the Live Call keys go to the window with a call running, else the Hermes window used last (desktop#1384). In Code, ⌘⇧O (Ctrl+Shift+O) opens Sessions and ⌘⇧T (Ctrl+Alt+T) is Resume last terminal (desktop#2322).
 
 **Code**
-- The active Code picker offers ⇧⌘T to resume the last available terminal. It does not create a shell.
+- The active Code picker offers ⇧⌘T to resume the last available terminal, while its search field is empty. It does not create a shell.
 - The Code tab disables hidden chat controls and keeps tab navigation. See `Conduit/Services/KeyboardShortcuts.swift`.
 - Catalog, commands and sheet: `Conduit/Services/KeyboardShortcuts.swift` (ConduitKeyboardShortcut, KeyboardCommands with nothingInFront, ConduitKeyboardCommands, KeyboardShortcutsSheet), `Conduit/Services/WindowInUse.swift` (mainWindow), `Conduit/ConduitApp.swift` (`.commands`)
 - Tabs and the sheet: `Conduit/Views/V2/V2Shell.swift` (tabRequests; isChatCovered and chatTakesKeys for a chat's own keys), `Conduit/Views/RootView.swift` (MainView: the drawer shell's ⌘,, the sheet on shortcutListRequests)

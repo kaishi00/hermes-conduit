@@ -1196,7 +1196,7 @@ private struct CodeCommandSheet: View {
                         Label(AppLocalization.string("Add shortcut"), systemImage: "plus")
                     }
                 }
-                ForEach((saved + CodeCommand.presets).filter(matches)) { item in
+                ForEach((saved + CodeCommand.presets.filter { preset in !saved.contains { $0.text == preset.text } }).filter(matches)) { item in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(verbatim: item.name).scaledFont(.headline)
                         if item.name != item.text { Text(verbatim: item.text).scaledFont(.body.monospaced()) }

@@ -26,12 +26,17 @@ extension AppState {
 
     /// Notes whose Code page this connection shows. Every connection passes
     /// here, so one taken up again keeps the account its sign-in named.
-    func noteCodeAccount(dashboardID id: UUID, verifiedPasswordUser: String?) {
+    func noteCodeAccount(dashboardID id: UUID, signIn: CodeSignIn?, takenUp: Bool) {
         let accounts = CodeAccounts(defaults: defaults)
+        let user: String?
+        switch signIn {
+        case .browser: return accounts.connected(id)
+        case .password(let name): user = name
+        // A combined dashboard signs in quietly with its saved password, and
+        // is first noted here when it's taken up.
+        case nil: user = takenUp && accounts[id] == nil ? savedSignInCredentials(dashboardID: id)?.username : nil
+        }
         let grant = dashboardTicketBridge?.nativeOAuthSession?.currentTokens
-        // A dashboard first taken up from the quiet sign-in of a combined one:
-        // that sign-in used the saved password.
-        let user = verifiedPasswordUser ?? (accounts[id] == nil ? savedSignInCredentials(dashboardID: id)?.username : nil)
         accounts.connected(id, provider: grant?.provider, user: grant?.isSessionToken == true ? nil : grant?.userID,
                            agent: grant?.cloudAgent, passwordUser: user)
     }

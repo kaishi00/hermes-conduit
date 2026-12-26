@@ -773,7 +773,7 @@ final class LoginFlowModel {
             }
             appState.prepareInteractiveSignIn(baseURL: target.baseURL)
             await appState.connect(with: HermesConnection(baseUrl: target.baseURL, ticket: authenticated.ticket),
-                                   verifiedPasswordUser: username)
+                                   codeSignIn: .password(username))
             finishSignIn(at: target.baseURL)
         } catch is CancellationError {
             return
