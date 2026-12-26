@@ -146,6 +146,7 @@ final class ChatState {
     /// A turn edge (`edgeChanges`), not observed.
     @ObservationIgnored var turnState: TurnState = .idle {
         willSet {
+            if newValue.isRunning, chatUpdateRead != nil { chatUpdateRead = nil }
             turnStateSends.send(newValue)
             if newValue != turnState {
                 edgeChanges.send()
@@ -194,6 +195,7 @@ final class ChatState {
     /// convergence: an unchanged bounded verdict, an advancement merge, or a
     /// resume/reconcile hydration (`applyChatResume`).
     var transcriptFreshnessIsStale = false
+    var chatUpdateRead: ChatUpdateStatus.Read?
     var pendingLocalOrderingDebt: AppState.PendingLocalOrderingDebt?
     var locallyOwnedInFlightTurn: AppState.LocallyOwnedInFlightTurn?
     var persistedOrderingFrontier = AppState.PersistedOrderingFrontier()

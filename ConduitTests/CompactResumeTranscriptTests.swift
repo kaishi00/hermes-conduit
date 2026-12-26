@@ -654,6 +654,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.map { $0.content }, ["Long chat", "Kept"])
         XCTAssertNil(harness.appState.errorMessage)
 
+        XCTAssertNotNil(harness.appState.chatOnScreen.chatUpdateRead, "The first resume actually read the rows")
         // Refused again with no history source: the rows on screen stay.
         // A source that isn't there can't be read before a send either, so
         // sends aren't held for it; the next return reads it.
@@ -662,6 +663,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.map { $0.content }, ["Long chat", "Kept"])
         XCTAssertNil(harness.appState.errorMessage)
         XCTAssertFalse(harness.appState.transcriptFreshnessIsStale)
+        XCTAssertNil(harness.appState.chatOnScreen.chatUpdateRead, "Kept rows are not proof, even when sends remain allowed")
     }
 
     /// A history read that failed for now, after Hermes refused the whole

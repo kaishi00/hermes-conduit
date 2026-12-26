@@ -1352,6 +1352,7 @@ extension AppState {
 
     func beginReconciliation() -> UUID {
         let token = UUID()
+        if shownChat.chatUpdateRead != nil { shownChat.chatUpdateRead = nil }
         let bufferedEvents = reconciliation?.bufferedEvents ?? []
         let bufferedGenerations = reconciliation?.bufferedGenerations ?? []
         let bufferedTurnFailures = reconciliation?.bufferedTurnFailures ?? []
@@ -2656,6 +2657,10 @@ extension AppState {
             // it was a failed restore of this chat (issue 2025: the error
             // stayed over a chat that came back on the next try).
             if settled {
+                // A compact resume can succeed without reading the kept rows.
+                if !keepsRowsOnScreen, !turnState.isRunning, turnState != .unsupportedGateway {
+                    noteChatUpdateRead()
+                }
                 chatErrorBehindRoom = nil
                 readSlashCatalogIfItIsAnotherProfiles()
                 // Hermes' own error for the chat (a model that can't
