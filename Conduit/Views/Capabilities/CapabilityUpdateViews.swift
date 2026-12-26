@@ -2,269 +2,317 @@
 //  CapabilityUpdateViews.swift
 //  Conduit
 //
-//  Check for Updates' answer, in one sheet for every tab: the hub skills
-//  and plugins Hermes says have a newer version, each selectable (Select
-//  All, or one by one), then Apply Updates runs the selected ones: hub
-//  skills through their one update, plugins one by one through theirs.
-//  A plugin that needs a review only its page gives ends saying so; its
-//  page's Update walks that review. Hermes core and the Conduit plugin
-//  keep their own checks (Settings > Connection and > Conduit plugin).
+//  Check for Updates on Skills & tools, for every tab: the hub skills and
+//  the plugins with a newer version, asked for together. Hermes updates its
+//  hub skills in one run, so they are one group with one button; plugins
+//  are picked one by one. Each half, and each plugin, says how it went by
+//  itself. Hermes and the Conduit plugin update on their own pages.
 //
 
 import SwiftUI
 
-/// The items the sheet lists: what the checks found, with a plugin already
-/// updated since dropped (the store's list is the freshest).
-enum CapabilityUpdateItems {
-    struct SkillItem: Equatable {
-        let skill: HubSkillUpdate
-        var id: String { skill.id }
-        var name: String { skill.name }
-    }
-
-    struct PluginItem: Equatable {
-        let check: PluginUpdateCheckRow
-        let plugin: AgentPluginRow?
-        var id: String { check.name }
-        var name: String { check.name }
-        /// Its page can update it; a check row with no installed row (or a
-        /// bundled one) has nothing to run here.
-        var canApply: Bool { plugin?.canUpdate == true }
-    }
-
-    static func skills(_ state: HubSkillUpdatesState?) -> [SkillItem] {
-        guard case .found(let rows) = state else { return [] }
-        return rows.map(SkillItem.init(skill:))
-    }
-
-    static func plugins(_ state: PluginCheckUpdatesState?, installed: [AgentPluginRow]) -> [PluginItem] {
-        guard case .found(let rows) = state else { return [] }
-        return rows.compactMap { row in
-            guard row.hasUpdate else { return nil }
-            let plugin = installed.first { $0.name == row.name || $0.folderName == row.name }
-            return PluginItem(check: row, plugin: plugin)
-        }
-    }
-}
-
-/// Applying the sheet's selection, one run at a time.
-@MainActor
-final class CapabilityUpdateApplier: ObservableObject {
-    @Published private(set) var applying = false
-    @Published private(set) var outcomes: [String: CapabilityApplyOutcome] = [:]
-
-    /// Hub skills (Hermes updates them all in one run, so the single run
-    /// carries every selected skill), then each selected plugin in turn.
-    /// A switch mid-run ends what it reached; the store's generation then
-    /// differs, so the sheet's items are stale and it shows none.
-    func apply(skills: [CapabilityUpdateItems.SkillItem], plugins: [CapabilityUpdateItems.PluginItem],
-               store: CapabilitiesStore, generation: Int) async {
-        applying = true
-        defer { applying = false }
-        outcomes = [:]
-        if !skills.isEmpty {
-            let updated = await store.updateHubSkills()
-            guard store.generation == generation else { return }
-            for skill in skills {
-                outcomes["skill:\(skill.id)"] = updated ? .updated : .notUpdated(outcomeNote(store: store))
-            }
-        }
-        for item in plugins {
-            guard store.generation == generation, let plugin = item.plugin else { continue }
-            outcomes["plugin:\(item.id)"] = await store.applyPluginUpdate(plugin)
-        }
-    }
-
-    private func outcomeNote(store: CapabilitiesStore) -> String {
-        if case .failed(let reason) = store.skillsUpdate { return reason }
-        return AppLocalization.string("The update didn't finish.", table: .bots)
-    }
-}
-
 struct CapabilityUpdateSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
+    @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let store: CapabilitiesStore
-    let canChange: Bool
     let refreshSkills: () async -> Void
 
-    @State private var selectedSkills: Set<String> = []
-    @State private var selectedPlugins: Set<String> = []
-    @StateObject private var applier = CapabilityUpdateApplier()
-
-    private var skillItems: [CapabilityUpdateItems.SkillItem] {
-        CapabilityUpdateItems.skills(store.hubSkillUpdates)
-    }
-
-    private var pluginItems: [CapabilityUpdateItems.PluginItem] {
-        CapabilityUpdateItems.plugins(store.pluginCheck, installed: store.plugins)
-    }
-
-    private var applying: Bool { applier.applying || store.skillsUpdate == .running }
-
-    /// Items not yet run (or run and not updated): what Apply acts on.
-    private var pendingSkills: [CapabilityUpdateItems.SkillItem] {
-        skillItems.filter { applier.outcomes["skill:\($0.id)"] != .updated }
-    }
-
-    private var pendingPlugins: [CapabilityUpdateItems.PluginItem] {
-        pluginItems.filter { applier.outcomes["plugin:\($0.id)"] != .updated }
-    }
-
-    private var allSelected: Bool {
-        !pendingSkills.isEmpty && pendingSkills.allSatisfy { selectedSkills.contains($0.id) }
-            && pendingPlugins.allSatisfy { selectedPlugins.contains($0.id) }
-    }
+    /// The plugins taken out of the selection: all start in it.
+    @State private var unpicked: Set<String> = []
+    @State private var approving: PluginUpdateItem?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if store.hubSkillUpdates == nil && store.pluginCheck == nil {
-                        Text(AppLocalization.string("Everything is up to date.", table: .bots))
-                            .scaledFont(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 22) {
+                    hubSection
+                    pluginSection
+                    if store.pluginsNeedRestart, store.pluginUpdateRuns.values.contains(.updated) {
+                        PluginRestartCard { store.pluginsNeedRestart = false }
                     }
-                    if !skillItems.isEmpty {
-                        section(title: AppLocalization.string("Hub skills", table: .bots)) {
-                            ForEach(skillItems) { item in
-                                itemRow(name: item.name, key: "skill:\(item.id)", selected: $selectedSkills, id: item.id)
-                            }
-                        }
+                    if canTryAgain {
+                        Button(AppLocalization.string("Try Again")) { Task { await store.checkForUpdates() } }
+                            .buttonStyle(.settingsPrimary)
                     }
-                    if !pluginItems.isEmpty {
-                        section(title: AppLocalization.string("Plugins", table: .bots)) {
-                            ForEach(pluginItems) { item in
-                                itemRow(name: item.name, key: "plugin:\(item.id)", selected: $selectedPlugins, id: item.id, canApply: item.canApply)
-                            }
-                        }
-                    }
-                    if store.pluginsNeedRestart {
-                        Text(AppLocalization.string("Restart the gateway to apply plugin updates.", table: .bots))
-                            .scaledFont(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(AppLocalization.string("Hermes and the Conduit plugin update on their own pages in Settings.", table: .bots))
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 16)
                 }
                 .padding(16)
+                .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: store.hubSkillUpdates)
+                .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: store.pluginCheck)
+                .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: store.pluginUpdateRuns)
             }
-            .navigationTitle(AppLocalization.string("Ready to update", table: .bots))
+            .background { SettingsBackdrop() }
+            .navigationTitle(AppLocalization.string("Check for Updates"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button(AppLocalization.string("Done")) { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(allSelected ? AppLocalization.string("Deselect All", table: .bots) : AppLocalization.string("Select All", table: .bots)) {
-                        toggleAll()
-                    }
-                    .disabled(applying || (pendingSkills.isEmpty && pendingPlugins.isEmpty))
-                }
             }
-            .safeAreaInset(edge: .bottom) {
-                if !pendingSkills.isEmpty || !pendingPlugins.isEmpty {
-                    applyBar
+            .alert(
+                Text("\(approving?.name ?? "") asks for more"),
+                isPresented: Binding(get: { approving != nil }, set: { if !$0 { approving = nil } }),
+                presenting: approving
+            ) { item in
+                Button(AppLocalization.string("Apply Update", table: .bots)) {
+                    Task { await store.approvePluginUpdate(item) }
                 }
-            }
-            .onAppear {
-                selectedSkills = Set(pendingSkills.map(\.id))
-                selectedPlugins = Set(pendingPlugins.filter(\.canApply).map(\.id))
+                Button(AppLocalization.string("Cancel"), role: .cancel) {}
+            } message: { item in
+                Text(verbatim: approvalText(item))
             }
         }
     }
 
-    private func section<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: title)
-                .scaledFont(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            content()
+    private var canTryAgain: Bool {
+        guard !store.checkingForUpdates, !store.updatesRunning else { return false }
+        if case .failed = store.hubSkillUpdates { return true }
+        if case .failed = store.pluginCheck { return true }
+        return false
+    }
+
+    // MARK: Hub skills
+
+    private var hubSection: some View {
+        CapabilitySection(
+            title: AppLocalization.string("Hub skills", table: .bots),
+            symbol: "bag",
+            tint: .conduitAura,
+            footer: hubUpdates.isEmpty ? nil : AppLocalization.string("Hub skills update together: Hermes updates every hub skill with a newer version.", table: .bots)
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                if store.skillsUpdate == .running {
+                    working(AppLocalization.string("Updating…"))
+                } else {
+                    if case .failed(let reason) = store.skillsUpdate {
+                        problem(AppLocalization.string("Updating hub skills failed: \(reason)", table: .bots))
+                    }
+                    hubAnswer
+                }
+            }
+            .padding(.vertical, 12)
+        }
+    }
+
+    /// What Update All Hub Skills updates.
+    private var hubUpdates: [HubSkillUpdate] {
+        guard case .found(let rows) = store.hubSkillUpdates else { return [] }
+        return rows.filter { !$0.needsHermesReview }
+    }
+
+    @ViewBuilder
+    private var hubAnswer: some View {
+        switch store.hubSkillUpdates {
+        case .checking:
+            working(AppLocalization.string("Checking the hub for updates…", table: .bots))
+        case .failed(let reason):
+            problem(AppLocalization.string("Couldn't check for updates: \(reason)", table: .bots))
+        case .found(let rows):
+            let updates = hubUpdates
+            let reviewed = rows.filter(\.needsHermesReview)
+            if !updates.isEmpty {
+                Text(verbatim: names(updates.map(\.name)))
+                    .scaledFont(.subheadline.weight(.semibold))
+                if store.hubSkillsUpdateFinished {
+                    note(AppLocalization.string("Hermes left these as they were. It keeps a skill you've edited on your host.", table: .bots))
+                }
+                Button {
+                    updateHubSkills()
+                } label: {
+                    Label(AppLocalization.string("Update All Hub Skills", table: .bots), systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(.settingsPrimary)
+                .disabled(!appState.canChangeCapabilities)
+                .accessibilityIdentifier("capabilities.updates.hub")
+            } else if store.hubSkillsUpdateFinished {
+                done(AppLocalization.string("Hermes finished updating your hub skills.", table: .bots))
+            } else if reviewed.isEmpty, store.hubSkillCheckProblems.isEmpty {
+                done(AppLocalization.string("Hub skills are up to date.", table: .bots))
+            }
+            if !reviewed.isEmpty {
+                note(AppLocalization.string("Hermes asks you to review these in Hermes Desktop: \(names(reviewed.map(\.name)))", table: .bots))
+            }
+            ForEach(Array(store.hubSkillCheckProblems.enumerated()), id: \.offset) { _, reason in
+                problem(AppLocalization.string("Couldn't check for updates: \(reason)", table: .bots))
+            }
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func updateHubSkills() {
+        Haptics.selection()
+        Task {
+            await store.updateAllHubSkills()
+            // Even a run that failed may have updated some of them.
+            await refreshSkills()
+        }
+    }
+
+    // MARK: Plugins
+
+    private var pluginUpdates: [PluginUpdateItem] {
+        guard case .found(let check) = store.pluginCheck else { return [] }
+        return check.updates
+    }
+
+    /// The plugins Update Selected can still run: not yet, or it failed.
+    private var pending: [PluginUpdateItem] {
+        pluginUpdates.filter { store.pluginUpdateRuns[$0.id]?.canRun ?? true }
+    }
+
+    private var picked: [PluginUpdateItem] { pending.filter { !unpicked.contains($0.id) } }
+
+    private var pluginSection: some View {
+        CapabilitySection(title: AppLocalization.string("Plugins", table: .bots), symbol: "puzzlepiece.extension") {
+            if pending.count > 1 {
+                let all = picked.count == pending.count
+                Button(all ? AppLocalization.string("Deselect All", table: .bots) : AppLocalization.string("Select All", table: .bots)) {
+                    let ids = pending.map(\.id)
+                    if all { unpicked.formUnion(ids) } else { unpicked.subtract(ids) }
+                }
+                .scaledFont(.subheadline)
+                .frame(minHeight: 44)
+                .disabled(store.pluginUpdatesRunning)
+            }
+        } content: {
+            switch store.pluginCheck {
+            case .checking:
+                working(AppLocalization.string("Checking plugins for updates…", table: .bots)).padding(.vertical, 12)
+            case .failed(let reason):
+                problem(AppLocalization.string("Couldn't check for updates: \(reason)", table: .bots)).padding(.vertical, 12)
+            case .found(let check):
+                if check.updates.isEmpty, check.problems.isEmpty {
+                    done(AppLocalization.string("Plugins are up to date.", table: .bots)).padding(.vertical, 12)
+                }
+                ForEach(Array(check.updates.enumerated()), id: \.element.id) { index, item in
+                    CapabilityCardRow(divided: index > 0) { pluginRow(item) }
+                }
+                if !pending.isEmpty {
+                    Button {
+                        Haptics.selection()
+                        let items = picked
+                        Task { await store.updatePlugins(items) }
+                    } label: {
+                        Label(AppLocalization.string("Update Selected (\(picked.count))", table: .bots), systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(.settingsPrimary)
+                    .disabled(picked.isEmpty || store.pluginUpdatesRunning || !appState.canChangeCapabilities)
+                    .padding(.vertical, 10)
+                    .accessibilityIdentifier("capabilities.updates.plugins")
+                }
+                ForEach(Array(check.problems.enumerated()), id: \.element.id) { index, row in
+                    CapabilityCardRow(divided: index > 0 || !check.updates.isEmpty) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: row.name).scaledFont(.subheadline.weight(.semibold))
+                            problem(AppLocalization.string("Couldn't check for updates: \(row.reason)", table: .bots))
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pluginRow(_ item: PluginUpdateItem) -> some View {
+        let run = store.pluginUpdateRuns[item.id]
+        let canPick = run?.canRun ?? true
+        HStack(alignment: .center, spacing: 10) {
+            if canPick {
+                let on = !unpicked.contains(item.id)
+                Button {
+                    if on { unpicked.insert(item.id) } else { unpicked.remove(item.id) }
+                } label: {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(on ? Color.conduitAccent : Color.secondary)
+                            .scaledFont(.title3)
+                            .accessibilityHidden(true)
+                        pluginText(item, run: run)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(store.pluginUpdatesRunning)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            } else {
+                pluginText(item, run: run)
+                    .frame(minHeight: 44)
+                if case .needsApproval = run {
+                    Button(AppLocalization.string("Review Update", table: .bots)) { approving = item }
+                        .scaledFont(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .disabled(!appState.canChangeCapabilities)
+                }
+            }
+        }
+    }
+
+    private func pluginText(_ item: PluginUpdateItem, run: PluginUpdateRun?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: item.name)
+                .scaledFont(.subheadline.weight(.semibold))
+            switch run {
+            case .running: working(AppLocalization.string("Updating…"))
+            case .updated: done(AppLocalization.string("Updated", table: .bots))
+            case .upToDate: done(AppLocalization.string("\(item.name) is up to date.", table: .bots))
+            case .needsApproval: note(AppLocalization.string("The new version asks for more. Review it to update.", table: .bots))
+            case .failed(let reason): problem(reason)
+            case nil: EmptyView()
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func itemRow(name: String, key: String, selected: Binding<Set<String>>, id: String, canApply: Bool = true) -> some View {
-        let isOn = selected.wrappedValue.contains(id)
-        return HStack(spacing: 10) {
-            Button {
-                if isOn { selected.wrappedValue.remove(id) } else { selected.wrappedValue.insert(id) }
-            } label: {
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isOn ? Color.conduitAccent : Color.secondary)
-                    .font(.title3)
-            }
-            .buttonStyle(.plain)
-            .disabled(applying || !canApply || applier.outcomes[key] == .updated)
-            .accessibilityLabel(Text(verbatim: name))
-            .accessibilityValue(isOn ? AppLocalization.string("Selected for update", table: .bots) : AppLocalization.string("Not selected for update", table: .bots))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: name)
-                    .scaledFont(.subheadline.weight(.semibold))
-                if !canApply {
-                    Text(AppLocalization.string("Update it from its page.", table: .bots))
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
-                } else if let outcome = applier.outcomes[key] {
-                    Text(verbatim: outcome.verbatim)
-                        .scaledFont(.caption)
-                        .foregroundStyle(outcome == .updated ? Color.green : Color.secondary)
-                }
-            }
+    private func approvalText(_ item: PluginUpdateItem) -> String {
+        guard case .needsApproval(let lines) = store.pluginUpdateRuns[item.id], !lines.isEmpty else {
+            return AppLocalization.string("The new version adds what the installed one doesn't have. Apply it only if you trust it.", table: .bots)
+        }
+        let added = lines.joined(separator: "\n")
+        return AppLocalization.string("The new version adds what the installed one doesn't have. Apply it only if you trust it:\n\n\(added)", table: .bots)
+    }
+
+    // MARK: Lines
+
+    private func names(_ names: [String]) -> String {
+        names.formatted(.list(type: .and).locale(AppLocalization.formattingLocale))
+    }
+
+    private func working(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            note(text)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private func done(_ text: String) -> some View {
+        Label(text, systemImage: "checkmark.circle")
+            .scaledFont(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(verbatim: text)
+            .scaledFont(.footnote)
+            .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 4)
     }
 
-    private var applyBar: some View {
-        let skills = pendingSkills.filter { selectedSkills.contains($0.id) }
-        let plugins = pendingPlugins.filter { selectedPlugins.contains($0.id) && $0.canApply }
-        let count = skills.count + plugins.count
-        return VStack(spacing: 8) {
-            Button {
-                apply(skills: skills, plugins: plugins)
-            } label: {
-                if applying {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Label(AppLocalization.string("Apply Updates (%lld)", table: .bots), systemImage: "arrow.down.circle")
-                }
-            }
-            .buttonStyle(.settingsPrimary)
-            .disabled(applying || count == 0 || !canChange)
-            .accessibilityIdentifier("capabilities.updates.apply")
-            if !skillItems.isEmpty {
-                Text(AppLocalization.string("Hub skills update together: Hermes updates every hub skill with a newer version.", table: .bots))
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(16)
-        .background(.ultraThinMaterial)
-    }
-
-    private func toggleAll() {
-        if allSelected {
-            selectedSkills = []
-            selectedPlugins = []
-        } else {
-            selectedSkills = Set(pendingSkills.map(\.id))
-            selectedPlugins = Set(pendingPlugins.filter(\.canApply).map(\.id))
-        }
-    }
-
-    private func apply(skills: [CapabilityUpdateItems.SkillItem], plugins: [CapabilityUpdateItems.PluginItem]) {
-        Haptics.selection()
-        let generation = store.generation
-        Task {
-            await applier.apply(skills: skills, plugins: plugins, store: store, generation: generation)
-            if store.generation == generation {
-                let anyUpdated = skills.isEmpty ? false : applier.outcomes.values.contains(.updated)
-                if anyUpdated || plugins.contains(where: { applier.outcomes["plugin:\($0.id)"] == .updated }) {
-                    Haptics.success()
-                    await refreshSkills()
-                }
-            }
-        }
+    private func problem(_ text: String) -> some View {
+        Text(verbatim: text)
+            .scaledFont(.footnote)
+            .foregroundStyle(.red)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

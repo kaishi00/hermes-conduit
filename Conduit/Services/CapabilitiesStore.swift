@@ -40,54 +40,6 @@ enum CapabilitiesStoreError: LocalizedError, Equatable {
     }
 }
 
-/// One plugin's read-only update check (`plugins.manage check`):
-/// `update_available` is nil when the check could not tell.
-struct PluginUpdateCheckRow: Identifiable, Equatable {
-    let name: String
-    var updateAvailable: Bool?
-    var needsFixing: String?
-    var reason: String
-
-    var id: String { name }
-
-    init?(_ row: Any) {
-        guard let row = row as? [String: Any],
-              let name = (row["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
-              !(row["update_available"] is NSNull) else { return nil }
-        self.name = name
-        updateAvailable = row["update_available"] as? Bool
-        needsFixing = (row["needs_fixing"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        reason = (row["reason"] as? String) ?? ""
-    }
-
-    /// A newer version is there and Conduit's Update runs it.
-    var hasUpdate: Bool { updateAvailable == true && needsFixing == nil }
-}
-
-/// The Plugins tab's Check for Updates.
-enum PluginCheckUpdatesState: Equatable {
-    case checking
-    /// Hermes' answer: one row per installed plugin, none checked yet,
-    /// an empty list when it has none.
-    case found([PluginUpdateCheckRow])
-    case failed(String)
-}
-
-/// How one item in the apply sheet ended.
-enum CapabilityApplyOutcome: Equatable {
-    case updated
-    /// How Hermes put the end: up to date, needs a review only its page
-    /// gives, or its reason it didn't take.
-    case notUpdated(String)
-
-    var verbatim: String {
-        switch self {
-        case .updated: return AppLocalization.string("Updated", table: .bots)
-        case .notUpdated(let note): return note
-        }
-    }
-}
-
 /// How a plugin update went.
 enum PluginUpdateOutcome: Equatable {
     case updated(restartRequired: Bool)
@@ -175,9 +127,17 @@ final class CapabilitiesStore {
     private(set) var skillsUpdate: CapabilityInstallState?
     /// Check for Updates' answer, nil until asked.
     private(set) var hubSkillUpdates: HubSkillUpdatesState?
-    /// The plugin check's answer (`plugins.manage check`), nil until asked:
-    /// every installed plugin's row, checked or not.
-    private(set) var pluginCheck: PluginCheckUpdatesState?
+    /// Catalogs the last check couldn't ask, each with Hermes' reason.
+    private(set) var hubSkillCheckProblems: [String] = []
+    /// Update All Hub Skills ran to its end and the hub was asked again:
+    /// what that check still lists, the update left as it was.
+    private(set) var hubSkillsUpdateFinished = false
+    /// The plugin half of Check for Updates, nil until asked.
+    private(set) var pluginCheck: PluginUpdateCheckState?
+    /// How each plugin's update from that check went, by its folder.
+    private(set) var pluginUpdateRuns: [String: PluginUpdateRun] = [:]
+    /// Update Selected is working through its plugins.
+    private(set) var pluginUpdatesRunning = false
 
     // Tools
     /// Tool name -> calls over the last year; nil until read.
@@ -302,7 +262,11 @@ final class CapabilitiesStore {
         skillRemovals = [:]
         skillsUpdate = nil
         hubSkillUpdates = nil
+        hubSkillCheckProblems = []
+        hubSkillsUpdateFinished = false
         pluginCheck = nil
+        pluginUpdateRuns = [:]
+        pluginUpdatesRunning = false
         toolCalls = nil
         servers = []
         connectorCatalog = []
@@ -760,9 +724,15 @@ final class CapabilitiesStore {
         hubUpdatesCheck &+= 1
         let check = hubUpdatesCheck
         hubSkillUpdates = .checking
+        hubSkillCheckProblems = []
+        hubSkillsUpdateFinished = false
         do {
             let answer = try await request(scoped("/api/skills/hub/updates"), timeout: 120_000)
             guard token == generation, check == hubUpdatesCheck else { return }
+            hubSkillCheckProblems = (answer["provider_errors"] as? [Any] ?? []).compactMap { row in
+                guard let row = row as? [String: Any] else { return nil }
+                return [row["message"], row["code"], row["source"]].lazy.compactMap { $0 as? String }.first { !$0.isEmpty }
+            }
             let rows = (answer["updates"] as? [Any] ?? []).compactMap(HubSkillUpdate.init)
             hubSkillUpdates = .found(rows)
         } catch {
@@ -773,27 +743,53 @@ final class CapabilitiesStore {
         }
     }
 
-    /// Checks every installed plugin for updates (`plugins.manage check`, a
-    /// read-only ask per plugin), beside the hub skills check: one button,
-    /// the apply sheet's two sections. Runs whenever asked, never on open.
-    func checkAllPluginUpdates() async {
+    // MARK: Check for Updates (hub skills and plugins)
+
+    /// An update started from Check for Updates is on its way.
+    var updatesRunning: Bool {
+        skillsUpdate == .running || pluginUpdatesRunning || pluginUpdateRuns.values.contains(.running)
+    }
+
+    var checkingForUpdates: Bool { hubSkillUpdates == .checking || pluginCheck == .checking }
+
+    /// Asks for hub skills and plugins together, only when the person asks.
+    /// Each half shows its own answer or failure as it comes, and one whose
+    /// check or update is on its way is left to it.
+    func checkForUpdates() async {
+        let asksHub = hubSkillUpdates != .checking && skillsUpdate != .running
+        let asksPlugins = pluginCheck != .checking && !pluginUpdatesRunning && !pluginUpdateRuns.values.contains(.running)
+        // The last update's failure says nothing about this check.
+        if asksHub, case .failed = skillsUpdate { skillsUpdate = nil }
+        async let hub: Void = asksHub ? checkHubSkillUpdates() : ()
+        async let plugins: Void = asksPlugins ? checkPluginUpdates() : ()
+        _ = await (hub, plugins)
+    }
+
+    /// Which plugins have an update (`plugins.manage` `check`). A read: it
+    /// never waits in, or holds up, the queue of config saves, which it
+    /// could for as long as a slow source takes.
+    func checkPluginUpdates() async {
         let token = generation
+        pluginRecordsEpoch &+= 1
+        let epoch = pluginRecordsEpoch
         pluginCheck = .checking
+        pluginUpdateRuns = [:]
         do {
-            let manage = try managePlugins()
-            let answer = try await manage("check", profile, [:])
-            guard token == generation, !(answer["check_results"] is NSNull) else { return }
-            let rows = (answer["check_results"] as? [Any] ?? []).compactMap(PluginUpdateCheckRow.init)
-            pluginCheck = .found(rows)
-            if let list = answer["plugins"] as? [Any] {
-                plugins = AgentPluginRow.list(from: ["plugins": list])
-                pluginsLoaded = true
-                pluginsError = nil
+            guard let pluginManager else { throw CapabilitiesStoreError.notConnected }
+            let answer = try await pluginManager("check", profile, [:])
+            guard token == generation else { return }
+            guard let check = PluginUpdateCheck(answer) else { throw HermesError.invalidResponse }
+            pluginCheck = .found(check)
+            // The same list `list` answers, its update marks now fresh.
+            if epoch == pluginRecordsEpoch, let records = PluginProfileRecords(answer) {
+                pluginRecords = records
                 showCatalog()
             }
         } catch {
-            guard token == generation, !(error is CancellationError) else { return }
-            if (error as? RpcError)?.code == HermesClient.methodNotFoundCode {
+            guard token == generation else { return }
+            if error is CancellationError {
+                pluginCheck = nil
+            } else if let code = (error as? RpcError)?.code, PluginUpdateCheck.unsupportedCodes.contains(code) {
                 pluginCheck = .failed(AppLocalization.string("Update Hermes to check plugins for updates.", table: .bots))
             } else {
                 pluginCheck = .failed(UserFacingError.message(for: error))
@@ -801,20 +797,56 @@ final class CapabilitiesStore {
         }
     }
 
-    /// One plugin's update, the Plugin page's Update (its consent lines go
-    /// back as `needsConsent` for the sheet to offer Apply Update with).
-    func applyPluginUpdate(_ row: AgentPluginRow) async -> CapabilityApplyOutcome? {
-        do {
-            switch try await updatePlugin(row) {
-            case .updated: return .updated
-            case .upToDate: return .notUpdated(AppLocalization.string("Already current", table: .bots))
-            case .needsConsent(let lines):
-                return .notUpdated(lines.joined(separator: "\n"))
-            }
-        } catch {
-            if error is CancellationError { return nil }
-            return .notUpdated(UserFacingError.message(for: error))
+    /// Hermes updates its hub skills in one run, all of them. It ends well
+    /// even when it leaves one alone (the person's own edits to it), so the
+    /// hub is asked again and what still has an update stays listed.
+    func updateAllHubSkills() async {
+        guard skillsUpdate != .running else { return }
+        let token = generation
+        let finished = await updateHubSkills()
+        guard token == generation else { return }
+        await checkHubSkillUpdates()
+        guard token == generation else { return }
+        hubSkillsUpdateFinished = finished
+    }
+
+    /// The plugins picked, one after another: one that fails or asks for
+    /// more never stops the rest.
+    func updatePlugins(_ items: [PluginUpdateItem]) async {
+        guard !pluginUpdatesRunning else { return }
+        let token = generation
+        pluginUpdatesRunning = true
+        defer { if token == generation { pluginUpdatesRunning = false } }
+        for item in items {
+            await runPluginUpdate(item)
+            guard token == generation else { return }
         }
+    }
+
+    /// Applies an update that asked for more, once its lines were accepted.
+    func approvePluginUpdate(_ item: PluginUpdateItem) async {
+        guard case .needsApproval = pluginUpdateRuns[item.id] else { return }
+        await runPluginUpdate(item, acceptCapabilities: true)
+    }
+
+    private func runPluginUpdate(_ item: PluginUpdateItem, acceptCapabilities: Bool = false) async {
+        let token = generation
+        guard pluginUpdateRuns[item.id] != .running else { return }
+        pluginUpdateRuns[item.id] = .running
+        let run: PluginUpdateRun?
+        do {
+            switch try await updatePlugin(item.plugin, acceptCapabilities: acceptCapabilities) {
+            case .updated: run = .updated
+            case .upToDate: run = .upToDate
+            case .needsConsent(let lines): run = .needsApproval(lines)
+            }
+        } catch is CancellationError {
+            run = nil
+        } catch {
+            run = .failed(UserFacingError.message(for: error))
+        }
+        guard token == generation else { return }
+        pluginUpdateRuns[item.id] = run
     }
 
     /// A route this Hermes doesn't have.

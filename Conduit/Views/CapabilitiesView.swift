@@ -78,17 +78,15 @@ struct CapabilitiesView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    checkForUpdates()
-                } label: {
-                    if store.hubSkillUpdates == .checking || store.pluginCheck == .checking {
+                // Stays tappable while it spins: it opens the sheet again.
+                Button(action: checkForUpdates) {
+                    if store.checkingForUpdates || store.updatesRunning {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "arrow.clockwise")
+                        Image(systemName: "arrow.down.circle")
                     }
                 }
-                .disabled(store.hubSkillUpdates == .checking || store.pluginCheck == .checking
-                    || appState.dashboardTicketBridge == nil)
+                .disabled(!appState.canChangeCapabilities)
                 .accessibilityLabel(Text(AppLocalization.string("Check for Updates")))
                 .accessibilityIdentifier("capabilities.updates.check")
             }
@@ -103,24 +101,21 @@ struct CapabilitiesView: View {
             await loadForSearch()
         }
         .sheet(isPresented: $showsUpdateSheet) {
-            CapabilityUpdateSheet(store: store, canChange: appState.canChangeCapabilities, refreshSkills: loadCapabilities)
+            CapabilityUpdateSheet(store: store, refreshSkills: loadCapabilities)
                 .environmentObject(appState)
         }
     }
 
-    /// One check for everything this page can update: hub skills and
-    /// plugins. Hermes core and the Conduit plugin keep their own checks
-    /// (Connection and Conduit plugin pages). Opens the apply sheet with
-    /// what the checks found.
+    /// One check for the hub skills and the plugins, in a sheet that shows
+    /// each answer as it comes. Hermes and the Conduit plugin keep their
+    /// own checks, on their own pages.
     private func checkForUpdates() {
         Haptics.selection()
+        showsUpdateSheet = true
+        // Updates still running keep what the sheet says about them.
+        guard !store.updatesRunning else { return }
         let store = self.store
-        Task {
-            async let skills: Void = store.checkHubSkillUpdates()
-            async let plugins: Void = store.checkAllPluginUpdates()
-            _ = await (skills, plugins)
-            showsUpdateSheet = true
-        }
+        Task { await store.checkForUpdates() }
     }
 
     /// Points the store at the active dashboard and profile, and shows
@@ -128,6 +123,8 @@ struct CapabilitiesView: View {
     private func configure() {
         let scope = self.scope
         guard configuredScope != scope else { return }
+        // Its answers were the last profile's or dashboard's.
+        showsUpdateSheet = false
         let appState = self.appState
         store.configure(
             requester: appState.dashboardTicketBridge,
