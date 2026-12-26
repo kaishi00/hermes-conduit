@@ -36,8 +36,8 @@ struct GuestHomeView: View {
         .navigationDestination(item: $opened) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
-                                                    downloads: app.downloads(for: open.ownerInbox), classic: open.classic),
-                              classic: open.classic)
+                                                    downloads: app.downloads(for: open.ownerInbox), classic: open.call != nil),
+                              call: open.call)
             }
         }
         .navigationDestination(item: $remindersOpen) { open in
@@ -56,8 +56,12 @@ struct GuestChatOpen: Hashable, Identifiable {
     let bot: GuestBot
     let chat: String?
     var isShared = false
-    var classic = false
+    /// Opened to call the bot.
+    var call: GuestCallKind?
 }
+
+/// How a guest calls a bot: on this device's own speech, or live with OpenAI on the owner's account.
+enum GuestCallKind: Hashable { case classic, live }
 
 /// The owner's reminders screen a guest section opens.
 struct GuestRemindersOpen: Hashable, Identifiable {
@@ -81,6 +85,8 @@ struct GuestOwnerSection: View {
     @State private var chats: [GuestChatRow] = []
     @State private var failed: String?
     @State private var openedNew = false
+    /// Counts the list's reads: an older one landing late never replaces a newer one's.
+    @State private var reads = 0
 
     /// The picked bot while the owner still shares it, else their first.
     private var chosen: GuestBot? {
@@ -123,13 +129,22 @@ struct GuestOwnerSection: View {
                 }
                 .accessibilityIdentifier("guest.new-chat")
                 Button {
-                    opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, classic: true)
+                    opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, call: .classic)
                     openedNew = true
                 } label: {
                     Label(AppLocalization.string("Call ${profile}").replacingOccurrences(of: "${profile}", with: chosen.name),
                           systemImage: "phone")
                 }
                 .accessibilityIdentifier("guest.classic")
+                if chosen.live == true {
+                    Button {
+                        opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: chosen, chat: nil, call: .live)
+                        openedNew = true
+                    } label: {
+                        Label(String(format: AppLocalization.string("Live call with %@", table: .rooms), chosen.name), systemImage: "phone.badge.waveform")
+                    }
+                    .accessibilityIdentifier("guest.live")
+                }
                 ForEach(chats) { row in
                     // Through the home's one destination, so a revoked owner's chat closes too.
                     Button {
@@ -153,7 +168,7 @@ struct GuestOwnerSection: View {
             }
         } header: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: String(format: AppLocalization.string("Shared by %@", table: .rooms), session.access.ownerName))
+                Text(verbatim: String(format: AppLocalization.string("Shared by %@"), session.access.ownerName))
                     .scaledFont(.headline)
                 if let chosen {
                     Text(verbatim: String(format: AppLocalization.string("Chats with %@", table: .rooms), chosen.name))
@@ -169,6 +184,11 @@ struct GuestOwnerSection: View {
             // Another bot's chats: the last one's go at once, not when the new list lands.
             chats = []
             failed = nil
+        }
+        // A chat started away from this list (Siri, the share sheet) is on it now.
+        .onChange(of: session.acceptedTurns.count) { _, _ in
+            // Under an open chat it's read once that closes.
+            if opened.wrappedValue == nil { Task { await load() } } else { openedNew = true }
         }
         .onChange(of: opened.wrappedValue == nil) { _, closed in
             // Back from this section's new chat: it's on the list now.
@@ -204,14 +224,16 @@ struct GuestOwnerSection: View {
 
     private func load() async {
         guard let chosen else { return }
+        reads += 1
+        let read = reads
         do {
             let rows = try await session.chats(bot: chosen.id)
             // A list that lands after another bot was picked is that bot's no longer.
-            guard self.chosen?.id == chosen.id else { return }
+            guard self.chosen?.id == chosen.id, read == reads else { return }
             chats = rows
             failed = nil
         } catch let error as GuestRequestError {
-            guard self.chosen?.id == chosen.id else { return }
+            guard self.chosen?.id == chosen.id, read == reads else { return }
             failed = GuestChatModel.refusal(error.code, bot: chosen.name) ?? String(
                 format: AppLocalization.string("Couldn't reach %@'s Hermes. Check your connection and try again.", table: .rooms),
                 session.access.ownerName)

@@ -22,6 +22,7 @@ struct CapabilitiesView: View {
     /// Token of the most recent request. An older completion can never clear
     /// the loading flag or set the error of a newer one.
     @State private var capabilityRequestID = UUID()
+    @State private var showsUpdateSheet = false
     /// The profile and dashboard the store was last pointed at. The tabs show
     /// only once it matches, so their first load never runs against the
     /// store's previous (or empty) scope. It's pointed before the first
@@ -75,6 +76,21 @@ struct CapabilitiesView: View {
         .navigationTitle("Skills & tools")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                // Stays tappable while it spins: it opens the sheet again.
+                Button(action: checkForUpdates) {
+                    if store.checkingForUpdates || store.updatesRunning {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.down.circle")
+                    }
+                }
+                .disabled(!appState.canChangeCapabilities)
+                .accessibilityLabel(Text(AppLocalization.string("Check for Updates")))
+                .accessibilityIdentifier("capabilities.updates.check")
+            }
+        }
         .onAppear(perform: configure)
         .onChange(of: scope) { _, _ in configure() }
         .task(id: scope) {
@@ -84,6 +100,21 @@ struct CapabilitiesView: View {
         .task(id: SearchLoad(scope: configuredScope, searching: !query.isEmpty)) {
             await loadForSearch()
         }
+        .sheet(isPresented: $showsUpdateSheet) {
+            CapabilityUpdateSheet(store: store, refreshSkills: loadCapabilities)
+                .environmentObject(appState)
+        }
+    }
+
+    /// One check for the hub skills and the plugins, in a sheet that shows
+    /// each answer as it comes. Hermes and the Conduit plugin keep their
+    /// own checks, on their own pages.
+    private func checkForUpdates() {
+        Haptics.selection()
+        showsUpdateSheet = true
+        // What's still on its way keeps what the sheet says about it.
+        let store = self.store
+        Task { await store.checkForUpdates() }
     }
 
     /// Points the store at the active dashboard and profile, and shows
@@ -91,6 +122,8 @@ struct CapabilitiesView: View {
     private func configure() {
         let scope = self.scope
         guard configuredScope != scope else { return }
+        // Its answers were the last profile's or dashboard's.
+        showsUpdateSheet = false
         let appState = self.appState
         store.configure(
             requester: appState.dashboardTicketBridge,

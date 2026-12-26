@@ -293,7 +293,7 @@ extension AppState {
             endLaunchDashboardChoice()
             return false
         }
-        if let inbox = shareDraftInbox, !inbox.pending().isEmpty {
+        if let inbox = shareDraftInbox, inbox.pending().contains(where: { $0.envelope.guest == nil }) {
             releaseLaunchDashboardChoice(for: "a shared draft")
             return true
         }
@@ -466,7 +466,8 @@ extension AppState {
 
     func connect(
         with conn: HermesConnection, profile: String = "default", reusing keptClient: HermesClient? = nil,
-        showingKept keptLists: DashboardRuntime? = nil
+        showingKept keptLists: DashboardRuntime? = nil,
+        codeSignIn: CodeSignIn? = nil
     ) async {
         await connect(
             with: conn,
@@ -474,7 +475,8 @@ extension AppState {
             syncPurpose: .automaticReturn,
             cancelsResumeRestoration: true,
             reusing: keptClient,
-            showingKept: keptLists
+            showingKept: keptLists,
+            codeSignIn: codeSignIn
         )
     }
 
@@ -487,7 +489,8 @@ extension AppState {
         automaticReconnectOperationID: UUID? = nil,
         isRenewal: Bool = false,
         reusing keptClient: HermesClient? = nil,
-        showingKept keptLists: DashboardRuntime? = nil
+        showingKept keptLists: DashboardRuntime? = nil,
+        codeSignIn: CodeSignIn? = nil
     ) async {
         // A kept client this connect stops before taking up closes, rather
         // than staying open with nothing holding it.
@@ -570,6 +573,7 @@ extension AppState {
         continueConnectionTimeline("sign-in")
         noteConnectionStep("Connecting")
         prepareDashboardBridge(for: conn.baseUrl)
+        noteCodeAccount(dashboardID: adoptedDashboardID, signIn: codeSignIn, takenUp: keptClient != nil)
         if chatResumeLifecycleOperations.connectClient == nil {
             sendStartupReads(profile: profile)
         }
@@ -882,12 +886,12 @@ extension AppState {
             outcome = await activateRepairedConnection(with: HermesConnection(
                 baseUrl: candidate.configuration.serverURL,
                 ticket: candidate.nativeConnection.ticket
-            ))
+            ), codeSignIn: .password(candidate.configuration.username))
         case .browserSignIn(let ticket, let baseURL, _):
             outcome = await activateRepairedConnection(with: HermesConnection(
                 baseUrl: baseURL,
                 ticket: ticket
-            ))
+            ), codeSignIn: .browser)
         case .nativeOAuth(let result, let baseURL, _):
             guard let dashboardID = registerRepairDashboard(forURL: baseURL) else {
                 return .failed(.unexpectedServerResponse)
@@ -1069,8 +1073,12 @@ extension AppState {
     /// automatic retry), the remembered dashboard URL is restored, and the
     /// caller stays in Repair.
     private func activateRepairedConnection(
-        with conn: HermesConnection
+        with conn: HermesConnection, codeSignIn: CodeSignIn? = nil
     ) async -> ConnectionRepairActivationOutcome {
+        // A repair is a new sign-in, maybe another account's.
+        if let id = resolveDashboardID(forURL: conn.baseUrl, registerIfMissing: false) {
+            CodeAccounts(defaults: defaults).signInStarted(id)
+        }
         // connect() remembers the URL it attempts by design; a FAILED
         // activation must not move the remembered dashboard (the saved
         // connection and credentials are untouched by the failure path
@@ -1080,7 +1088,8 @@ extension AppState {
             with: conn,
             profile: repairTargetProfile(for: conn.baseUrl),
             syncPurpose: .preserveCurrent,
-            cancelsResumeRestoration: false
+            cancelsResumeRestoration: false,
+            codeSignIn: codeSignIn
         )
         guard isConnected else {
             if let rememberedURL { defaults.set(rememberedURL, forKey: dashboardURLKey) }
@@ -1725,7 +1734,8 @@ extension AppState {
                             cancelsResumeRestoration: false,
                             automaticWorkToken: continuationAutomaticWorkToken,
                             automaticReconnectOperationID: automaticOperationID,
-                            isRenewal: true
+                            isRenewal: true,
+                            codeSignIn: .password(credentials.username)
                         )
                         guard refreshTransportContinuation() else { return }
                         return

@@ -107,6 +107,12 @@ struct OwnerGuestDetailView: View {
     @State private var deleteChats = false
     @State private var removing: OwnerGuest.Device?
     @State private var invitingDevice = false
+    @StateObject private var live = GuestLiveSettings()
+
+    /// The guest's bots still on this host.
+    private func liveBots(_ guest: OwnerGuest) -> [GuestBot] {
+        ownBots.filter { guest.bots.contains($0.id) && !guest.staleBotIDs.contains($0.id) }
+    }
 
     private func chatDescription(_ guest: OwnerGuest) -> String {
         let first = guest.bots.first ?? ""
@@ -131,6 +137,12 @@ struct OwnerGuestDetailView: View {
         }
         .navigationTitle(Text(verbatim: model.guest(guestID)?.name ?? ""))
         .onAppear { name = model.guest(guestID)?.name ?? "" }
+        .task(id: model.guest(guestID).map { liveBots($0).map(\.id) } ?? []) { await loadLive() }
+    }
+
+    private func loadLive() async {
+        guard let guest = model.guest(guestID) else { return }
+        await live.load(liveBots(guest).map(\.id), client: model.client)
     }
 
     @ViewBuilder
@@ -160,6 +172,11 @@ struct OwnerGuestDetailView: View {
                     .accessibilityIdentifier("guest.name")
             }
             GuestGrantsSection(model: model, checks: model.checks, guest: guest, ownBots: ownBots)
+            if GuestLiveRows.shows(liveBots(guest), in: live) {
+                Section(AppLocalization.string("Live calls", table: .rooms)) {
+                    GuestLiveRows(live: live, client: model.client, bots: liveBots(guest))
+                }
+            }
             Section {
                 Picker(AppLocalization.string("Chats"), selection: Binding(
                     get: { guest.mode }, set: { mode in Task { await model.setMode(guestID, mode) } })) {
@@ -267,7 +284,8 @@ struct OwnerGuestDetailView: View {
             }
             Button(AppLocalization.string("Cancel"), role: .cancel) { removing = nil }
         }
-        .sheet(isPresented: $invitingDevice) {
+        // The sheet has these switches too.
+        .sheet(isPresented: $invitingDevice, onDismiss: { Task { await loadLive() } }) {
             ShareWithGuestSheet(model: ShareWithGuestModel(bot: nil, allBots: ownBots, client: model.client,
                                                            owner: owner.isEmpty ? nil : owner, guest: guest))
                 .environmentObject(appState)

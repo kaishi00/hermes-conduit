@@ -8,6 +8,8 @@ struct GuestBot: Codable, Equatable, Hashable, Identifiable, Sendable {
     let name: String
     /// The bot's own picture, offered by the owner (stage 3); nil draws the starter face.
     var avatar: Avatar? = nil
+    /// Takes Live calls, on its owner's OpenAI key; nil from an owner without them.
+    var live: Bool? = nil
 
     struct Avatar: Codable, Equatable, Hashable, Sendable {
         let file: String
@@ -23,7 +25,7 @@ struct GuestBot: Codable, Equatable, Hashable, Identifiable, Sendable {
            let revision = row["avatar"]?["revision"]?.string, !revision.isEmpty, revision.count <= 128 {
             avatar = Avatar(file: file, revision: revision)
         }
-        self.init(id: id, name: name, avatar: avatar)
+        self.init(id: id, name: name, avatar: avatar, live: row["live"]?.bool == true ? true : nil)
     }
 
     /// The rows of an invite or a welcome a guest can use. One with no name,
@@ -42,10 +44,11 @@ struct GuestBot: Codable, Equatable, Hashable, Identifiable, Sendable {
         return !id.isEmpty && id == id.trimmingCharacters(in: padding) && !name.trimmingCharacters(in: padding).isEmpty
     }
 
-    init(id: String, name: String, avatar: Avatar? = nil) {
+    init(id: String, name: String, avatar: Avatar? = nil, live: Bool? = nil) {
         self.id = id
         self.name = name
         self.avatar = avatar
+        self.live = live
     }
 }
 
@@ -112,6 +115,12 @@ struct GuestInvite: Equatable, Sendable {
     }
 }
 
+/// The Live call and the handover a turn answers.
+struct GuestLiveTurn: Codable, Equatable, Sendable {
+    let call: String
+    let delegation: String
+}
+
 /// A turn this device sent that hasn't closed yet, kept so a relaunch can
 /// ask after it (sync) instead of sending it again.
 struct GuestOpenTurn: Codable, Equatable, Sendable {
@@ -128,6 +137,10 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     /// The owner took the turn (set at accept): its staged copies are done and never reload.
     var accepted: Bool? = nil
     var classic: String? = nil
+    /// A resend stays that Live call's, so it never runs after it.
+    var live: GuestLiveTurn? = nil
+    /// Which sharing of its bot it was sent under (`GuestAccess.botShares`): never sent again under a later one.
+    var share: String? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,

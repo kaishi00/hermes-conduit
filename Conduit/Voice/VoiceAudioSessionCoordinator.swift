@@ -351,6 +351,12 @@ final class VoiceAudioSessionCoordinator {
     /// heard anything (#333).
     var onWakeListenerMustYield: (@MainActor () -> Void)?
 
+    /// Set while a guest's Live call is on (GuestLiveCall). Called
+    /// synchronously, before anything changes, when a conversation takes the
+    /// microphone (the owner's own call from CarPlay, say): both would share
+    /// WebRTC's one audio switch, so the guest's call ends and lets go first.
+    var onGuestCallMustYield: (@MainActor () -> Void)?
+
     /// True while anything other than the wake listener holds the session.
     var hasOwnersOtherThanWakeListening: Bool {
         leases.values.contains { $0 != .wakeListening }
@@ -387,6 +393,7 @@ final class VoiceAudioSessionCoordinator {
         if intent != .wakeListening, leases.values.contains(.wakeListening) {
             onWakeListenerMustYield?()
         }
+        if intent == .conversationCapture { onGuestCallMustYield?() }
         let lease = VoiceAudioLease(id: UUID())
         let displaced = intent == .conversationCapture ? Array(takeoverHandlers.values) : []
         leases[lease.id] = intent

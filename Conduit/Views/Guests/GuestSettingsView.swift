@@ -35,7 +35,7 @@ struct GuestSettingsView: View {
                         .pickerStyle(.segmented)
                     }
                 }
-                Section(AppLocalization.string("Shared with you", table: .rooms)) {
+                Section {
                     ForEach(app.store.all) { access in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: access.ownerName)
@@ -43,6 +43,13 @@ struct GuestSettingsView: View {
                                 .scaledFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                    }
+                } header: {
+                    Text(AppLocalization.string("Shared with you", table: .rooms))
+                } footer: {
+                    // By the name Siri was given.
+                    if let bot = SharedBotCatalog.current().first {
+                        Text(verbatim: Self.elsewhereCaption(bot.name))
                     }
                 }
                 ForEach(app.joined.filter(\.takesPush)) { access in
@@ -134,6 +141,11 @@ struct GuestSettingsView: View {
     static func notificationsCaption(_ access: GuestAccess) -> String {
         let names = ListFormatter.localizedString(byJoining: access.bots.map(\.name))
         return String(format: AppLocalization.string("Get a notification for replies and questions from %@.", table: .rooms), names)
+    }
+
+    /// How to reach a shared bot from outside Conduit.
+    static func elsewhereCaption(_ bot: String) -> String {
+        String(format: AppLocalization.string("Say “Ask %@ in Conduit” to Siri, or share a photo, link or text to a bot from another app.", table: .rooms), bot)
     }
 
     /// "Furina, Zhongli": the bots this owner shares.

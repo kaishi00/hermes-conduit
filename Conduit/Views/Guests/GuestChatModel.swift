@@ -9,6 +9,7 @@
 
 import Combine
 import Foundation
+import UniformTypeIdentifiers
 
 @MainActor
 final class GuestChatModel: ObservableObject {
@@ -131,12 +132,13 @@ final class GuestChatModel: ObservableObject {
     private var watching: AnyCancellable?
 
     init(session: GuestSession, bot: GuestBot, chat: String?, isShared: Bool = false, downloads: GuestDownloads? = nil,
-         classic: Bool = false, uploadsRoot: URL = GuestUploads.defaultRoot, now: @escaping () -> Date = Date.init) {
+         classic: Bool = false, draft: String? = nil, uploadsRoot: URL = GuestUploads.defaultRoot, now: @escaping () -> Date = Date.init) {
         self.session = session
         self.bot = bot
         self.downloads = downloads
-        let newDraft = classic ? "call:" + UUID().uuidString : GuestUploads.draftKey(chat: nil, bot: bot.id)
+        let newDraft = draft ?? (classic ? "call:" + UUID().uuidString : GuestUploads.draftKey(chat: nil, bot: bot.id))
         self.newDraft = newDraft
+        self.apart = draft != nil
         self.classic = classic
         self.share = session.share(of: bot.id)
         self.wasShared = session.access.bots.contains { $0.id == bot.id }
@@ -153,6 +155,9 @@ final class GuestChatModel: ObservableObject {
     /// chat, and must not take along what waits in the bot's new chat.
     private let newDraft: String
     private let classic: Bool
+    /// Another app's share, with a draft of its own too: until it's named, only the turns sent here are its.
+    private let apart: Bool
+    private var startedHere: Set<String> = []
     private let holder = UUID()
     private let share: String?
     private let wasShared: Bool
@@ -163,6 +168,40 @@ final class GuestChatModel: ObservableObject {
 
     private func place(_ chat: String?) -> GuestSession.DraftPlace {
         .init(draft: draftKey(chat), bot: bot.id, share: share)
+    }
+
+    private func sentHere(including adopting: String? = nil) -> [GuestOpenTurn] {
+        let sent = session.sentTurns(inChat: chat, bot: bot.id, including: adopting)
+        return apart && (chat == nil || chat == "new") ? sent.filter { startedHere.contains($0.turn) } : sent
+    }
+
+    /// The owner stopped sharing this bot, or did and shared it again: nothing more goes from here.
+    var sharingEnded: Bool {
+        wasShared && (!session.access.bots.contains(where: { $0.id == bot.id }) || session.share(of: bot.id) != share)
+    }
+
+    /// A new chat no message has gone from.
+    var neverSent: Bool { chat == nil && turns.isEmpty }
+
+    /// The draft's files that no message sent from here names.
+    private var unsentFiles: [String] {
+        let going = Set(sentHere(including: newChatTurn).flatMap { (sent: GuestOpenTurn) -> [String] in
+            (sent.files ?? []).map(\.upload) + (sent.voice.map { [$0.upload] } ?? [])
+        })
+        return uploads.items.map(\.id).filter { !going.contains($0) }
+    }
+
+    /// Something waits in this new chat that was never sent, also beside a message the owner
+    /// hasn't confirmed.
+    var hasUnsentDraft: Bool {
+        chat == nil && (!unsentFiles.isEmpty || !unsent.isEmpty || !boxWords.isEmpty)
+    }
+
+    /// Throws away what was never sent: files, and words.
+    func discardDraft() {
+        uploads.finished(unsentFiles)
+        takeUnsent()
+        boxWords = ""
     }
 
     /// This chat's words that were refused and aren't back in the box, oldest first.
@@ -208,7 +247,7 @@ final class GuestChatModel: ObservableObject {
     /// while waiting for that reply.
     var turns: [Turn] {
         let retried = Set(session.sentTurns.values.compactMap(\.retryOf))
-        let rows = session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn)
+        let rows = sentHere(including: newChatTurn)
         let live = Set(rows.map(\.turn))
         var copies = messages.compactMap { message -> PageCopy? in
             guard isOwnUserMessage(message) else { return nil }
@@ -520,7 +559,7 @@ final class GuestChatModel: ObservableObject {
     }
 
     private var closedTurns: Set<String> {
-        Set(session.sentTurns(inChat: chat, bot: bot.id).map(\.turn).filter { session.transcripts[$0]?.state.isClosed == true })
+        Set(sentHere().map(\.turn).filter { session.transcripts[$0]?.state.isClosed == true })
     }
 
     /// This device's turn still running here, the one Stop stops.
@@ -545,19 +584,19 @@ final class GuestChatModel: ObservableObject {
         lastRefresh = now()
         let readAt = now()
         // Turns present when this read starts: a turn sent while it is in flight waits for the next read.
-        let readTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
+        let readTurns = Set(sentHere(including: newChatTurn).map(\.turn))
         readCloses = closedTurns
         do {
             let page = try await session.page(chat: chat)
             guard self.chat == chat, !Task.isCancelled else { return false }
             let receivedAt = now()
-            let nowTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
+            let nowTurns = Set(sentHere(including: newChatTurn).map(\.turn))
             let straddledSends = nowTurns.subtracting(readTurns)
             merge(page, before: nil, seenAt: readAt, receivedAt: receivedAt, straddled: straddledSends)
             pageTurns = readTurns
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
-            for sent in session.sentTurns(inChat: chat, bot: bot.id)
+            for sent in sentHere()
             where session.transcripts[sent.turn]?.state.isClosed == true && !shown.contains(sent.turn)
                 && !awaitingReply.contains(sent.turn) {
                 session.dropKept(sent.turn)
@@ -624,9 +663,11 @@ final class GuestChatModel: ObservableObject {
 
     func tick() async {
         followLateAccept()
-        // The owner stopped sharing this bot (or did, and shared it again): this chat closes, as on the desktop.
-        if !closed, wasShared, !session.access.bots.contains(where: { $0.id == bot.id }) || session.share(of: bot.id) != share { closed = true }
-        if !closed, session.refusedTurns.contains(where: { session.isRefusedTurn($0, inChat: chat, bot: bot.id) }) { closed = true }
+        // This chat closes with its bot's sharing, as on the desktop.
+        if !closed, sharingEnded { closed = true }
+        if !closed, session.refusedTurns.contains(where: { turn in
+            session.isRefusedTurn(turn, inChat: chat, bot: bot.id) && (!apart || chat != nil || startedHere.contains(turn))
+        }) { closed = true }
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
         var needsRead = shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) || awaitingRetries.values.contains(where: { $0 > 0 })
         // A reminder written here: read until a page that was asked for after it came is shown. One that failed waits a while.
@@ -677,6 +718,15 @@ final class GuestChatModel: ObservableObject {
             }
         }
         throw CancellationError()
+    }
+
+    /// What a Live call's voice handed over, as this guest's own turn. Its reply reaches the voice
+    /// from the owner's Hermes; a refusal shows here, and is false.
+    func liveRequest(_ words: String, marker: String, live: GuestLiveTurn) async -> Bool {
+        guard !closed, session.isLive else { return false }
+        // A late accept may have named the chat the call goes on in.
+        followLateAccept()
+        return await send(words, retryOf: nil, classic: marker, live: live) != nil
     }
 
     /// Sends; false when the owner refused it (its words show, and the view puts the text back in the box).
@@ -773,6 +823,50 @@ final class GuestChatModel: ObservableObject {
             notice = PastedText.noFilesMessage
         }
         return .refused
+    }
+
+    /// Told as each message of this chat is saved to go, before it does.
+    var onSend: (() -> Void)?
+
+    /// Takes what another app shared: its files on the draft, by a picked file's limits, and its
+    /// words back for the box. The notice says to read it over, or what was left out and why.
+    func takeShared(files: [(url: URL?, name: String)], text: String) async -> String {
+        // What an earlier opening of this same share left (a quit, a send that failed once closed).
+        discardDraft()
+        var left: [String] = []
+        func leaveOut(_ why: String?) {
+            if let why, !left.contains(why) { left.append(why) }
+        }
+        if !files.isEmpty, !takesFiles {
+            leaveOut(String(format: AppLocalization.string("%@'s Hermes doesn't take files from guests, so they were left out.", table: .rooms), ownerName))
+        } else {
+            for file in files {
+                guard let url = file.url else {
+                    leaveOut(Self.fileRefusal(.unreadable, bot: bot.name))
+                    continue
+                }
+                let jpeg = await Self.jpegCopy(of: url, name: file.name)
+                let name = jpeg == nil ? file.name : (file.name as NSString).deletingPathExtension + ".jpg"
+                if await stage(jpeg ?? url, name: name) == nil { leaveOut(notice) }
+                if let jpeg { try? FileManager.default.removeItem(at: jpeg) }
+            }
+        }
+        var words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // As the box measures it: longer than it takes goes as a file.
+        if words.utf16.count > GuestSession.maxText {
+            if case .refused = takeLongPaste(words) { leaveOut(notice) }
+            words = ""
+        }
+        notice = left.isEmpty ? AppLocalization.string("Shared from another app. Review it, then send it.") : left.joined(separator: "\n")
+        return words
+    }
+
+    /// A JPEG of a picture the owner can't hand the model as it is; nil for any other file.
+    private static func jpegCopy(of url: URL, name: String) async -> URL? {
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard UTType(filenameExtension: ext)?.conforms(to: .image) == true, !GuestFilesProtocol.pictureExtensions.contains(ext) else { return nil }
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        return await Task.detached(priority: .userInitiated) { AttachmentStaging.writeJPEG(from: url, to: copy) ? copy : nil }.value
     }
 
     func stop() async {
@@ -902,6 +996,8 @@ final class GuestChatModel: ObservableObject {
             AppLocalization.string("This message is too long to send.", table: .rooms)
         case "already_retried":
             AppLocalization.string("This reply was already retried.", table: .rooms)
+        case "call_ended":
+            AppLocalization.string("The call ended before this could be sent, so it didn't run.", table: .rooms)
         case "not_sent":
             AppLocalization.string("This message didn't reach the bot. Retry to send it again.", table: .rooms)
         case "not_yours":
@@ -947,23 +1043,34 @@ final class GuestChatModel: ObservableObject {
     /// The message shows at once (the session keeps it from the start); a refusal drops it.
     @discardableResult
     private func send(_ text: String, files: [GuestUploadRef] = [], voice: GuestVoiceRef? = nil, retryOf: String?,
-                      classic: String? = nil, started: ((String) -> Void)? = nil) async -> (turn: String, accepted: Bool)? {
+                      classic: String? = nil, live: GuestLiveTurn? = nil, started: ((String) -> Void)? = nil) async -> (turn: String, accepted: Bool)? {
         notice = nil
+        // Its files can take a while to go: the sharing they were for may be over by now.
+        guard !sharingEnded else {
+            closed = true
+            return nil
+        }
         sending = true
         defer { sending = false }
+        // A call can ask again before its first request's answer: refused, it leaves that one to name the chat.
+        let naming = newChatTurn
         do {
-            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic,
+            let sent = try await session.send(chat: chat ?? "new", bot: bot.id, text: text, files: files, voice: voice, retryOf: retryOf, classic: classic, live: live,
                                               onTurn: { [weak self] turn in
                 started?(turn)
+                self?.startedHere.insert(turn)
+                self?.onSend?()
                 // A new chat keeps drawing its turn while the accept names its chat: no blink between the two.
                 if self?.chat == nil || self?.chat == "new" { self?.newChatTurn = turn }
             })
             if sent.chat != "new" { chat = sent.chat } else { newChatTurn = sent.turn }
             return (sent.turn, sent.accepted)
         } catch let error as GuestRequestError {
+            newChatTurn = naming
             take(error)
             return nil
         } catch {
+            newChatTurn = naming
             return nil
         }
     }

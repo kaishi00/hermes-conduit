@@ -5,7 +5,8 @@
 //  The share sheet's page: what was shared, what was left out and why, what
 //  Hermes should do with it (chat about it, sort it out, remember it), and
 //  the chat it goes to (a new chat, or a recent one from the list Conduit
-//  keeps for its widgets: titles and ids only).
+//  keeps for its widgets: titles and ids only), or a bot someone shares
+//  with this device.
 //
 
 import SwiftUI
@@ -137,81 +138,110 @@ struct ShareDraftSheet: View {
                 leftOut
             }
 
-            Section {
-                ForEach(ShareDraftAction.allCases, id: \.self) { action in
-                    chatRow(
-                        title: Self.title(for: action),
-                        systemImage: Self.symbol(for: action),
-                        isSelected: model.action == action
-                    ) {
-                        model.action = action
-                    }
-                }
-            } header: {
-                Text("What should Hermes do?")
-            } footer: {
-                switch model.action {
-                case .chat:
-                    EmptyView()
-                case .sortOut:
-                    Text("Hermes turns anything with a date into events and reminders, as your calendar sharing in Conduit allows. It's sent in a new chat when Conduit opens.")
-                case .remember:
-                    Text("Hermes keeps what's worth knowing in its memory, not word for word. What you shared stays in the chat. It's sent in a new chat when Conduit opens.")
-                }
-            }
+            if model.offersHermes { hermes }
+            sharedBots
+        }
+        .disabled(model.phase == .saving)
+    }
 
-            if model.workspaces.count > 1 {
-                Section {
-                    Picker(selection: Binding(
-                        get: { model.workspaceID },
-                        set: { if let id = $0 { model.selectWorkspace(id) } }
-                    )) {
-                        ForEach(model.workspaces, id: \.id) { workspace in
-                            Text(verbatim: Self.label(for: workspace)).tag(Optional(workspace.id))
-                        }
-                    } label: {
-                        Text("Workspace")
-                    }
-                }
-            }
-
-            Section {
+    /// One's own Hermes: what it should do, and the chat it goes to.
+    @ViewBuilder
+    private var hermes: some View {
+        Section {
+            ForEach(ShareDraftAction.allCases, id: \.self) { action in
                 chatRow(
-                    title: Text("New chat"),
-                    systemImage: "square.and.pencil",
-                    isSelected: model.target == .newChat || model.action.sendsOnPickup
+                    title: Self.title(for: action),
+                    systemImage: Self.symbol(for: action),
+                    isSelected: model.action == action
                 ) {
-                    model.target = .newChat
+                    model.action = action
                 }
-                // Sort it out and Remember it always start a chat of their own.
-                ForEach(model.action.sendsOnPickup ? [] : model.chats, id: \.reference) { choice in
-                    chatRow(
-                        title: Text(verbatim: choice.title),
-                        subtitle: choice.reference.botLabel,
-                        systemImage: choice.isPinned ? "pin" : "bubble.left",
-                        isSelected: model.target == .conversation(choice.reference)
-                    ) {
-                        model.target = .conversation(choice.reference)
+            }
+        } header: {
+            Text("What should Hermes do?")
+        } footer: {
+            switch model.action {
+            case .chat:
+                EmptyView()
+            case .sortOut:
+                Text("Hermes turns anything with a date into events and reminders, as your calendar sharing in Conduit allows. It's sent in a new chat when Conduit opens.")
+            case .remember:
+                Text("Hermes keeps what's worth knowing in its memory, not word for word. What you shared stays in the chat. It's sent in a new chat when Conduit opens.")
+            }
+        }
+        .disabled(model.guest != nil)
+
+        if model.workspaces.count > 1 {
+            Section {
+                Picker(selection: Binding(
+                    get: { model.workspaceID },
+                    set: { if let id = $0 { model.selectWorkspace(id) } }
+                )) {
+                    ForEach(model.workspaces, id: \.id) { workspace in
+                        Text(verbatim: Self.label(for: workspace)).tag(Optional(workspace.id))
                     }
-                }
-            } header: {
-                if let workspace = model.workspace, model.workspaces.count == 1 {
-                    Text(verbatim: Self.label(for: workspace))
-                } else {
-                    Text("Chat")
-                }
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !model.action.sendsOnPickup, model.snapshot == nil || model.workspaces.isEmpty {
-                        Text("Open Conduit once to see your recent chats here.")
-                    }
-                    if !model.action.sendsOnPickup {
-                        Text("Conduit shows this draft in the chat for you to review. Nothing is sent until you send it.")
-                    }
+                } label: {
+                    Text("Workspace")
                 }
             }
         }
-        .disabled(model.phase == .saving)
+
+        Section {
+            chatRow(
+                title: Text("New chat"),
+                systemImage: "square.and.pencil",
+                isSelected: model.guest == nil && (model.target == .newChat || model.action.sendsOnPickup)
+            ) {
+                model.select(.newChat)
+            }
+            // Sort it out and Remember it always start a chat of their own.
+            ForEach(model.action.sendsOnPickup ? [] : model.chats, id: \.reference) { choice in
+                chatRow(
+                    title: Text(verbatim: choice.title),
+                    subtitle: choice.reference.botLabel,
+                    systemImage: choice.isPinned ? "pin" : "bubble.left",
+                    isSelected: model.guest == nil && model.target == .conversation(choice.reference)
+                ) {
+                    model.select(.conversation(choice.reference))
+                }
+            }
+        } header: {
+            if let workspace = model.workspace, model.workspaces.count == 1 {
+                Text(verbatim: Self.label(for: workspace))
+            } else {
+                Text("Chat")
+            }
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if !model.action.sendsOnPickup, model.snapshot == nil || model.workspaces.isEmpty {
+                    Text("Open Conduit once to see your recent chats here.")
+                }
+                if !model.action.sendsOnPickup, model.guests.isEmpty {
+                    Text("Conduit shows this draft in the chat for you to review. Nothing is sent until you send it.")
+                }
+            }
+        }
+    }
+
+    /// The bots other people share with this device, under who shares them.
+    @ViewBuilder
+    private var sharedBots: some View {
+        ForEach(model.owners) { group in
+            Section {
+                ForEach(group.bots) { target in
+                    chatRow(title: Text(verbatim: target.botName), systemImage: "person.crop.circle",
+                            isSelected: model.guest == target.guest) {
+                        model.select(target.guest)
+                    }
+                }
+            } header: {
+                Text(verbatim: String(format: AppLocalization.string("Shared by %@"), group.name))
+            } footer: {
+                if group.id == model.owners.last?.id, !model.action.sendsOnPickup {
+                    Text("Conduit shows this draft in the chat for you to review. Nothing is sent until you send it.")
+                }
+            }
+        }
     }
 
     private func attachmentRow(_ attachment: ShareDraftAttachment) -> some View {
