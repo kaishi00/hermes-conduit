@@ -23,8 +23,15 @@
       ]
     },
     "desktop": {
-      "status": "planned",
-      "note": "Built in desktop#2563."
+      "status": "available",
+      "code": [
+        "desktop/src/renderer/src/components/guest/GuestLiveBar.tsx",
+        "desktop/src/renderer/src/components/OwnerGuests.tsx#GuestLiveSwitch",
+        "desktop/test/guestLive.test.ts"
+      ],
+      "strings": [
+        "Live call with {bot}"
+      ]
     }
   }
 }
