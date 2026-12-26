@@ -410,9 +410,7 @@ private struct ArtifactsList: View {
                                       showRemoved: offersRemove && showsFeed ? $showRemoved : nil,
                                       select: (offersRemove || offersDelete) && showsFeed ? { startSelecting(nil) } : nil))
         .sheet(item: $deletion) { deletion in
-            ArtifactDeleteSheet(deletion: deletion, savedWithoutCopy: { file in
-                ArtifactPinsClient.savedWithoutCopy(file.item, in: savedRows)
-            }, delete: { Task { await deleteChecked() } }, close: { self.deletion = nil })
+            ArtifactDeleteSheet(deletion: deletion, delete: { Task { await deleteChecked() } }, close: { self.deletion = nil })
         }
         .alert(
             Text(verbatim: removalFailure ?? ""),
@@ -422,7 +420,7 @@ private struct ArtifactsList: View {
         }
         // Another dashboard's or profile's list: nothing picked, asked or
         // undone on the one before carries over.
-        .onChange(of: RemovalOwner(dashboard: appState.activeDashboardID, profile: keyOwner.profile, scope: scope)) { _, _ in
+        .onChange(of: removalOwner) { _, _ in
             stopSelecting()
             removedNote = nil
             deletion = nil
@@ -1158,6 +1156,10 @@ private struct ArtifactsList: View {
         isPicking && loadedKey == currentKey ? items.filter(canPick) : []
     }
 
+    private var removalOwner: RemovalOwner {
+        RemovalOwner(dashboard: appState.activeDashboardID, profile: keyOwner.profile, scope: scope)
+    }
+
     /// Where a removal goes: every profile this list reads here.
     private var removalStore: ArtifactRemovalStore {
         ArtifactRemovalStore(dashboard: appState.activeDashboardID, profiles: ownSources.map(\.profile))
@@ -1221,15 +1223,21 @@ private struct ArtifactsList: View {
         isRemoving = true
         defer { isRemoving = false }
         removedNote = nil
-        let owner = keyOwner
+        let owner = removalOwner
+        let sources = ownSources
         var failed = false
         do {
             try await appState.artifactRemovalClient(on: store.dashboard).change(action, targets, profiles: store.profiles)
         } catch {
             failed = true
         }
+        guard appState.activeDashboardID == store.dashboard else { return }
+        // What other lists kept may hold a row that's out now, or lack one
+        // that's back.
+        ArtifactsShownFeeds.forgetAll()
+        if action == .remove, !failed { await dropKept(targets, from: sources) }
         // Another list shows by now, which reads its own.
-        guard appState.activeDashboardID == store.dashboard, keyOwner == owner else { return }
+        guard removalOwner == owner else { return }
         if failed {
             Haptics.error()
             removalFailure = action == .remove ? AppLocalization.string("Couldn’t remove from Artifacts", table: .chat)
@@ -1237,19 +1245,14 @@ private struct ArtifactsList: View {
         } else {
             Haptics.success()
         }
-        // What other lists kept may hold a row that's out now, or lack one
-        // that's back.
-        ArtifactsShownFeeds.forgetAll()
         if action == .remove, !failed {
-            await dropKept(targets)
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
                 feed?.noteRemoved(Set(targets.map(\.id)), showRemoved: currentKey.showRemoved)
                 selecting = false
                 pickedIDs = []
                 removedNote = ArtifactRemovedNote(items: targets, store: store)
             }
-            // A read asked before the removal still lists them.
-            if isLoading { await reload() }
+            await readAgainIfReading()
         } else {
             // Put back, or taken by some of its profiles only: what Hermes
             // lists now is what counts.
@@ -1257,11 +1260,30 @@ private struct ArtifactsList: View {
         }
     }
 
-    private func dropKept(_ gone: [ArtifactItem]) async {
+    /// A page asked before a removal or a delete still lists what's gone.
+    private func readAgainIfReading() async {
+        if isLoading || loadingBefore != nil { await reload() }
+    }
+
+    /// From what this list opens on next time, and its profiles' whole lists.
+    private func dropKept(_ gone: [ArtifactItem], from sources: [ArtifactSource]) async {
         let hostIDs = Set(gone.map(\.hostID))
-        for source in ownSources {
+        let whole = Set(sources.map(\.profile)).map { ArtifactSource(profile: $0, sessionIDs: []) }
+        for source in sources + whole {
             await ArtifactsClient.dropKept(hostIDs, from: source, in: appState.screenAnswers(profile: source.profile))
         }
+    }
+
+    /// Everything saved in the profiles this list reads, asked of the host
+    /// now: a delete never passes over what Saved it couldn't read. Nil then.
+    private func savedNow() async -> [ArtifactItem]? {
+        var saved: [ArtifactItem] = []
+        for profile in offersSaved ? Set(ownSources.map(\.profile)) : [] {
+            guard let rows = try? await appState.artifactPinsClient.list(
+                profile: profile, keptIn: appState.screenAnswers(profile: profile)) else { return nil }
+            saved += rows
+        }
+        return saved
     }
 
     private func askToDelete(_ targets: [ArtifactItem]) async {
@@ -1272,9 +1294,11 @@ private struct ArtifactsList: View {
         do {
             let files = try await appState.artifactRemovalClient(on: asked.dashboard)
                 .check(targets) { $0.otherProfile ?? own }
+            guard deletion?.id == asked.id, appState.activeDashboardID == asked.dashboard else { return }
             // The sheet says which of them Saved keeps no copy of.
-            if offersSaved, savedKey?.sameStores(as: currentSavedKey) != true { await reloadSaved() }
+            let saved = await savedNow()
             guard deletion?.id == asked.id else { return }
+            deletion?.saved = saved
             deletion?.files = files
         } catch {
             guard deletion?.id == asked.id else { return }
@@ -1287,16 +1311,29 @@ private struct ArtifactsList: View {
     private func deleteChecked() async {
         guard let agreed = deletion, let files = agreed.files, !agreed.isDeleting, agreed.left == nil else { return }
         deletion?.isDeleting = true
-        let owner = keyOwner
+        let owner = removalOwner
+        let sources = ownSources
         let outcomes = await appState.artifactRemovalClient(on: agreed.dashboard).delete(files)
-        guard appState.activeDashboardID == agreed.dashboard, keyOwner == owner else { return }
+        guard appState.activeDashboardID == agreed.dashboard else { return }
         let gone = outcomes.filter(\.status.isGone).map(\.file.item)
-        let left = outcomes.filter { !$0.status.isGone }
-        if left.isEmpty { Haptics.success() } else { Haptics.error() }
+        var left = outcomes.filter { !$0.status.isGone }
+        // With what the check already kept back, so the sheet names all that
+        // stayed.
+        if !left.isEmpty {
+            left += files.compactMap { file in file.stays.map { ArtifactRemovalClient.Outcome(file: file, status: $0) } }
+        }
         ArtifactsShownFeeds.forgetAll()
-        await dropKept(gone)
+        await dropKept(gone, from: sources)
+        guard removalOwner == owner else { return }
+        if left.isEmpty { Haptics.success() } else { Haptics.error() }
+        let goneIDs = Set(gone.map(\.id))
+        // The copies Saved keeps open in the originals' place from here on,
+        // also when reading Saved again fails.
+        for profile in Set(sources.map(\.profile)) {
+            changeSavedRows(profile: profile) { rows in rows = rows.map { goneIDs.contains($0.id) ? $0.goneFromHost : $0 } }
+        }
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
-            feed?.noteDeleted(Set(gone.map(\.id)), showMissing: showMissing)
+            feed?.noteDeleted(goneIDs, showMissing: showMissing)
             // What stayed stays picked, to look at or try again.
             pickedIDs = Set(left.map(\.file.item.id))
             if left.isEmpty { selecting = false }
@@ -1309,8 +1346,7 @@ private struct ArtifactsList: View {
                 deletion?.left = left
             }
         }
-        if isLoading { await reload() }
-        // The originals are gone; the copies Saved keeps open in their place.
+        await readAgainIfReading()
         await reloadSaved()
     }
 

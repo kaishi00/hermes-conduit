@@ -82,6 +82,14 @@ struct ArtifactItem: Identifiable, Equatable, Hashable {
 
     var isVisual: Bool { kind == .image || kind == .video }
 
+    /// The row once Delete from Host took its file: a saved one opens its
+    /// kept copy from then on.
+    var goneFromHost: ArtifactItem {
+        var row = self
+        row.exists = false
+        return row
+    }
+
     init?(_ raw: [String: Any]) {
         guard let kindValue = raw["kind"] as? String, let kind = Kind(rawValue: kindValue),
               let sourceValue = raw["source"] as? String, let source = Source(rawValue: sourceValue),

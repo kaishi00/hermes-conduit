@@ -27,8 +27,11 @@ struct ArtifactDeletion: Identifiable, Equatable {
     let dashboard: UUID?
     /// Nil while the host is asked.
     var files: [ArtifactRemovalClient.CheckedFile]?
+    /// Everything the list's profiles have saved, read as the files were
+    /// checked; nil when it couldn't be, which the sheet says.
+    var saved: [ArtifactItem]?
     var isDeleting = false
-    /// Those that didn't go, once it ran and some stayed.
+    /// Everything that didn't go, once it ran and something meant to stayed.
     var left: [ArtifactRemovalClient.Outcome]?
 }
 
@@ -127,9 +130,6 @@ struct ArtifactRemovedNotice: View {
 struct ArtifactDeleteSheet: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let deletion: ArtifactDeletion
-    /// Saved, but with no copy kept: once its file goes, the saved row has
-    /// nothing to open.
-    let savedWithoutCopy: (ArtifactRemovalClient.CheckedFile) -> Bool
     let delete: () -> Void
     let close: () -> Void
 
@@ -169,7 +169,7 @@ struct ArtifactDeleteSheet: View {
             List {
                 Section {
                     ForEach(going) { file in
-                        line(file, detail: detail(file), warning: savedWithoutCopy(file)
+                        line(file, detail: detail(file), warning: ArtifactPinsClient.savedWithoutCopy(file.item, in: deletion.saved ?? [])
                              ? AppLocalization.string("Saved without a copy, so it won’t open from Saved any more.", table: .chat) : nil)
                     }
                 } header: {
@@ -181,6 +181,11 @@ struct ArtifactDeleteSheet: View {
                             Text(AppLocalization.string("The files themselves go from the host, for every chat and app that uses them. This can’t be undone. Copies kept in Saved stay.", table: .chat))
                                 .scaledFont(.subheadline)
                                 .foregroundStyle(.secondary)
+                            if deletion.saved == nil {
+                                Text(AppLocalization.string("Couldn’t check Saved. A file saved without a copy won’t open from there any more.", table: .chat))
+                                    .scaledFont(.subheadline)
+                                    .foregroundStyle(.red)
+                            }
                         }
                     }
                     .textCase(nil)
@@ -204,7 +209,11 @@ struct ArtifactDeleteSheet: View {
     }
 
     private var title: String {
-        if deletion.left != nil { return AppLocalization.string("Some files weren’t deleted", table: .chat) }
+        if let left = deletion.left {
+            return left.allSatisfy { $0.file.stays != nil || $0.status == .unknown }
+                ? AppLocalization.string("Couldn’t confirm the deletion", table: .chat)
+                : AppLocalization.string("Some files weren’t deleted", table: .chat)
+        }
         return going.isEmpty ? AppLocalization.string("Nothing here can be deleted from the host", table: .chat)
             : AppLocalization.string("Delete these files from your Hermes host?", table: .chat)
     }

@@ -94,6 +94,8 @@ extension GatewayRestartTests {
         let cases: [(Error, ArtifactRemovalClient.FileStatus)] = [
             (DashboardTicketBridgeError.http(status: 403, detail: ""), .failed),
             (ArtifactRemovalClient.Failure.movedOn, .failed),
+            (DashboardTicketBridgeError.signInRequired, .failed),
+            (DashboardTicketBridgeError.requestFailed("not encoded"), .failed),
             (DashboardTicketBridgeError.http(status: 408, detail: ""), .unknown),
             (DashboardTicketBridgeError.http(status: 504, detail: ""), .unknown),
             (DashboardTicketBridgeError.answeredAfterSwitch, .unknown),
@@ -211,10 +213,11 @@ extension GatewayRestartTests {
         let pin = try removalItem("/w/a", ["session_id": "s1"])
         var kept = pin
         kept.keptPath = "/kept/a"
-        XCTAssertTrue(ArtifactPinsClient.savedWithoutCopy(here, in: [nil, [pin]]))
-        XCTAssertFalse(ArtifactPinsClient.savedWithoutCopy(here, in: [[kept], nil]))
-        XCTAssertFalse(ArtifactPinsClient.savedWithoutCopy(try removalItem("/w/b"), in: [[pin]]))
-        XCTAssertFalse(ArtifactPinsClient.savedWithoutCopy(here, in: []))
+        XCTAssertTrue(ArtifactPinsClient.savedWithoutCopy(here, in: [kept, pin]))
+        XCTAssertFalse(ArtifactPinsClient.savedWithoutCopy(here, in: [kept]))
+        XCTAssertFalse(ArtifactPinsClient.savedWithoutCopy(try removalItem("/w/b"), in: [pin]))
+        XCTAssertEqual(kept.openPath, "/w/a")
+        XCTAssertEqual(kept.goneFromHost.openPath, "/kept/a", "the copy opens once the original is gone")
     }
 
     func testARowSaysWhetherItWasRemovedAndKeepsTheHostsAddress() throws {

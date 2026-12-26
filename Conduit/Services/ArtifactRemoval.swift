@@ -168,9 +168,14 @@ final class ArtifactRemovalClient {
     /// The host said it did nothing, or was never asked. A timeout or a
     /// lost connection says no such thing.
     static func wasRefused(_ error: Error) -> Bool {
-        if case Failure.movedOn = error { return true }
-        guard case DashboardTicketBridgeError.http(let status, _) = error else { return false }
-        return (400..<500).contains(status) && status != 408
+        switch error {
+        case Failure.movedOn, DashboardTicketBridgeError.signInRequired, DashboardTicketBridgeError.requestFailed:
+            return true
+        case DashboardTicketBridgeError.http(let status, _):
+            return (400..<500).contains(status) && status != 408
+        default:
+            return false
+        }
     }
 
     private static func path(_ route: String, profile: String) -> String {
