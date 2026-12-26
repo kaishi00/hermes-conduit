@@ -6558,6 +6558,21 @@ extension HermesVoiceGatewayTimeoutTests {
         }
     }
 
+    func testGPTLiveReleasesItsNousCallOnTheHostItStartedOnOnce() async throws {
+        var onScreen = "first"
+        var asked: [String] = []
+        let client = GPTLiveClient(billing: { .nous }, pinnedRequest: {
+            let host = onScreen
+            return { _, _, _, _ in asked.append(host); return ["ok": true] }
+        }, request: { _, _, _, _ in Self.nousAnswer })
+        let release = try await client.createSession(offer: "v=0 offer", history: []).release
+        onScreen = "second"
+        client.release(try XCTUnwrap(release))
+        client.release(try XCTUnwrap(release))
+        await settle()
+        XCTAssertEqual(asked, ["first"])
+    }
+
     func testGPTLiveOnTheOtherPathsHasNothingToRelease() async throws {
         for billing in [GPTLiveBilling.subscription, .api] {
             var bodies: [[String: Any]?] = []

@@ -280,6 +280,12 @@ extension AppState {
         GPTLiveClient(profile: profile, billing: { [weak self] in
             // Never a metered path without an AppState to say the user chose it.
             self?.gptLiveCallBilling ?? .subscription
+        }, pinnedRequest: { [weak self] in
+            let bridge = self?.callBridge
+            return { path, method, body, timeout in
+                guard let bridge else { throw DashboardTicketBridgeError.notReady }
+                return try await bridge.requestJSON(path: path, method: method, body: body, timeoutMilliseconds: timeout)
+            }
         }, request: { [weak self] path, method, body, timeout in
             // The call's own dashboard's, which may not be the one on screen.
             guard let self, let bridge = self.callBridge else { throw DashboardTicketBridgeError.notReady }

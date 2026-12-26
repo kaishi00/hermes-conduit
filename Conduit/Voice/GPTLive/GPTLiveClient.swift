@@ -221,8 +221,13 @@ final class GPTLiveClient: GPTLiveSessionProviding {
     /// The path the next check and call are billed on, read each time so a
     /// change in Settings applies to the next call.
     private let billing: @MainActor () -> GPTLiveBilling
+    /// A request bound to the host a call starts on: its release goes there,
+    /// also when the call ends because the user switched to another.
+    private let pinnedRequest: (@MainActor () -> Request)?
+    private var releaseRequests: [String: Request] = [:]
 
-    init(profile: @escaping @MainActor () -> String = { "default" }, billing: @escaping @MainActor () -> GPTLiveBilling = { .subscription }, request: @escaping Request) {
+    init(profile: @escaping @MainActor () -> String = { "default" }, billing: @escaping @MainActor () -> GPTLiveBilling = { .subscription }, pinnedRequest: (@MainActor () -> Request)? = nil, request: @escaping Request) {
+        self.pinnedRequest = pinnedRequest
         self.profile = profile
         self.billing = billing
         self.request = request
@@ -255,6 +260,7 @@ final class GPTLiveClient: GPTLiveSessionProviding {
         // Named here, not by the host's answer, so a call ended before that
         // answer arrives can still be closed.
         let release = billing == .nous ? GPTLiveRelease(id: UUID().uuidString, path: scoped(Self.releasePath)) : nil
+        if let release { releaseRequests[release.id] = pinnedRequest?() ?? request }
         do {
             var answer = try await exchange(offer: offer, history: history, voice: voice, briefing: briefing, greeting: greeting, callOpening: callOpening, billing: billing, startID: release?.id)
             answer.release = release
@@ -262,15 +268,17 @@ final class GPTLiveClient: GPTLiveSessionProviding {
         } catch {
             // Whatever failed on the way back (a hang-up, a lost connection, a
             // proxy's timeout), the host may still have opened the call.
-            if let release, !(error is GPTLiveSession.UnsentBriefingChanged) { self.release(release) }
+            if let release {
+                if error is GPTLiveSession.UnsentBriefingChanged { releaseRequests[release.id] = nil } else { self.release(release) }
+            }
             throw error
         }
     }
 
     func release(_ call: GPTLiveRelease) {
+        guard let request = releaseRequests.removeValue(forKey: call.id) else { return }
         // Hanging up is often the last thing done before the phone locks.
         let end = BackgroundTaskHold.begin("conduit.gptLive.release")
-        let request = self.request
         Task {
             _ = try? await request(call.path, "POST", ["release_id": call.id], 10_000)
             end()
