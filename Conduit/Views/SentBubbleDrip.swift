@@ -285,6 +285,9 @@ final class SentBubbleFlight {
     private var letGo: (at: CFTimeInterval, gap: CGFloat)?
     private var letsGoEarly = false
     private var rowIsBack = false
+    /// The row is on its own: its cell went to another row, or the player
+    /// stopped, also in the middle of `step` (its picture's layout pass).
+    private var hasEnded = false
 
     init(cell: UIView, mark: UIView, origin: UIView, view: UIView) {
         self.cell = cell
@@ -312,7 +315,7 @@ final class SentBubbleFlight {
 
     /// Draws one frame. False once the row is on its own.
     func step(_ now: CFTimeInterval) -> Bool {
-        guard let cell, let origin, let view, cell.window != nil, origin.window != nil else { return false }
+        guard !hasEnded, let cell, let origin, let view, cell.window != nil, origin.window != nil else { return false }
         // The first frame after the row was drawn, so there is something to
         // take a picture of.
         if lastFrame == nil, !takePicture(of: cell, onto: origin) { return false }
@@ -375,6 +378,9 @@ final class SentBubbleFlight {
 
     /// The row shows, wherever the bubble was.
     func end() {
+        // Once: its cell can carry another message by the second time.
+        guard !hasEnded else { return }
+        hasEnded = true
         // Its fade in too, a frame short of done: nothing covers it now.
         cell?.layer.removeAnimation(forKey: Self.awayKey)
         window.removeFromSuperview()
@@ -392,6 +398,10 @@ final class SentBubbleFlight {
             context.cgContext.translateBy(x: -area.minX, y: -area.minY)
             source.layer.render(in: context.cgContext)
         }
+        // Drawing a layer first lays out what waits for it, the transcript
+        // too, whose pass can give this cell to another row (`end`): nothing
+        // would take the picture off the composer again.
+        guard !hasEnded else { return false }
         let image = UIImageView(image: picture)
         image.frame = CGRect(origin: .zero, size: area.size)
         image.layer.cornerRadius = min(21, area.height / 2)
@@ -465,6 +475,9 @@ final class SentBubbleDripPlayer: NSObject {
         guard let scene = view.window?.windowScene, scene.activationState == .foregroundActive else { return true }
         // The row's SwiftUI makes the mark as it draws.
         cell.layoutIfNeeded()
+        // That can run the transcript's own pass, which plays the message
+        // waiting for it: this one, already on its way.
+        guard !flights.contains(where: { $0.cell === cell }) else { return true }
         guard let origin, origin.window != nil, !origin.bounds.isEmpty,
               let mark = SentBubbleMark.find(in: cell), !mark.bounds.isEmpty else { return false }
         // Half a screen of words doesn't hang from a thread: it moves up with
@@ -512,10 +525,13 @@ final class SentBubbleDripPlayer: NSObject {
     }
 
     @objc private func draw(_ link: CADisplayLink) {
-        flights.removeAll { flight in
-            guard !flight.step(link.targetTimestamp) else { return false }
+        // Over a copy, never inside a change to `flights`: a flight's first
+        // frame can run the transcript's layout pass, which comes back here
+        // for each cell it takes (`forget`). Swift ends the app when that
+        // reads `flights` while `removeAll` holds it (issue 5467).
+        for flight in flights where !flight.step(link.targetTimestamp) {
             flight.end()
-            return true
+            flights.removeAll { $0 === flight }
         }
         if flights.isEmpty { rest() }
     }

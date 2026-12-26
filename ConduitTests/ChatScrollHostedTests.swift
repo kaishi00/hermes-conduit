@@ -105,12 +105,17 @@ final class ChatScrollHostedTests: XCTestCase {
     /// layer's animations (it drops them in a window that has none).
     /// `sends`: an open chat whose composer sends, to a Hermes that takes
     /// whatever it's given.
-    private func mount(_ messages: [ChatMessage], composerRests: Bool = false, inScene: Bool = false, sends: Bool = false) throws -> Mounted {
+    private func mount(
+        _ messages: [ChatMessage], composerRests: Bool = false, inScene: Bool = false, sends: Bool = false,
+        draft: ComposerDraft? = nil,
+        operating: (inout ChatResumeLifecycleOperations) -> Void = { _ in }
+    ) throws -> Mounted {
         let suiteName = "chat-scroll-hosted"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         var operations = ChatResumeLifecycleOperations.live
         if sends { operations.sendPrompt = { _, _, _ in .accepted } }
+        operating(&operations)
         let appState = AppState(defaults: defaults, loadSavedConnection: false, chatResumeLifecycleOperations: operations)
         if sends {
             let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
@@ -124,6 +129,7 @@ final class ChatScrollHostedTests: XCTestCase {
             appState.isConnected = true
         }
         appState.messages = messages
+        if let draft { appState.composerDraftStore.save(draft, for: appState.composerDraftKeyOnScreen) }
 
         let host = UIHostingController(
             rootView: Self.chat(appState, composerRests: composerRests, textSize: DormancyHarnessEnvironment.pinnedChatTextSize)
@@ -1074,6 +1080,160 @@ final class ChatScrollHostedTests: XCTestCase {
         try sendAndFreeze("local-2")
         NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: window?.windowScene)
         assertLanded("local-2")
+    }
+
+    /// Photos nothing has decoded yet, as large as a phone takes them.
+    private func coldPhotos(_ count: Int) throws -> [Attachment] {
+        try (0..<count).map { index in
+            let size = index % 2 == 0 ? CGSize(width: 3024, height: 4032) : CGSize(width: 4032, height: 3024)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { context in
+                for stripe in 0..<24 {
+                    UIColor(hue: CGFloat((stripe + index * 5) % 24) / 24, saturation: 0.7, brightness: 0.9, alpha: 1).setFill()
+                    context.fill(CGRect(x: 0, y: size.height * CGFloat(stripe) / 24, width: size.width, height: size.height / 24 + 1))
+                }
+            }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("drip-\(UUID().uuidString).jpg")
+            try data.write(to: url)
+            addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+            return Attachment(
+                id: UUID().uuidString, name: "photo-\(index).jpg", uri: url.absoluteString, mimeType: "image/jpeg", kind: .image
+            )
+        }
+    }
+
+    /// Sends a message, and draws its bubble's first frame with the
+    /// transcript scrolled `by` and not laid out since, as a frame can find
+    /// it: taking the bubble's picture then runs the transcript's pass,
+    /// whose cells for the rows coming in go through the player.
+    private func drawFirstFrame(photos: Int, scrolledBy distance: CGFloat) throws -> Mounted {
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        let mounted = try mount(Self.uneven(0..<60), inScene: true)
+        let collectionView = try XCTUnwrap(mounted.scrollView as? UICollectionView)
+        // Rows made ready ahead would come in without asking for a cell.
+        collectionView.isPrefetchingEnabled = false
+        let controller = try XCTUnwrap(collectionView.delegate as? TranscriptViewController)
+        let player = controller.dripPlayer
+        let files = try coldPhotos(photos)
+        mounted.appState.messages.append(ChatMessage(
+            id: "local-1", role: .user, content: "Do the thing.", timestamp: "2026-01-01T00:00:00Z",
+            attachments: files.isEmpty ? nil : files
+        ))
+        mounted.appState.requestChatScrollToLatest()
+        settle(mounted.host.view)
+        func rows() -> Set<String> { Set(collectionView.visibleCells.compactMap { ($0 as? TranscriptCell)?.hostedRowID }) }
+        let before = rows()
+        XCTAssertTrue(before.contains("local-1"))
+
+        // From here to the end nothing else gets a turn of the run loop. The
+        // scroller leaves the offset where it's put.
+        mounted.scroller.userDragBegan()
+        try XCTUnwrap(controller.sentDrip).sent(row: "local-1")
+        let link = try XCTUnwrap(player.link, "the message is on its way")
+        collectionView.contentOffset.y += distance
+        XCTAssertEqual(rows(), before, "the pass still waits")
+        player.perform(NSSelectorFromString("draw:"), with: link)
+        XCTAssertFalse(rows().isSubset(of: before), "the picture ran it, and other rows came in")
+        mounted.scroller.userDragEnded()
+        return mounted
+    }
+
+    private func assertNothingIsLeftOfTheDrip(in mounted: Mounted, line: UInt = #line) throws {
+        let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
+        XCTAssertFalse(controller.dripPlayer.isPlaying, line: line)
+        XCTAssertNil(controller.dripPlayer.link, line: line)
+        XCTAssertEqual(try XCTUnwrap(controller.sentDrip?.origin, line: line).subviews.count, 0, "no picture stays on the composer", line: line)
+        for case let cell as TranscriptCell in (mounted.scrollView as? UICollectionView)?.visibleCells ?? [] {
+            XCTAssertNil(cell.layer.animation(forKey: SentBubbleFlight.awayKey), "every row shows", line: line)
+        }
+    }
+
+    /// Conduit 2.8.0 closed as a message was sent: its bubble's picture ran
+    /// the transcript's pass, which came back to the player for a cell while
+    /// it was going through its flights (issue 5467).
+    func testAPhotosBubblePictureCanLayOutTheTranscript() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        let mounted = try drawFirstFrame(photos: 1, scrolledBy: -400)
+        settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
+        try assertNothingIsLeftOfTheDrip(in: mounted)
+    }
+
+    func testThreePhotosBubblePictureCanLayOutTheTranscript() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        let mounted = try drawFirstFrame(photos: 3, scrolledBy: -400)
+        settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
+        try assertNothingIsLeftOfTheDrip(in: mounted)
+    }
+
+    /// Words alone, and the pass takes the message's own cell for another
+    /// row: the message ends there and then, and its picture doesn't stay on
+    /// the composer.
+    func testASentBubbleWhoseOwnCellGoesInItsPictureEnds() throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        let mounted = try drawFirstFrame(photos: 0, scrolledBy: -3000)
+        settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
+        try assertNothingIsLeftOfTheDrip(in: mounted)
+    }
+
+    /// Three photos through the composer's own Send, the run loop alone
+    /// driving layout and frames as in the app: they go up once each, the
+    /// message is sent once and shows once.
+    func testThreePhotosSentFromTheComposerGoOnce() throws {
+        try sendFromTheComposer(photos: 3)
+    }
+
+    func testOnePhotoSentFromTheComposerGoesOnce() throws {
+        try sendFromTheComposer(photos: 1)
+    }
+
+    private func sendFromTheComposer(photos: Int) throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
+        UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
+        final class Sent {
+            var uploads: [String] = []
+            var prompts = 0
+        }
+        let sent = Sent()
+        let files = try coldPhotos(photos)
+        let mounted = try mount(
+            Self.uneven(0..<24), composerRests: true, inScene: true, sends: true,
+            draft: ComposerDraft(text: "What are these?", attachments: files)
+        ) { operations in
+            operations.uploadAttachment = { _, _, file in
+                sent.uploads.append(file.id)
+                return nil
+            }
+            operations.sendPrompt = { _, _, _ in
+                sent.prompts += 1
+                return .accepted
+            }
+        }
+        let appState = mounted.appState
+        let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
+        func turn(until done: () -> Bool, seconds: TimeInterval) -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while !done(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.004)) }
+            return done()
+        }
+        let field = try XCTUnwrap(Self.find(ReturnKeyTextView.self, in: mounted.host.view))
+        field.becomeFirstResponder()
+        XCTAssertTrue(turn(until: { field.text == "What are these?" }, seconds: 20), "the draft is in the composer")
+        _ = turn(until: { false }, seconds: 1)
+        field.commandReturnKeyCommandPressed()
+
+        var rode = false
+        XCTAssertTrue(turn(until: {
+            if controller.dripPlayer.isPlaying { rode = true }
+            return sent.prompts > 0 && rode && !controller.dripPlayer.isPlaying
+        }, seconds: 20), "sent, and the bubble landed")
+        _ = turn(until: { false }, seconds: 1)
+        XCTAssertEqual(sent.uploads, files.map(\.id), "each photo goes up once")
+        XCTAssertEqual(sent.prompts, 1, "the message is sent once")
+        let rows = appState.messages.filter { $0.role == .user && SentBubbleMark.isLocal($0.id) }
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.attachments?.count, photos)
+        try assertNothingIsLeftOfTheDrip(in: mounted)
     }
 
     /// A short reply ends well above the composer, in the room under the
