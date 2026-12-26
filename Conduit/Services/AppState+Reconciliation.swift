@@ -2010,6 +2010,7 @@ extension AppState {
                 && (chatResumeLifecycleOperations.persistedTranscript != nil || bridge != nil)
             var result: SessionResumeResult
             var transcript: PersistedSessionTranscript?
+            var resumeCarriedTranscript = false
             // Hermes refuses a resume carrying the whole transcript past
             // `sessions.max_resume_messages` (4130), yet resumes the same
             // chat compact, whose guard counts only its newest segment
@@ -2026,12 +2027,14 @@ extension AppState {
             var keptRowsAwaitHistory = false
             func resumeCarryingTranscript() async throws -> SessionResumeResult {
                 do {
-                    return try await openChatResumeSession(
+                    let full = try await openChatResumeSession(
                         sessionId,
                         using: client,
                         compact: false,
                         profile: conversationScopeProfile
                     )
+                    resumeCarriedTranscript = true
+                    return full
                 } catch let refusal as RpcError where HermesClient.isResumeTooLongError(refusal) {
                     let compact = try await openChatResumeSession(
                         sessionId,
@@ -2657,9 +2660,9 @@ extension AppState {
             // it was a failed restore of this chat (issue 2025: the error
             // stayed over a chat that came back on the next try).
             if settled {
-                // An idle event replayed over a busy (or ambiguous) snapshot
-                // didn't read the finished tail. Kept rows aren't proof either.
-                if !keepsRowsOnScreen, result.snapshot.running == false, turnState == .idle {
+                // Separately fetched history may not match the idle snapshot's
+                // tail. Nor can a replayed idle edge prove a busy snapshot's tail.
+                if resumeCarriedTranscript, !keepsRowsOnScreen, result.snapshot.running == false, turnState == .idle {
                     noteChatUpdateRead()
                 }
                 chatErrorBehindRoom = nil

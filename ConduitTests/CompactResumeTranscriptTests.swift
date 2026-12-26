@@ -98,6 +98,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages[1].tool?.output, "file body")
         XCTAssertEqual(harness.appState.messages[2].content, "Here it is.")
         XCTAssertEqual(harness.appState.messages[2].timestamp, "2026-09-01T10:00:06Z")
+        XCTAssertNil(harness.appState.chatOnScreen.chatUpdateRead, "A separate history response doesn't confirm the idle snapshot's tail")
     }
 
     // MARK: - Hermes display projection on the reload path
@@ -473,6 +474,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
             harness.appState.messages.map { $0.content },
             ["Legacy persisted prompt", "Legacy persisted reply"]
         )
+        XCTAssertNotNil(harness.appState.chatOnScreen.chatUpdateRead, "The fallback returned the rows with the idle snapshot")
     }
 
     // MARK: - Hermes' resume size limit (issue 2025)
@@ -654,7 +656,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.map { $0.content }, ["Long chat", "Kept"])
         XCTAssertNil(harness.appState.errorMessage)
 
-        XCTAssertNotNil(harness.appState.chatOnScreen.chatUpdateRead, "The first resume actually read the rows")
+        XCTAssertNil(harness.appState.chatOnScreen.chatUpdateRead, "The compact fallback read rows separately from the idle snapshot")
         // Refused again with no history source: the rows on screen stay.
         // A source that isn't there can't be read before a send either, so
         // sends aren't held for it; the next return reads it.
