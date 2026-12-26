@@ -298,6 +298,26 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertFalse(store.startingGraceLapsed(generation: generation))
     }
 
+    /// A row's grace runs from the push that first listed it starting: the
+    /// pushes after it don't put it off, and a later row keeps its own.
+    func testLaterPushesDontPutOffAStartingRowsGrace() {
+        let store = AuthorityQueueStore()
+        let first = QueuedPrompt(admissionID: "adm-1", text: "hi", status: .queued, sequence: 1)
+        let second = QueuedPrompt(admissionID: "adm-2", text: "more", status: .queued, sequence: 2)
+        store.apply([first], for: "sess-q", starting: true)
+        let generation = store.applyGeneration
+        store.apply([first], for: "sess-q", starting: true)
+        store.apply([first, second], for: "sess-q", starting: true)
+        XCTAssertTrue(store.startingGraceLapsed(generation: generation))
+        XCTAssertEqual(store.queued.map(\.admissionID), ["adm-1"])
+        XCTAssertEqual(store.starting, ["adm-2"])
+        XCTAssertTrue(store.startingGraceLapsed(generation: store.applyGeneration))
+        XCTAssertEqual(store.queued.map(\.admissionID), ["adm-1", "adm-2"])
+        // Another chat's rows never lapse by this one's clock.
+        store.apply([first], for: "sess-other", starting: true)
+        XCTAssertFalse(store.startingGraceLapsed(generation: generation))
+    }
+
     /// One of several starting rows starting ends the grace for them all:
     /// the rest wait behind its turn, and show as waiting at once.
     func testAStartOfOneStartingRowLeavesTheRestWaiting() {
@@ -1006,6 +1026,90 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
         _ = await send.value
         XCTAssertEqual(app.messages.map(\.content), ["Partial", "see this"])
+    }
+
+    /// Its turn can start before its receipt and before any push lists it
+    /// (Hermes puts off a push other events overtake): the same, and an
+    /// older message waiting there isn't taken for it. A start the queue
+    /// lists as another message's moves nothing of the photo's.
+    func testAPhotoWhoseTurnStartsBeforeAnythingNamesItGoesBelowTheStoppedReply() async throws {
+        for listsOlder in [false, true] {
+            let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+                setting: .interrupt, resume: Self.running([Self.runningRow]))
+            defer { client.disconnect() }
+            var older = ChatMessage(id: "older", role: .user, content: "older", timestamp: "1")
+            older.isQueuedPrompt = true
+            app.messages.insert(older, at: 0)
+            app.messages.append(ChatMessage(id: "cut", role: .assistant, content: "Partial", timestamp: "2"))
+            if listsOlder {
+                let row = QueuedPrompt(admissionID: "adm-1", inputID: "in-1", text: "older", status: .queued, sequence: 2)
+                app.applyAuthorityQueue(SessionRuntimeSnapshot(object: ["running": .bool(true)]), rows: [Self.stoppedTurn, row], for: "sess-q")
+                app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-1")
+                XCTAssertEqual(app.messages.map(\.content), ["see this", "Partial", "older"])
+            }
+            app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+            let after = listsOlder ? ["Partial", "older", "see this"] : ["older", "Partial", "see this"]
+            XCTAssertEqual(app.messages.map(\.content), after)
+            try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+            _ = await send.value
+            app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+            XCTAssertEqual(app.messages.map(\.content), after, "a late receipt or a repeated start moves nothing")
+        }
+    }
+
+    /// A photo Hermes refused stops nothing, and one refused for another
+    /// field isn't tried again as Queue.
+    func testARefusedPhotoIsntTakenForALaterTurn() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        XCTAssertNotNil(app.authorityQueue.stoppingSend(starting: "adm-9"))
+        let refusal: [String: Any] = [
+            "jsonrpc": "2.0", "id": try XCTUnwrap(submit["id"] as? Int),
+            "error": ["code": 4001, "message": "invalid_params",
+                      "data": ["reason": "invalid_params", "fields": ["attachments"]]]
+        ]
+        socket.deliver(String(decoding: try JSONSerialization.data(withJSONObject: refusal), as: UTF8.self))
+        let went = await send.value
+        XCTAssertFalse(went)
+        let submits = socket.sentTexts.filter { $0.contains("prompt.submit") }
+        XCTAssertEqual(submits.count, 1)
+        XCTAssertNil(app.authorityQueue.stoppingSend(starting: "adm-9"))
+    }
+
+    /// Two photos sent quickly: neither goes to the dock while Hermes ends
+    /// the reply. The first runs, and the second then waits behind it.
+    func testTwoPhotosWithInterruptBothStayInTheChatWhileTheReplyEnds() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+        _ = await send.value
+        var sent = ClarifyGate()
+        socket.onSend = { sent.signal() }
+        let before = socket.sentTexts.count
+        let secondSend = Task { @MainActor in
+            await app.submitComposer(text: "and this", attachments: [Self.photo], busyMode: nil)
+        }
+        try await sent.wait("the second photo's read")
+        sent = ClarifyGate()
+        try deliverResult(on: socket, to: try requestFrame(socket, at: before), result: Self.running([Self.runningRow]))
+        try await sent.wait("the second photo's prompt.submit")
+        let secondSubmit = try requestFrame(socket, at: before + 1)
+        let firstID = try XCTUnwrap((submit["params"] as? [String: Any])?["submission_id"] as? String)
+        let secondID = try XCTUnwrap((secondSubmit["params"] as? [String: Any])?["submission_id"] as? String)
+        let first = QueuedPrompt(admissionID: "adm-2", inputID: firstID, text: "see this", status: .queued, sequence: 2)
+        let second = QueuedPrompt(admissionID: "adm-3", inputID: secondID, text: "and this", status: .queued, sequence: 3)
+        app.applyAuthorityQueue(SessionRuntimeSnapshot(object: ["running": .bool(true)]), rows: [Self.stoppedTurn, first, second], for: "sess-q")
+        try deliverResult(on: socket, to: secondSubmit, result: ["admission_id": "adm-3", "status": "queued"])
+        _ = await secondSend.value
+        XCTAssertEqual(app.messages.map(\.content), ["see this", "and this"])
+        XCTAssertTrue(app.authorityQueue.queued.isEmpty)
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+        XCTAssertEqual(app.messages.map(\.content), ["see this"])
+        XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-3"], "the reply it named has ended, so it waits")
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-3")
+        XCTAssertEqual(app.messages.map(\.content), ["see this", "and this"])
     }
 
     /// A message read back while it waited stays waiting when the photo

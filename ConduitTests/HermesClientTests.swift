@@ -3453,7 +3453,11 @@ final class HermesClientTests: XCTestCase {
     func testEventsNameTheirTurnWhileDeliveredAndTheRunningTurnIsKnown() async throws {
         let (client, socket) = try await authorityClient()
         var seen: [Int?] = []
-        client.onEvent = { [weak client] _ in seen.append(client?.deliveringEventGeneration) }
+        var heardWithdrawal = false
+        client.onEvent = { [weak client] event in
+            if case .queuedMessageWithdrawn = event { heardWithdrawal = true }
+            seen.append(client?.deliveringEventGeneration)
+        }
         try await deliverFrame([
             "jsonrpc": "2.0", "method": "event",
             "params": ["type": "message.start", "session_id": "sess-1", "execution_generation": 5]
@@ -3478,6 +3482,8 @@ final class HermesClientTests: XCTestCase {
             "params": ["type": "message.complete", "session_id": "sess-1", "admission_id": "adm-2",
                        "payload": ["text": "", "content": "", "admission_id": "adm-2", "outcome": "cancelled"]]
         ], to: socket)
+        for _ in 0..<400 where !heardWithdrawal { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(heardWithdrawal, "the notice is read before the turn is checked")
         XCTAssertEqual(client.runningTurnGeneration(for: "sess-1"), 5, "A withdrawn message leaves the turn running")
 
         try await deliverFrame([

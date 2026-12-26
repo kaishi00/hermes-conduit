@@ -901,6 +901,34 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(runner.isFollowingReply)
     }
 
+    /// The words still wait in the queue while newer ones go into the reply
+    /// running there, or behind it: the older ones taken back, then or while
+    /// the newer are on their way, leave the newer turn its answer.
+    func testLocalLiveNewerTurnKeepsItsAnswerWhenOlderWaitingWordsAreWithdrawn() async {
+        for (result, whileCorrecting) in [(VoiceRedirectResult.redirected, false), (.redirected, true), (.queued, false)] {
+            let script = LocalLiveTurnScript()
+            script.admission = "adm-1"
+            script.redirectResult = result
+            let runner = script.makeRunner()
+            runner.start(turnID: "t1", text: "What's next?")
+            await localLiveSettle(until: { script.submitted.count == 1 })
+            let withdraw = { runner.observe(.queuedMessageWithdrawn(sessionId: "rt-1", admissionID: "adm-1")) }
+            if whileCorrecting { script.duringRedirect = withdraw }
+            runner.start(turnID: "t2", text: "Only today's, please")
+            await localLiveSettle(until: { script.redirected.count == 1 && !runner.isCorrecting })
+            if !whileCorrecting { withdraw() }
+            XCTAssertTrue(runner.isFollowingReply)
+            XCTAssertEqual(script.done, [])
+            if result == .queued {
+                runner.observe(.messageComplete(sessionId: "rt-1", messageId: "m0", content: "", reasoning: nil))
+            }
+            runner.observe(.messageDelta(sessionId: "rt-1", text: "One meeting."))
+            runner.observe(.messageComplete(sessionId: "rt-1", messageId: "m1", content: "One meeting.", reasoning: nil))
+            XCTAssertEqual(script.spoken, ["t2:One meeting."])
+            XCTAssertEqual(script.done, ["t2"])
+        }
+    }
+
     func testLocalLiveTurnStreamsHermesReplyAsItIsWritten() async {
         let script = LocalLiveTurnScript()
         let runner = script.makeRunner()
