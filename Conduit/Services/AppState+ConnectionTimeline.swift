@@ -305,6 +305,7 @@ extension AppState {
             presentWaitingCallIfNeeded()
             // So does why a call failed in the car.
             presentCarPlayFailureIfWaiting()
+            announceWaitsMissed()
             noteActiveChatSeen(respectingMarks: true)
             // Health data the phone gathered while Conduit was away.
             Task { await runHealthSync(reason: .foreground) }

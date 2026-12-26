@@ -2424,6 +2424,8 @@ private struct WorkstreamApprovalBox: View {
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
+        // Several cards each have the pair: VoiceOver names the workstream.
+        .accessibilityLabel(Text(verbatim: "\(title), \(item.ref) \(item.shownTitle)"))
     }
 }
 

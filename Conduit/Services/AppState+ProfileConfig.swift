@@ -166,6 +166,7 @@ extension AppState {
             ThinkingOpenMode.configKey: .text(kept.openThinking.rawValue),
             ProfileDisplayPreferences.foldNotesConfigKey: .bool(kept.foldsProgressNotes),
             ProfileDisplayPreferences.proactiveBoardsConfigKey: .bool(kept.proactiveBoards),
+            ProfileDisplayPreferences.wholeRepliesConfigKey: .bool(kept.readsWholeReplies),
         ]
         if !kept.showReviews { values["display.memory_notifications"] = .text("off") }
         return values.filter { keys.contains($0.key) }
@@ -820,6 +821,8 @@ extension ProfileDisplayPreferences {
             if let folds = value.boolValue { foldsProgressNotes = folds }
         case Self.proactiveBoardsConfigKey:
             if let boards = value.boolValue { proactiveBoards = boards }
+        case Self.wholeRepliesConfigKey:
+            if let whole = value.boolValue { readsWholeReplies = whole }
         case "display.expand_tools":
             if let expand = value.boolValue { expandToolsByDefault = expand }
         case ToolCardsOpenMode.settingKey:

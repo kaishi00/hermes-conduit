@@ -1000,7 +1000,8 @@ struct MarkdownBlockView: View {
                 font: headingFont(level),
                 selectionCoordinator: selectionCoordinator,
                 selectionSegment: blockDescriptor,
-                trailingCharacterOpacities: newestCharacterOpacities
+                trailingCharacterOpacities: newestCharacterOpacities,
+                isHeading: true
             )
                 .padding(.top, level <= 2 ? 6 : 2)
 
@@ -1556,6 +1557,7 @@ private struct InlineMarkdown: View {
     var selectionCoordinator: MarkdownSelectionCoordinator?
     var selectionSegment: MarkdownSelectionSegmentDescriptor?
     var trailingCharacterOpacities: [Double] = []
+    var isHeading = false
     @Environment(\.markdownReferences) private var references
     @Environment(\.chatTextSize) private var chatTextSize
 
@@ -1587,6 +1589,7 @@ private struct InlineMarkdown: View {
             selectionCoordinator: selectionCoordinator,
             selectionSegment: selectionSegment
         )
+        .heading(isHeading)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

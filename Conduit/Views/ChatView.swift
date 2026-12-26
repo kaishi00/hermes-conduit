@@ -405,6 +405,7 @@ struct ChatView: View {
                 isBusy: appState.isBusy,
                 isShowing: docksShowing
             )
+            .modifier(FinishedReplyAnnouncer(isShown: docksShowing))
             // Show reply speed: each reply's tokens per second, read for its row.
             // It draws nothing; it hangs off the background work dock only for a place
             // in this stack, so moving that dock takes the reader with it.
@@ -5069,6 +5070,7 @@ struct ClarifyCard: View {
                             .accessibilityHidden(true)
                         CardHeaderCaption(timestamp: message.timestamp) {
                             Text(statusTitle(for: displayStatus))
+                                .accessibilityAddTraits(.isHeader)
                                 .scaledFont(.caption2.weight(.bold))
                                 .tracking(0.5)
                                 .foregroundStyle(statusColor(for: displayStatus))
@@ -5172,6 +5174,7 @@ struct ClarifyCard: View {
                         .foregroundStyle(.red)
                 }
             }
+            .announcesError(clarify.questions.compactMap(\.error).first(where: { !$0.isEmpty }) ?? clarify.error)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: .conduitAccent.opacity(0.08))
             .onChange(of: Set(clarify.questions.filter(\.isFreeText).map(\.id))) { previousFreeTextIDs, _ in
@@ -5874,6 +5877,7 @@ struct ApprovalCard: View {
                             .accessibilityHidden(true)
                         CardHeaderCaption(timestamp: message.timestamp) {
                             Text(statusTitle(for: approval.status))
+                                .accessibilityAddTraits(.isHeader)
                                 .scaledFont(.caption2.weight(.bold))
                                 .tracking(0.5)
                                 .foregroundStyle(statusColor(for: approval.status))
@@ -5968,6 +5972,7 @@ struct ApprovalCard: View {
                         .foregroundStyle(.red)
                 }
             }
+            .announcesError(approval.error.map(ApprovalDisplayText.revealingHidden))
             .padding(16)
             .chatCard(cornerRadius: 22, tint: statusColor(for: approval.status).opacity(0.08))
             .confirmationDialog(
@@ -6156,6 +6161,7 @@ struct InputPromptCard: View {
                             .accessibilityHidden(true)
                         CardHeaderCaption(timestamp: message.timestamp) {
                             Text(statusTitle(for: prompt.status))
+                                .accessibilityAddTraits(.isHeader)
                                 .scaledFont(.caption2.weight(.bold))
                                 .tracking(0.5)
                                 .foregroundStyle(statusColor(for: prompt.status))
@@ -6235,6 +6241,7 @@ struct InputPromptCard: View {
                         .foregroundStyle(.red)
                 }
             }
+            .announcesError(prompt.error)
             .padding(16)
             .chatCard(cornerRadius: 22, tint: statusColor(for: prompt.status).opacity(0.08))
             .onChange(of: prompt.status) { _, status in

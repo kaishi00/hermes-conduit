@@ -50080,6 +50080,170 @@
           }
         }
       }
+    },
+    "Read finished replies in full" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertige Antworten ganz vorlesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leer completas las respuestas terminadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire les réponses terminées en entier"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bacakan balasan yang selesai secara utuh"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leggi per intero le risposte finite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了した返信を全文読み上げる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "완료된 답장 전체 읽기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czytaj ukończone odpowiedzi w całości"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ler as respostas concluídas por inteiro"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Читать готовые ответы целиком"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biten yanıtları tamamen oku"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整朗读已完成的回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整朗讀已完成的回覆"
+          }
+        }
+      }
+    },
+    "With VoiceOver on, it reads each finished reply. Off, it only says that the reply is ready." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist VoiceOver aktiv, liest es jede fertige Antwort vor. Ausgeschaltet sagt es nur, dass die Antwort bereit ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con VoiceOver activado, lee cada respuesta terminada. Si está desactivado, solo dice que la respuesta está lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lorsque VoiceOver est actif, il lit chaque réponse terminée. Désactivé, il annonce seulement que la réponse est prête."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat VoiceOver aktif, setiap balasan yang selesai dibacakan. Jika nonaktif, hanya diberitahukan bahwa balasan sudah siap."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con VoiceOver attivo, legge ogni risposta finita. Se disattivato, dice solo che la risposta è pronta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VoiceOverがオンのとき、完了した返信を読み上げます。オフにすると、返信の準備ができたことだけを伝えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VoiceOver가 켜져 있으면 완료된 답장을 읽어 줍니다. 끄면 답장이 준비되었다고만 알려 줍니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy VoiceOver jest włączony, czyta każdą ukończoną odpowiedź. Po wyłączeniu mówi tylko, że odpowiedź jest gotowa."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com o VoiceOver ativado, ele lê cada resposta concluída. Desativado, diz apenas que a resposta está pronta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если включён VoiceOver, он читает каждый готовый ответ. Если выключить, он только сообщает, что ответ готов."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "VoiceOver açıkken biten her yanıtı okur. Kapalıysa yalnızca yanıtın hazır olduğunu söyler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启 VoiceOver 时，会朗读每条已完成的回复。关闭后，只提示回复已就绪。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 VoiceOver 時，會朗讀每則已完成的回覆。關閉後，只提示回覆已就緒。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

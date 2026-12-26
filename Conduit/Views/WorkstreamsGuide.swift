@@ -157,6 +157,9 @@ private struct WorkstreamsGuideView: View {
     @State private var isTypedOver = false
     /// Asked for by name with a draft in the composer: it shows all the same.
     @State private var isAskedFor = false
+    /// VoiceOver goes to the step's title: asked for by name, or its own
+    /// button went with the step before.
+    @AccessibilityFocusState private var readsTitle: Bool
     @State private var says: String?
     @State private var readiness = WorkstreamsGuideRules.Readiness.checking
     @State private var settings: BotWorkSettings?
@@ -298,6 +301,16 @@ private struct WorkstreamsGuideView: View {
         let next = WorkstreamsGuideRules.resumed(kept, items: snapshot?.items ?? [])
         if next == .teaser { guides.keep(nil) }
         open(next)
+        readTitle()
+    }
+
+    /// Once the menu it was picked from has gone and the title is drawn.
+    private func readTitle() {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            readsTitle = step != nil
+        }
     }
 
     /// The first try goes on by the work the bot really started.
@@ -423,6 +436,7 @@ private struct WorkstreamsGuideView: View {
         Task {
             let now = readiness == .ready ? .ready : await read()
             open(now == .ready ? .ask : .setup)
+            readTitle()
         }
     }
 
@@ -441,14 +455,21 @@ private struct WorkstreamsGuideView: View {
             }
             settings = saved
             readiness = WorkstreamsGuideRules.readiness(saved)
-            if readiness == .ready { open(.ask) } else { saveFailed = true }
+            if readiness == .ready {
+                open(.ask)
+                readTitle()
+            } else {
+                saveFailed = true
+            }
         }
     }
 
     private func pick(_ text: String) {
         Haptics.selection()
         guard room == .shown else {
-            says = AppLocalization.string("Your draft is still in the message box. Send or clear it first.", table: .bots)
+            let words = AppLocalization.string("Your draft is still in the message box. Send or clear it first.", table: .bots)
+            says = words
+            ChatAnnouncement.post(words)
             return
         }
         appState.prefillComposer(text)
@@ -483,6 +504,7 @@ private struct WorkstreamsGuideView: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($readsTitle)
     }
 
     private func line(_ text: String) -> some View {

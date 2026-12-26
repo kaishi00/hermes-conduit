@@ -44,3 +44,10 @@
 **What existing behavior did you check still works?**
 <!-- Something next to the change that already worked and could have broken.
      An entry's Must preserve lines in the feature map are a place to start. -->
+
+**With VoiceOver, and by keyboard?**
+<!-- For a change to what's on screen: can VoiceOver reach and name all of it,
+     what does it say by itself, and does a hardware keyboard do it on iPad?
+     Say how you know: a test, the simulator's Accessibility Inspector, or a
+     real device (which one). "Nothing on screen changed" is an answer.
+     CONTRIBUTING.md has the rules. -->

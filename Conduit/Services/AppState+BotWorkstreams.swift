@@ -177,6 +177,8 @@ final class BotWorkStore: ObservableObject {
         let refusal = text.map { Refusal(ref: ref, text: $0) }
         guard refusals[profile] != refusal else { return }
         refusals[profile] = refusal
+        // Drawn away from the button pressed.
+        if let text, !text.isEmpty { ChatAnnouncement.post(text, first: true) }
     }
 
     static func actingKey(profile: String, ref: String) -> String { "\(profile)\u{1F}\(ref)" }
