@@ -8,10 +8,11 @@
 //  subscription. The OAuth token never reaches Conduit.
 //
 //  A profile can instead choose GPT-Live on the host's OpenAI API key,
-//  billed per minute (`GPTLiveBilling.api`). Conduit names the path in
+//  billed per minute (`GPTLiveBilling.api`), or on its Nous credits, billed
+//  per second until the host closes the call (`.nous`). Conduit names the path in
 //  every request, the host answers with the path it used (`auth`), and a
 //  call whose answer names any other path is dropped before its audio
-//  starts. Neither path ever falls back to the other.
+//  starts. No path ever falls back to another.
 //
 
 import Foundation
@@ -23,6 +24,7 @@ extension GPTLiveBilling {
         switch self {
         case .subscription: return AppLocalization.string("ChatGPT plan")
         case .api: return AppLocalization.string("API key · billed per minute", table: .voice)
+        case .nous: return AppLocalization.string("Nous credits · billed per second", table: .voice)
         }
     }
 }
@@ -54,6 +56,13 @@ enum GPTLiveAvailability: Equatable {
             return PluginUpdateAsk.text(AppLocalization.string("Install or update the Hermes notifier plugin on your Hermes server."))
         }
     }
+}
+
+/// A call on Nous credits the host keeps open, and bills, until it's told
+/// to close it. `path` carries the profile the call started on.
+struct GPTLiveRelease: Equatable {
+    let id: String
+    let path: String
 }
 
 /// The host's answer to Conduit's offer.
@@ -100,6 +109,8 @@ struct GPTLiveSessionAnswer: Equatable {
     /// "plugin" (the plugin's). Nil from a host that doesn't say. Read
     /// only for the call trace (#1611).
     var source: String? = nil
+    /// What ends the call's billing on the host; nil on the other paths.
+    var release: GPTLiveRelease? = nil
 }
 
 enum GPTLiveClientError: LocalizedError, Equatable {
@@ -116,6 +127,8 @@ enum GPTLiveClientError: LocalizedError, Equatable {
     /// Asked for the API key, the host answered with another path (an
     /// older plugin answers every request on the subscription).
     case notAPIKey(String?)
+    /// Asked for Nous credits, the host answered with another path.
+    case notNous(String?)
 
     var errorDescription: String? {
         switch self {
@@ -132,6 +145,11 @@ enum GPTLiveClientError: LocalizedError, Equatable {
                 AppLocalization.string("Hermes did not start GPT-Live on the API key, so Conduit did not connect. Update the Hermes notifier plugin.", table: .voice),
                 lead: AppLocalization.string("Hermes did not start GPT-Live on the API key, so Conduit did not connect.", table: .voice)
             )
+        case .notNous:
+            return PluginUpdateAsk.text(
+                AppLocalization.string("Hermes did not start GPT-Live on Nous credits, so Conduit did not connect. Update the Hermes notifier plugin.", table: .voice),
+                lead: AppLocalization.string("Hermes did not start GPT-Live on Nous credits, so Conduit did not connect.", table: .voice)
+            )
         }
     }
 
@@ -140,7 +158,7 @@ enum GPTLiveClientError: LocalizedError, Equatable {
     /// billing mismatch, or mode unavailable). Plain rate-limit 429s keep retrying.
     var isTerminalReconnectFailure: Bool {
         switch self {
-        case .unavailable, .notSubscription, .notAPIKey:
+        case .unavailable, .notSubscription, .notAPIKey, .notNous:
             return true
         case .hostRefused(let status, let detail):
             return status == 401 || status == 403 || Self.isTerminalHostDetail(detail)
@@ -154,6 +172,7 @@ enum GPTLiveClientError: LocalizedError, Equatable {
     static func isTerminalHostDetail(_ detail: String) -> Bool {
         let lower = detail.lowercased()
         return lower.contains("http 401")
+            || lower.contains("http 402")
             || lower.contains("http 403")
             || lower.contains("daily limit")
             || lower.contains("daily cap")
@@ -174,12 +193,22 @@ protocol GPTLiveSessionProviding: AnyObject {
     /// the opening the briefing gives (#544). Callers send no greeting with
     /// it; the host lets it win over one.
     func createSession(offer: String, history: [[String: Any]], voice: String?, briefing: String?, greeting: String?, callOpening: Bool) async throws -> GPTLiveSessionAnswer
+    /// Has the host close a call on Nous credits, whose billing runs until
+    /// then. Best effort: the Nous gateway settles a missed one itself.
+    func release(_ call: GPTLiveRelease)
+}
+
+extension GPTLiveSessionProviding {
+    func release(_ call: GPTLiveRelease) {}
 }
 
 @MainActor
 final class GPTLiveClient: GPTLiveSessionProviding {
     static let statusPath = "/api/plugins/conduit_push/gpt-live/status"
     static let sessionPath = "/api/plugins/conduit_push/gpt-live/session"
+    static let releasePath = "/api/plugins/conduit_push/gpt-live/release"
+    /// When a release that didn't reach the host is sent again.
+    static var releaseRetryDelays: [Duration] = [.zero, .seconds(2), .seconds(6), .seconds(15)]
     /// The host gives OpenAI 30 s and itself 32 s; wait a little longer so
     /// its own timeout message is the one the user sees.
     static let sessionTimeoutMilliseconds = 40_000
@@ -194,8 +223,13 @@ final class GPTLiveClient: GPTLiveSessionProviding {
     /// The path the next check and call are billed on, read each time so a
     /// change in Settings applies to the next call.
     private let billing: @MainActor () -> GPTLiveBilling
+    /// A request bound to the host a call starts on: its release goes there,
+    /// also when the call ends because the user switched to another.
+    private let pinnedRequest: (@MainActor () -> Request)?
+    private var releaseRequests: [String: Request] = [:]
 
-    init(profile: @escaping @MainActor () -> String = { "default" }, billing: @escaping @MainActor () -> GPTLiveBilling = { .subscription }, request: @escaping Request) {
+    init(profile: @escaping @MainActor () -> String = { "default" }, billing: @escaping @MainActor () -> GPTLiveBilling = { .subscription }, pinnedRequest: (@MainActor () -> Request)? = nil, request: @escaping Request) {
+        self.pinnedRequest = pinnedRequest
         self.profile = profile
         self.billing = billing
         self.request = request
@@ -210,7 +244,7 @@ final class GPTLiveClient: GPTLiveSessionProviding {
     }
 
     /// The readiness of one path, whatever the profile chose: the Watch's
-    /// GPT-Live always runs on the subscription.
+    /// GPT-Live never runs on the API key.
     func availability(billing: GPTLiveBilling) async throws -> GPTLiveAvailability {
         let response: [String: Any]
         do {
@@ -225,6 +259,40 @@ final class GPTLiveClient: GPTLiveSessionProviding {
 
     func createSession(offer: String, history: [[String: Any]], voice: String? = nil, briefing: String? = nil, greeting: String? = nil, callOpening: Bool = false) async throws -> GPTLiveSessionAnswer {
         let billing = self.billing()
+        // Named here, not by the host's answer, so a call ended before that
+        // answer arrives can still be closed.
+        let release = billing == .nous ? GPTLiveRelease(id: UUID().uuidString, path: scoped(Self.releasePath)) : nil
+        if let release { releaseRequests[release.id] = pinnedRequest?() ?? request }
+        do {
+            var answer = try await exchange(offer: offer, history: history, voice: voice, briefing: briefing, greeting: greeting, callOpening: callOpening, billing: billing, startID: release?.id)
+            answer.release = release
+            return answer
+        } catch {
+            // Whatever failed on the way back (a hang-up, a lost connection, a
+            // proxy's timeout), the host may still have opened the call.
+            if let release {
+                if error is GPTLiveSession.UnsentBriefingChanged { releaseRequests[release.id] = nil } else { self.release(release) }
+            }
+            throw error
+        }
+    }
+
+    func release(_ call: GPTLiveRelease) {
+        guard let request = releaseRequests.removeValue(forKey: call.id) else { return }
+        // Hanging up is often the last thing done before the phone locks.
+        let end = BackgroundTaskHold.begin("conduit.gptLive.release")
+        Task {
+            // The network that dropped the call often takes a moment to come
+            // back, and the call is billed until this arrives.
+            for delay in Self.releaseRetryDelays {
+                if delay > .zero { try? await Task.sleep(for: delay) }
+                if (try? await request(call.path, "POST", ["release_id": call.id], 10_000)) != nil { break }
+            }
+            end()
+        }
+    }
+
+    private func exchange(offer: String, history: [[String: Any]], voice: String?, briefing: String?, greeting: String?, callOpening: Bool, billing: GPTLiveBilling, startID: String?) async throws -> GPTLiveSessionAnswer {
         // Always named, the subscription too: the host bills only the path
         // asked for (an older plugin ignores it and uses the subscription).
         var body: [String: Any] = ["sdp": offer, "billing": billing.rawValue]
@@ -235,6 +303,7 @@ final class GPTLiveClient: GPTLiveSessionProviding {
         if callOpening { body["call_opening"] = true }
         if !history.isEmpty { body["history"] = history }
         if let voice, !voice.isEmpty { body["voice"] = voice }
+        if let startID { body["start_id"] = startID }
         let response: [String: Any]
         do {
             response = try await request(scoped(Self.sessionPath), "POST", body, Self.sessionTimeoutMilliseconds)
@@ -259,8 +328,10 @@ final class GPTLiveClient: GPTLiveSessionProviding {
     // MARK: Parsing (static for tests)
 
     static func availability(from response: [String: Any], billing: GPTLiveBilling = .subscription) -> GPTLiveAvailability {
-        if billing == .api {
-            return apiAvailability(from: response)
+        switch billing {
+        case .subscription: break
+        case .api: return apiAvailability(from: response)
+        case .nous: return nousAvailability(from: response)
         }
         let reason = response["reason"] as? String ?? response["detail"] as? String ?? response["error"] as? String
         guard response["ok"] as? Bool == true, response["available"] as? Bool == true else {
@@ -288,11 +359,26 @@ final class GPTLiveClient: GPTLiveSessionProviding {
                 lead: AppLocalization.string("Needs Conduit plugin \("0.22") or later.")
             ))
         }
-        guard api["available"] as? Bool == true, api["auth"] as? String == GPTLiveBilling.api.rawValue else {
-            return .unavailable(reason: api["reason"] as? String)
+        return availability(of: .api, in: api, defaultModel: "gpt-live-1")
+    }
+
+    /// The Nous path's readiness, which the host reports under `nous`.
+    static func nousAvailability(from response: [String: Any]) -> GPTLiveAvailability {
+        guard response["ok"] as? Bool == true else {
+            return .unavailable(reason: response["reason"] as? String ?? response["detail"] as? String ?? response["error"] as? String)
         }
-        let model = (api["model"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "gpt-live-1"
-        let voice = (api["voice"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        guard let nous = response["nous"] as? [String: Any] else {
+            return .unavailable(reason: AppLocalization.string("GPT-Live on Nous credits needs a newer Hermes notifier plugin.", table: .voice))
+        }
+        return availability(of: .nous, in: nous, defaultModel: "gpt-live-1.2")
+    }
+
+    private static func availability(of billing: GPTLiveBilling, in block: [String: Any], defaultModel: String) -> GPTLiveAvailability {
+        guard block["available"] as? Bool == true, block["auth"] as? String == billing.rawValue else {
+            return .unavailable(reason: block["reason"] as? String)
+        }
+        let model = (block["model"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel
+        let voice = (block["voice"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return .available(model: model, voice: voice)
     }
 
@@ -308,6 +394,7 @@ final class GPTLiveClient: GPTLiveSessionProviding {
             switch billing {
             case .subscription: throw GPTLiveClientError.notSubscription(response["auth"] as? String)
             case .api: throw GPTLiveClientError.notAPIKey(response["auth"] as? String)
+            case .nous: throw GPTLiveClientError.notNous(response["auth"] as? String)
             }
         }
         guard let transport = response["transport"] as? [String: Any],

@@ -107,6 +107,8 @@ final class GPTLiveSession {
     private(set) var greetingApplied = false
     /// The path the host confirmed it billed this call on.
     private(set) var billing: GPTLiveBilling = .subscription
+    /// Ends this session's billing on the host, once, as it's torn down.
+    private var release: GPTLiveRelease?
     /// Whether the host answered this call's session request, so `billing`
     /// is the path it confirmed rather than the default.
     private var answered = false
@@ -365,7 +367,12 @@ final class GPTLiveSession {
                 if isCurrent(peer) { onTrace?("Session request failed") }
                 throw error
             }
-            guard isCurrent(peer) else { return }
+            guard isCurrent(peer) else {
+                // Ended while the host was starting it.
+                if let late = answer.release { client.release(late) }
+                return
+            }
+            release = answer.release
             onTrace?(Self.answerStep(answer))
             sessionID = answer.sessionID
             billing = answer.billing
@@ -488,7 +495,7 @@ final class GPTLiveSession {
     /// budget.
     nonisolated static func answerStep(_ answer: GPTLiveSessionAnswer) -> String {
         let builder = answer.source.map { $0 == "hermes" ? "built by Hermes" : "built by the plugin" } ?? "builder not reported"
-        let path = answer.billing == .api ? "API key" : answer.gaEvents ? "ChatGPT plan, GA events" : "ChatGPT plan"
+        let path = answer.billing == .api ? "API key" : answer.billing == .nous ? "Nous credits" : answer.gaEvents ? "ChatGPT plan, GA events" : "ChatGPT plan"
         let applied = !answer.briefingApplied ? "no"
             : answer.briefingRest != nil ? "in part\(answer.briefingClipped ? ", cut to fit" : ""), \(answer.briefingRest?.unicodeScalars.count ?? 0) characters left for after the start"
             : answer.briefingClipped ? "yes, cut to fit" : "yes"
@@ -663,5 +670,7 @@ final class GPTLiveSession {
         peer?.onAudioPaused = nil
         peer?.close()
         peer = nil
+        if let release { client.release(release) }
+        release = nil
     }
 }

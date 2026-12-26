@@ -859,8 +859,8 @@ the notifier README's session route and CHANGELOG.md
 
 ## GPT-Live's voices
 
-Which voice a GPT-Live call speaks with: the ChatGPT plan's voices and the
-API key's, picked per profile, or a custom voice made in the user's OpenAI
+Which voice a GPT-Live call speaks with: the ChatGPT plan's voices, the
+API key's and Nous credits' (the API key's names), picked per profile, or a custom voice made in the user's OpenAI
 account, by its ID.
 
 **Siblings:** the iPhone's calls, CarPlay and calls from Hermes (one voice
@@ -882,7 +882,7 @@ notifier README.md and CHANGELOG.md
 - The picker and its captions: `Conduit/Views/GPTLiveViews.swift` (voiceChoices, apiVoiceChoices; GPTLiveVoicePicker: Custom voice… and its field); the agent setting: `Conduit/Services/AppState+AgentSettings.swift` (voice.gpt.voice)
 - A call that never starts: `Conduit/Voice/GPTLive/GPTLiveSession.swift` (notStartedMessage, from the start watchdog and connectionLost); the Watch's: `notifier/dashboard/api/watch_audio.py` (_GptLiveWatchSession._unreachable)
 - A custom voice on the host: `notifier/dashboard/api/gpt_live.py` (_session_voice, _with_custom_voice, GPT_LIVE_API_CUSTOM_VOICE_MODEL)
-- The Watch's pick: `Conduit/Services/AppState+WatchCalls.swift` (gptLiveVoice in the bridge's start)
+- The Watch's pick: `Conduit/Services/AppState+WatchCalls.swift` (gptLiveVoice in the bridge's start, for the call's billing)
 - Tests: `ConduitTests/GPTLiveVoiceTests.swift` (testGPTLiveTakesACustomVoiceByItsID, testGPTLiveOffersChatGPTsKoreanVoicesAndNamesAChosenVoiceWhenACallNeverStarts, testGPTLiveSessionFailsWhenTheConnectionDropsOrNeverStarts, testGPTLiveAPIVoicesIncludeTheOtherLanguageVoices), `ConduitTests/AppStateVoiceCapabilityTests+VoicePage.swift` (testAVoiceTypedWhenThePageChangesOwnerIsSavedByThePageItWasTypedOn), `notifier/tests/test_watch_audio.py` (test_a_gpt_live_call_that_never_connects_names_the_chosen_voice)
 
 **Rulings**
@@ -896,7 +896,50 @@ notifier README.md and CHANGELOG.md
 - Whether a ChatGPT account without a voice in its apps is refused it the same way is unverified: .52's account was the only one probed.
 - Codex's GA endpoint (accounts ChatGPT has moved, issue 2236) wasn't probed: whether it takes the same voice IDs, and refuses an unknown one the same way, is unverified.
 
-**Checked:** 2026-12-25, #5376 (issue 5333: the page a voice was typed on is the one that saves it when the dashboard changes, pinned by a test; no behavior changed); 2026-12-23, #5307 (an ID typed as the dashboard changes is not saved on the next one, on both paths; the desktop saves it as it's typed, and CarPlay, calls from Hermes and the Watch only read the pick); 2026-12-23, #5302 (desktop issue 2301: a custom voice by its ID on both paths, with notifier #1936 and desktop#2452; CarPlay, calls from Hermes and the Watch send the same pick); 2026-11-14, #2415 (the connection-lost gate tested before and after the host answers); 2026-11-14, #2411 (from its reviews: a connection lost before the host answered never names the voice, the watchdog's message tested through a session, the GA endpoint's voices an open gap); 2026-11-14, #2411 (added: Haetsal and Hanul on the ChatGPT plan, a call that never starts names the chosen voice, notifier #787; issue 2388).
+**Checked:** 2026-12-26, #5447 (Nous credits have a pick of their own, from the API key's voices without custom ones, with notifier #2012 and desktop#2578; the ChatGPT plan's and the API key's picks are unchanged); 2026-12-25, #5376 (issue 5333: the page a voice was typed on is the one that saves it when the dashboard changes, pinned by a test; no behavior changed); 2026-12-23, #5307 (an ID typed as the dashboard changes is not saved on the next one, on both paths; the desktop saves it as it's typed, and CarPlay, calls from Hermes and the Watch only read the pick); 2026-12-23, #5302 (desktop issue 2301: a custom voice by its ID on both paths, with notifier #1936 and desktop#2452; CarPlay, calls from Hermes and the Watch send the same pick); 2026-11-14, #2415 (the connection-lost gate tested before and after the host answers); 2026-11-14, #2411 (from its reviews: a connection lost before the host answered never names the voice, the watchdog's message tested through a session, the GA endpoint's voices an open gap); 2026-11-14, #2411 (added: Haetsal and Hanul on the ChatGPT plan, a call that never starts names the chosen voice, notifier #787; issue 2388).
+
+## What a GPT-Live call is billed to
+
+A GPT-Live call runs on the ChatGPT plan, the host's OpenAI API key or its
+Nous credits: the one the user picked, named on the call, never another.
+
+**Siblings:** Billing in GPT-Live's settings, its confirmation and captions ·
+the call screen's badge and the minimised bar · the time limit of a call billed
+by its length · calls Hermes places (a switch per metered billing) · a Bot
+Chat's call (its profile's billing, the bot's voice) · the Apple Watch: the
+grant, the host's bridge and the call screen · CarPlay (starts what the phone
+would) · the notifier's session, status and release routes, daily counts and
+README.md · guests' Live calls (the API key only) · what syncs between devices
+(the choice, its limit and the Hermes-call switches stay on each device) ·
+text: docs/VOICE_SETTINGS.md
+
+**Desktop app:** has it: Billing in Settings > Voice and the call's label (`desktop/src/renderer/src/components/VoiceModeSettings.tsx`, `desktop/src/renderer/src/components/GptLiveCall.tsx`), Nous credits with desktop#2578. No separate switch for calls from Hermes: an answered call uses the billing picked there, and the Nous caption says so.
+
+**Code**
+- The billings: `Conduit/Voice/GPTLive/GPTLiveProtocol.swift` (GPTLiveBilling); the request, the answer's check, a Nous call's release: `Conduit/Voice/GPTLive/GPTLiveClient.swift`, `Conduit/Voice/GPTLive/GPTLiveSession.swift` (tearDown)
+- Who pays for which call: `Conduit/Services/AppState+GPTLive.swift` (gptLiveCallBilling, watchGPTLiveBilling, gptLiveVoice)
+- Settings: `Conduit/Views/GPTLiveViews.swift`; the badge: `Conduit/Views/LiveVoiceCallSheet.swift` (LiveVoiceBillingBadge), `Conduit/Views/MinimisedLiveVoiceBar.swift`
+- The Watch: `Conduit/Watch/WatchDirectBroker.swift` (prepareBridge), `Conduit/Watch/WatchToolGrantClient.swift`, `Shared/WatchVoice/WatchAudioBridgeWire.swift` (confirmedBilling), `ConduitWatch/WatchBridgeCallModel.swift`, `ConduitWatch/WatchCallView.swift` (billingLabel)
+- The host: `notifier/dashboard/api/gpt_live.py` (create_gpt_live_session, _nous_gpt_live_session, release_nous_session, start_gpt_live_session), `notifier/dashboard/api/watch_audio.py` (_GptLiveWatchSession, start_limit), `notifier/dashboard/api/watch_tools.py` (audio_billing)
+- Tests: `ConduitTests/GPTLiveVoiceTests.swift` (the Billing sections), `notifier/tests/test_gpt_live.py`, `notifier/tests/test_watch_audio.py`
+
+**Rulings**
+- Nous credits are a third choice of their own, never a stand-in: a call says which credits it uses everywhere, the Watch included (Eric 2026-12-25). `voice.gpt_live.auth: nous` in Hermes allows them for Conduit but never moves a call that asked for another billing, an older Conduit's included.
+- The host answers with the billing it used (`auth`), and Conduit drops a call whose answer names another, before any audio. The Watch does the same against its grant, which the iPhone refuses when it is for any other billing than the one chosen, the ChatGPT plan included (a grant that names none is an older plugin's, for that plan).
+- Nous bills until its gateway closes the session, so every way a session ends releases it: hang-up, a drop before the reconnect, a failed start, and a hang-up before the host answered (Conduit names the start, `start_id`). The host closes the Watch's itself, and ends that call at the time limit.
+- A release that doesn't reach the host is sent again for some seconds, to the server the call started on; the gateway's sweep settles one that never does.
+- A reconnect stays on the billing its call started on, whatever was picked meanwhile.
+- An older Watch app, which can't name the billing, is refused on Nous credits and asked to update. The Watch rings for Hermes by the check of the path that would answer (`WatchCallVoices.answersKey`), which can differ from the user's own calls'.
+- A yes to calls from Hermes on the API key is not one for Nous credits. An unreadable stored billing is the ChatGPT plan.
+- Guests stay on the API key: the host holds and ends their calls over OpenAI's socket to the call, which the Nous gateway doesn't offer.
+
+**Open gaps**
+- No paid call on Nous credits was made from Conduit: the host half ran against Hermes' own login and gateway code with a stand-in gateway. The contributor reports one real call with his version (notifier #2004).
+- CarPlay's call screen doesn't name the billing, for the API key either; the phone's does.
+- A call that reconnects right at its time limit can run on for the new session's start (seconds) before it ends, on the API key too.
+- A Watch call whose first connection fails on the host uses up one of the day's Nous calls, and its second try another.
+
+**Checked:** 2026-12-26, #5447 (added: Nous credits, with notifier #2012 carrying @chrisluersen's #2004, and desktop#2578).
 
 ## Starting a call
 

@@ -130,8 +130,8 @@ private struct GPTLiveBarContent: View {
 
     var body: some View {
         LiveVoiceBarRow(
-            // The bar says an API-key call is one, like the call screen.
-            name: controller.billing == .api ? AppLocalization.string("GPT-Live · API key", table: .voice) : "GPT-Live",
+            // The bar says what a metered call is billed to, like the call screen.
+            name: name,
             status: status,
             symbol: symbol,
             thread: appState.liveCallBarSubject(thread: jobs.liveThread?.title),
@@ -144,6 +144,14 @@ private struct GPTLiveBarContent: View {
             onToggleMute: { controller.setMicrophoneMuted(!controller.isMicrophoneMuted) },
             onEnd: appState.endMinimisedLiveVoice
         )
+    }
+
+    private var name: String {
+        switch controller.billing {
+        case .api: return AppLocalization.string("GPT-Live · API key", table: .voice)
+        case .nous: return AppLocalization.string("GPT-Live · Nous credits", table: .voice)
+        case .subscription, nil: return "GPT-Live"
+        }
     }
 
     private var status: String {

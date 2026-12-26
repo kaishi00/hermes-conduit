@@ -40,8 +40,13 @@ struct WatchCallVoices: Codable, Equatable {
         // Local Live too: the call says why Hermes called and the host
         // takes the user's answer to what the chat waits on. What they say
         // after goes to the Watch call's own chat (Eric, 2026-10-24, #1194).
-        return ready[engine] ?? true
+        return ready[Self.answersKey(engine)] ?? ready[engine] ?? true
     }
+
+    /// Where `ready` keeps a voice's check for the calls from Hermes it
+    /// answers, when they start another way than the user's own calls:
+    /// GPT-Live, whose calls from Hermes can be billed to something else.
+    static func answersKey(_ engine: String) -> String { engine + ".answers" }
 
     /// This record for `scope`: another dashboard's or profile's checks
     /// say nothing about it, so they go.
@@ -53,6 +58,12 @@ struct WatchCallVoices: Codable, Equatable {
     mutating func note(_ voice: Voice, ready isReady: Bool, scope: String) {
         self = scoped(to: scope)
         ready[voice.rawValue] = isReady
+    }
+
+    /// Its check for answering calls from Hermes; nil when that's the same.
+    mutating func note(_ voice: Voice, answersCalls: Bool?, scope: String) {
+        self = scoped(to: scope)
+        ready[Self.answersKey(voice.rawValue)] = answersCalls
     }
 }
 

@@ -75,6 +75,7 @@ extension AppState {
         call.qwenLiveVoice = own.qwenLiveVoice ?? call.qwenLiveVoice
         call.gptLiveVoice = own.gptLiveVoice ?? call.gptLiveVoice
         call.gptLiveAPIVoice = own.gptLiveAPIVoice ?? call.gptLiveAPIVoice
+        call.gptLiveNousVoice = own.gptLiveNousVoice ?? call.gptLiveNousVoice
         return call
     }
 

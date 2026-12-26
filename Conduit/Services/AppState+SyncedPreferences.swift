@@ -305,6 +305,7 @@ extension AppState {
     /// mute of the call in progress.
     static let deviceOnlyVoicePreferenceKeys: Set<String> = [
         "outputMuted", "gptLiveBilling", "gptLiveAPIHermesCalls", "gptLiveAPIMaxMinutes",
+        "gptLiveNousHermesCalls",
     ]
 
     /// The active profile's Voice preferences (mode, voices, live style,

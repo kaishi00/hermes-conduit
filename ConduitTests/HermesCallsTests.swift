@@ -2283,6 +2283,26 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(voices, WatchCallVoices(scope: "d|work", ready: ["grokLive": true]))
     }
 
+    func testTheWatchRingsByThePathThatAnswersCallsFromHermes() {
+        var voices = WatchCallVoices()
+        voices.note(.gptLive, ready: true, scope: "d|default")
+        voices.note(.gptLive, answersCalls: false, scope: "d|default")
+        XCTAssertFalse(voices.rings(engine: "gptLive"), "The user's own calls start, but the path answering uses can't")
+        voices.note(.gptLive, ready: false, scope: "d|default")
+        voices.note(.gptLive, answersCalls: true, scope: "d|default")
+        XCTAssertTrue(voices.rings(engine: "gptLive"))
+        XCTAssertTrue(WatchPhoneContext(voices: voices.ready).notSetUp(.gptLive), "Home speaks of the user's own calls")
+        voices.note(.gptLive, answersCalls: nil, scope: "d|default")
+        XCTAssertFalse(voices.rings(engine: "gptLive"), "One path again: its check decides both")
+    }
+
+    func testAnOlderWatchDoesNotSayItShowsTheBilling() throws {
+        let older = Data(#"{"bridgeStart":{"callID":9,"version":5,"engine":"gpt_live"}}"#.utf8)
+        XCTAssertEqual(WatchVoiceWire.decode([WatchVoiceWire.messageKey: older]), .bridgeStart(callID: 9, version: 5, engine: "gpt_live"))
+        let now = WatchVoiceWire.Message.bridgeStart(callID: 9, version: 5, engine: "gpt_live", showsBilling: true)
+        XCTAssertEqual(WatchVoiceWire.decode(WatchVoiceWire.encode(now)), now)
+    }
+
     func testTheWatchSendsItsVoiceWithItsTokenAndHearsWhatToSetUp() {
         let message = WatchVoiceWire.Message.callsToken(token: "abcd", key: "a2V5", engine: WatchCallVoices.Voice.grokLive.rawValue)
         XCTAssertEqual(WatchVoiceWire.decode(WatchVoiceWire.encode(message)), message)
