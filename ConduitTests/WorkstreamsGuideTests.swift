@@ -105,19 +105,64 @@ final class WorkstreamsGuideTests: XCTestCase {
     }
 
     /// The keyboard has the guide's room on a phone, from when it comes until
-    /// it goes; where the field keeps focus, or none comes, nothing takes
-    /// it, so it stays and the messages hold still.
-    func testWhatTypingDoesToItsRoom() {
-        func room(typing: Bool = false, draft: Bool = false, keeps: Bool = false, keyboard: Bool = false, waited: Bool = false) -> Rules.Room {
-            Rules.room(typing: typing, holdsDraft: draft, keepsFocusAfterSend: keeps, keyboardHasRoom: keyboard, waited: waited)
+    /// it goes; where the field keeps focus, or none comes, nothing takes it,
+    /// so it stays and the messages hold still.
+    func testTheKeyboardHasItsRoomOnlyWhileItsUp() {
+        var keyboard = Rules.Keyboard()
+        func room(typing: Bool = false, words: Bool = false, keeps: Bool = false) -> Rules.Room {
+            Rules.room(typing: typing, hasWords: words, keepsFocusAfterSend: keeps, keyboard: keyboard)
         }
         XCTAssertEqual(room(), .shown)
-        XCTAssertEqual(room(typing: true), .shown, "the tap alone moves nothing")
-        XCTAssertEqual(room(typing: true, keyboard: true), .given)
-        XCTAssertEqual(room(keyboard: true), .given, "not back before the keyboard goes")
-        XCTAssertEqual(room(typing: true, waited: true), .held)
+        XCTAssertEqual(room(words: true), .draft)
         XCTAssertEqual(room(typing: true, keeps: true), .held)
-        XCTAssertEqual(room(draft: true), .draft)
+        keyboard.typingChanged(true, keepsFocusAfterSend: false)
+        XCTAssertEqual(room(typing: true), .shown, "the tap alone moves nothing")
+        keyboard.comes(typing: true, keepsFocusAfterSend: false)
+        XCTAssertEqual(room(typing: true), .given)
+        keyboard.didntCome()
+        // It goes before the composer says that nobody types: the guide came
+        // back unseen, a gap over the composer.
+        keyboard.goes(typing: true, hasWords: false)
+        XCTAssertEqual(room(typing: true), .shown)
+        keyboard.typingChanged(false, keepsFocusAfterSend: false)
+        XCTAssertEqual(room(), .shown)
+
+        keyboard.typingChanged(true, keepsFocusAfterSend: false)
+        keyboard.didntCome()
+        XCTAssertEqual(room(typing: true), .held, "an iPad's floating keyboard takes no room")
+        keyboard.comes(typing: true, keepsFocusAfterSend: false)
+        XCTAssertEqual(room(typing: true), .given, "one that came late does")
+    }
+
+    func testItsRoomIsntBackForWordsThatStayOrWereJustSent() {
+        let now = Date()
+        var up = Rules.Keyboard()
+        up.comes(typing: true, keepsFocusAfterSend: false)
+
+        var draft = up
+        draft.goes(typing: true, hasWords: true, now: now)
+        XCTAssertTrue(draft.hasRoom, "not for a moment, before the draft is known to stay")
+        draft.typingChanged(false, keepsFocusAfterSend: false, now: now)
+        XCTAssertEqual(Rules.room(typing: false, hasWords: true, keepsFocusAfterSend: false, keyboard: draft), .draft)
+
+        // Sent: the keyboard may go before the composer says so, or after.
+        var before = up, after = up
+        before.goes(typing: true, hasWords: true, now: now)
+        before.wordsWent(now: now)
+        before.typingChanged(false, keepsFocusAfterSend: false, now: now)
+        after.wordsWent(now: now)
+        after.typingChanged(false, keepsFocusAfterSend: false, now: now)
+        after.goes(typing: false, hasWords: false, now: now)
+        for var sent in [before, after] {
+            XCTAssertTrue(sent.hasRoom && sent.waitsForTurn, "the turn is about to start")
+            sent.stopWaitingForTurn()
+            XCTAssertFalse(sent.hasRoom)
+        }
+
+        // Taken out a while before: nothing was sent.
+        up.wordsWent(now: now.addingTimeInterval(-5))
+        up.goes(typing: true, hasWords: false, now: now)
+        XCTAssertFalse(up.hasRoom)
     }
 
     func testTheTipsWaitWhileAGuideIsOpen() {
@@ -151,7 +196,9 @@ final class WorkstreamsGuideTests: XCTestCase {
     /// A bot's chat at rest, on a Hermes whose bot has never run a workstream.
     func mountChat(policy: String = "lookups", work: [[String: Any]] = [],
                    style: UIUserInterfaceStyle = .dark) throws -> AppState {
-        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        var operations = ChatResumeLifecycleOperations.live
+        operations.sendPrompt = { _, _, _ in .accepted }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false, chatResumeLifecycleOperations: operations)
         let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
         appState.connection = connection
         // The composer asks for the app's own theme, whatever its window's.

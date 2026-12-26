@@ -103,14 +103,69 @@ enum WorkstreamsGuideRules {
         case draft
     }
 
-    /// The room goes as the keyboard comes, never at the tap before it: the
-    /// messages went down behind the guide, then jumped up over the keyboard.
-    /// `keyboardHasRoom` lasts until the keyboard goes; `waited`: typing
-    /// for a moment, and no keyboard came.
-    static func room(typing: Bool, holdsDraft: Bool, keepsFocusAfterSend: Bool, keyboardHasRoom: Bool, waited: Bool) -> Room {
-        if keyboardHasRoom { return .given }
-        if typing { return keepsFocusAfterSend || waited ? .held : .shown }
-        return holdsDraft ? .draft : .shown
+    static func room(typing: Bool, hasWords: Bool, keepsFocusAfterSend: Bool, keyboard: Keyboard) -> Room {
+        if keyboard.hasRoom { return .given }
+        if typing { return keepsFocusAfterSend || keyboard.neverCame ? .held : .shown }
+        return hasWords ? .draft : .shown
+    }
+
+    /// The on-screen keyboard and the guide's room. The room goes as the
+    /// keyboard comes, never at the tap before it (the messages went down
+    /// behind the guide, then jumped up over the keyboard), and is back as
+    /// the keyboard goes, unless words stay or were just sent.
+    struct Keyboard: Equatable {
+        /// Up, or on its way.
+        private(set) var isUp = false
+        private(set) var hasRoom = false
+        /// Typing for a moment, and none came: an iPad's floating one takes
+        /// no room, and says nothing.
+        private(set) var neverCame = false
+        /// The words went as the keyboard did: they were sent. The room waits
+        /// for the turn to start, so the guide doesn't flash in between.
+        private(set) var waitsForTurn = false
+        private var wordsWentAt: Date?
+
+        mutating func comes(typing: Bool, keepsFocusAfterSend: Bool) {
+            isUp = true
+            takeRoom(typing: typing, keepsFocusAfterSend: keepsFocusAfterSend)
+        }
+
+        mutating func goes(typing: Bool, hasWords: Bool, now: Date = Date()) {
+            isUp = false
+            neverCame = false
+            // Still said to be typing: what becomes of the words comes next.
+            if !(typing && hasWords) { giveBack(now) }
+        }
+
+        mutating func typingChanged(_ typing: Bool, keepsFocusAfterSend: Bool, now: Date = Date()) {
+            neverCame = false
+            if typing {
+                takeRoom(typing: true, keepsFocusAfterSend: keepsFocusAfterSend)
+            } else if !isUp {
+                giveBack(now)
+            }
+        }
+
+        mutating func wordsWent(now: Date = Date()) { wordsWentAt = now }
+
+        mutating func didntCome() { if !isUp { neverCame = true } }
+
+        mutating func stopWaitingForTurn() {
+            guard waitsForTurn else { return }
+            waitsForTurn = false
+            if !isUp { hasRoom = false }
+        }
+
+        private mutating func takeRoom(typing: Bool, keepsFocusAfterSend: Bool) {
+            guard isUp, typing, !keepsFocusAfterSend else { return }
+            hasRoom = true
+            waitsForTurn = false
+        }
+
+        private mutating func giveBack(_ now: Date) {
+            guard hasRoom, !waitsForTurn else { return }
+            if let wordsWentAt, now.timeIntervalSince(wordsWentAt) < 0.5 { waitsForTurn = true } else { hasRoom = false }
+        }
     }
 }
 

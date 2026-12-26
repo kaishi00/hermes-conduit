@@ -70,25 +70,16 @@ struct WorkstreamsGuideDock: View {
     let isBusy: Bool
     let onScreen: WorkstreamOnScreen?
     let isTyping: Bool
-    /// Words wait in the composer with nobody typing.
-    let holdsDraft: Bool
+    let hasWords: Bool
     /// The reader is at the chat's end.
     let isAtEnd: () -> Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The on-screen keyboard is up, or on its way.
-    @State private var keyboardIsUp = false
-    /// It came for this chat's composer, and has the guide's room until it goes.
-    @State private var keyboardHasRoom = false
-    @State private var waited = false
-
-    /// An iPad's floating keyboard takes no room, and says nothing.
-    private static let keyboardComesWithin: Duration = .milliseconds(700)
+    @State private var keyboard = WorkstreamsGuideRules.Keyboard()
 
     private var room: WorkstreamsGuideRules.Room {
         WorkstreamsGuideRules.room(
-            typing: isTyping, holdsDraft: holdsDraft, keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend(),
-            keyboardHasRoom: keyboardHasRoom, waited: waited
+            typing: isTyping, hasWords: hasWords, keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend(), keyboard: keyboard
         )
     }
 
@@ -98,7 +89,7 @@ struct WorkstreamsGuideDock: View {
             if let place {
                 WorkstreamsGuideView(
                     appState: appState, work: work, place: place, mayCome: mayCome, isBusy: isBusy,
-                    workIsBeside: onScreen != nil, room: room, isAtEnd: isAtEnd
+                    workIsBeside: onScreen != nil, room: room, hasWords: hasWords, isAtEnd: isAtEnd
                 )
                 .id(place.id)
             }
@@ -108,28 +99,36 @@ struct WorkstreamsGuideDock: View {
             DiscoveryGuides.shared.noteOpened(open.ref, of: open.profile, on: appState.activeDashboardID)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardIsUp = true
-            giveRoom()
+            withKeyboard { $0.comes(typing: isTyping, keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend()) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardIsUp = false
-            withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { keyboardHasRoom = false }
+            withKeyboard { $0.goes(typing: isTyping, hasWords: hasWords) }
         }
-        .onChange(of: isTyping) { _, _ in giveRoom() }
-        .task(id: isTyping) {
-            waited = false
-            guard isTyping else { return }
-            try? await Task.sleep(for: Self.keyboardComesWithin)
-            guard !Task.isCancelled else { return }
-            withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { waited = true }
+        .onChange(of: [isTyping, hasWords]) { old, new in
+            withKeyboard {
+                if old[1], !new[1] { $0.wordsWent() }
+                if old[0] != new[0] { $0.typingChanged(new[0], keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend()) }
+            }
+        }
+        .task(id: isTyping && !keyboard.isUp) {
+            guard isTyping, !keyboard.isUp else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { withKeyboard { $0.didntCome() } }
+        }
+        .task(id: keyboard.waitsForTurn) {
+            guard keyboard.waitsForTurn else { return }
+            try? await Task.sleep(for: .milliseconds(800))
+            if !Task.isCancelled { withKeyboard { $0.stopWaitingForTurn() } }
         }
     }
 
-    /// In the same pass as the keyboard's own room, as it is given back: the
+    /// In the same pass as the keyboard's own room, and at its pace: the
     /// messages go once.
-    private func giveRoom() {
-        guard keyboardIsUp, isTyping, !keyboardHasRoom, !ComposerLayout.keepsFocusAfterSend() else { return }
-        withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { keyboardHasRoom = true }
+    private func withKeyboard(_ change: (inout WorkstreamsGuideRules.Keyboard) -> Void) {
+        var next = keyboard
+        change(&next)
+        guard next != keyboard else { return }
+        withAnimation(ConduitMotion.withKeyboard(reduceMotion: reduceMotion)) { keyboard = next }
     }
 }
 
@@ -143,6 +142,7 @@ private struct WorkstreamsGuideView: View {
     let isBusy: Bool
     let workIsBeside: Bool
     let room: WorkstreamsGuideRules.Room
+    let hasWords: Bool
     let isAtEnd: () -> Bool
 
     @ObservedObject private var appLanguage = AppLanguageStore.shared
@@ -181,7 +181,7 @@ private struct WorkstreamsGuideView: View {
     private var snapshot: BotWorkSnapshot? { work.snapshot(place.profile) }
     /// Set where the state changes, not on this view: the chat makes its
     /// room in the same animation, instead of jumping there.
-    private var animation: Animation { ConduitMotion.withKeyboard(reduceMotion: reduceMotion) }
+    private var animation: Animation { ConduitMotion.makeRoom(reduceMotion: reduceMotion) }
 
     private var isVisible: Bool {
         guard !isTypedOver, step != nil || says != nil else { return false }
@@ -223,6 +223,7 @@ private struct WorkstreamsGuideView: View {
         .onChange(of: guides.asked) { _, asked in if asked != nil, shell.isTabActive { openFromMenu() } }
         .onChange(of: shell.isTabActive) { _, active in if active, step == nil { takeUp() } }
         .onChange(of: room) { _, now in roomChanged(now) }
+        .onChange(of: hasWords) { _, has in if has { roomChanged(room) } }
         .onChange(of: isBusy) { _, busy in if busy { sent() } }
         .onChange(of: snapshot?.items) { _, _ in moveOn() }
         .onChange(of: isBusy || room != .shown) { _, waits in if !waits { moveOn() } }
@@ -315,9 +316,12 @@ private struct WorkstreamsGuideView: View {
         // Words typed over it put it away for good; in a try they're part of it.
         guard let step, !step.isTry else { return }
         switch now {
-        case .held:
+        case .held where hasWords:
             guides.finish()
             isTypedOver = true
+        case .given where hasWords:
+            guides.finish()
+            close()
         case .draft where !isAskedFor && !isTypedOver:
             guides.finish()
             close()

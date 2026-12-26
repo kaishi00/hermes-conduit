@@ -29,7 +29,7 @@ struct ChatView: View {
     /// call's bar (on a Mac or a hardware keyboard, only while the
     /// field holds words, since it keeps focus after a send).
     @State private var composerTyping = false
-    /// Words wait in the composer with nobody typing.
+    /// The composer holds words.
     @State private var composerHoldsDraft = false
     @Environment(\.accessibilityReduceMotion) private var composerReduceMotion
     /// V2: the composer floats over the transcript, which scrolls on under
@@ -451,7 +451,7 @@ struct ChatView: View {
                     isBusy: appState.chatOnScreenIsBusy,
                     onScreen: appState.workstreamOnScreenRef,
                     isTyping: composerTyping,
-                    holdsDraft: composerHoldsDraft,
+                    hasWords: composerHoldsDraft,
                     isAtEnd: { [weak scroller] in scroller?.showsJumpToLatest == false }
                 )
             }
@@ -659,7 +659,7 @@ struct ChatView: View {
             }
         }
         .onPreferenceChange(V2ComposerDraftKey.self) { holds in
-            withAnimation(ConduitMotion.withKeyboard(reduceMotion: composerReduceMotion)) { composerHoldsDraft = holds }
+            withAnimation(ConduitMotion.makeRoom(reduceMotion: composerReduceMotion)) { composerHoldsDraft = holds }
         }
         .environment(\.chatTextSize, chatTextSize)
         .environment(\.markdownTablePlainCells, true)

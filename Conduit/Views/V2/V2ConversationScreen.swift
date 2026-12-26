@@ -56,8 +56,8 @@ struct V2ComposerTypingKey: PreferenceKey {
     }
 }
 
-/// Words wait in the composer with nobody typing: a guide over it leaves
-/// them alone (WorkstreamsGuide).
+/// The composer holds words: a guide over it goes for them, and leaves them
+/// alone (WorkstreamsGuide).
 struct V2ComposerDraftKey: PreferenceKey {
     static let defaultValue = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) {
