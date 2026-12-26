@@ -123,6 +123,9 @@ final class GuestChatModel: ObservableObject {
 
     private let now: () -> Date
     private var lastRefresh: Date?
+    /// The reminder for this chat the page was read after, and the one a read was last started for.
+    private var lastReminderAt: Date?
+    private var triedReminderAt: Date?
     /// The closed turns the page was last read with: one closing since reads the page again.
     private var readCloses: Set<String> = []
     private var watching: AnyCancellable?
@@ -530,8 +533,10 @@ final class GuestChatModel: ObservableObject {
 
     // MARK: - Reading
 
-    func load() async {
-        guard !loadingPage, let chat, chat != "new" else { return }
+    /// True once the newest page was read and shown.
+    @discardableResult
+    func load() async -> Bool {
+        guard !loadingPage, let chat, chat != "new" else { return false }
         loadingPage = true
         defer { loadingPage = false }
         var decremented = awaitingRetries
@@ -544,7 +549,7 @@ final class GuestChatModel: ObservableObject {
         readCloses = closedTurns
         do {
             let page = try await session.page(chat: chat)
-            guard self.chat == chat, !Task.isCancelled else { return }
+            guard self.chat == chat, !Task.isCancelled else { return false }
             let receivedAt = now()
             let nowTurns = Set(session.sentTurns(inChat: chat, bot: bot.id, including: newChatTurn).map(\.turn))
             let straddledSends = nowTurns.subtracting(readTurns)
@@ -557,9 +562,11 @@ final class GuestChatModel: ObservableObject {
                 && !awaitingReply.contains(sent.turn) {
                 session.dropKept(sent.turn)
             }
+            return true
         } catch let error as GuestRequestError {
             take(error)
         } catch {}
+        return false
     }
 
     func loadEarlier(before cursor: Int? = nil) async {
@@ -621,9 +628,16 @@ final class GuestChatModel: ObservableObject {
         if !closed, wasShared, !session.access.bots.contains(where: { $0.id == bot.id }) || session.share(of: bot.id) != share { closed = true }
         if !closed, session.refusedTurns.contains(where: { session.isRefusedTurn($0, inChat: chat, bot: bot.id) }) { closed = true }
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
-        if shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) || awaitingRetries.values.contains(where: { $0 > 0 }) {
-            await load()
+        var needsRead = shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) || awaitingRetries.values.contains(where: { $0 > 0 })
+        // A reminder written here: read until a page that was asked for after it came is shown. One that failed waits a while.
+        var reminder: Date?
+        if !closed, !loadingPage, let chat, let came = session.reminderChatAt[chat], came != lastReminderAt,
+           came != triedReminderAt || now().timeIntervalSince(lastRefresh ?? .distantPast) >= Self.sharedRefreshEvery {
+            triedReminderAt = came
+            reminder = came
+            needsRead = true
         }
+        if needsRead, await load(), let reminder { lastReminderAt = reminder }
         // A quiet reply turns into "taking a moment" with time alone, so the view is told to look again.
         if turns.contains(where: { session.transcripts[$0.id]?.state.isClosed != true }) { objectWillChange.send() }
     }
