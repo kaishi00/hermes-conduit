@@ -98,6 +98,9 @@ final class LocalLiveTurnRunner {
         /// Corrections Hermes queued behind it: the current reply's end
         /// isn't the one the call waits for.
         var skipsCompletions = 0
+        /// Newer words went into the chat's running reply, or behind it:
+        /// what comes answers those, whatever became of its own message.
+        var carriesNewerWords = false
         /// The command approval the reply is paused on, which the user's
         /// next yes or no answers.
         var waitingApproval: ApprovalActivity?
@@ -286,12 +289,14 @@ final class LocalLiveTurnRunner {
         case .redirected:
             // The running reply carries on with the new words; a completion
             // that came first was the cut-off reply's.
+            current.carriesNewerWords = true
             reply = current
             return false
         case .queued:
             // Hermes runs the words after the reply it was finishing. If that
             // reply already ended, the next completion is theirs.
             current.skipsInterruption = false
+            current.carriesNewerWords = true
             if held == nil { current.skipsCompletions += 1 }
             reply = current
             return false
@@ -350,7 +355,13 @@ final class LocalLiveTurnRunner {
         case .queuedMessageWithdrawn(let id, let admissionID):
             guard id == current.runtimeID else { return }
             // Another message of the chat's says nothing about this one.
-            if current.receipt.admission == admissionID { endWithdrawnReply() } else { reply?.withdrawn.insert(admissionID) }
+            guard current.receipt.admission == admissionID else {
+                reply?.withdrawn.insert(admissionID)
+                return
+            }
+            // Newer words are in the reply running there, or on their way
+            // into it: that reply is still the open turn's.
+            if !current.correcting, !current.carriesNewerWords { endWithdrawnReply() }
         case .messageInterrupted(let id):
             guard id == current.runtimeID else { return }
             if current.skipsInterruption {
