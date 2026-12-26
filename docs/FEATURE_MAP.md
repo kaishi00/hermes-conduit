@@ -9961,7 +9961,7 @@ in desktop#2367, which it doesn't replace.
 
 **Siblings:** Settings › Keys & Quick Ask › Voice Control (the talk key, Speech recognition, Spoken answers), its rows in Settings search and Keyboard Shortcuts · the strip that shows what was heard · scrolling, through Control from Hermes' driver and never beside a bot · Quick Ask, which sends the words to the bot it last asked and shows the answer · Hermes live dictation and its upload fallback, or Wake phrase's offline model, whose download Settings now draws in both places · calls in Conduit (Voice Control doesn't start during one) · iPhone and iPad (not applicable: iOS lets no app scroll another or listen for a key in it) · Watch and CarPlay (not applicable, same reason) · notifier (not needed: the words are an ordinary message)
 
-**Desktop app:** has it, desktop only (desktop#2582). `docs/VOICE_CONTROL.md` in hermes-conduit-desktop says what it does.
+**Desktop app:** has it, desktop only (desktop#2582). `desktop/docs/VOICE_CONTROL.md` says what it does.
 
 **Discovery:** Hint (planned): `docs/guides/voice-control.json`.
 
