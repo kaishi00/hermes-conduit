@@ -149,6 +149,7 @@ struct BotWorkSettingsView: View {
                     }
                 }
                 caption(AppLocalization.string("When this many are running, \(botName) waits for one to finish or sends new work to one that’s already on it.", table: .bots))
+                caption(AppLocalization.string("One waiting on its own background job counts too, since it carries on by itself.", table: .bots))
             }
         }
         if settings.isOn, settings.managedWork != nil {

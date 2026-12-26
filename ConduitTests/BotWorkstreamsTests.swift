@@ -637,6 +637,86 @@ extension BotModeTests {
         XCTAssertEqual(snapshot.replacing(try XCTUnwrap(BotWorkItem(row: ["ref": "W9", "kind": "workstream"]))), snapshot)
     }
 
+    /// The bot's list as a plugin that tells work from waits sends it: W1
+    /// works, W2 waits on its own job.
+    private func countedResponse(limit: Int = 12, held: Int = 2, free: Int = 10, waiting: Int = 1, unclear: Int = 0) -> [String: Any] {
+        var response = workResponse()
+        response["counts"] = ["working": 2, "at_work": 1, "needs_you": 0, "ready": 0]
+        response["capacity"] = ["limit": limit, "held": held, "free": free, "working": 1, "waiting": waiting, "needs_you": 0, "unclear": unclear]
+        response["work"] = [barRow("W1", "running"), barRow("W2", "running", ["assignment_state": "waiting"])]
+        return response
+    }
+
+    /// A workstream that only waits on its own job never reads as working,
+    /// and what's free is the number the plugin starts one by (Eric,
+    /// 2026-12-26: "I very much depend on seeing how many workstreams are
+    /// actually working").
+    func testWaitsAreNotWorkAndTheFreePlacesAreThePluginsOwn() throws {
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: countedResponse(), profile: "furina"))
+        XCTAssertEqual([snapshot.workingCount, snapshot.waitingCount], [1, 1])
+        XCTAssertEqual(snapshot.freeText, "10 free")
+        XCTAssertEqual(snapshot.stripText, "1 working · 1 waiting · 10 free")
+        XCTAssertTrue(snapshot.goesOn)
+        let full = try XCTUnwrap(BotWorkSnapshot(response: countedResponse(held: 14, free: 0, unclear: 1), profile: "furina"))
+        XCTAssertEqual(full.freeText, "0 free · 1 unclear")
+        // An earlier read, or workstreams off, promises nothing.
+        var kept = snapshot
+        kept.isKept = true
+        XCTAssertNil(kept.freeText)
+        var off = countedResponse()
+        off["policy"] = "off"
+        XCTAssertNil(try XCTUnwrap(BotWorkSnapshot(response: off, profile: "furina")).freeText)
+    }
+
+    /// A count that's missing or doesn't add up shows no free number, and
+    /// an older plugin's strip stays as it was.
+    func testNoPlaceIsCalledFreeOnAGuess() throws {
+        let old = try XCTUnwrap(BotWorkSnapshot(response: workResponse(), profile: "furina"))
+        XCTAssertNil(old.freeText)
+        XCTAssertFalse(old.tellsWaits)
+        XCTAssertEqual(old.stripText, "1 working · 1 needs you")
+        for wrong in [countedResponse(free: 11), countedResponse(held: -1, free: 13), countedResponse(waiting: 3)] {
+            let snapshot = try XCTUnwrap(BotWorkSnapshot(response: wrong, profile: "furina"))
+            XCTAssertNil(snapshot.capacity)
+            XCTAssertNil(snapshot.freeText)
+            XCTAssertEqual(snapshot.workingCount, 1)
+        }
+        var part = countedResponse()
+        part["capacity"] = ["limit": 12, "held": 2]
+        XCTAssertNil(try XCTUnwrap(BotWorkSnapshot(response: part, profile: "furina")).freeText)
+    }
+
+    /// The counts follow the user's own tap before the next read: one that
+    /// waited leaves the waits, never the work, and one started again hides
+    /// the free number until the plugin has counted it.
+    func testATapMovesWaitsAndWorkApart() throws {
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: countedResponse(), profile: "furina"))
+        let stopped = snapshot.replacing(try XCTUnwrap(BotWorkItem(row: barRow("W2", "stopped"))))
+        XCTAssertEqual([stopped.workingCount, stopped.waitingCount], [1, 0])
+        XCTAssertEqual(stopped.freeText, "10 free")
+        let again = stopped.replacing(try XCTUnwrap(BotWorkItem(row: barRow("W2", "running"))))
+        XCTAssertEqual([again.workingCount, again.waitingCount], [2, 0])
+        XCTAssertNil(again.freeText)
+    }
+
+    /// On Bots Home a bot whose workstreams only wait is still, with no
+    /// orb; anything it does itself comes first.
+    func testABotWhoseWorkOnlyWaitsIsNotAtWork() throws {
+        var response = countedResponse()
+        response["counts"] = ["working": 1, "at_work": 0, "needs_you": 0, "ready": 0]
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        let status = BotPortraitStatus.of(snapshot)
+        XCTAssertEqual(status, .waiting(1))
+        XCTAssertEqual(status.title, "1 waiting")
+        XCTAssertNil(status.orb)
+        XCTAssertEqual(status.symbol, "hourglass")
+        XCTAssertEqual(status.tint, .secondary)
+        XCTAssertEqual(PetPose(status), .waiting)
+        XCTAssertEqual(BotPortraitStatus.of(snapshot, chats: BotLiveChats(working: 1, waiting: 0)), .replying(nil))
+        XCTAssertEqual(BotPortraitStatus.of(snapshot, chats: BotLiveChats(working: 0, waiting: 1)), .needsYou(1))
+        XCTAssertEqual(BotPortraitStatus.of(try XCTUnwrap(BotWorkSnapshot(response: countedResponse(), profile: "furina"))), .working(1))
+    }
+
     /// Issue 2142: a workstream whose turn ended while delegate agents it
     /// started still run stays Working, and its card says what it waits for.
     func testAWorkstreamWaitingForItsAgentsSaysSo() throws {

@@ -596,6 +596,41 @@ struct BotWorkCoordination: Equatable {
     }
 }
 
+/// How much more a bot can take on, by the count its plugin starts a
+/// workstream by (plugin 0.350.0+, Eric 2026-12-26).
+struct BotWorkCapacity: Equatable {
+    let limit: Int
+    let held: Int
+    /// How many more it could start now.
+    let freeCount: Int
+    /// Those that go on by themselves (a background job, an answer, their
+    /// agents), which keep their place meanwhile.
+    let waiting: Int
+    /// Those whose records the plugin can't read, counted as in use.
+    let unclearCount: Int
+
+    /// Nil for a count that's missing or doesn't add up: a place is never
+    /// called free on a guess.
+    init?(_ row: [String: Any]?) {
+        guard let row, let limit = row["limit"] as? Int, let held = row["held"] as? Int, let free = row["free"] as? Int,
+              let waiting = row["waiting"] as? Int, let unclear = row["unclear"] as? Int,
+              min(limit, held, waiting, unclear) >= 0, free == max(0, limit - held), waiting + unclear <= held else { return nil }
+        self.limit = limit
+        self.held = held
+        freeCount = free
+        self.waiting = waiting
+        unclearCount = unclear
+    }
+
+    /// "5 free", with any the plugin couldn't read. The limit itself stays
+    /// in Edit Bot (Eric, 2026-11-01).
+    var text: String {
+        var parts = [AppLocalization.string("\(freeCount) free", table: .bots)]
+        if unclearCount > 0 { parts.append(AppLocalization.string("\(unclearCount) unclear", table: .bots)) }
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// One bot's work as the plugin last listed it.
 struct BotWorkSnapshot: Equatable {
     /// The bot's profile the list was read for.
@@ -604,7 +639,17 @@ struct BotWorkSnapshot: Equatable {
     let policy: String
     let botName: String
     var items: [BotWorkItem]
+    /// Those in a turn now, a call's jobs too. A plugin before 0.350.0
+    /// counts the ones that only wait in.
     private(set) var workingCount: Int
+    /// Nil from a plugin that doesn't say, and while a row the user just
+    /// started again isn't counted yet.
+    private(set) var capacity: BotWorkCapacity?
+    /// Those that wait on something that starts them again by itself (a
+    /// background job, an answer, their agents); 0 where `tellsWaits` is off.
+    private(set) var waitingCount: Int
+    /// Whether the plugin tells them from the ones that work.
+    let tellsWaits: Bool
     /// What waits on the user: workstreams that need them, and the
     /// questions the Bot Chat asked and waits on (`questionCount`).
     private(set) var needsYouCount: Int
@@ -645,7 +690,10 @@ struct BotWorkSnapshot: Equatable {
         botName = response["bot"] as? String ?? profile
         items = rows.compactMap(BotWorkItem.init(row:))
         let counts = response["counts"] as? [String: Any] ?? [:]
-        workingCount = (counts["working"] as? NSNumber)?.intValue ?? 0
+        tellsWaits = counts["at_work"] is NSNumber
+        workingCount = ((counts["at_work"] ?? counts["working"]) as? NSNumber)?.intValue ?? 0
+        capacity = BotWorkCapacity(response["capacity"] as? [String: Any])
+        waitingCount = tellsWaits ? capacity?.waiting ?? 0 : 0
         questionCount = max(0, (counts["questions"] as? NSNumber)?.intValue ?? 0)
         needsYouCount = ((counts["needs_you"] as? NSNumber)?.intValue ?? 0) + questionCount
         readyCount = (counts["ready"] as? NSNumber)?.intValue ?? 0
@@ -659,6 +707,13 @@ struct BotWorkSnapshot: Equatable {
     }
 
     var isOn: Bool { policy != "off" }
+
+    /// Its work changes by itself: it's worth reading again soon.
+    var goesOn: Bool { workingCount > 0 || waitingCount > 0 || items.contains { $0.status == "starting" } }
+
+    /// What it can still take on, to show: never from an earlier read, nor
+    /// with its workstreams off.
+    var freeText: String? { isOn && !isKept ? capacity?.text : nil }
 
     /// The list with one row as an action left it, its counts moved by the
     /// row's change, as the plugin counts them, so the strip follows a Stop
@@ -675,9 +730,13 @@ struct BotWorkSnapshot: Equatable {
             return copy
         }
         copy.items[index] = item
-        copy.workingCount = max(0, workingCount - Self.counts(old, "working") + Self.counts(item, "working"))
-        copy.needsYouCount = max(0, needsYouCount - Self.counts(old, "needs_you") + Self.counts(item, "needs_you"))
-        copy.readyCount = max(0, readyCount - Self.counts(old, "ready") + Self.counts(item, "ready"))
+        copy.workingCount = max(0, workingCount - counts(old, "working") + counts(item, "working"))
+        copy.waitingCount = max(0, waitingCount - counts(old, "waiting") + counts(item, "waiting"))
+        copy.needsYouCount = max(0, needsYouCount - counts(old, "needs_you") + counts(item, "needs_you"))
+        copy.readyCount = max(0, readyCount - counts(old, "ready") + counts(item, "ready"))
+        // Started again, it may take a place: how many are free is the next
+        // read's to say. One stopped only frees one, so the number stays.
+        if counts(item, "working") > counts(old, "working") { copy.capacity = nil }
         return copy
     }
 
@@ -714,19 +773,22 @@ struct BotWorkSnapshot: Equatable {
         copy.items.insert(item, at: 0)
         copy.resolvedCount = max(0, resolvedCount - 1)
         copy.add(item, sign: 1)
+        copy.capacity = nil
         return copy
     }
 
     private mutating func add(_ item: BotWorkItem, sign: Int) {
-        workingCount = max(0, workingCount + sign * Self.counts(item, "working"))
-        needsYouCount = max(0, needsYouCount + sign * Self.counts(item, "needs_you"))
-        readyCount = max(0, readyCount + sign * Self.counts(item, "ready"))
+        workingCount = max(0, workingCount + sign * counts(item, "working"))
+        waitingCount = max(0, waitingCount + sign * counts(item, "waiting"))
+        needsYouCount = max(0, needsYouCount + sign * counts(item, "needs_you"))
+        readyCount = max(0, readyCount + sign * counts(item, "ready"))
     }
 
-    private static func counts(_ item: BotWorkItem, _ count: String) -> Int {
+    private func counts(_ item: BotWorkItem, _ count: String) -> Int {
         guard item.kind == .workstream, !item.isClosed else { return 0 }
         switch count {
-        case "working": return ["starting", "running"].contains(item.status) ? 1 : 0
+        case "working": return ["starting", "running"].contains(item.status) && !(tellsWaits && item.isHeldUp) ? 1 : 0
+        case "waiting": return tellsWaits && item.isHeldUp ? 1 : 0
         case "needs_you": return item.needsYou ? 1 : 0
         default: return item.status == "ready" && !item.needsYou ? 1 : 0
         }
@@ -755,16 +817,18 @@ struct BotWorkSnapshot: Equatable {
         items.first { $0.kind == .workstream && $0.fromCall.isEmpty && ids.contains($0.sessionID) }
     }
 
-    /// The words under the Bot Chat's title ("2 working · 1 needs you"),
-    /// or nil when there's no work to show.
+    /// The words under the Bot Chat's title ("1 working · 6 waiting ·
+    /// 5 free"), or nil when there's no work to show.
     var stripText: String? {
         var parts: [String] = []
         if workingCount > 0 { parts.append(AppLocalization.string("\(workingCount) working", table: .bots)) }
+        if waitingCount > 0 { parts.append(AppLocalization.string("\(waitingCount) waiting", table: .bots)) }
         if needsYouCount > 0 { parts.append(AppLocalization.string("\(needsYouCount) needs you", table: .bots)) }
         if readyCount > 0 { parts.append(AppLocalization.string("\(readyCount) ready", table: .bots)) }
         // Resolved work alone still opens the panel, for its Resolved list,
         // and so do processes running with no workstream (issue 4125).
         if parts.isEmpty, !items.isEmpty || resolvedCount > 0 || backgroundCount > 0 { return AppLocalization.string("Work (workstreams)", table: .bots) }
+        if !parts.isEmpty, let freeText { parts.append(freeText) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
