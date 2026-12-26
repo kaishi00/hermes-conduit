@@ -94,6 +94,9 @@ struct FeedSummary: Identifiable, Hashable {
     /// How many of its unread reports light the Inbox dot, as the host
     /// counts them; every one from a plugin without the setting.
     let dotUnread: Int
+    /// Whether the user lets Hermes file its own reports in it; nil from a
+    /// plugin without that, whose settings leave the switch out.
+    let hermesReports: Bool?
     let latestTitle: String?
     let latestSeverity: FeedSeverity?
     let latestAt: Date?
@@ -118,6 +121,7 @@ struct FeedSummary: Identifiable, Hashable {
         criticalUnread = (raw["critical_unread"] as? NSNumber)?.intValue ?? 0
         inboxDot = (raw["inbox_dot"] as? String).flatMap(FeedInboxDot.init(rawValue:))
         dotUnread = (raw["dot_unread"] as? NSNumber)?.intValue ?? unreadCount
+        hermesReports = raw["hermes_reports"] as? Bool
         let latest = raw["latest"] as? [String: Any]
         latestTitle = latest?["title"] as? String
         latestSeverity = (latest?["severity"] as? String).flatMap(FeedSeverity.init(rawValue:))
@@ -137,6 +141,9 @@ struct FeedReport: Identifiable, Hashable {
     let severity: FeedSeverity
     let links: [FeedLink]
     var read: Bool
+    /// One Hermes filed itself, by the host's own mark (`by`), never by what
+    /// the text says.
+    let byHermes: Bool
 
     init?(_ raw: [String: Any]) {
         guard let id = raw["id"] as? String, FeedsClient.isReportID(id),
@@ -156,6 +163,25 @@ struct FeedReport: Identifiable, Hashable {
             return FeedLink(title: title, url: url)
         }
         read = raw["read"] as? Bool ?? false
+        byHermes = raw["by"] as? String == "hermes"
+    }
+
+    /// The line the host ends a report of Hermes' own with, for an app that
+    /// doesn't know `by`.
+    private static let hermesSigned = "*Filed by Hermes*"
+
+    /// The body as it's shown: without that line, since the app says who
+    /// filed it in its own words (`filedBy`).
+    var shownBody: String {
+        guard byHermes else { return body }
+        if body == Self.hermesSigned { return "" }
+        let footer = "\n\n" + Self.hermesSigned
+        return body.hasSuffix(footer) ? String(body.dropLast(footer.count)) : body
+    }
+
+    /// "Filed by Hermes" for a report Hermes filed itself; nil for a script's.
+    var filedBy: String? {
+        byHermes ? AppLocalization.string("Filed by Hermes") : nil
     }
 
     /// A link a report may open: the web only, in its links and its body alike.
@@ -487,6 +513,16 @@ struct FeedsClient {
     static func curl(address: String, token: String) -> String {
         "curl -H \"Authorization: Bearer \(token)\" -H \"Content-Type: application/json\" "
             + "-d '{\"title\": \"Hello from my script\", \"severity\": \"info\"}' \(address)"
+    }
+}
+
+enum FeedSettingsDraft {
+    /// A field of a feed's settings once the host's value moved from `old`
+    /// to `new` (renamed in a chat, read as the settings opened): one the
+    /// user hasn't touched follows it, so Done never sends the old value
+    /// back; one they're editing stays theirs.
+    static func following<Value: Equatable>(_ draft: Value, from old: Value, to new: Value) -> Value {
+        draft == old ? new : draft
     }
 }
 

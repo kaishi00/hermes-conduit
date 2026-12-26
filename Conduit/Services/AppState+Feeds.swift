@@ -310,11 +310,13 @@ extension AppState {
     }
 
     /// The words Ask Hermes puts in the composer: which feed, the report as
-    /// its sender wrote it (title, severity, body, links), and an ask.
+    /// its sender wrote it (title, severity, who filed it when that's Hermes,
+    /// body, links), and an ask.
     static func feedReportPrompt(_ report: FeedReport) -> String {
         var lines = [AppLocalization.string("About this report from my \(report.feedName) feed:"), ""]
         lines.append("\(report.title) (\(report.severity.title))")
-        let body = report.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let filedBy = report.filedBy { lines.append(filedBy) }
+        let body = report.shownBody.trimmingCharacters(in: .whitespacesAndNewlines)
         if !body.isEmpty {
             lines.append("")
             lines.append(String(body.prefix(4000)))
