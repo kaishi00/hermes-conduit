@@ -112,8 +112,7 @@ struct CapabilitiesView: View {
     private func checkForUpdates() {
         Haptics.selection()
         showsUpdateSheet = true
-        // Updates still running keep what the sheet says about them.
-        guard !store.updatesRunning else { return }
+        // What's still on its way keeps what the sheet says about it.
         let store = self.store
         Task { await store.checkForUpdates() }
     }

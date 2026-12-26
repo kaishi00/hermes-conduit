@@ -29,11 +29,12 @@ struct CapabilityUpdateSheet: View {
                 VStack(alignment: .leading, spacing: 22) {
                     hubSection
                     pluginSection
-                    if store.pluginsNeedRestart, store.pluginUpdateRuns.values.contains(.updated) {
+                    // Once nothing is on its way: a restart would cut it off.
+                    if store.pluginsNeedRestart, !store.updatesRunning, store.pluginUpdateRuns.values.contains(.updated) {
                         PluginRestartCard { store.pluginsNeedRestart = false }
                     }
                     if canTryAgain {
-                        Button(AppLocalization.string("Try Again")) { Task { await store.checkForUpdates() } }
+                        Button(AppLocalization.string("Try Again")) { Task { await store.checkForUpdates(onlyUnanswered: true) } }
                             .buttonStyle(.settingsPrimary)
                     }
                     Text(AppLocalization.string("Hermes and the Conduit plugin update on their own pages in Settings.", table: .bots))
@@ -60,7 +61,8 @@ struct CapabilityUpdateSheet: View {
                 presenting: approving
             ) { item in
                 Button(AppLocalization.string("Apply Update", table: .bots)) {
-                    Task { await store.approvePluginUpdate(item) }
+                    let pressed = store.generation
+                    Task { await store.approvePluginUpdate(item, generation: pressed) }
                 }
                 Button(AppLocalization.string("Cancel"), role: .cancel) {}
             } message: { item in
@@ -70,10 +72,7 @@ struct CapabilityUpdateSheet: View {
     }
 
     private var canTryAgain: Bool {
-        guard !store.checkingForUpdates, !store.updatesRunning else { return false }
-        if case .failed = store.hubSkillUpdates { return true }
-        if case .failed = store.pluginCheck { return true }
-        return false
+        store.updateCheckFailed && !store.checkingForUpdates && !store.updatesRunning
     }
 
     // MARK: Hub skills
@@ -147,9 +146,12 @@ struct CapabilityUpdateSheet: View {
 
     private func updateHubSkills() {
         Haptics.selection()
+        let pressed = store.generation
         Task {
-            await store.updateAllHubSkills()
-            // Even a run that failed may have updated some of them.
+            if await store.updateAllHubSkills(generation: pressed) { Haptics.success() }
+            // Even a run that failed may have updated some of them. Another
+            // bot's or dashboard's list has nothing to do with it.
+            guard store.generation == pressed else { return }
             await refreshSkills()
         }
     }
@@ -196,8 +198,8 @@ struct CapabilityUpdateSheet: View {
                 if !pending.isEmpty {
                     Button {
                         Haptics.selection()
-                        let items = picked
-                        Task { await store.updatePlugins(items) }
+                        let items = picked, pressed = store.generation
+                        Task { await store.updatePlugins(items, generation: pressed) }
                     } label: {
                         Label(AppLocalization.string("Update Selected (\(picked.count))", table: .bots), systemImage: "arrow.down.circle")
                     }
@@ -251,7 +253,7 @@ struct CapabilityUpdateSheet: View {
                     Button(AppLocalization.string("Review Update", table: .bots)) { approving = item }
                         .scaledFont(.subheadline.weight(.semibold))
                         .frame(minHeight: 44)
-                        .disabled(!appState.canChangeCapabilities)
+                        .disabled(store.pluginUpdatesRunning || !appState.canChangeCapabilities)
                 }
             }
         }

@@ -295,6 +295,103 @@ final class SkillHubTests: XCTestCase {
         XCTAssertNil(store.pluginCheck)
     }
 
+    func testTryAgainAsksOnlyTheHalfThatFailed() async throws {
+        let requester = SkillHubRequester(responses: ["plugins.manage check": Self.pluginCheck])
+        requester.failures["/api/skills/hub/updates"] = DashboardTicketBridgeError.http(status: 502, detail: "Update check failed")
+        requester.answer = { path, body in
+            guard path == "plugins.manage update" else { return nil }
+            return body?["name"] as? String == "maps"
+                ? ["ok": false, "consent_required": true, "delta_lines": ["Adds a tool"]]
+                : ["ok": true, "unchanged": false, "restart_required": true]
+        }
+        let store = store(requester)
+        await store.checkForUpdates()
+        await store.updatePlugins(try found(store).updates)
+        XCTAssertTrue(store.updateCheckFailed)
+        requester.failures = [:]
+        requester.responses["/api/skills/hub/updates"] = [
+            "updates": [["name": "pdf", "identifier": "skills-sh/a/pdf"]],
+            "provider_errors": [["message": "The catalog didn't answer."]]
+        ]
+        await store.checkForUpdates(onlyUnanswered: true)
+        guard case .found(let rows) = store.hubSkillUpdates else { return XCTFail("the hub is asked again") }
+        XCTAssertEqual(rows.map(\.name), ["pdf"])
+        XCTAssertEqual(store.pluginUpdateRuns["weather-repo"], .updated)
+        XCTAssertEqual(store.pluginUpdateRuns["maps"], .needsApproval(["Adds a tool"]), "an approval still waits")
+        XCTAssertEqual(requester.paths.filter { $0 == "plugins.manage check" }.count, 1)
+        XCTAssertTrue(store.updateCheckFailed, "a catalog that couldn't be asked can be tried again")
+
+        // Asked anew, with nothing on its way, both answer afresh.
+        await store.checkForUpdates()
+        XCTAssertEqual(requester.paths.filter { $0 == "plugins.manage check" }.count, 2)
+        XCTAssertTrue(store.pluginUpdateRuns.isEmpty)
+    }
+
+    func testCheckingDuringASkillsTabUpdateFillsBothHalves() async throws {
+        let requester = SkillHubRequester(responses: [
+            "plugins.manage check": Self.pluginCheck,
+            "/api/skills/hub/updates": ["updates": [["name": "mine", "identifier": "github/a/mine"]]],
+            "/api/skills/hub/update": ["ok": true, "name": "skills-update"],
+            "/api/actions/skills-update/status": ["running": false, "exit_code": 0, "lines": [String]()]
+        ])
+        let store = store(requester)
+        let update = Task { await store.updateHubSkills() }
+        while store.skillsUpdate != .running { await Task.yield() }
+        await store.checkForUpdates()
+        XCTAssertEqual(try found(store).updates.count, 2, "the plugins don't wait for the hub's update")
+        XCTAssertNil(store.hubSkillUpdates)
+        _ = await update.value
+        let deadline = Date().addingTimeInterval(5)
+        while store.hubSkillUpdates == nil || store.hubSkillUpdates == .checking, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard case .found(let rows) = store.hubSkillUpdates else { return XCTFail("the hub is asked once its update is over") }
+        XCTAssertEqual(rows.map(\.name), ["mine"])
+    }
+
+    func testAHubUpdateWaitingBehindASaveIsNotSentAfterASwitch() async throws {
+        let requester = SkillHubRequester(responses: ["/api/skills/hub/update": ["ok": true, "name": "skills-update"]])
+        let store = store(requester)
+        var release: CheckedContinuation<Void, Never>?
+        let save = Task { @MainActor in
+            _ = try? await ProfileConfigWriteQueue.runThrowing { @MainActor in
+                await withCheckedContinuation { release = $0 }
+                return true
+            }
+        }
+        while release == nil { await Task.yield() }
+        let pressed = store.generation
+        let update = Task { await store.updateAllHubSkills() }
+        while store.skillsUpdate != .running { await Task.yield() }
+        for _ in 0..<20 { await Task.yield() }
+        store.configure(requester: requester, profile: "work", plugins: requester.manage)
+        release?.resume()
+        await save.value
+        _ = await update.value
+        XCTAssertTrue(requester.paths.isEmpty, "\(requester.paths)")
+        // Pressed for the last bot, started only after the switch.
+        await store.updateAllHubSkills(generation: pressed)
+        XCTAssertTrue(requester.paths.isEmpty, "\(requester.paths)")
+    }
+
+    func testARefusedPluginCheckGivesHermesReasonAndKeepsTheListOnItsWay() async throws {
+        let requester = SkillHubRequester(responses: [
+            "plugins.manage check": ["ok": false, "error": "Plugins are locked on this host"],
+            "plugins.manage list": ["plugins": [
+                ["name": "weather", "key": "weather", "source": "git", "status": "enabled", "install_dir": "/p/weather"]
+            ]],
+            "/api/dashboard/plugins/hub": ["plugins": [[String: Any]]()]
+        ])
+        let store = store(requester)
+        requester.beforeAnswering = { path in
+            guard path == "plugins.manage list" else { return }
+            await store.checkPluginUpdates()
+        }
+        await store.loadPlugins(catalog: false)
+        XCTAssertEqual(store.pluginCheck, .failed("Plugins are locked on this host"))
+        XCTAssertEqual(store.pluginRecords?.rows.map(\.name), ["weather"])
+    }
+
     func testUpdateAllHubSkillsListsWhatHermesLeft() async {
         let requester = SkillHubRequester(responses: [
             "/api/skills/hub/updates": ["updates": [
@@ -335,6 +432,8 @@ private final class SkillHubRequester: DashboardJSONRequester {
     var failures: [String: Error] = [:]
     /// An answer worked out from what was sent, before `responses`.
     var answer: (@MainActor (_ path: String, _ body: [String: Any]?) throws -> [String: Any]?)?
+    /// Runs before each answer: a test can do something else meanwhile.
+    var beforeAnswering: (@MainActor (_ path: String) async -> Void)?
     private(set) var paths: [String] = []
     private(set) var bodies: [(path: String, body: [String: Any])] = []
 
@@ -358,6 +457,7 @@ private final class SkillHubRequester: DashboardJSONRequester {
         if let failure { throw failure }
         let bare = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
         if let body { bodies.append((bare, body)) }
+        await beforeAnswering?(bare)
         if let failure = failures[bare] { throw failure }
         if let answered = try await answer?(bare, body) { return answered }
         guard let response = responses[bare] else { throw URLError(.fileDoesNotExist) }
