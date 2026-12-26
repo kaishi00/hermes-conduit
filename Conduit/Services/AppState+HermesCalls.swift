@@ -258,8 +258,9 @@ extension AppState {
         switch voice {
         case .geminiLive: return (try? await makeLiveTokenClient(provider: .gemini) { profile }.availability())?.isAvailable
         case .qwenLive: return (try? await makeLiveTokenClient(provider: .qwen) { profile }.availability())?.isAvailable
-        // The Watch's GPT-Live is the subscription's, whatever the phone uses.
-        case .gptLive: return (try? await makeGPTLiveClient { profile }.availability(billing: .subscription))?.isAvailable
+        case .gptLive:
+            let billing = watchGPTLiveBilling(profile: profile)
+            return (try? await makeGPTLiveClient { profile }.availability(billing: billing))?.isAvailable
         case .grokLive: return (try? await makeGrokLiveClient { profile }.availability())?.isAvailable
         // The phone's Local Live check: the host's speech server and key.
         case .localLive: return (try? await makeLocalLiveClient { profile }.status())?.available

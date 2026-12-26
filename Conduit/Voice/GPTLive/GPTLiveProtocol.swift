@@ -126,6 +126,13 @@ enum GPTLiveBilling: String, Codable, Equatable, CaseIterable {
     case subscription
     /// The Hermes host's OpenAI API key, billed per minute.
     case api
+    /// The Nous credits of the account the Hermes host is signed in to,
+    /// billed per second.
+    case nous
+
+    /// Billed by call time, unlike the ChatGPT plan: chosen only after a
+    /// confirmation, with a time limit, on the GA events.
+    var isMetered: Bool { self != .subscription }
 }
 
 enum GPTLiveProtocol {
@@ -144,12 +151,12 @@ enum GPTLiveProtocol {
         /// Codex's earlier "frameless" events (a ChatGPT plan the GA
         /// endpoint hasn't reached).
         case frameless
-        /// The GA Live events: an API-key call, or a ChatGPT-plan call the
+        /// The GA Live events: an API-key or Nous-credits call, or a ChatGPT-plan call the
         /// host started on Codex's GA endpoint.
         case ga
 
         init(_ billing: GPTLiveBilling, gaEvents: Bool = false) {
-            self = billing == .api || gaEvents ? .ga : .frameless
+            self = billing.isMetered || gaEvents ? .ga : .frameless
         }
     }
 

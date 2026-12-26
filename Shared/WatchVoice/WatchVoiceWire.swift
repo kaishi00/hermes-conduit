@@ -117,6 +117,10 @@ enum WatchVoiceWire {
         var url: String
         var version: Int
         var engines: [String]
+        /// Who the host said pays for the bridge's GPT-Live (a
+        /// `GPTLiveBilling`); nil from an older plugin or iPhone, the
+        /// subscription.
+        var billing: String? = nil
     }
 
     /// Everything a Watch call to GPT-Live through the host's audio bridge

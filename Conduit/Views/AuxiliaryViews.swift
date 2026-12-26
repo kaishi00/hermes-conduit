@@ -756,10 +756,10 @@ struct SettingsView: View {
                         checkAvailability: { billing in
                             do {
                                 let status = try await appState.gptLiveClient.availability(billing: billing)
-                                // The Watch's GPT-Live is always the subscription's: an API-key
-                                // check says nothing about it.
+                                // The Watch's GPT-Live never runs on the API key: a check of
+                                // a path it doesn't use says nothing about it.
                                 await MainActor.run {
-                                    if billing == .subscription {
+                                    if billing == appState.watchGPTLiveBilling(profile: appState.activeProfile) {
                                         appState.noteWatchCallVoice(.gptLive, ready: status.isAvailable)
                                     }
                                 }
@@ -790,10 +790,14 @@ struct SettingsView: View {
                             guard appState.activeProfile == snapshot.profile, appState.activeDashboardID == snapshot.dashboardID else { return }
                             appState.setGPTLiveAPIVoice(voice)
                         },
+                        nousVoice: appState.gptLiveNousVoice,
+                        setNousVoice: { appState.setGPTLiveNousVoice($0) },
                         apiMaxMinutes: appState.gptLiveAPIMaxMinutes,
                         setAPIMaxMinutes: { appState.setGPTLiveAPIMaxMinutes($0) },
                         apiHermesCalls: appState.gptLiveAPIHermesCalls,
                         setAPIHermesCalls: { appState.setGPTLiveAPIHermesCalls($0) },
+                        nousHermesCalls: appState.gptLiveNousHermesCalls,
+                        setNousHermesCalls: { appState.setGPTLiveNousHermesCalls($0) },
                         keptStatus: appState.keptLiveVoiceStatus(.gptLive),
                         keepStatus: appState.gptLiveStatusKeeper()
                     ),

@@ -53,11 +53,13 @@ final class WatchToolGrantClient {
     /// whose jobs move to the new one) and `jobProfiles` (the user's other
     /// profiles a job may run on) go with job tools only. `audio`
     /// adds the call's audio bridge (GPT-Live on the Watch), which starts
-    /// on the host with the grant.
+    /// on the host with the grant. `audioBilling` is who pays for it, which
+    /// the host repeats in the grant; on Nous credits it ends the call after
+    /// `audioLimitMinutes`.
     /// `answerSessions`: the chat of the call from Hermes the grant's
     /// answer_call may answer (WatchCallAnswer), with that tool only;
     /// `answerApprovals` lets it approve or deny there (plugin 0.70).
-    func grant(tools: [String], profile: String, maxJobs: Int? = nil, jobOptions: [String: String] = [:], carryJobsFrom: String? = nil, jobProfiles: [String] = [], audio: Bool = false, answerSessions: [String] = [], answerApprovals: Bool = false, memoryScope: UUID? = nil, memoryRecall: Bool = false) async throws -> WatchVoiceWire.DirectToolGrant {
+    func grant(tools: [String], profile: String, maxJobs: Int? = nil, jobOptions: [String: String] = [:], carryJobsFrom: String? = nil, jobProfiles: [String] = [], audio: Bool = false, audioBilling: GPTLiveBilling = .subscription, audioLimitMinutes: Int = 0, answerSessions: [String] = [], answerApprovals: Bool = false, memoryScope: UUID? = nil, memoryRecall: Bool = false) async throws -> WatchVoiceWire.DirectToolGrant {
         // A legacy host ignores these fields. Never give it a standalone
         // recall_memory grant masquerading as revocable memory.
         var body: [String: Any] = ["tools": tools.filter { $0 != WatchToolAnswer.recallMemory }]
@@ -66,6 +68,10 @@ final class WatchToolGrantClient {
             body["memory_recall"] = memoryRecall
         }
         if audio { body["audio"] = true }
+        if audio, audioBilling == .nous {
+            body["audio_billing"] = audioBilling.rawValue
+            body["audio_limit_minutes"] = audioLimitMinutes
+        }
         if tools.contains(WatchCallAnswer.tool), !answerSessions.isEmpty {
             body["answer_sessions"] = Array(answerSessions.prefix(4))
             if answerApprovals { body["answer_approvals"] = true }
@@ -141,7 +147,7 @@ final class WatchToolGrantClient {
         if let audio = response["audio"] as? [String: Any],
            let url = audio["url"] as? String, url.hasPrefix("wss://"),
            let version = audio["version"] as? Int {
-            bridge = .init(url: url, version: version, engines: audio["engines"] as? [String] ?? [])
+            bridge = .init(url: url, version: version, engines: audio["engines"] as? [String] ?? [], billing: audio["billing"] as? String)
         }
         return WatchVoiceWire.DirectToolGrant(
             grantID: grantID,

@@ -170,6 +170,8 @@ final class WatchVoiceCall: ObservableObject {
     @Published private(set) var jobsRunning = 0
     @Published private(set) var startUnconfirmed = false
     @Published private(set) var pendingApproval: WatchJobAnswer.Approval?
+    /// Who pays for a GPT-Live call, once the host confirmed it.
+    @Published private(set) var billing: GPTLiveBilling?
     /// When the call connected, for the call timer.
     @Published private(set) var liveSince: Date?
     @Published private(set) var endedAt: Date?
@@ -257,6 +259,7 @@ final class WatchVoiceCall: ObservableObject {
         caption = nil
         transcript = []
         isMuted = false
+        billing = nil
         onPhone = false
         guard Self.callsWork else {
             WatchCallLog.shared.note("callNotOnThisWatchOS", ["engine": callEngine.rawValue])
@@ -568,12 +571,14 @@ final class WatchVoiceCall: ObservableObject {
             jobsRunning = bridge.relayJobsRunning
             startUnconfirmed = bridge.starts.unconfirmed
             pendingApproval = bridge.pendingApproval
+            billing = bridge.billing
         }
         if case .ended(.some(WatchCallEnd.onPhone)) = next {
             onPhone = true
             caption = nil
             transcript = []
             isMuted = false
+            billing = nil
             jobsRunning = 0
             startUnconfirmed = false
             liveSince = Date()

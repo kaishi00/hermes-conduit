@@ -65,6 +65,7 @@ struct WatchCallControls: View {
     @ObservedObject private var link = WatchLink.shared
     @EnvironmentObject private var call: WatchVoiceCall
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 4) {
@@ -152,6 +153,15 @@ struct WatchCallControls: View {
             }
             // Fits the 40 mm screen's width at every text size.
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            if let billingLabel {
+                Text(billingLabel)
+                    .font(.caption2)
+                    .foregroundStyle(call.billing?.isMetered == true ? Color.watchAttention : Color.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .transition(.opacity)
+            }
             if let hint {
                 Text(hint)
                     .font(.caption2)
@@ -161,7 +171,18 @@ struct WatchCallControls: View {
                     .minimumScaleFactor(0.85)
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: call.billing)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Who pays for a GPT-Live call, as the iPhone's call screen says.
+    private var billingLabel: String? {
+        switch call.billing {
+        case .subscription: return String(localized: "ChatGPT plan")
+        case .nous: return String(localized: "Nous credits")
+        // The host's bridge never uses the API key.
+        case .api, nil: return nil
+        }
     }
 
     private var showsMemory: Bool {

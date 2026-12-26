@@ -3,8 +3,8 @@
 //  Conduit Watch
 //
 //  A GPT-Live call on the Watch through the Hermes host's audio bridge
-//  (designs/apple-watch-gpt-live.md). GPT-Live on the ChatGPT
-//  subscription speaks WebRTC only, which watchOS doesn't have, so the
+//  (designs/apple-watch-gpt-live.md), on the ChatGPT subscription or the
+//  host's Nous credits, as the iPhone's grant says. GPT-Live speaks WebRTC only, which watchOS doesn't have, so the
 //  conduit_push plugin holds the WebRTC call and the Watch streams to it:
 //  one WebSocket through the push relay, every message sealed with the
 //  call's grant (WatchAudioBridgeWire). The iPhone only builds the call's
@@ -107,6 +107,8 @@ final class WatchBridgeCallModel: ObservableObject {
     @Published private(set) var caption: String?
     @Published private(set) var isMuted = false
     @Published private(set) var relayJobsRunning = 0
+    /// Who pays for the call, once the host confirmed it.
+    @Published private(set) var billing: GPTLiveBilling?
     @Published private(set) var pendingApproval: WatchJobAnswer.Approval?
 
     private let link = WatchLink.shared
@@ -146,6 +148,8 @@ final class WatchBridgeCallModel: ObservableObject {
     /// The link's requests ran out of time while the relay's fetch went on.
     private var linkGaveUp = false
     private var voice: String?
+    /// The billing the grant named (WatchVoiceWire.AudioBridge).
+    private var grantedBilling: String?
     private var relay: WatchToolRelayClient?
 
     // The connection
@@ -633,6 +637,7 @@ final class WatchBridgeCallModel: ObservableObject {
         greeting = session.greeting
         openingTurn = session.openingTurn
         voice = session.voice
+        grantedBilling = bridge.billing
         endPhrases = session.endPhrases ?? []
         relay = relayClient
         link.admitMemory(callID, ticket: memoryTicket, relay: relayClient)
@@ -865,7 +870,13 @@ final class WatchBridgeCallModel: ObservableObject {
                 "gaEvents": info.gaEvents,
                 "voiceInstructions": info.voiceInstructions != nil,
                 "briefingRest": info.briefingRest?.count ?? 0,
+                "billing": info.billing as Any,
             ])
+            guard let confirmed = info.confirmedBilling(granted: grantedBilling) else {
+                finish(String(localized: "Hermes started GPT-Live on another billing than the one you chose, so the call ended."))
+                return
+            }
+            billing = confirmed
             // The host's rates are fixed for wire version 1; other rates
             // would play at the wrong speed and send mis-framed audio.
             if info.inputRate != Int(Self.captureRate) || info.outputRate != Int(Self.playbackRate) {
@@ -889,7 +900,7 @@ final class WatchBridgeCallModel: ObservableObject {
             // ahead of anything pending, and left out of the backlog count:
             // a long briefing is dozens of appends at once, which would read
             // as a socket that stopped taking text.
-            if info.gaEvents, let briefing, !briefing.isEmpty {
+            if info.sendsBriefing, let briefing, !briefing.isEmpty {
                 let briefing = GPTLiveProtocol.briefing(briefing, withVoiceInstructions: info.voiceInstructions)
                 for message in GPTLiveProtocol.contextAppendMessages(briefing, channel: .instructions, dialect: .ga) {
                     sendEvent(message, counted: false)
@@ -930,6 +941,10 @@ final class WatchBridgeCallModel: ObservableObject {
             if code == WatchAudioBridgeWire.streamsSpent {
                 // No stream left to rejoin on: waiting for a start is pointless.
                 finish(endRequestedAt == nil ? WatchCallEnd.streamsSpent : WatchCallEnd.byUser)
+                return
+            }
+            if code == WatchAudioBridgeWire.timeLimit {
+                finish(endRequestedAt == nil ? String(localized: "This call reached its time limit on Nous credits.") : WatchCallEnd.byUser)
                 return
             }
             let text = message.isEmpty ? String(localized: "GPT-Live failed on Hermes.") : message
@@ -2295,6 +2310,8 @@ final class WatchBridgeCallModel: ObservableObject {
         openingTurn = nil
         ring = nil
         voice = nil
+        grantedBilling = nil
+        billing = nil
         connection = 0
         streamsOpened = 0
         live = false

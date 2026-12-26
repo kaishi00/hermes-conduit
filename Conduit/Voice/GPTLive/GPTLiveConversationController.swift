@@ -334,9 +334,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// The path the running call is billed on, once the host confirmed it;
     /// nil before then. Shown on the call so it's never a surprise.
     @Published private(set) var billing: GPTLiveBilling?
-    /// Set when an API-key call reached its time limit and is ending.
+    /// Set when a call billed by its length reached its time limit and is ending.
     @Published private(set) var limitNote: String?
-    /// How long an API-key call may run before it ends itself; nil for no
+    /// How long a call billed by its length may run before it ends itself; nil for no
     /// limit. Read when the call connects.
     var apiCallLimit: (@MainActor () -> Duration?)?
     private var callLimitTask: Task<Void, Never>?
@@ -1189,12 +1189,12 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
-    // MARK: API-key time limit
+    // MARK: Time limit
 
-    /// An API-key call is billed per minute: past the user's limit it says
+    /// An API-key or Nous-credits call is billed by its length: past the user's limit it says
     /// goodbye and ends, like a spoken "goodbye".
     private func startCallLimitIfNeeded() {
-        guard billing == .api, callLimitTask == nil, let limit = apiCallLimit?(), let call = session else { return }
+        guard let billing, billing.isMetered, callLimitTask == nil, let limit = apiCallLimit?(), let call = session else { return }
         // A reconnected call's limit runs on from the call's start.
         let startedAt = callLimitStartedAt ?? now()
         callLimitStartedAt = startedAt
@@ -1204,7 +1204,9 @@ final class GPTLiveConversationController: ObservableObject {
             // Only the call it was set for: a newer call has its own limit.
             guard !Task.isCancelled, let self, let call, self.session === call, self.isActive, !self.isEnding else { return }
             self.callLimitTask = nil
-            self.limitNote = AppLocalization.string("This call reached its time limit on the API key.", table: .voice)
+            self.limitNote = billing == .nous
+                ? AppLocalization.string("This call reached its time limit on Nous credits.", table: .voice)
+                : AppLocalization.string("This call reached its time limit on the API key.", table: .voice)
             _ = self.appendContext(Self.timeLimitGoodbye, channel: .speakable, delegationID: nil)
             self.requestEnd()
         }

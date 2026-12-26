@@ -168,6 +168,10 @@ extension AppState {
         /// A call from Hermes opens with this turn instead of a greeting.
         var openingTurn: String? = nil
         let voice: String?
+        /// Who pays, which the grant tells the host; a call on Nous credits
+        /// ends on the host after `limitMinutes` (0 for none).
+        let billing: GPTLiveBilling
+        let limitMinutes: Int
         let connection: WatchDirectConnection
         let saveCalls: Bool
         let memory: WatchCallMemory?
@@ -205,9 +209,12 @@ extension AppState {
         async let hermesCallLookup = watchHermesCallOpening(for: target)
         async let waitingLookup = watchHermesCallWaiting(for: target, approvals: false)
         async let askedLookup = liveAskedQuestionsInstructionsReading(profile: profile)
-        // The host's Watch bridge only starts GPT-Live on the subscription.
-        let status = try await makeGPTLiveClient { profile }.availability(billing: .subscription)
-        noteWatchCallVoice(.gptLive, ready: status.isAvailable, profile: profile)
+        let billing = watchGPTLiveBilling(profile: profile, hermesCall: target != nil)
+        let status = try await makeGPTLiveClient { profile }.availability(billing: billing)
+        // A call from Hermes may use another path than the user's own.
+        if billing == watchGPTLiveBilling(profile: profile) {
+            noteWatchCallVoice(.gptLive, ready: status.isAvailable, profile: profile)
+        }
         guard status.isAvailable else {
             // The reason is worded for the active host's plugin.
             guard watchConnectionIsCurrent(connection) else {
@@ -248,7 +255,9 @@ extension AppState {
             // A call Hermes made opens with its brief instead (#449).
             greeting: hermesCall == nil ? style.greeting : nil,
             openingTurn: hermesCall?.watchOpeningTurn(canAnswer: waiting != nil),
-            voice: preferences.gptLiveVoice,
+            voice: Self.gptLiveVoice(preferences, billing: billing),
+            billing: billing,
+            limitMinutes: GPTLiveAPICallLimit.minutes(preferences.gptLiveAPIMaxMinutes),
             connection: connection,
             saveCalls: preferences.saveVoiceCalls ?? true,
             memory: memory,

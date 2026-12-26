@@ -89,7 +89,7 @@ extension AppState {
     }
 
     /// Applies from the next GPT-Live conversation. Settings only calls it
-    /// with `.api` after the user confirmed per-minute billing.
+    /// with `.api` or `.nous` after the user confirmed what it costs.
     func setGPTLiveBilling(_ billing: GPTLiveBilling) {
         var preferences = loadVoiceProfilePreferences(profile: activeProfile)
         let stored: GPTLiveBilling? = billing == .subscription ? nil : billing
@@ -100,23 +100,72 @@ extension AppState {
     }
 
     /// The path the next GPT-Live call asks the host for. A call Hermes
-    /// placed stays on the subscription unless the user allowed API-key
-    /// calls for those too: nobody is billed for a call they didn't start
+    /// placed stays on the subscription unless the user allowed the chosen
+    /// path for those too: nobody is billed for a call they didn't start
     /// without having said so.
     var gptLiveCallBilling: GPTLiveBilling {
         // The call's own profile's, a call that went on across a switch included.
         let preferences = loadCallVoicePreferences(profile: voiceCallProfile)
-        guard preferences.resolvedGPTLiveBilling == .api else { return .subscription }
-        let hermesPlacedCall = liveHermesCall != nil || pendingHermesCall != nil
-        if hermesPlacedCall, preferences.gptLiveAPIHermesCalls != true { return .subscription }
-        return .api
+        return Self.gptLiveBilling(preferences, hermesCall: liveHermesCall != nil || pendingHermesCall != nil)
+    }
+
+    static func gptLiveBilling(_ preferences: VoiceProfilePreferences, hermesCall: Bool) -> GPTLiveBilling {
+        let chosen = preferences.resolvedGPTLiveBilling
+        guard hermesCall else { return chosen }
+        switch chosen {
+        case .subscription: return .subscription
+        case .api: return preferences.gptLiveAPIHermesCalls == true ? .api : .subscription
+        case .nous: return preferences.gptLiveNousHermesCalls == true ? .nous : .subscription
+        }
+    }
+
+    /// Who pays for a GPT-Live call on the Watch: the same, but the host's
+    /// Watch bridge never uses the API key, so that choice is the
+    /// subscription there.
+    func watchGPTLiveBilling(profile: String, hermesCall: Bool = false) -> GPTLiveBilling {
+        let billing = Self.gptLiveBilling(loadVoiceProfilePreferences(profile: profile), hermesCall: hermesCall)
+        return billing == .api ? .subscription : billing
     }
 
     /// The voice for the next call, from the list of the path it's billed on.
     var gptLiveCallVoice: String? {
         // A Bot Chat's call: the bot's own pick where it has one.
         let preferences = callSpeakerVoicePreferences
-        return gptLiveCallBilling == .api ? preferences.gptLiveAPIVoice : preferences.gptLiveVoice
+        return Self.gptLiveVoice(preferences, billing: gptLiveCallBilling)
+    }
+
+    static func gptLiveVoice(_ preferences: VoiceProfilePreferences, billing: GPTLiveBilling) -> String? {
+        switch billing {
+        case .subscription: return preferences.gptLiveVoice
+        case .api: return preferences.gptLiveAPIVoice
+        case .nous: return preferences.gptLiveNousVoice
+        }
+    }
+
+    var gptLiveNousVoice: String? {
+        loadVoiceProfilePreferences(profile: activeProfile).gptLiveNousVoice
+    }
+
+    func setGPTLiveNousVoice(_ voice: String?) {
+        var preferences = loadVoiceProfilePreferences(profile: activeProfile)
+        let stored = voice.flatMap { $0.isEmpty ? nil : $0 }
+        guard preferences.gptLiveNousVoice != stored else { return }
+        objectWillChange.send()
+        preferences.gptLiveNousVoice = stored
+        saveVoiceProfilePreferences(preferences, profile: activeProfile)
+    }
+
+    var gptLiveNousHermesCalls: Bool {
+        loadVoiceProfilePreferences(profile: activeProfile).gptLiveNousHermesCalls ?? false
+    }
+
+    func setGPTLiveNousHermesCalls(_ allowed: Bool) {
+        var preferences = loadVoiceProfilePreferences(profile: activeProfile)
+        let stored: Bool? = allowed ? true : nil
+        guard preferences.gptLiveNousHermesCalls != stored else { return }
+        objectWillChange.send()
+        preferences.gptLiveNousHermesCalls = stored
+        saveVoiceProfilePreferences(preferences, profile: activeProfile)
     }
 
     var gptLiveAPIVoice: String? {
@@ -145,7 +194,7 @@ extension AppState {
         saveVoiceProfilePreferences(preferences, profile: activeProfile)
     }
 
-    /// Minutes an API-key call may run; 0 is no limit.
+    /// Minutes an API-key or Nous-credits call may run; 0 is no limit.
     var gptLiveAPIMaxMinutes: Int {
         GPTLiveAPICallLimit.minutes(loadVoiceProfilePreferences(profile: activeProfile).gptLiveAPIMaxMinutes)
     }
@@ -229,7 +278,7 @@ extension AppState {
     /// GPT-Live's host routes for `profile` (see makeLiveTokenClient).
     func makeGPTLiveClient(profile: @escaping @MainActor () -> String) -> GPTLiveClient {
         GPTLiveClient(profile: profile, billing: { [weak self] in
-            // Never the API key without an AppState to say the user chose it.
+            // Never a metered path without an AppState to say the user chose it.
             self?.gptLiveCallBilling ?? .subscription
         }, request: { [weak self] path, method, body, timeout in
             // The call's own dashboard's, which may not be the one on screen.
@@ -265,7 +314,7 @@ extension AppState {
     // Keep the part after memory separate at construction. Never find its
     // boundary by parsing model-facing text, which can itself contain tags.
     func gptLiveBriefingParts(dialect: GPTLiveProtocol.Dialect? = nil) -> (text: String, closing: String) {
-        let resolvedDialect = dialect ?? (gptLiveCallBilling == .api ? .ga : .frameless)
+        let resolvedDialect = dialect ?? (gptLiveCallBilling.isMetered ? .ga : .frameless)
         let tail = (liveVoiceResumeContext?.summaryInstructionBlock ?? "")
                 + liveHermesCallInstructions(delegation: true)
                 + liveAskedQuestionsInstructions()
