@@ -296,6 +296,11 @@ extension GuestAccessTests {
         _ = words.take()
         words.heard("hang up", now: 16)  // right after a request was handed over
         XCTAssertTrue(words.hangUp)
+        _ = words.take()
+        words.heard("Book a table.", now: 17.5)
+        words.heard("And a tax", now: 18)  // at once, with the voice silent: two things
+        words.heard("i.", now: 18.2)
+        XCTAssertEqual(words.take(), "Book a table.\nAnd a taxi.")
         words.heard("Don't", now: 20)
         words.spoke("Shall I read it all out?")
         words.heard(" hang up", now: 24)  // talked over, however long

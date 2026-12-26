@@ -25,9 +25,15 @@ struct GuestHeardWords {
     /// Whether these words finish a line the voice cut into: the line has no end yet, and the words
     /// don't start as new ones do (the transcript puts the space first in words that go on).
     private static func goesOn(_ line: String, with text: String) -> Bool {
-        let end = line.last { !$0.isWhitespace }
-        guard end.map({ !".!?\u{3002}\u{FF01}\u{FF1F}\u{061F}\u{2026}".contains($0) }) ?? true, let first = text.first else { return false }
-        return !(first.isUppercase || first.isLowercase)
+        !ended(line) && !startsWithLetter(text)
+    }
+
+    private static func ended(_ line: String) -> Bool {
+        line.last { !$0.isWhitespace }.map { ".!?\u{3002}\u{FF01}\u{FF1F}\u{061F}\u{2026}".contains($0) } ?? false
+    }
+
+    private static func startsWithLetter(_ text: String) -> Bool {
+        text.first.map { $0.isUppercase || $0.isLowercase } ?? true
     }
 
     mutating func heard(_ text: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -37,8 +43,10 @@ struct GuestHeardWords {
             if near, !lines.isEmpty { lines[lines.count - 1] += text }
             return
         }
+        // With the voice silent, words go on until a sentence has ended and another starts.
         // What was handed over is done with: only words that plainly go on belong to it.
-        let goesOn = near && ((Self.isBlank(voice) && !lines.isEmpty) || Self.goesOn(said, with: text))
+        let silent = Self.isBlank(voice) && !lines.isEmpty
+        let goesOn = near && (silent ? !(Self.ended(said) && Self.startsWithLetter(text)) : Self.goesOn(said, with: text))
         // However long the voice talked over them: "Don't… hang up" isn't a hang-up.
         said = goesOn || (!said.isEmpty && Self.goesOn(said, with: text)) ? said + text : text
         if goesOn, !lines.isEmpty {
@@ -189,14 +197,12 @@ final class GuestLiveCall: ObservableObject {
             peer.setMicrophoneEnabled(!muted)
             // Another call starting ends this one first. Before the offer is made, the first to take the
             // microphone is this call's own peer: nobody holds it yet, and that isn't another call.
-            var offered = false
             audio.onGuestCallMustYield = { [weak self] in
-                guard let self, self.isOn(call), offered || self.audio.hasCaptureOwner else { return }
+                guard let self, self.isOn(call), self.asked || self.audio.hasCaptureOwner else { return }
                 self.end("replaced")
             }
             let offer = try await peer.makeOffer()
             guard isOn(call) else { return }
-            offered = true
             asked = true
             let answer = try await session.liveStart(call: call, bot: model.bot.id, marker: marker, offer: offer)
             guard isOn(call) else { return tellOver(call, session) }
