@@ -176,13 +176,40 @@ extension AppState {
             guard let self, self.activeDashboardID == dashboard, let bridge = self.dashboardTicketBridge else {
                 throw ArtifactRemovalClient.Failure.movedOn
             }
-            return try await bridge.requestJSON(
-                path: path, method: "POST", body: body, timeoutMilliseconds: 35_000, readsOnly: readsOnly,
-                beforeSend: { [weak self] in
-                    guard self?.activeDashboardID == dashboard else { throw ArtifactRemovalClient.Failure.movedOn }
-                }
-            )
+            let sending = ArtifactRequestSending()
+            do {
+                return try await bridge.requestJSON(
+                    path: path, method: "POST", body: body, timeoutMilliseconds: 35_000, readsOnly: readsOnly,
+                    beforeSend: { [weak self] in
+                        guard self?.activeDashboardID == dashboard else { throw ArtifactRemovalClient.Failure.movedOn }
+                        sending.began = true
+                    }
+                )
+            } catch DashboardTicketBridgeError.signInRequired where sending.began {
+                // Sign-in came up with the request out (`settleOnSignIn`), or
+                // refused it: which one isn't told, and it may have worked.
+                throw ArtifactRemovalClient.Failure.unanswered
+            }
         })
+    }
+
+    /// Changes every Artifacts list the `profiles` keep on this dashboard
+    /// after a removal or a delete: the page's, and each chat's own, which
+    /// would otherwise open on a row that's gone, offline for good.
+    func changeKeptArtifacts(_ change: ArtifactsClient.KeptChange, of hostIDs: Set<String>, profiles: Set<String>,
+                             shownIn sources: [ArtifactSource]) async {
+        guard !hostIDs.isEmpty, let dashboardID = activeDashboardID else { return }
+        // The lists on screen and the profiles' whole ones first: a read of
+        // theirs asked before this is on its way more often than not.
+        let whole = profiles.map { ArtifactSource(profile: $0, sessionIDs: []) }
+        for source in sources.filter({ profiles.contains($0.profile) }) + whole {
+            await ArtifactsClient.changeKept(change, of: hostIDs, from: source, in: screenAnswers(profile: source.profile))
+        }
+        for profile in profiles {
+            await offlineChatCache.changeAnswers(dashboardID: dashboardID, profile: profile) { route, answer in
+                ArtifactsClient.answer(answer, keptFor: route, after: change, of: hostIDs)
+            }
+        }
     }
 
     /// Whether the host's notifier plugin keeps project pinboards
@@ -390,4 +417,10 @@ extension AppState {
             requestOpenSession(item.sessionID)
         }
     }
+}
+
+/// Whether a request was handed over to be sent.
+@MainActor
+private final class ArtifactRequestSending {
+    var began = false
 }

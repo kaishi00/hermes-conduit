@@ -362,6 +362,16 @@ struct ArtifactFeed: Equatable {
         }
     }
 
+    /// Whether one of this dashboard's other profiles lists the artifact
+    /// too. A path on this host is the same file there; on a machine of
+    /// that profile's own it isn't, and only Hermes can say.
+    func lists(_ id: String, outside profile: String) -> Bool {
+        sources.indices.contains { index in
+            sources[index].dashboardID == nil && sources[index].profile != profile
+                && read[index].contains { $0.id == id }
+        }
+    }
+
     /// Rows older than this wait: a store still paging may hold newer ones.
     private var horizon: Date? {
         var horizon: Date?
@@ -468,17 +478,39 @@ final class ArtifactsClient {
         return answer
     }
 
-    /// Takes rows out of what a store's list opens on next time, or they'd
-    /// show until Hermes answers.
+    enum KeptChange {
+        case removed, deleted
+    }
+
+    /// The answer kept for a list's `route` once a removal or a delete took
+    /// `hostIDs`, or nil when it changes nothing there. A list that shows
+    /// missing files keeps a deleted one, marked missing.
+    static func answer(_ answer: [String: Any], keptFor route: String, after change: KeptChange,
+                       of hostIDs: Set<String>) -> [String: Any]? {
+        let prefix = OfflineChatCacheStore.lastOpenedRoutePrefix
+        let asked = route.hasPrefix(prefix) ? String(route.dropFirst(prefix.count)) : route
+        guard asked.hasPrefix("\(path)?"), let rows = answer["items"] as? [[String: Any]] else { return nil }
+        let isIts = { (row: [String: Any]) in hostIDs.contains(row["path"] as? String ?? row["url"] as? String ?? "") }
+        guard rows.contains(where: isIts) else { return nil }
+        var answer = answer
+        if change == .deleted, !asked.contains("missing=hide") {
+            answer["items"] = rows.map { isIts($0) ? $0.merging(["exists": false]) { _, new in new } : $0 }
+        } else {
+            answer["items"] = rows.filter { !isIts($0) }
+        }
+        return answer
+    }
+
+    /// Changes what a store's list opens on next time, or a row that's gone
+    /// would show until Hermes answers. A read asked before this isn't kept
+    /// over it.
     @MainActor
-    static func dropKept(_ hostIDs: Set<String>, from source: ArtifactSource, in answers: KeptAnswers) async {
+    static func changeKept(_ change: KeptChange, of hostIDs: Set<String>, from source: ArtifactSource,
+                           in answers: KeptAnswers) async {
         for showMissing in [true, false] {
             guard let route = keptRoute(source, filter: .all, query: "", showMissing: showMissing),
-                  var answer = answers.kept(route), let rows = answer["items"] as? [[String: Any]] else { continue }
-            let left = rows.filter { !hostIDs.contains($0["path"] as? String ?? $0["url"] as? String ?? "") }
-            guard left.count < rows.count else { continue }
-            answer["items"] = left
-            let changed = answer
+                  let answer = answers.kept(route),
+                  let changed = Self.answer(answer, keptFor: route, after: change, of: hostIDs) else { continue }
             _ = try? await answers.keep(route, true) { changed }
         }
     }

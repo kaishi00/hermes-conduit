@@ -26,6 +26,9 @@ final class ArtifactRemovalClient {
         /// Another dashboard is on screen by now: nothing was sent.
         case movedOn
         case malformed
+        /// The dashboard asked to sign in once the request was out: whether
+        /// the host took it isn't known.
+        case unanswered
     }
 
     enum Action: String {
@@ -85,6 +88,20 @@ final class ArtifactRemovalClient {
         var id: String { file.id }
     }
 
+    /// What one profile took: the ids sent, and when each one that was out
+    /// already had been taken out, by the host's clock.
+    struct Taken: Equatable {
+        let profile: String
+        let ids: [String]
+        var was: [String: Double] = [:]
+    }
+
+    /// `failure`: the first one, when a profile didn't take it.
+    struct Change {
+        var taken: [Taken] = []
+        var failure: Error?
+    }
+
     private let request: Request
 
     init(request: @escaping Request) {
@@ -93,23 +110,39 @@ final class ArtifactRemovalClient {
 
     /// Takes `items` out of every list `profiles` feed, or puts them back:
     /// one path or address is one artifact in all of them, so one left in
-    /// another profile would still show. Every profile is tried; the first
-    /// failure is thrown after.
+    /// another profile would still show. Every profile is tried.
     @MainActor
-    func change(_ action: Action, _ items: [ArtifactItem], profiles: [String]) async throws {
+    func change(_ action: Action, _ items: [ArtifactItem], profiles: [String]) async -> Change {
         let ids = Self.unique(items.map(\.hostID))
-        var failure: Error?
-        for profile in Self.unique(profiles) {
-            for some in Self.chunks(ids, of: Self.removedAtOnce) {
-                do {
-                    let answer = try await request(Self.path("removed", profile: profile), [action.rawValue: some], false)
-                    guard answer["ok"] as? Bool == true else { throw Failure.malformed }
-                } catch {
-                    failure = failure ?? error
-                }
+        return await change(action, Self.unique(profiles).flatMap { profile in
+            Self.chunks(ids, of: Self.removedAtOnce).map { Taken(profile: profile, ids: $0) }
+        })
+    }
+
+    /// Undoes a removal where it was taken, and only that one: what an
+    /// earlier removal had taken out stays out.
+    @MainActor
+    func undo(_ taken: [Taken]) async -> Change {
+        await change(.restore, taken)
+    }
+
+    @MainActor
+    private func change(_ action: Action, _ wanted: [Taken]) async -> Change {
+        var change = Change()
+        for one in wanted {
+            var body: [String: Any] = [action.rawValue: one.ids]
+            if !one.was.isEmpty { body["was"] = one.was }
+            do {
+                let answer = try await request(Self.path("removed", profile: one.profile), body, false)
+                guard answer["ok"] as? Bool == true else { throw Failure.malformed }
+                let was = (answer["was"] as? [String: Any] ?? [:])
+                    .compactMapValues { ($0 as? Double) ?? ($0 as? NSNumber)?.doubleValue }
+                change.taken.append(Taken(profile: one.profile, ids: one.ids, was: was))
+            } catch {
+                change.failure = change.failure ?? error
             }
         }
-        if let failure { throw failure }
+        return change
     }
 
     /// Asks the host which files a delete would remove. Changes nothing, and
@@ -165,8 +198,23 @@ final class ArtifactRemovalClient {
         return done
     }
 
+    /// Everything that stays on the host after a delete, as the sheet names
+    /// it: what didn't go, and what the check had already kept back.
+    static func left(_ outcomes: [Outcome], of files: [CheckedFile]) -> [Outcome] {
+        outcomes.filter { !$0.status.isGone }
+            + files.compactMap { file in file.stays.map { Outcome(file: file, status: $0) } }
+    }
+
+    /// Of what was sent, nothing is known to have stayed: the host never
+    /// said how it went.
+    static func isUnconfirmed(_ left: [Outcome]) -> Bool {
+        let sent = left.filter { $0.file.stays == nil }
+        return !sent.isEmpty && sent.allSatisfy { $0.status == .unknown }
+    }
+
     /// The host said it did nothing, or was never asked. A timeout or a
-    /// lost connection says no such thing.
+    /// lost connection says no such thing, nor does a sign-in that came up
+    /// once the request was out (`unanswered`).
     static func wasRefused(_ error: Error) -> Bool {
         switch error {
         case Failure.movedOn, DashboardTicketBridgeError.signInRequired, DashboardTicketBridgeError.requestFailed:
