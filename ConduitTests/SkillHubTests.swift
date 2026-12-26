@@ -349,6 +349,130 @@ final class SkillHubTests: XCTestCase {
         XCTAssertEqual(rows.map(\.name), ["mine"])
     }
 
+    /// hermes-conduit#5445: the update empties the list it had, and a skill
+    /// Hermes left alone still has its update.
+    func testCheckingDuringASkillsTabUpdateAsksTheHubAgainWhateverItSaidBefore() async throws {
+        let requester = SkillHubRequester(responses: [
+            "plugins.manage check": Self.pluginCheck,
+            "/api/skills/hub/updates": ["updates": [["name": "mine", "identifier": "github/a/mine"]]],
+            "/api/skills/hub/update": ["ok": true, "name": "skills-update"],
+            "/api/actions/skills-update/status": ["running": false, "exit_code": 0, "lines": [String]()]
+        ])
+        let store = store(requester)
+        await store.checkHubSkillUpdates()
+        let update = Task { await store.updateHubSkills() }
+        while store.skillsUpdate != .running { await Task.yield() }
+        await store.checkForUpdates()
+        _ = await update.value
+        XCTAssertNotEqual(store.hubSkillUpdates, .found([]), "never up to date before the hub has said so")
+        let deadline = Date().addingTimeInterval(5)
+        while store.hubSkillUpdates == .checking, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        guard case .found(let rows) = store.hubSkillUpdates else { return XCTFail("the hub is asked once its update is over") }
+        XCTAssertEqual(rows.map(\.name), ["mine"])
+        XCTAssertEqual(requester.paths.filter { $0.hasPrefix("/api/skills/hub/updates") }.count, 2)
+
+        // Not asked for meanwhile: the Skills tab's own update asks nothing more.
+        _ = await store.updateHubSkills()
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(store.hubSkillUpdates, .found([]))
+        XCTAssertEqual(requester.paths.filter { $0.hasPrefix("/api/skills/hub/updates") }.count, 2)
+    }
+
+    func testTheSheetsOwnUpdateAsksTheHubOnceAfterItWhenOpenedAgainMeanwhile() async throws {
+        let requester = SkillHubRequester(responses: [
+            "plugins.manage check": Self.pluginCheck,
+            "/api/skills/hub/updates": ["updates": [["name": "mine", "identifier": "github/a/mine"]]],
+            "/api/skills/hub/update": ["ok": true, "name": "skills-update"],
+            "/api/actions/skills-update/status": ["running": false, "exit_code": 0, "lines": [String]()]
+        ])
+        let store = store(requester)
+        await store.checkForUpdates()
+        let update = Task { await store.updateAllHubSkills() }
+        while store.skillsUpdate != .running { await Task.yield() }
+        await store.checkForUpdates()
+        let finished = await update.value
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertTrue(finished)
+        XCTAssertTrue(store.hubSkillsUpdateFinished, "it says Hermes left this one as it was")
+        XCTAssertEqual(requester.paths.filter { $0.hasPrefix("/api/skills/hub/updates") }.count, 2)
+        // That was the check asked for: a later update from the Skills tab brings none.
+        _ = await store.updateHubSkills()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(requester.paths.filter { $0.hasPrefix("/api/skills/hub/updates") }.count, 2)
+    }
+
+    /// hermes-conduit#5445: with the page closed nothing points the store at
+    /// the bot opened next, so the store asks whether its own is still open.
+    func testUpdatesStopOnceAnotherBotIsOpenWithThePageClosed() async throws {
+        let requester = SkillHubRequester(responses: [
+            "plugins.manage check": Self.pluginCheck,
+            "/api/skills/hub/update": ["ok": true, "name": "skills-update"]
+        ])
+        var open = true
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage, isOpen: { open })
+        await store.checkPluginUpdates()
+        let updates = try found(store).updates
+        XCTAssertEqual(updates.count, 2)
+        requester.answer = { path, _ in
+            guard path == "plugins.manage update" else { return nil }
+            open = false
+            return ["ok": true, "unchanged": false, "restart_required": true]
+        }
+        await store.updatePlugins(updates)
+        XCTAssertEqual(requester.bodies.filter { $0.path == "plugins.manage update" }.map { $0.body["name"] as? String }, ["weather-repo"])
+        XCTAssertNil(store.pluginUpdateRuns["maps"], "one never sent has no result")
+        XCTAssertFalse(store.updatesRunning)
+
+        await store.updateAllHubSkills()
+        XCTAssertFalse(requester.paths.contains { $0.hasPrefix("/api/skills/hub/update") }, "\(requester.paths)")
+        XCTAssertFalse(store.updatesRunning, "a hub update that was never sent isn't on its way")
+    }
+
+    func testAPluginUpdateWaitingBehindASaveIsNotSentOnceAnotherBotIsOpen() async throws {
+        let requester = SkillHubRequester(responses: ["plugins.manage check": Self.pluginCheck])
+        var open = true
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage, isOpen: { open })
+        await store.checkPluginUpdates()
+        let updates = try found(store).updates
+        var release: CheckedContinuation<Void, Never>?
+        let save = Task { @MainActor in
+            _ = try? await ProfileConfigWriteQueue.runThrowing { @MainActor in
+                await withCheckedContinuation { release = $0 }
+                return true
+            }
+        }
+        while release == nil { await Task.yield() }
+        let update = Task { await store.updatePlugins(updates) }
+        while !store.updatesRunning { await Task.yield() }
+        for _ in 0..<20 { await Task.yield() }
+        open = false
+        release?.resume()
+        await save.value
+        await update.value
+        XCTAssertFalse(requester.paths.contains("plugins.manage update"), "\(requester.paths)")
+        XCTAssertTrue(store.pluginUpdateRuns.isEmpty)
+    }
+
+    func testTheRestartIsOfferedOnceNoUpdateIsOnItsWay() async throws {
+        let requester = SkillHubRequester(responses: ["plugins.manage check": Self.pluginCheck])
+        let store = store(requester)
+        await store.checkPluginUpdates()
+        let updates = try found(store).updates
+        var offered: [Bool] = []
+        requester.answer = { path, _ in
+            guard path == "plugins.manage update" else { return nil }
+            offered.append(store.offersPluginRestart)
+            return ["ok": true, "unchanged": false, "restart_required": true]
+        }
+        await store.updatePlugins(updates)
+        XCTAssertEqual(offered, [false, false], "a restart would cut off the second one")
+        XCTAssertTrue(store.offersPluginRestart)
+        store.pluginsNeedRestart = false
+        XCTAssertFalse(store.offersPluginRestart)
+    }
+
     func testAHubUpdateWaitingBehindASaveIsNotSentAfterASwitch() async throws {
         let requester = SkillHubRequester(responses: ["/api/skills/hub/update": ["ok": true, "name": "skills-update"]])
         let store = store(requester)

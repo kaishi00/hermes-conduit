@@ -87,7 +87,7 @@ struct CapabilityPluginsTab: View {
                 if let error = store.pluginsError {
                     CapabilityRefreshBanner(message: error)
                 }
-                if store.pluginsNeedRestart {
+                if store.offersPluginRestart {
                     // The card watches the restart, so this tab doesn't
                     // observe AppState.
                     PluginRestartCard {
@@ -398,7 +398,7 @@ struct AgentPluginDetailPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .settingsCard()
-                if store.pluginsNeedRestart {
+                if store.offersPluginRestart {
                     PluginRestartCard {
                         store.pluginsNeedRestart = false
                     }

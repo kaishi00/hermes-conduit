@@ -30,7 +30,7 @@ struct CapabilityUpdateSheet: View {
                     hubSection
                     pluginSection
                     // Once nothing is on its way: a restart would cut it off.
-                    if store.pluginsNeedRestart, !store.updatesRunning, store.pluginUpdateRuns.values.contains(.updated) {
+                    if store.offersPluginRestart, store.pluginUpdateRuns.values.contains(.updated) {
                         PluginRestartCard { store.pluginsNeedRestart = false }
                     }
                     if canTryAgain {

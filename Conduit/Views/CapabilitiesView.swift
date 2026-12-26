@@ -130,7 +130,10 @@ struct CapabilitiesView: View {
             profile: scope.profile,
             answers: appState.screenAnswers(profile: scope.profile),
             dashboardAnswers: appState.screenAnswers(profile: AppState.KeptRoute.everyProfile),
-            plugins: appState.pluginManager()
+            plugins: appState.pluginManager(),
+            isOpen: { [weak appState] in
+                appState?.activeProfile == scope.profile && appState?.activeDashboardID == scope.dashboardID
+            }
         )
         appState.showKeptCapabilities()
         configuredScope = scope

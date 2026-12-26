@@ -446,7 +446,7 @@ struct PluginCatalogDetailPage: View {
             .disabled(busy || (openedOn != nil && !onItsHermes(openedOn)))
             .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.14))
         }
-        if store.pluginsNeedRestart {
+        if store.offersPluginRestart {
             PluginRestartCard {
                 store.pluginsNeedRestart = false
             }
