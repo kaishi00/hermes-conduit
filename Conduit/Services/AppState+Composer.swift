@@ -846,8 +846,10 @@ extension AppState {
 
     /// A typed message while a turn runs, by `mode`: into the turn, as a
     /// new turn after stopping it, or kept by Hermes as the next turn
-    /// (#842), so it goes even if the app closes. Attachments always go
-    /// as Queue (#1146): steer and redirect take text alone.
+    /// (#842), so it goes even if the app closes. Attachments go as Queue
+    /// (#1146), since steer and redirect take text alone, except with
+    /// Interrupt: they stop the turn and go next (`sendMessage`'s
+    /// `interrupts`). A voice message and a call's photo wait as before.
     private func submitWhileBusy(
         _ text: String,
         attachments: [Attachment] = [],
@@ -857,8 +859,10 @@ extension AppState {
         turnSurface: TurnSurface? = nil
     ) async -> Bool {
         if !attachments.isEmpty {
+            let interrupts = mode == .interrupt && !voiceTurn
+                && !attachments.contains { $0.voiceSeconds != nil || VoiceMessage.isVoiceMessageFile($0.name) }
             return await sendMessage(
-                text, attachments: attachments, context: context, queued: true,
+                text, attachments: attachments, context: context, queued: true, interrupts: interrupts,
                 voiceTurn: voiceTurn, turnSurface: turnSurface
             )
         }
