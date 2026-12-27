@@ -178,8 +178,8 @@ struct ConduitPluginSettingsDetail: View {
                 }
                 .accessibilityIdentifier("settings.plugin.notices")
                 // A plugin that keeps the choice follows it for the whole
-                // host; Never is only about this device's notices.
-                SettingsScopeLine(status.hostChannel != nil && noticeChannel != .never ? .host : .device)
+                // host, and Never can put it on the stable version too.
+                SettingsScopeLine(status.hostChannel != nil ? .host : .device)
                 Text(verbatim: noticeChannelDetail)
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)
