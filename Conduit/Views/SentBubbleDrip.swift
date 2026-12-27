@@ -313,18 +313,32 @@ final class SentBubbleFlight {
     /// Another message comes out behind this one: it lets go now.
     func makeWay() { letsGoEarly = true }
 
+    /// Half a screen of words doesn't hang from a thread: it moves up with
+    /// the chat, as it is.
+    static func canHang(_ height: CGFloat, in view: UIView) -> Bool { height <= view.bounds.height / 2 }
+
+    private func findBubble(in cell: UIView) {
+        if let mark, mark.isDescendant(of: cell) { bubbleInCell = mark.convert(mark.bounds, to: cell) }
+    }
+
     /// Draws one frame. False once the row is on its own.
     func step(_ now: CFTimeInterval) -> Bool {
         guard !hasEnded, let cell, let origin, let view, cell.window != nil, origin.window != nil else { return false }
         // The first frame after the row was drawn, so there is something to
-        // take a picture of.
-        if lastFrame == nil, !takePicture(of: cell, onto: origin) { return false }
+        // take a picture of. The row can have grown since the send (a photo
+        // that finished loading), or in the picture's own layout pass.
+        if lastFrame == nil {
+            findBubble(in: cell)
+            guard Self.canHang(bubbleInCell.height, in: view), takePicture(of: cell, onto: origin) else { return false }
+            findBubble(in: cell)
+            guard Self.canHang(bubbleInCell.height, in: view) else { return false }
+        }
         // Sending keeps the main thread busy: a frame that comes late goes on
         // from where the last one was, rather than skip the thread.
         elapsed += min(1.0 / 30, max(0, now - (lastFrame ?? now)))
         lastFrame = now
 
-        if let mark, mark.isDescendant(of: cell) { bubbleInCell = mark.convert(mark.bounds, to: cell) }
+        findBubble(in: cell)
         let composer = Self.shown(origin, in: view)
         // The row's place, from the composer's corner.
         var place = cell.convert(bubbleInCell, to: view)
@@ -480,9 +494,7 @@ final class SentBubbleDripPlayer: NSObject {
         guard !flights.contains(where: { $0.cell === cell }) else { return true }
         guard let origin, origin.window != nil, !origin.bounds.isEmpty,
               let mark = SentBubbleMark.find(in: cell), !mark.bounds.isEmpty else { return false }
-        // Half a screen of words doesn't hang from a thread: it moves up with
-        // the chat, as it is.
-        guard mark.bounds.height <= view.bounds.height / 2 else { return true }
+        guard SentBubbleFlight.canHang(mark.bounds.height, in: view) else { return true }
         self.scene = scene
         flights.forEach { $0.makeWay() }
         let flight = SentBubbleFlight(cell: cell, mark: mark, origin: origin, view: view)

@@ -1172,7 +1172,7 @@ final class ChatScrollHostedTests: XCTestCase {
     func testASentBubbleWhoseOwnCellGoesInItsPictureEnds() throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
         let mounted = try drawFirstFrame(photos: 0, scrolledBy: -3000)
-        settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
+        // Now, not after `longest`: that shows the message whatever happened.
         try assertNothingIsLeftOfTheDrip(in: mounted)
     }
 
