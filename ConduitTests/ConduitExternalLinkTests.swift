@@ -344,4 +344,81 @@ extension HermesVoiceGatewayTimeoutTests {
         let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
         XCTAssertTrue(schemes.contains(ConduitAppLink.scheme))
     }
+
+    func testGmailQuerySchemeIsRegistered() throws {
+        let schemes = try XCTUnwrap(Bundle(for: AppState.self).object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String])
+        XCTAssertTrue(schemes.contains(GmailAppLink.scheme))
+    }
+
+    func testGmailHexThreadLinksRewriteToGmailAppScheme() throws {
+        let cases: [(String, String)] = [
+            (
+                "https://mail.google.com/mail/?authuser=alice@example.com#all/1a2191415ee8986c",
+                "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+            ),
+            (
+                "https://mail.google.com/mail/u/0/?authuser=alice@example.com#inbox/1a2191415ee8986c",
+                "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+            ),
+            (
+                "https://mail.google.com/mail/u/alice@example.com/#sent/1a2191415ee8986c",
+                "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+            ),
+            (
+                "https://mail.google.com/mail/u/0/?authuser=alice@example.com#label/Receipts/1a2191415ee8986c",
+                "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+            ),
+            (
+                "https://mail.google.com/mail/u/0/?authuser=alice@example.com#label/Work/Sub/1a2191415ee8986c",
+                "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+            ),
+            (
+                "https://mail.google.com/mail/u/0/?authuser=alice@example.com#search/return+policy/1a2191415ee8986c",
+                "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+            ),
+            (
+                "https://mail.google.com/mail/u/0/?authuser=alice@example.com#category/updates/1a2191415ee8986c",
+                "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+            ),
+            (
+                "https://MAIL.GOOGLE.COM/mail/ca/u/0/?authuser=alice@example.com#all/1A2191415EE8986C",
+                "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+            )
+        ]
+        for (raw, expected) in cases {
+            let url = try XCTUnwrap(URL(string: raw), raw)
+            XCTAssertEqual(GmailAppLink.appURL(for: url)?.absoluteString, expected, raw)
+        }
+    }
+
+    func testGmailOpaqueAliasesAndNonThreadLinksStayHTTPS() throws {
+        for raw in [
+            "https://mail.google.com/mail/u/0/?authuser=alice@example.com#inbox/FMfcgzQXKabc123def456",
+            "https://mail.google.com/mail/u/0/#inbox/1a2191415ee8986c",
+            "https://mail.google.com/mail/?authuser=0#inbox/1a2191415ee8986c",
+            "https://mail.google.com/mail/?authuser=notanemail#inbox/1a2191415ee8986c",
+            "https://mail.google.com/mail/?authuser=alice@example.com#inbox",
+            "https://mail.google.com/mail/?authuser=alice@example.com#label/Work",
+            "https://mail.google.com/mail/?authuser=alice@example.com#settings/1a2191415ee8986c",
+            "https://mail.google.com/mail/?authuser=alice@example.com&view=pt#all/1a2191415ee8986c",
+            "https://mail.google.com/mail/?authuser=alice@example.com#inbox/1a2191415ee8986c?compose=new",
+            "https://mail.google.com/mail/?authuser=alice@example.com#all/deadbeef",
+            "https://mail.google.com/mail/?authuser=alice@example.com#all/0000000000000000",
+            "https://mail.google.com/mail/?authuser=alice@example.com#all/1a2191415ee8986c0",
+            "https://mail.google.com/chat/?authuser=alice@example.com#all/1a2191415ee8986c",
+            "https://mail.google.com.example.com/mail/?authuser=alice@example.com#all/1a2191415ee8986c",
+            "https://calendar.google.com/calendar/event?eid=abc",
+            "googlegmail://conversation/?conversationID=thread-f:1882945829168781420&account=alice@example.com"
+        ] {
+            let url = try XCTUnwrap(URL(string: raw), raw)
+            XCTAssertNil(GmailAppLink.appURL(for: url), raw)
+        }
+    }
+
+    func testGmailAppLinkSkipsMacAndDevicesWithoutGmail() throws {
+        let url = try XCTUnwrap(URL(string: "https://mail.google.com/mail/?authuser=alice@example.com#all/1a2191415ee8986c"))
+        XCTAssertNotNil(GmailAppLink.resolvedAppURL(for: url, onMac: false) { _ in true })
+        XCTAssertNil(GmailAppLink.resolvedAppURL(for: url, onMac: true) { _ in true })
+        XCTAssertNil(GmailAppLink.resolvedAppURL(for: url, onMac: false) { _ in false })
+    }
 }

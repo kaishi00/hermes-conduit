@@ -604,7 +604,9 @@ struct ConduitApp: App {
                 guard let link = ConduitAppLink(url: url) else {
                     // The scheme is registered, so the system would hand a
                     // conduit link Conduit can't read straight back to it.
-                    return url.scheme?.lowercased() == ConduitAppLink.scheme ? .discarded : .systemAction
+                    if url.scheme?.lowercased() == ConduitAppLink.scheme { return .discarded }
+                    if GmailAppLink.openIfApplicable(url) { return .handled }
+                    return .systemAction
                 }
                 Task { @MainActor in appState.openAppLink(link) }
                 return .handled
