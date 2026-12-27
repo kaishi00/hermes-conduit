@@ -22,6 +22,13 @@ struct CodeTab: View {
     /// or not attached yet), so re-picking a shell it no longer shows attaches it.
     @State private var resumeSelected: String?
 
+    /// What the chat's page is made for: its session keeps one folder and one
+    /// sign-in for as long as it lives, so another of either makes a new page.
+    private struct PageID: Hashable {
+        let workspace: CodeWorkspace
+        let account: String?
+    }
+
     private var scope: CodeResumeScope? { appState.codeResumeScope }
     private var owner: CodeResumeScope? { appState.codeResumeOwner }
     private var supported: Bool { appState.notifierPlugin.reports("terminals") }
@@ -62,8 +69,7 @@ struct CodeTab: View {
                     let visible = shownResumed == nil
                     terminal(host: DashboardCodeHost(app: appState, workspace: workspace),
                              eligible: visible, onBusy: { chatBusy = $0 })
-                        .id(workspace)
-                        .id(owner?.account)
+                        .id(PageID(workspace: workspace, account: owner?.account))
                         .opacity(visible ? 1 : 0)
                         .allowsHitTesting(visible)
                         .accessibilityHidden(!visible)

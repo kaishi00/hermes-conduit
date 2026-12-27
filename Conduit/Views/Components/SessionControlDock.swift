@@ -212,6 +212,7 @@ struct SessionControlDock: View {
 
     static func goalCaption(_ goal: SessionControlSnapshot.Goal) -> String {
         if goal.isDone { return AppLocalization.string("Goal met", table: .chat) }
+        if goal.isPausedByUser { return AppLocalization.string("Goal · paused when you stepped in", table: .chat) }
         if goal.isPaused { return AppLocalization.string("Goal · paused", table: .chat) }
         if goal.maxTurns > 0 {
             return AppLocalization.string("Goal · turn \(String(goal.turnsUsed)) of \(String(goal.maxTurns))", table: .chat)

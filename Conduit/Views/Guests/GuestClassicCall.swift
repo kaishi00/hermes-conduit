@@ -1,14 +1,19 @@
+import AVFAudio
+import Combine
+import Speech
 import SwiftUI
 
 /// Classic is a conversation in the guest chat, not an owner VoiceGateway.
 /// Only a final transcription leaves the device; only a reconciled reply is spoken.
 @MainActor
 final class GuestClassicCall: ObservableObject {
-    private enum CallError: Error { case speechPermissionDenied }
+    private enum CallError: Error { case speechPermissionDenied, interrupted }
     enum Phase { case ready, connecting, listening, muted, waiting, speaking, failed }
     @Published private(set) var phase: Phase = .ready
+    /// Why the call isn't on, when nobody here hung up: `overText` says it.
+    @Published private(set) var reason: String?
     /// Why the call failed is in the chat: the host refused the turn, or its reply failed.
-    @Published private(set) var failedInChat = false
+    var failedInChat: Bool { reason == "in_chat" }
     /// The last reply's voice stopped before its end.
     @Published private(set) var readbackCut = false
     private var marker: String?
@@ -17,23 +22,40 @@ final class GuestClassicCall: ObservableObject {
     private var capture: AudioCaptureService?
     private let makeCapture: @MainActor () -> AudioCaptureService
     private let recognition: DeviceSpeechTranscriptionService
-    private let makeSynthesizer: @MainActor () -> OnDeviceSpeechSynthesizing
-    private var output: OnDeviceSpeechStream?
-    private let playback: SpeechPlaybackService
+    private let readout: GuestReadout
+    private let allowed: @MainActor () -> Bool
+    private let audio: VoiceAudioSessionCoordinator
+    /// This device's one guest call: held from the start to the end.
+    private var claim: VoiceAudioLease?
+    private var watching: AnyCancellable?
 
     init(makeCapture: @escaping @MainActor () -> AudioCaptureService = { AVAudioCaptureService() },
          recognition: DeviceSpeechTranscriptionService? = nil,
          makeSynthesizer: @escaping @MainActor () -> OnDeviceSpeechSynthesizing = { SystemSpeechSynthesizer() },
-         playback: SpeechPlaybackService? = nil) {
+         playback: SpeechPlaybackService? = nil,
+         allowed: @escaping @MainActor () -> Bool = {
+             AVAudioApplication.shared.recordPermission == .granted && SFSpeechRecognizer.authorizationStatus() == .authorized
+         },
+         audio: VoiceAudioSessionCoordinator? = nil) {
         self.makeCapture = makeCapture
         self.recognition = recognition ?? AppleOnDeviceSpeechTranscriber(usePersonalVocabulary: false)
-        self.makeSynthesizer = makeSynthesizer
-        self.playback = playback ?? AVSpeechPlaybackService()
+        self.readout = GuestReadout(makeSynthesizer: makeSynthesizer, playback: playback)
+        self.allowed = allowed
+        self.audio = audio ?? .shared
     }
 
-    func start(_ model: GuestChatModel) {
-        guard phase == .ready else { return }
+    /// `asksPermission`: false where nobody can answer the system's question (the phone is away while driving).
+    func start(_ model: GuestChatModel, asksPermission: Bool = true) {
+        guard phase == .ready || phase == .failed else { return }
+        reason = nil
+        // A chat opened before the bot was shared anew belongs to the old sharing.
+        guard !model.sharingEnded else { return fail("access_changed") }
+        guard asksPermission || allowed() else { return fail("no_permission") }
+        claim = audio.claimGuestCall { [weak self] in self?.fail("replaced") }
+        guard claim != nil else { return fail("other_call") }
         phase = .connecting
+        watching = model.session.callMustEnd(bot: model.bot.id).sink { [weak self] in self?.fail($0) }
+        guard phase == .connecting else { return }
         work = Task {
             do {
                 let binding = try await model.session.classicGrant(bot: model.bot.id)
@@ -49,17 +71,18 @@ final class GuestClassicCall: ObservableObject {
                             // extend capture beyond that on an unverified grant.
                             try await check(model)
                         }
-                    } catch { if !Task.isCancelled { end(failed: true) } }
+                    } catch { if !Task.isCancelled { fail(error) } }
                 }
                 listen(model)
-            } catch { if !Task.isCancelled { end(failed: true) } }
+            } catch { if !Task.isCancelled { fail(error) } }
         }
     }
 
     private func check(_ model: GuestChatModel) async throws {
         let fresh = try await model.session.classicGrant(bot: model.bot.id)
         try Task.checkCancellation()
-        guard marker == fresh, model.session.isLive, !model.closed else { throw CancellationError() }
+        guard marker == fresh else { throw GuestRequestError(code: "access_changed") }
+        guard model.session.isLive, !model.closed else { throw CancellationError() }
     }
 
     func mute() {
@@ -73,13 +96,39 @@ final class GuestClassicCall: ObservableObject {
     func resume(_ model: GuestChatModel) {
         guard phase == .muted || phase == .speaking else { return }
         work?.cancel()
-        output?.cancel()
-        output = nil
-        playback.stop()
+        readout.stop()
         listen(model)
     }
 
-    func end(failed: Bool = false, inChat: Bool = false) {
+    func end() { stop(.ready) }
+
+    private func fail(_ error: Error) {
+        if error is GuestChatModel.ClassicTurnFailed { return fail("in_chat") }
+        // Siri or a phone call took the microphone: nothing is wrong, and the same chat can be called again.
+        if case CallError.interrupted = error { return fail("interrupted") }
+        let code = (error as? GuestRequestError)?.code ?? ""
+        fail(["not_yours", "revoked", "stale_bot", "access_changed"].contains(code) ? code : "failed")
+    }
+
+    private func fail(_ why: String) {
+        stop(.failed)
+        reason = why
+    }
+
+    /// Why the call isn't on, in the guest's words.
+    static func overText(_ reason: String?) -> String {
+        switch reason {
+        case "in_chat":
+            return AppLocalization.string("Call stopped. The reason is in the chat.", table: .rooms)
+        case nil, "failed", "no_permission":
+            return AppLocalization.string("Call stopped. Check bot access, host version, microphone and offline speech.", table: .rooms)
+        case let reason?:
+            return GuestLiveCall.overText(reason, sent: false)
+        }
+    }
+
+    private func stop(_ phase: Phase) {
+        watching = nil
         monitor?.cancel()
         monitor = nil
         work?.cancel()
@@ -88,12 +137,12 @@ final class GuestClassicCall: ObservableObject {
         capture?.stop()
         capture = nil
         recognition.cancel()
-        output?.cancel()
-        output = nil
-        playback.stop()
+        readout.stop()
         readbackCut = false
-        failedInChat = failed && inChat
-        phase = failed ? .failed : .ready
+        if let claim { audio.releaseGuestCall(claim) }
+        claim = nil
+        reason = nil
+        self.phase = phase
     }
 
     private func listen(_ model: GuestChatModel) {
@@ -107,7 +156,7 @@ final class GuestClassicCall: ObservableObject {
                 try await check(model)
                 guard let marker, !model.sending, model.runningTurn == nil else { throw CancellationError() }
                 capture = mic
-                try mic.startListening(includePreRoll: false)
+                try audio.keepingGuestCall { try mic.startListening(includePreRoll: false) }
                 phase = .listening
                 let words: String
                 do {
@@ -136,11 +185,11 @@ final class GuestClassicCall: ObservableObject {
                 if !reply.isEmpty {
                     try await check(model)
                     phase = .speaking
-                    try await speak(reply)
+                    readbackCut = try await readout.say(reply)
                 }
                 try Task.checkCancellation()
                 listen(model)
-            } catch { if !Task.isCancelled { end(failed: true, inChat: error is GuestChatModel.ClassicTurnFailed) } }
+            } catch { if !Task.isCancelled { fail(error) } }
         }
     }
 
@@ -155,7 +204,7 @@ final class GuestClassicCall: ObservableObject {
                 continue
             }
             if case .interrupted(let generation) = event, generation == mic.captureGeneration {
-                throw CancellationError()
+                throw CallError.interrupted
             }
             guard case let .level(level, date, generation) = event else { continue }
             guard generation == mic.captureGeneration else { continue }
@@ -163,37 +212,10 @@ final class GuestClassicCall: ObservableObject {
             case .listening: continue
             case .finished: return try mic.finishUtterance()
             // Discard silent PCM instead of accumulating an unbounded recording.
-            case .idle: try mic.startListening(includePreRoll: false)
+            case .idle: try audio.keepingGuestCall { try mic.startListening(includePreRoll: false) }
             }
         }
         throw CancellationError()
-    }
-
-    private func speak(_ text: String) async throws {
-        let stream = OnDeviceSpeechStream(synthesizer: makeSynthesizer(),
-                                          onStart: { [playback] in try playback.start(sampleRate: $0) },
-                                          onPCM16: { [playback] in _ = try playback.enqueuePCM16($0, sampleRate: $1) })
-        output = stream
-        do {
-            try await stream.append(text)
-            let spoke = try await stream.finish()
-            // A voice that went quiet before its first sound left the reply
-            // unread too; the call says so and goes on.
-            guard spoke || stream.cutShort else { throw CancellationError() }
-            try Task.checkCancellation()
-            if spoke {
-                try playback.finish()
-                await playback.drain()
-                try Task.checkCancellation()
-            }
-        } catch {
-            // Playback lost its audio partway (a route's engine that wouldn't
-            // restart): the reply is cut, the call isn't over.
-            guard playback.cutShort, !Task.isCancelled else { throw error }
-            stream.cancel()
-        }
-        readbackCut = stream.cutShort || playback.cutShort
-        output = nil
     }
 }
 
@@ -238,9 +260,7 @@ struct GuestClassicBar: View {
             if call.phase == .ready {
                 Text(verbatim: AppLocalization.string("Classic call: speech stays on this device. Text goes to the shared bot like a chat.", table: .rooms))
             } else if call.phase == .failed {
-                Text(verbatim: call.failedInChat
-                    ? AppLocalization.string("Call stopped. The reason is in the chat.", table: .rooms)
-                    : AppLocalization.string("Call stopped. Check bot access, host version, microphone and offline speech.", table: .rooms))
+                Text(verbatim: GuestClassicCall.overText(call.reason))
             } else if call.readbackCut {
                 Text(verbatim: AppLocalization.string("Some of that reply may not have been read aloud. It's all in the chat.", table: .rooms))
             }
@@ -255,10 +275,6 @@ struct GuestClassicBar: View {
         .onChange(of: scenePhase) { _, phase in
             // The system permission sheet can temporarily make the scene inactive.
             if phase == .background { finish() }
-        }
-        .onChange(of: model.session.isLive) { _, live in if !live { finish() } }
-        .onChange(of: model.session.access.bots) { _, bots in
-            if !bots.contains(where: { $0.id == model.bot.id }) { finish() }
         }
     }
 

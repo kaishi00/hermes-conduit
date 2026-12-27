@@ -142,9 +142,10 @@ extension AppState {
     /// talking-rooms read, which only reads the rooms updated last.
     static let botsHomeUnreadEvery: TimeInterval = 60
 
-    /// While Bots Home shows, once a minute: the rooms listed again when
-    /// there are more than the talking read reaches, so a quieter room's
-    /// new messages still light its face, and the other combined
+    /// Once a minute, while Bots Home shows and, for its tab's dot
+    /// (`runTabMarksPoll`), while it doesn't: the rooms listed again when
+    /// the talking read isn't running or there are more than it reaches,
+    /// so a quieter room's new messages still light its face, and the other combined
     /// dashboards' bots read again, as their chats' changes don't reread
     /// those rosters.
     func refreshBotsHomeUnreadIfDue(now: Date = Date()) async {
@@ -156,8 +157,12 @@ extension AppState {
         botsHomeUnreadReadFor = dashboardIDOnScreen
         // The own roster too: a change while Bots Home was hidden, one that
         // joined an older read, or a Hermes that sends no sessions.changed.
-        await refreshBotRoster()
-        if groupRoomsListed, groupRooms.count > Self.talkingRoomsRead { await refreshGroupRooms() }
+        // One that lists no bots isn't asked again for the tab's dot alone; its rooms
+        // and the other dashboards' bots still are.
+        if botsHomeShowing || botModePhase != .gatewayUnsupported { await refreshBotRoster() }
+        // A first list that failed is asked for again too.
+        if groupRoomsListed || groupChatPhase == .available,
+           !groupRoomsListed || !botsHomeShowing || groupRooms.count > Self.talkingRoomsRead { await refreshGroupRooms() }
         if !combinedDashboardRooms.isEmpty { await readOtherCombinedDashboardsRooms() }
         if !combinedDashboardBots.isEmpty || keptDashboardRuntimes.keys.contains(where: { isInCombinedGroup($0) && $0 != activeDashboardID }) {
             await readOtherCombinedDashboardsBots(maxAge: Self.botsHomeUnreadEvery)

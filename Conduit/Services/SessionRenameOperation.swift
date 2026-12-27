@@ -37,6 +37,13 @@ enum SessionRenameOperation {
         guard !normalized.isEmpty, normalized != currentTitle else { return nil }
         return normalized
     }
+
+    /// A chat Hermes has no title for shows its first message, which it can
+    /// still be named: only a title it really has counts as unchanged.
+    static func normalizedTitle(_ title: String, for session: SessionSummary) -> String? {
+        normalizedTitle(title, currentTitle: session.isUntitled == true ? "" : session.title)
+    }
+
     static func failureMessage(_ error: Error) -> String {
         AppLocalization.string("Could not rename this conversation: \(UserFacingError.message(for: error))", table: .chat)
     }
@@ -47,7 +54,7 @@ enum SessionRenameOperation {
         title: String,
         operations: Operations
     ) async throws -> Result? {
-        guard let normalized = normalizedTitle(title, currentTitle: session.title) else { return nil }
+        guard let normalized = normalizedTitle(title, for: session) else { return nil }
         let sessionIDs = [session.id] + session.alternateIds
         let runtimeID = activeSessionID.flatMap { sessionIDs.contains($0) ? $0 : nil }
 

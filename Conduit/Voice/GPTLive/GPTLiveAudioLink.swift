@@ -269,7 +269,7 @@ final class SystemGPTLiveAudioSession: GPTLiveAudioSessionControlling {
 
     func acquire() throws {
         // Before the switch below is set, so that its own stop stays paired.
-        coordinator.onGuestCallMustYield?()
+        coordinator.guestCallMustYield()
         // In a call from Hermes, the call's policy: WebRTC applies this one
         // itself, and `.defaultToSpeaker` there would take the speaker off
         // the call screen's Speaker button (see `nativeCall`).

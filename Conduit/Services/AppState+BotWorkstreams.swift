@@ -1176,6 +1176,9 @@ extension AppState {
             // the Chats screen draws, so it draws again.
             objectWillChange.send()
         }
+        // A chat that became a workstream leaves the Chats list, and with it
+        // the icon's number and the Sessions tab's dot.
+        scheduleAppIconBadgeRefresh()
     }
 
     // MARK: - Work surface runtime routing

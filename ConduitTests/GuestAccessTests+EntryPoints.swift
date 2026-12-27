@@ -51,6 +51,39 @@ extension GuestAccessTests {
         return Entry(app: app, mailbox: mailbox, session: session, inbox: inbox, defaults: defaults, owner: access.ownerInbox)
     }
 
+    /// A call started away from the guest's home gets the exact sharing it named, or nothing: never another bot.
+    @MainActor
+    func testCallChatIsForTheExactSharingOrNothing() async throws {
+        let e = try entry()
+        XCTAssertTrue(e.session.update { access in
+            access.bots = [GuestBot(id: "furina", name: "Furina"), GuestBot(id: "nahida", name: "Nahida")]
+            access.botShares = ["furina": "s1", "nahida": "s2"]
+        })
+        let furina = e.furina
+        let chat = try XCTUnwrap(e.app.callChat(furina))
+        XCTAssertEqual(chat.bot.id, "furina")
+        XCTAssertTrue(chat.session === e.session)
+        XCTAssertNil(chat.waitingPrompt)
+        // A message on its way in the bot's new chat, which has no name yet, isn't the call's.
+        let typed = GuestChatModel(session: e.session, bot: chat.bot, chat: nil)
+        let sending = Task { await typed.send("Typed elsewhere") }
+        defer { sending.cancel() }
+        for _ in 0..<300 where typed.turns.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(typed.turns.count, 1)
+        XCTAssertTrue(chat.turns.isEmpty)
+        XCTAssertNil(chat.runningTurn)
+        XCTAssertNil(e.app.callChat(ShareDraftGuest(owner: "someone-else", bot: "furina", share: "s1")))
+        XCTAssertNil(e.app.callChat(ShareDraftGuest(owner: e.owner, bot: "mei", share: "s1")))
+        // Shared again since: what named the old sharing doesn't open the new one.
+        XCTAssertTrue(e.session.update { $0.botShares = ["furina": "s3", "nahida": "s2"] })
+        XCTAssertNil(e.app.callChat(furina))
+        XCTAssertNotNil(e.app.callChat(e.furina))
+        // Taken back, with another bot still shared.
+        let again = e.furina
+        XCTAssertTrue(e.session.update { $0.bots = [GuestBot(id: "nahida", name: "Nahida")] })
+        XCTAssertNil(e.app.callChat(again))
+    }
+
     /// An owner who takes the turn and answers it.
     private static func answers(_ text: String) -> (RoomEnvelope.Opened) -> [(String, GuestJSON)] {
         { opened in

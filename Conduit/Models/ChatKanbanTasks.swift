@@ -119,7 +119,7 @@ struct ChatKanbanTasks: Equatable {
             let totalText = tasks.count.formatted(format)
             let progress = AppLocalization.string("Kanban · \(running) of \(totalText) running", table: .chat)
             guard blockedCount > 0 else { return progress }
-            return progress + " · " + AppLocalization.string("\(blockedCount) blocked", table: .chat)
+            return progress + " · " + AppLocalization.string("\(blockedCount) blocked")
         }
         if blockedCount > 0 { return AppLocalization.string("\(blockedCount) Kanban tasks blocked", table: .chat) }
         return AppLocalization.string("Kanban tasks finished", table: .chat)
