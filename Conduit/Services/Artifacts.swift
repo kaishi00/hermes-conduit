@@ -281,9 +281,16 @@ enum ArtifactsShownFeeds {
 
     /// After a removal, an Undo or a delete there: another dashboard's rows
     /// are as they were, and may be all it has to show offline.
-    static func forget(dashboard: UUID?) {
+    ///
+    /// `mark`: the one of the list that asked for it, which takes the change
+    /// out of its own rows. Returns that list's mark after it: still an old
+    /// one when another list's change came before, which it hasn't read.
+    @discardableResult
+    static func forget(dashboard: UUID?, mark: [Int] = []) -> [Int] {
+        let followed = mark == self.mark(for: dashboard)
         entries.removeAll { $0.key.dashboard == dashboard }
         changes[dashboard, default: 0] += 1
+        return followed ? self.mark(for: dashboard) : mark
     }
 }
 

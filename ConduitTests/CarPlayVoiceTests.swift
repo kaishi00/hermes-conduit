@@ -2052,6 +2052,31 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
         XCTAssertFalse(harness.controller.hasLiveVoiceSession, "no conversation opens for a job taken back")
     }
 
+    /// End tapped while the shortcut is still starting: the car is done with
+    /// it, so neither its error nor its conversation comes after (#5548).
+    func testAShortcutEndedAsItStartsShowsNothingAfterwards() async {
+        let harness = makeHarness()
+        let fake = FakeVoiceJobBackend()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        harness.appState.voiceBackgroundJobSupervisor = supervisor
+        fake.duringSubmit = { [weak supervisor, coordinator = harness.coordinator] in
+            coordinator.endTapped()
+            guard let supervisor, let id = supervisor.jobs.first?.id else { return }
+            _ = await supervisor.cancel(jobID: id)
+        }
+        harness.coordinator.handleConnect(harness.spy)
+        await harness.coordinator.waitForPresentation()
+
+        await harness.coordinator.performRunShortcut(
+            CarPlayShortcut(title: "Brief", prompt: "give me my morning brief"),
+            generation: harness.coordinator.connectionGeneration
+        )
+
+        XCTAssertEqual(fake.submissions.count, 1)
+        XCTAssertNotEqual(harness.activations.last, .error)
+        XCTAssertFalse(harness.controller.hasLiveVoiceSession)
+    }
+
     // MARK: CarPlay look
 
     func testTheVoiceScreenHasNoTopBarAndTheHomeIsUnderIt() async throws {

@@ -285,6 +285,9 @@ struct GatewayRestartMonitor {
 struct GatewayRestartEvidence: Equatable {
     private let oldPID: Int?
     private var sawDown: Bool
+    /// Seen going down or starting since: one that was stopped all along
+    /// isn't on its way up.
+    private var isMoving = false
     private var last: GatewayRestartGatewayStatus?
 
     init(before: GatewayRestartGatewayStatus?) {
@@ -297,7 +300,9 @@ struct GatewayRestartEvidence: Equatable {
     mutating func observe(_ gateway: GatewayRestartGatewayStatus?) {
         guard let gateway else { return }
         last = gateway
-        if !gateway.running || gateway.state?.lowercased() == "starting" { sawDown = true }
+        let isStarting = gateway.state?.lowercased() == "starting"
+        if isStarting || (!gateway.running && !sawDown) { isMoving = true }
+        if !gateway.running || isStarting { sawDown = true }
     }
 
     private var hasNewProcess: Bool {
@@ -306,7 +311,7 @@ struct GatewayRestartEvidence: Equatable {
     }
 
     /// The old gateway is gone and no new one serves yet.
-    var isComingBack: Bool { sawDown && last?.isServing != true }
+    var isComingBack: Bool { isMoving && last?.isServing != true }
     var restarted: Bool { last?.isServing == true && (sawDown || hasNewProcess) }
 }
 

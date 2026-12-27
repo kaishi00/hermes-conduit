@@ -125,6 +125,14 @@ extension GatewayRestartTests {
         (told, outcome) = await said([gateway(true, pid: 1), gateway(true, pid: 2)], statuses: [running, failed])
         XCTAssertEqual(told, 0, "a failed update")
         XCTAssertEqual(outcome, .failed(detail: "✗"))
+
+        // One stopped before the update, and still, isn't waited for.
+        let host = ScriptedUpdateHost(statuses: [running, done], gateways: [gateway(false, "stopped")])
+        var updater = host.updater()
+        updater.gatewayRestarted = { XCTFail("nothing came up") }
+        outcome = await updater.run { _ in }
+        XCTAssertEqual(outcome, updated)
+        XCTAssertEqual(host.calls.filter { $0 == "GET /api/status" }.count, 3, "before, during and after")
     }
 
     /// Update Hermes in the app: the plugin change made before it stops
