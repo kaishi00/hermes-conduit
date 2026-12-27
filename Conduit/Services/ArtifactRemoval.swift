@@ -161,12 +161,14 @@ final class ArtifactRemovalClient {
     }
 
     /// Which of `paths` the host no longer has where `profile` works.
-    /// Changes nothing; one it can't say is left out.
+    /// Changes nothing; one it can't say, or didn't answer for, is left out.
     @MainActor
-    func gone(_ paths: [String], profile: String) async throws -> Set<String> {
+    func gone(_ paths: [String], profile: String) async -> Set<String> {
         var gone: Set<String> = []
         for some in Self.chunks(paths, of: Self.filesAtOnce) {
-            let rows = Self.rows(try await request(Self.path("files/check", profile: profile), ["ids": some], true), "files")
+            guard let answer = try? await request(Self.path("files/check", profile: profile), ["ids": some], true),
+                  answer["ok"] as? Bool == true else { continue }
+            let rows = Self.rows(answer, "files")
             gone.formUnion(some.filter { rows[$0]?["refused"] as? String == FileStatus.gone.rawValue })
         }
         return gone

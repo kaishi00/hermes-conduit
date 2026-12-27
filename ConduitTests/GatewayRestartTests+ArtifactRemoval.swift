@@ -123,10 +123,31 @@ extension GatewayRestartTests {
             return ["ok": true, "files": [["id": "/w/a", "refused": "gone"], ["id": "/w/b", "path": "/w/b", "version": "1"],
                                           ["id": "/w/c", "refused": "no_access"]]]
         }
-        let gone = try await client.gone(["/w/a", "/w/b", "/w/c", "/w/d"], profile: "atlas")
+        let gone = await client.gone(["/w/a", "/w/b", "/w/c", "/w/d"], profile: "atlas")
         XCTAssertEqual(gone, ["/w/a"])
         XCTAssertEqual(asked.map(\.readsOnly), [true])
         XCTAssertTrue(asked[0].path.contains("/files/check?profile=atlas"))
+        // A page of paths that isn't answered leaves what the others said.
+        var pages = 0
+        let failing = ArtifactRemovalClient { _, body, _ in
+            pages += 1
+            if pages == 2 { throw URLError(.timedOut) }
+            if pages == 3 { return ["files": [["id": "/w/200", "refused": "gone"]]] }
+            return ["ok": true, "files": (body["ids"] as? [String] ?? []).map { ["id": $0, "refused": "gone"] }]
+        }
+        let paths = (0...200).map { "/w/\($0)" }
+        let some = await failing.gone(paths, profile: "atlas")
+        XCTAssertEqual(some, Set(paths.prefix(ArtifactRemovalClient.filesAtOnce)))
+        XCTAssertEqual(pages, 3)
+    }
+
+    /// Another profile's host is asked only about paths its own lists have.
+    func testAnotherProfilesListsSayWhichPathsToAskAbout() {
+        let answer: [String: Any] = ["items": [["path": "/w/a"], ["url": "https://e.com"]], "pins": [["path": "/w/b"]]]
+        let ids: Set<String> = ["/w/a", "/w/b", "/w/c"]
+        XCTAssertEqual(ArtifactsClient.kept(ids, in: answer, for: "\(ArtifactsClient.path)?limit=60"), ["/w/a"])
+        XCTAssertEqual(ArtifactsClient.kept(ids, in: answer, for: ArtifactPinsClient.listPath(profile: "atlas")), ["/w/b"])
+        XCTAssertEqual(ArtifactsClient.kept(ids, in: answer, for: "/api/else"), [])
     }
 
     /// After a delete the sheet names all that stayed: what didn't go, and

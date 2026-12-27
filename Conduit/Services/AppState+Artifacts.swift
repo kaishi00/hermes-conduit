@@ -217,10 +217,12 @@ extension AppState {
             guard !others.isEmpty else { continue }
             let found = ArtifactsFound()
             await offlineChatCache.changeAnswers(dashboardID: dashboardID, profile: profile) { route, answer in
-                if ArtifactsClient.keeps(answer, for: route, anyOf: others) { found.any = true }
+                found.ids.formUnion(ArtifactsClient.kept(others, in: answer, for: route))
                 return nil
             }
-            guard found.any, let gone = try? await client.gone(others.sorted(), profile: profile) else { continue }
+            // Only what its own lists have: its host needn't hear of the rest.
+            guard !found.ids.isEmpty else { continue }
+            let gone = await client.gone(found.ids.sorted(), profile: profile)
             await changeKeptArtifacts(.deleted(gone), profile: profile, on: dashboardID)
         }
     }
@@ -438,8 +440,8 @@ private final class ArtifactRequestSending {
     var began = false
 }
 
-/// Whether a look through the kept answers found one; written on the
+/// What a look through the kept answers found; written on the
 /// store's queue, read once the look is over.
 private final class ArtifactsFound: @unchecked Sendable {
-    var any = false
+    var ids: Set<String> = []
 }

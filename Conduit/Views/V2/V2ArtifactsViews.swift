@@ -1241,6 +1241,7 @@ private struct ArtifactsList: View {
             Haptics.error()
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
                 selecting = false
+                pickedIDs = []
                 removedNote = ArtifactRemovedNote(taken: change.taken, kind: .partlyRemoved, store: store)
             }
         } else if failed {

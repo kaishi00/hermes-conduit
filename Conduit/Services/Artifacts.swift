@@ -512,9 +512,10 @@ final class ArtifactsClient {
         return asked.hasPrefix("\(ArtifactPinsClient.path)?") ? "pins" : nil
     }
 
-    static func keeps(_ answer: [String: Any], for route: String, anyOf hostIDs: Set<String>) -> Bool {
-        guard let key = keptRows(route), let rows = answer[key] as? [[String: Any]] else { return false }
-        return rows.contains { hostIDs.contains(hostID($0)) }
+    /// Which of `hostIDs` the answer kept for `route` lists.
+    static func kept(_ hostIDs: Set<String>, in answer: [String: Any], for route: String) -> Set<String> {
+        guard let key = keptRows(route), let rows = answer[key] as? [[String: Any]] else { return [] }
+        return hostIDs.intersection(rows.map(hostID))
     }
 
     /// The answer kept for `route` after `change`, or nil when it changes
@@ -523,7 +524,7 @@ final class ArtifactsClient {
     /// there. Saved only follows a delete, and opens its copy from then on.
     static func answer(_ answer: [String: Any], keptFor route: String, after change: KeptChange) -> [String: Any]? {
         guard let key = keptRows(route), var rows = answer[key] as? [[String: Any]],
-              keeps(answer, for: route, anyOf: change.hostIDs) else { return nil }
+              !kept(change.hostIDs, in: answer, for: route).isEmpty else { return nil }
         for index in rows.indices where change.hostIDs.contains(hostID(rows[index])) {
             switch change {
             case .deleted:
