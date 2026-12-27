@@ -340,9 +340,10 @@ extension GuestAccessTests {
         session.onRing = { id, _, _, _ in rang.append(id) }
         session.onRingOver = { _, outcome in over.append(outcome) }
         func body(_ id: String, ring: GuestJSON?) -> GuestJSON {
-            var fields: [String: GuestJSON] = ["id": .string(id), "bot": .string("furina"), "text": .string("Tea"), "due": .int(1_798_322_400)]
-            if let ring { fields["ring"] = ring }
-            return .obj(fields)
+            var members: [GuestJSON.Member] = [.init("id", .string(id)), .init("bot", .string("furina")), .init("text", .string("Tea")),
+                                               .init("due", .int(1_798_322_400))]
+            if let ring { members.append(.init("ring", ring)) }
+            return .object(members)
         }
         let until = GuestJSON.obj(["until": .int(1_798_322_460)])
         try hear("guest.reminder", body(Self.ringID, ring: until))
