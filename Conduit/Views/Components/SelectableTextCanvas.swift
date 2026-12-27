@@ -29,6 +29,13 @@ final class SelectableTextCanvas: UIView {
     /// The text's size on unbroken lines; nil after the text changes.
     private var cachedNaturalSize: CGSize?
     private var tiles: [SelectableTextCanvasTile] = []
+    /// The width the tiles were last drawn for.
+    private var drawnWidth: CGFloat?
+    private var linkColor: UIColor?
+    /// Where the first paragraph changed since the tiles were drawn starts,
+    /// when only the text from there on changed: a reply streaming in. The
+    /// next layout redraws from the line above it down.
+    private var firstChange: Int?
     /// The pictures drawn in the text's lines still loading: each redraws
     /// the text as it arrives (InlineTextPicture).
     private let pictures = InlineTextPictureWatch()
@@ -71,9 +78,34 @@ final class SelectableTextCanvas: UIView {
         maximumNumberOfLines: Int,
         wrapsLines: Bool
     ) {
+        // Only the text's end changed, as while a reply streams in.
+        var onlyEndChanged = true
         if !self.text.isEqual(to: text) {
+            // Shortened in place, TextKit goes on reporting the old height,
+            // so a text that lost characters is handed over whole.
+            let kept = text.length < self.text.length ? 0 : Self.unchangedLength(from: self.text, to: text)
+            if kept > 0 {
+                // The lines above stay laid out: a reply streaming in laid
+                // out all of its text again for every few characters. Given
+                // a whole text, the content storage has no text storage to
+                // edit, so a text that starts to grow gets one.
+                let storage = contentStorage.textStorage ?? {
+                    let storage = NSTextStorage(attributedString: self.text)
+                    contentStorage.textStorage = storage
+                    return storage
+                }()
+                contentStorage.performEditingTransaction {
+                    storage.replaceCharacters(
+                        in: NSRange(location: kept, length: storage.length - kept),
+                        with: text.attributedSubstring(from: NSRange(location: kept, length: text.length - kept))
+                    )
+                }
+                firstChange = min(firstChange ?? kept, kept)
+            } else {
+                contentStorage.attributedString = text
+                onlyEndChanged = false
+            }
             self.text = text
-            contentStorage.attributedString = text
             layoutWidth = nil
             cachedNaturalSize = nil
             pictures.watch(text) { [weak self] in
@@ -88,6 +120,10 @@ final class SelectableTextCanvas: UIView {
         if self.font != font {
             self.font = font
             cachedNaturalSize = nil
+        }
+        if self.linkColor != linkColor {
+            self.linkColor = linkColor
+            onlyEndChanged = false
         }
         linkStyle.attributes = [
             .foregroundColor: linkColor,
@@ -104,9 +140,29 @@ final class SelectableTextCanvas: UIView {
             self.wrapsLines = wrapsLines
             layoutWidth = nil
             cachedNaturalSize = nil
+            onlyEndChanged = false
         }
+        // An ellipsis can move with the text after it.
+        if maximumNumberOfLines > 0 { onlyEndChanged = false }
         setNeedsLayout()
-        redrawTiles()
+        if !onlyEndChanged { redrawTiles() }
+    }
+
+    /// How much of `old` still leads `new`, words and attributes, back to
+    /// the start of the paragraph that changed: a paragraph lays out as one.
+    static func unchangedLength(from old: NSAttributedString, to new: NSAttributedString) -> Int {
+        let words = new.string as NSString
+        let shared = (words.commonPrefix(with: old.string, options: .literal) as NSString).length
+        var at = 0
+        while at < shared {
+            var oldRun = NSRange(), newRun = NSRange()
+            let before = old.attributes(at: at, effectiveRange: &oldRun) as NSDictionary
+            let after = new.attributes(at: at, effectiveRange: &newRun)
+            guard before.isEqual(to: after) else { break }
+            at = min(NSMaxRange(oldRun), NSMaxRange(newRun), shared)
+        }
+        guard at > 0 else { return 0 }
+        return words.paragraphRange(for: NSRange(location: min(at, words.length - 1), length: 0)).location
     }
 
     /// The height the text view would take at `width`.
@@ -114,7 +170,14 @@ final class SelectableTextCanvas: UIView {
         TranscriptPerf.note(.textKitMeasurement)
         guard text.length > 0 else { return Self.emptyHeight(for: font) }
         layOut(atWidth: width)
-        return ceil(textLayoutManager.usageBoundsForTextContainer.height)
+        return Self.wholeHeight(textLayoutManager.usageBoundsForTextContainer.height)
+    }
+
+    /// Rounded up to whole points. Lines laid out after an edit can end a few
+    /// thousandths of a point lower than laid out afresh, and rounding that
+    /// up made a streaming reply a point taller until it settled.
+    static func wholeHeight(_ height: CGFloat) -> CGFloat {
+        ceil(height - 0.05)
     }
 
     /// The size the text takes when no width bounds it, which a text view
@@ -161,9 +224,12 @@ final class SelectableTextCanvas: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let width = wrapsLines ? bounds.width : Self.unboundedWidth
-        if !isHidden, layoutWidth != width {
+        if !isHidden {
             layOut(atWidth: width)
-            redrawTiles()
+            if drawnWidth != width {
+                drawnWidth = width
+                redrawTiles()
+            }
         }
         let count = !isHidden && bounds.height > 0 ? Int(ceil(bounds.height / Self.tileHeight)) : 0
         while tiles.count < count {
@@ -182,12 +248,33 @@ final class SelectableTextCanvas: UIView {
                 tile.setNeedsDisplay()
             }
         }
+        if let firstChange {
+            self.firstChange = nil
+            redrawTiles(fromCharacter: firstChange)
+        }
+    }
+
+    /// Redraws from the last line of the paragraph above the one holding
+    /// `index`, which can reach into it, to the end.
+    private func redrawTiles(fromCharacter index: Int) {
+        guard index > 0,
+              let location = textLayoutManager.location(textLayoutManager.documentRange.location, offsetBy: index - 1),
+              let above = textLayoutManager.textLayoutFragment(for: location)
+        else { return redrawTiles() }
+        let lastLine = above.textLineFragments.last?.typographicBounds.minY ?? 0
+        let top = floor(above.layoutFragmentFrame.minY + lastLine)
+        for tile in tiles where tile.frame.maxY > top {
+            let from = max(0, top - tile.frame.minY)
+            tile.setNeedsDisplay(CGRect(x: 0, y: from, width: tile.bounds.width, height: tile.bounds.height - from))
+        }
     }
 
     private func layOut(atWidth width: CGFloat) {
         guard layoutWidth != width else { return }
         layoutWidth = width
-        textContainer.size = CGSize(width: max(width, 1), height: CGFloat.greatestFiniteMagnitude)
+        // Only when it changes, so lines already laid out stay so.
+        let size = CGSize(width: max(width, 1), height: CGFloat.greatestFiniteMagnitude)
+        if textContainer.size != size { textContainer.size = size }
         textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
     }
 

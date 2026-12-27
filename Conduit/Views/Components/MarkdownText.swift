@@ -469,6 +469,35 @@ enum MarkdownRenderCache {
         return cache
     }()
 
+    /// The blocks the replies streaming now have already formatted, so a
+    /// reply that grows formats only the block it grows in. One for each reply
+    /// on screen: the open chat's, one kept beside it, a chat window's. Past
+    /// four at once they take turns, and are only formatted whole again.
+    @MainActor private static var streamed: [MarkdownStreamedSegments] = []
+    private static let streamedLimit = 4
+
+    /// Where `document`'s blocks are kept while it streams: the reply that
+    /// shares the most leading blocks with it, in the same style. Nil for a
+    /// single block, which is formatted afresh as it grows, and for a reply
+    /// with a table or code, which isn't formatted as one text.
+    @MainActor
+    private static func streamedSegments(for document: MarkdownParsedDocument, style: [String]) -> MarkdownStreamedSegments? {
+        guard document.blocks.count > 1, document.blocks.allSatisfy(\.isSelectableFlowBlock) else { return nil }
+        let match = streamed.enumerated()
+            .filter { $0.element.style == style && $0.element.references == document.references }
+            .map { (index: $0.offset, shared: $0.element.sharedBlocks(with: document.blocks)) }
+            .max { $0.shared < $1.shared }
+        let kept: MarkdownStreamedSegments
+        if let match, match.shared > 0 {
+            kept = streamed.remove(at: match.index)
+        } else {
+            kept = MarkdownStreamedSegments(style: style, references: document.references)
+        }
+        streamed.append(kept)
+        if streamed.count > streamedLimit { streamed.removeFirst() }
+        return kept
+    }
+
     @MainActor
     static func rendering(
         source: String,
@@ -498,17 +527,17 @@ enum MarkdownRenderCache {
         // needs no cache migration. Reading preferredContentSizeCategory
         // touches UIApplication.shared, hence the @MainActor isolation on
         // this function.
+        let style = [
+            recognizesGatewayMedia ? "1" : "0",
+            usesAccentSurface ? "1" : "0",
+            UIApplication.shared.preferredContentSizeCategory.rawValue,
+            chatTextSize.cacheIdentity,
+            keepsLineBreaks ? "1" : "0"
+        ]
         let key = MarkdownCacheKey(
-            tokens: [
-                recognizesGatewayMedia ? "1" : "0",
-                usesAccentSurface ? "1" : "0",
-                UIApplication.shared.preferredContentSizeCategory.rawValue,
-                chatTextSize.cacheIdentity,
-                keepsLineBreaks ? "1" : "0",
-                // Hermes' @session links are titled with the chat's name once
-                // Conduit lists it.
-                HermesSessionReference.titleKey(for: source)
-            ],
+            // Hermes' @session links are titled with the chat's name once
+            // Conduit lists it.
+            tokens: style + [HermesSessionReference.titleKey(for: source)],
             content: [source]
         )
 
@@ -516,6 +545,11 @@ enum MarkdownRenderCache {
         if isStreaming, let cached = streamingCache.object(forKey: key) { return cached }
         let document = MarkdownParser.parseDocument(source, recognizesGatewayMedia: recognizesGatewayMedia)
         let references = document.references.withLineBreaks(kept: keepsLineBreaks)
+        // Settled, a reply's text is kept by the cache of settled ones.
+        if !isStreaming { streamed.removeAll { $0.style == style && $0.isPart(of: document.blocks) } }
+        let segments = isStreaming
+            ? streamedSegments(for: MarkdownParsedDocument(blocks: document.blocks, references: references), style: style)
+            : nil
         let rendering = MarkdownRendering(
             blocks: document.blocks,
             references: references,
@@ -525,7 +559,8 @@ enum MarkdownRenderCache {
                 foregroundStyle: foregroundStyle,
                 usesAccentSurface: usesAccentSurface,
                 newestCharacterOpacities: [],
-                chatTextSize: chatTextSize
+                chatTextSize: chatTextSize,
+                streamed: segments
             )
         )
         // While streaming, `source` changes most frames, so a cached entry
@@ -655,14 +690,65 @@ struct MarkdownQuoteLine: Equatable {
     let text: String
 }
 
+/// A streaming reply's blocks as formatted so far. Each few characters that
+/// come out change only its last block or two; the rest were formatted again
+/// every time, which grew with the reply (issue 1723). Holds only what the
+/// formatter made for an equal block, in one style and with one set of
+/// references, so reusing it can't change the text.
+final class MarkdownStreamedSegments {
+    let style: [String]
+    let references: MarkdownReferenceContext
+    private var blocks: [MarkdownBlock] = []
+    private var segments: [NSAttributedString?] = []
+    #if DEBUG
+    /// Test instrumentation: blocks formatted rather than reused.
+    nonisolated(unsafe) static var formattedCount = 0
+    #endif
+
+    init(style: [String], references: MarkdownReferenceContext) {
+        self.style = style
+        self.references = references
+    }
+
+    /// How many leading blocks are the same here and in `other`.
+    func sharedBlocks(with other: [MarkdownBlock]) -> Int {
+        zip(blocks, other).prefix { $0 == $1 }.count
+    }
+
+    /// Whether these are `other`'s blocks, but for the last, which was still
+    /// growing.
+    func isPart(of other: [MarkdownBlock]) -> Bool {
+        !blocks.isEmpty && blocks.count <= other.count && sharedBlocks(with: other) >= max(1, blocks.count - 1)
+    }
+
+    /// `block`'s text at `index`, from before or made now by `format`.
+    func segment(at index: Int, for block: MarkdownBlock, format: () -> NSAttributedString?) -> NSAttributedString? {
+        if index < blocks.count, blocks[index] == block, let kept = segments[index] { return kept }
+        #if DEBUG
+        Self.formattedCount += 1
+        #endif
+        let made = format()
+        blocks.removeSubrange(min(index, blocks.count)...)
+        segments.removeSubrange(min(index, segments.count)...)
+        // One holding a web picture is made again each time: a picture that
+        // failed to load goes back to its words.
+        let holdsPicture = made.map { !InlineTextPictures.pictureURLs(in: $0).isEmpty } ?? false
+        blocks.append(block)
+        segments.append(holdsPicture ? nil : made)
+        return made
+    }
+}
+
 enum MarkdownSelectionFormatter {
+    /// `streamed`: a streaming reply's blocks from before, reused.
     static func attributedText(
         for blocks: [MarkdownBlock],
         references: MarkdownReferenceContext = .empty,
         foregroundStyle: Color,
         usesAccentSurface: Bool,
         newestCharacterOpacities: [Double],
-        chatTextSize: ChatTextAppearance = .default
+        chatTextSize: ChatTextAppearance = .default,
+        streamed: MarkdownStreamedSegments? = nil
     ) -> NSAttributedString? {
         guard !blocks.isEmpty, blocks.allSatisfy(\.isSelectableFlowBlock) else { return nil }
 
@@ -675,18 +761,20 @@ enum MarkdownSelectionFormatter {
         let result = NSMutableAttributedString()
 
         for (index, block) in blocks.enumerated() {
-            guard let segment = segment(
-                for: block,
-                references: references,
-                bodyFont: bodyFont,
-                textColor: textColor,
-                linkColor: linkColor,
-                usesAccentSurface: usesAccentSurface,
-                foregroundStyle: foregroundStyle,
-                chatTextSize: chatTextSize
-            ) else {
-                return nil
+            func format() -> NSAttributedString? {
+                segment(
+                    for: block,
+                    references: references,
+                    bodyFont: bodyFont,
+                    textColor: textColor,
+                    linkColor: linkColor,
+                    usesAccentSurface: usesAccentSurface,
+                    foregroundStyle: foregroundStyle,
+                    chatTextSize: chatTextSize
+                )
             }
+            let made = streamed.map { $0.segment(at: index, for: block, format: format) } ?? format()
+            guard let segment = made else { return nil }
 
             if index > 0 {
                 // A nested list goes on the next line, as an outline's items
