@@ -400,11 +400,16 @@ struct KanbanBoardMetadata: Codable, Identifiable, Equatable {
     var icon: String?
     var color: String?
     var archived: Bool?
+    /// Tasks in each lane, by status.
+    var counts: [String: Int]?
 
     var id: String { slug }
 
+    /// Tasks in Blocked, which waits on the user.
+    var blockedCount: Int { counts?["blocked"] ?? 0 }
+
     enum CodingKeys: String, CodingKey {
-        case slug, name, description, icon, color, archived
+        case slug, name, description, icon, color, archived, counts
         case isCurrent = "is_current"
         case total
         case defaultWorkdir = "default_workdir"
@@ -435,9 +440,10 @@ struct KanbanBoardMetadata: Codable, Identifiable, Equatable {
         icon = try? container.decodeIfPresent(String.self, forKey: .icon)
         color = try? container.decodeIfPresent(String.self, forKey: .color)
         archived = try? container.decodeIfPresent(Bool.self, forKey: .archived)
+        counts = try? container.decodeIfPresent([String: Int].self, forKey: .counts)
     }
 
-    init(slug: String, name: String? = nil, description: String? = nil, isCurrent: Bool? = nil, total: Int? = nil, defaultWorkdir: String? = nil, defaultWorkspaceKind: String? = nil, projectID: String? = nil, projectName: String? = nil, icon: String? = nil, color: String? = nil, archived: Bool? = nil) {
+    init(slug: String, name: String? = nil, description: String? = nil, isCurrent: Bool? = nil, total: Int? = nil, defaultWorkdir: String? = nil, defaultWorkspaceKind: String? = nil, projectID: String? = nil, projectName: String? = nil, icon: String? = nil, color: String? = nil, archived: Bool? = nil, counts: [String: Int]? = nil) {
         self.slug = slug
         self.name = name
         self.description = description
@@ -450,6 +456,7 @@ struct KanbanBoardMetadata: Codable, Identifiable, Equatable {
         self.icon = icon
         self.color = color
         self.archived = archived
+        self.counts = counts
     }
 }
 

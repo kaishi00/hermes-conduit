@@ -132,7 +132,7 @@ extension AppState {
             return (Self.ownIDs(preview) + Self.sharedIDs(preview)).lazy.compactMap { othersByKey?[key(profile) + $0] }.first
         }
         for project in list ?? projects {
-            let hasUnread = project.previewSessions.contains { preview in
+            let hasUnread = shownPreviews(of: project).contains { preview in
                 // The catalog holds the profile in use's chats only, so
                 // another profile's preview reads All's copy, or its own.
                 if let owner = preview.profile, !Self.profilesMatch(owner, activeProfile) {

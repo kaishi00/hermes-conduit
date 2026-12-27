@@ -322,6 +322,8 @@ final class VoiceConversationController: ObservableObject {
     /// Establishes explicit ownership of assistant events for one voice turn.
     /// UI integration should refresh this when a fresh session is created.
     func beginVoiceTurn(sessionID: String) {
+        // With push-to-talk nothing takes the microphone yet, but the owner's call is on.
+        VoiceAudioSessionCoordinator.shared.guestCallMustYield()
         isVoiceSessionActive = true
         isAwaitingVoiceAssistant = false
         awaitedAssistantResponseStarted = false

@@ -22,7 +22,9 @@ extension GuestAccessTests {
 
     /// `refuse`: the owner's answer to a request kind, by its code.
     @MainActor
-    private func liveParts(refuse: [String: String] = [:], microphone: Bool = true, audio: VoiceAudioSessionCoordinator? = nil, onTurn: ((RoomEnvelope.Opened) -> [(String, GuestJSON)]?)? = nil) throws -> LiveParts {
+    private func liveParts(refuse: [String: String] = [:], microphone: Bool = true, audio: VoiceAudioSessionCoordinator? = nil, microphoneAllowed: Bool = true, shares: [String: String]? = nil, onTurn: ((RoomEnvelope.Opened) -> [(String, GuestJSON)]?)? = nil) throws -> LiveParts {
+        var access = try Self.access()
+        access.botShares = shares
         let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
             if let code = refuse[opened.kind] {
                 return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string(code)]))]
@@ -39,11 +41,11 @@ extension GuestAccessTests {
             default:
                 return Self.ok(opened, .obj([:]))
             }
-        })
+        }, access: access)
         session.start()
         let peer = FakeGPTLivePeer()
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina", live: true), chat: nil, classic: true)
-        let call = GuestLiveCall(makePeer: { peer }, microphone: { microphone }, audio: audio ?? VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession()),
+        let call = GuestLiveCall(makePeer: { peer }, microphone: { microphone }, microphoneAllowed: { microphoneAllowed }, audio: audio ?? VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession()),
                                  times: .init(lateWords: .milliseconds(40), noWords: .milliseconds(200), checkIn: .milliseconds(150),
                                               connect: .milliseconds(700), drop: .milliseconds(80), hangUp: .milliseconds(150)))
         return LiveParts(call: call, model: model, session: session, mailbox: mailbox, peer: peer)
@@ -204,8 +206,94 @@ extension GuestAccessTests {
         XCTAssertEqual(parts.call.phase, .over("replaced"), "at once, not a turn later")
         XCTAssertTrue(parts.peer.closed)
         audio.release(own)
-        XCTAssertNil(audio.onGuestCallMustYield)
+        XCTAssertFalse(audio.hasGuestCall)
         await waitUntil("the owner is told") { parts.kinds.contains("guest.live.end") }
+    }
+
+    /// No screen holds these calls: access ending has to stop the call by itself, in every phase of it.
+    @MainActor
+    func testLiveCallEndsByItselfWhenItsAccessDoes() async throws {
+        for phase in ["connecting", "on"] {
+            let revoked = try liveParts()
+            if phase == "on" {
+                await connect(revoked)
+                revoked.heard("Delete it")
+                revoked.delegate("item_1")
+            } else {
+                revoked.call.start(revoked.model)
+            }
+            try revoked.mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+            await waitUntil("revoked while \(phase)") { revoked.call.phase == .over("revoked") }
+            XCTAssertTrue(revoked.peer.closed || revoked.peer.microphoneEnabledAtOffer == nil, phase)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertFalse(revoked.kinds.contains("guest.live.turn"), phase)
+        }
+
+        let left = try liveParts()
+        await connect(left)
+        left.session.stop()
+        XCTAssertEqual(left.call.phase, .over("revoked"), "at once")
+
+        // Another bot's sharing leaves it alone; its own, taken back or shared anew, doesn't.
+        for (shares, reason) in [(["furina": "s1", "nahida": "s2"], nil), (["furina": "s9"], "access_changed"), (["nahida": "s2"], "access_changed")] as [([String: String], String?)] {
+            let parts = try liveParts(shares: ["furina": "s1"])
+            defer { parts.session.stop() }
+            await connect(parts)
+            parts.session.update { access in
+                access.botShares = shares
+                access.bots = shares.keys.sorted().map { GuestBot(id: $0, name: $0) }
+            }
+            let expected: GuestLiveCall.Phase = reason.map { GuestLiveCall.Phase.over($0) } ?? .on
+            XCTAssertEqual(parts.call.phase, expected, "\(shares)")
+            XCTAssertEqual(parts.peer.closed, reason != nil, "\(shares)")
+            parts.call.end()
+            guard reason != nil else { continue }
+            let asked = parts.kinds.filter { $0 == "guest.live" }.count
+            parts.call.start(parts.model)
+            XCTAssertEqual(parts.call.phase, .over("access_changed"), "the old chat starts no call on a new sharing")
+            XCTAssertEqual(parts.kinds.filter { $0 == "guest.live" }.count, asked)
+        }
+    }
+
+    /// One guest call at a time, whichever screen started it: the second leaves the first and what makes it give way alone.
+    @MainActor
+    func testASecondGuestCallIsRefusedAndTheFirstStillGivesWay() async throws {
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+        let first = try liveParts(audio: audio), second = try liveParts(audio: audio)
+        defer { first.session.stop(); second.session.stop() }
+        first.call.start(first.model)
+        second.call.start(second.model)
+        XCTAssertEqual(second.call.phase, .over("other_call"), "also while the first only connects")
+        second.call.end()
+        await waitUntil("the first goes on") { !first.peer.acceptedAnswers.isEmpty }
+        XCTAssertFalse(second.kinds.contains("guest.live"))
+        let own = try audio.acquire(.conversationCapture)
+        XCTAssertEqual(first.call.phase, .over("replaced"))
+        audio.release(own)
+        second.call.start(second.model)
+        await waitUntil("and then the second can") { !second.peer.acceptedAnswers.isEmpty }
+        // The first, over already, doesn't let go of the second's.
+        first.call.end()
+        XCTAssertTrue(audio.hasGuestCall)
+        second.call.end()
+        XCTAssertFalse(audio.hasGuestCall)
+    }
+
+    /// The owner's own call can hold no microphone for a while (Classic, thinking): no guest call starts then.
+    @MainActor
+    func testGuestCallsNeverStartDuringTheOwnersCallOrWithNobodyToAllowTheMicrophone() async throws {
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+        let parts = try liveParts(audio: audio, microphoneAllowed: false)
+        defer { parts.session.stop() }
+        audio.isOwnCallOn = { true }
+        parts.call.start(parts.model)
+        XCTAssertEqual(parts.call.phase, .over("other_call"))
+        audio.isOwnCallOn = { false }
+        parts.call.start(parts.model, asksPermission: false)
+        XCTAssertEqual(parts.call.phase, .over("no_microphone"))
+        XCTAssertFalse(audio.hasGuestCall)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(parts.kinds.isEmpty, "nothing was asked of the owner's Hermes")
     }
 
     /// The peer taking the microphone for its own offer isn't another call; one starting before the offer is ready is.
@@ -227,6 +315,46 @@ extension GuestAccessTests {
         XCTAssertEqual(leases.count, 2)
         XCTAssertFalse(parts.kinds.contains("guest.live"), "no call was asked for")
         leases.forEach { audio.release($0) }
+    }
+
+    /// The owner's push-to-talk call takes no microphone as it starts, so it can begin unnoticed during the offer.
+    @MainActor
+    func testLiveCallNeverComesOnBesideAnOwnersCallThatBeganDuringItsOffer() async throws {
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+        let parts = try liveParts(audio: audio)
+        defer { parts.session.stop() }
+        audio.isOwnCallOn = { false }
+        parts.peer.beforeOfferReturns = {
+            audio.isOwnCallOn = { true }
+            audio.guestCallMustYield()
+        }
+        parts.call.start(parts.model)
+        await waitUntil("the owner's call goes first") { parts.call.phase == .over("replaced") }
+        XCTAssertTrue(parts.peer.closed)
+        XCTAssertFalse(audio.hasGuestCall)
+        XCTAssertFalse(parts.kinds.contains("guest.live"), "no call was asked for")
+    }
+
+    /// Started with no screen, nothing but the call holds its chat: what's asked still goes, and the end lets go of it.
+    @MainActor
+    func testLiveCallKeepsItsChatWhenItsCallerDoesNot() async throws {
+        let parts = try liveParts()
+        defer { parts.session.stop() }
+        weak var chat: GuestChatModel?
+        do {
+            let model = GuestChatModel(session: parts.session, bot: parts.model.bot, chat: nil, classic: true)
+            chat = model
+            parts.call.start(model)
+        }
+        await waitUntil("the answer is applied") { !parts.peer.acceptedAnswers.isEmpty }
+        parts.peer.onConnected?()
+        parts.peer.deliver(["type": "session.started", "session": ["id": "s"]])
+        XCTAssertEqual(parts.call.phase, .on)
+        parts.heard("What's for dinner?")
+        parts.delegate("item_1")
+        await waitUntil("the request goes") { parts.kinds.contains("guest.live.turn") }
+        parts.call.end()
+        await waitUntil("the chat is let go") { chat == nil }
     }
 
     /// The first request's answer comes late, after a second one was refused: it still names the chat.
@@ -526,7 +654,7 @@ extension GuestAccessTests {
 
 /// A coordinator's session for tests: nothing on this device changes.
 @MainActor
-private final class SilentVoiceAudioSession: VoiceAudioSessionControlling {
+final class SilentVoiceAudioSession: VoiceAudioSessionControlling {
     var isOtherAudioPlaying = false
     func setCategory(_ category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions) throws {}
     func setActive(_ active: Bool, options: AVAudioSession.SetActiveOptions) throws {}

@@ -690,6 +690,32 @@ struct MarkdownQuoteLine: Equatable {
     let text: String
 }
 
+extension MarkdownBlock {
+    /// Whether this is `other` before the rest of it was written, for the
+    /// blocks that make up a reply drawn as one text.
+    func isStart(of other: MarkdownBlock) -> Bool {
+        func starts(_ items: [String], _ whole: [String]) -> Bool {
+            guard let last = items.last else { return true }
+            return items.count <= whole.count && zip(items.dropLast(), whole).allSatisfy(==)
+                && whole[items.count - 1].hasPrefix(last)
+        }
+        switch (self, other) {
+        case (.heading(let level, let text), .heading(let otherLevel, let whole)):
+            return level == otherLevel && whole.hasPrefix(text)
+        case (.paragraph(let text), .paragraph(let whole)):
+            return whole.hasPrefix(text)
+        case (.quote(let lines), .quote(let whole)):
+            return starts(lines.map(\.text), whole.map(\.text)) && zip(lines, whole).allSatisfy { $0.depth == $1.depth }
+        case (.unorderedList(let items, let depth), .unorderedList(let whole, let otherDepth)):
+            return depth == otherDepth && starts(items, whole)
+        case (.orderedList(let items, let start, let depth), .orderedList(let whole, let otherStart, let otherDepth)):
+            return start == otherStart && depth == otherDepth && starts(items, whole)
+        default:
+            return self == other
+        }
+    }
+}
+
 /// A streaming reply's blocks as formatted so far. Each few characters that
 /// come out change only its last block or two; the rest were formatted again
 /// every time, which grew with the reply (issue 1723). Holds only what the
@@ -716,10 +742,20 @@ final class MarkdownStreamedSegments {
     }
 
     /// Whether these are `other`'s blocks, but for the last, which was still
-    /// growing.
+    /// growing: that one is how `other`'s at its place starts. So a reply
+    /// that only opens as another one does isn't taken for it (issue 5527).
     func isPart(of other: [MarkdownBlock]) -> Bool {
-        !blocks.isEmpty && blocks.count <= other.count && sharedBlocks(with: other) >= max(1, blocks.count - 1)
+        guard let last = blocks.last, blocks.count <= other.count else { return false }
+        return sharedBlocks(with: other) >= blocks.count - 1 && last.isStart(of: other[blocks.count - 1])
     }
+
+    #if DEBUG
+    /// Blocks formatted so far, for a test of `isPart`.
+    convenience init(blocksForTesting blocks: [MarkdownBlock]) {
+        self.init(style: [], references: .empty)
+        for (index, block) in blocks.enumerated() { _ = segment(at: index, for: block) { nil } }
+    }
+    #endif
 
     /// `block`'s text at `index`, from before or made now by `format`.
     func segment(at index: Int, for block: MarkdownBlock, format: () -> NSAttributedString?) -> NSAttributedString? {

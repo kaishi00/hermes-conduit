@@ -10,8 +10,16 @@ import SwiftUI
 
 struct GuestHomeView: View {
     @ObservedObject var app: GuestApp
-    /// The chat a section asked to open (New chat, or a notification's chat).
+    /// The home a tapped notification opened over the full app (GuestTapHost).
+    var isTapScreen = false
+    /// The chat a section asked to open (New chat), or a notification's.
     @State private var opened: GuestChatOpen?
+    /// The bot picked for each owner.
+    @State private var picked: [String: GuestBot] = [:]
+    /// Each owner's chats as last read, for who started the one a notification opens.
+    @State private var listed: [String: [GuestChatRow]] = [:]
+    /// This home has looked for the chat a tap's last one was on.
+    @State private var looked = false
     /// The owner's reminders screen the home asked to open.
     @State private var remindersOpen: GuestRemindersOpen?
 
@@ -19,13 +27,25 @@ struct GuestHomeView: View {
         List {
             ForEach(app.joined) { access in
                 if let session = app.session(ownerInbox: access.ownerInbox) {
-                    GuestOwnerSection(session: session, downloads: app.downloads(for: access.ownerInbox), route: $app.openRoute,
+                    GuestOwnerSection(session: session, downloads: app.downloads(for: access.ownerInbox),
+                                      bot: $picked[access.ownerInbox], listed: { listed[access.ownerInbox] = $0 },
                                       opened: $opened, remindersOpen: $remindersOpen)
                 }
             }
         }
         .scrollContentBackground(.hidden)
         .navigationTitle(Text(AppLocalization.string("Shared bots", table: .rooms)))
+        // Not in the sections: the List builds only those near the screen, so another owner's would never hear it.
+        .onChange(of: app.openRoute, initial: true) { _, wanted in
+            // The tap's home shown again (unlocked, or what was under it closed): back on its chat.
+            let again = isTapScreen && !looked ? app.tapScreenChat : nil
+            looked = true
+            openTapped(wanted ?? again)
+        }
+        .onChange(of: opened) { _, open in
+            guard isTapScreen else { return }
+            app.tapScreenChat = open.map { app.bound(GuestRoute(owner: $0.ownerInbox, bot: $0.bot.id, chat: $0.chat)) }
+        }
         // Here, outside the List: a destination inside its lazy rows breaks the section's layout
         // (SwiftUI's "navigation destination inside a lazy container").
         .onChange(of: app.joined.map(\.ownerInbox)) { _, owners in
@@ -38,6 +58,8 @@ struct GuestHomeView: View {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
                                                     downloads: app.downloads(for: open.ownerInbox), classic: open.call != nil),
                               call: open.call)
+                    // Another chat opened in its place is that one, never the last one's model.
+                    .id(open.id)
             }
         }
         .navigationDestination(item: $remindersOpen) { open in
@@ -45,6 +67,30 @@ struct GuestHomeView: View {
                 GuestRemindersView(session: session, botName: open.botName,
                                    downloads: app.downloads(for: open.ownerInbox))
             }
+        }
+    }
+
+    /// A notification's chat: its bot picked, and the chat opened. One already open stays as it is.
+    private func openTapped(_ wanted: GuestRoute?) {
+        guard let wanted, app.takesTaps(tapScreen: isTapScreen) else { return }
+        app.openRoute = nil
+        if isTapScreen { app.tapScreenChat = wanted }
+        let tap = app.tapOrder, before = opened, reminders = remindersOpen
+        Task {
+            let place = await app.destination(for: wanted)
+            // A newer tap, or the guest opened something else while the owner was asked.
+            guard app.tapOrder == tap, opened == before, remindersOpen == reminders else { return }
+            remindersOpen = nil
+            guard let place else {
+                opened = nil
+                if isTapScreen { app.tapScreenChat = nil }
+                return
+            }
+            picked[wanted.owner] = place.bot
+            if let open = opened, open.ownerInbox == wanted.owner, open.bot.id == place.bot.id, open.chat == place.chat, open.call == nil { return }
+            let shared = GuestOwnerSection.isShared(chat: place.chat, chats: listed[wanted.owner] ?? [],
+                                                    arrived: place.session.access.arrivedReminders)
+            opened = GuestChatOpen(ownerInbox: wanted.owner, bot: place.bot, chat: place.chat, isShared: shared)
         }
     }
 }
@@ -76,13 +122,14 @@ struct GuestRemindersOpen: Hashable, Identifiable {
 struct GuestOwnerSection: View {
     @ObservedObject var session: GuestSession
     var downloads: GuestDownloads? = nil
-    /// A tapped notification's chat: this section opens it when it's this owner's.
-    var route: Binding<GuestRoute?> = .constant(nil)
+    /// The picked bot, kept by the home: a notification's chat picks its own.
+    @Binding var bot: GuestBot?
+    /// Told each list of chats as it's read.
+    var listed: ([GuestChatRow]) -> Void = { _ in }
     /// The home's open chat: set here, shown by the home.
     var opened: Binding<GuestChatOpen?> = .constant(nil)
     /// The home's open reminders screen: set here, shown by the home.
     var remindersOpen: Binding<GuestRemindersOpen?> = .constant(nil)
-    @State private var bot: GuestBot?
     @State private var chats: [GuestChatRow] = []
     @State private var failed: String?
     @State private var openedNew = false
@@ -178,7 +225,6 @@ struct GuestOwnerSection: View {
             }
             .textCase(nil)
         }
-        .onChange(of: route.wrappedValue, initial: true) { _, wanted in openRoute(wanted) }
         .task { await session.refreshBots() }
         .task(id: chosen?.id) { await load() }
         .onChange(of: chosen?.id) { _, _ in
@@ -214,17 +260,6 @@ struct GuestOwnerSection: View {
         return (arrived ?? []).contains(where: { $0.chat == chat }) ? false : nil
     }
 
-    /// A notification's chat: this owner's bot picked, and its chat opened.
-    private func openRoute(_ wanted: GuestRoute?) {
-        guard let wanted, wanted.owner == session.access.ownerInbox else { return }
-        route.wrappedValue = nil
-        if let id = wanted.bot, let picked = session.access.bots.first(where: { $0.id == id }) { bot = picked }
-        guard let chat = wanted.chat else { return }
-        guard let picked = chosen else { return }
-        let shared = Self.isShared(chat: chat, chats: chats, arrived: session.access.arrivedReminders)
-        opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: picked, chat: chat, isShared: shared)
-    }
-
     private func load() async {
         guard let chosen else { return }
         reads += 1
@@ -234,6 +269,7 @@ struct GuestOwnerSection: View {
             // A list that lands after another bot was picked is that bot's no longer.
             guard self.chosen?.id == chosen.id, read == reads else { return }
             chats = rows
+            listed(rows)
             failed = nil
         } catch let error as GuestRequestError {
             guard self.chosen?.id == chosen.id, read == reads else { return }

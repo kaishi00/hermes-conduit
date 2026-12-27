@@ -147,7 +147,8 @@ final class VoiceInputPicker: NSObject, ObservableObject {
         guard !picker.isPresented else { return }
         if !coordinator.hasCaptureOwner, lease == nil {
             do {
-                lease = try coordinator.acquire(.conversationCapture)
+                // Choosing a microphone isn't another call: a guest's goes on.
+                try coordinator.keepingGuestCall { lease = try coordinator.acquire(.conversationCapture) }
             } catch {
                 devicePickerLogger.error("input picker could not take the session: \(LogRedaction.describing(error), privacy: .public)")
                 return
