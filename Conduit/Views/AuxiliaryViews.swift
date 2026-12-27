@@ -483,7 +483,7 @@ struct SettingsView: View {
                             .environment(\.settingsScopes, SettingsScopes(
                                 destination,
                                 profileName: appState.profileDisplayName(appState.activeProfile),
-                                syncs: appState.syncedPreferences.isEnabled
+                                syncs: appState.sharesSyncedPreferences
                             ))
                     }
                     .readableSettingsColumn()
@@ -1351,7 +1351,7 @@ private struct SettingsHome: View {
         let key = [
             "\(appLanguage.selection)", appState.activeDashboardID?.uuidString ?? "", appState.activeProfile,
             // What a result's scope says.
-            appState.profileDisplayName(appState.activeProfile), "\(appState.syncedPreferences.isEnabled)",
+            appState.profileDisplayName(appState.activeProfile), "\(appState.sharesSyncedPreferences)",
             // What the schema says, read with it: a changed answer builds
             // the index again, the same one read again doesn't.
             SettingsSearch.schemaFingerprint(schema),
@@ -1364,7 +1364,7 @@ private struct SettingsHome: View {
         var results: [SettingsSearch.Result] = []
         var scopes: [SettingsDestination: SettingsScopes] = [:]
         let profileName = appState.profileDisplayName(appState.activeProfile)
-        let syncs = appState.syncedPreferences.isEnabled
+        let syncs = appState.sharesSyncedPreferences
         for group in groups {
             for row in group.rows {
                 var page: SettingsDestination?

@@ -10,7 +10,8 @@ enum SettingsScope: Hashable {
     case host
     /// This device, whichever profile is in use.
     case device
-    /// This device, or every device while Sync across devices is on.
+    /// This device, or every device while Sync across devices is on and the
+    /// Hermes in use keeps it.
     case synced
     /// The profile in use, on this device.
     case profileOnDevice
@@ -154,9 +155,12 @@ struct SettingsPageScope {
             return SettingsPageScope(page: .device, cards: [
                 "Lock Screen": .synced,
                 "Replies to messages from": .profile,
+                "Connect a Hermes profile": .profileOnDevice,
+                "Verify pairing": .profileOnDevice,
             ], rows: ["Lock Screen": ["Messages from your computer": .device]])
         case .shortcutInbox:
-            return SettingsPageScope(page: .profileOnDevice, cards: ["Junk": .device])
+            // What's logged is on the profile's Hermes.
+            return SettingsPageScope(page: .profile, cards: ["Junk": .device])
         case .savedDashboards:
             // The addresses reach the other devices; everything else stays.
             return SettingsPageScope(page: .device, isMixed: true)

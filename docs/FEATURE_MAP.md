@@ -1616,7 +1616,8 @@ CarPlay has none) · a page opened from outside Settings, which says nothing
 **Rulings**
 - It only says what is so: no setting moved, and nothing about what is shared or synced changed (issue 5553, #5556).
 - The page says its scope once, under its title, with where it's kept and what switching profiles does; a card or a row says its own only when it differs, so a page of one scope has one line. The six groups stay as they are (2026-12-27, #5556; Settings home's ruling).
-- A synced preference reads as this device's own while Sync across devices is off (2026-12-27, #5556).
+- A synced preference reads as this device's own while Sync across devices is off, or on a Hermes whose plugin doesn't keep synced preferences (2026-12-27, #5556).
+- The scope is where a choice is kept, not everything it reaches: the iPhone's calls on the Watch, or a live voice permission the desktop's calls follow, is said by the setting's own caption (2026-12-27, #5556).
 - A page whose settings differ gives no scope on its own row in search results; each setting's result does (2026-12-27, #5556).
 - A new page, or a setting kept somewhere other than its page's, gets its scope in the same PR; the source tests fail on a page with none (2026-12-27, #5556).
 
