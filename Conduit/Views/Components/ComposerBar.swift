@@ -2514,7 +2514,7 @@ struct ComposerBar: View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return GoalPauseNotice.applies(
             to: action,
-            hasText: !trimmed.isEmpty,
+            hasText: hasText,
             isSlashCommand: AppState.parseSlashCommand(trimmed) != nil,
             speaksSessionAuthority: chat.composerFilesInterrupt
         )
