@@ -22,7 +22,7 @@ extension GuestAccessTests {
         return (guests, defaults)
     }
 
-    private static func offer(_ epoch: String = "epoch-1", owner: String = "owner", name: String = "Eric") throws -> WatchGuestOffer {
+    private static func watchOffer(_ epoch: String = "epoch-1", owner: String = "owner", name: String = "Eric") throws -> WatchGuestOffer {
         WatchGuestOffer(owner: try keys(owner).inbox, name: name, epoch: epoch)
     }
 
@@ -46,7 +46,7 @@ extension GuestAccessTests {
         let url = try Self.inviteText(invite: "inv_watch0123456789")
         guests.askPhone = { _ in .invite(url) }
         guests.becameActive()
-        guests.offered([try Self.offer(epoch)])
+        guests.offered([try Self.watchOffer(epoch)])
         try await waitUntil { guests.sessions.count == 1 }
         return (guests, mailbox, defaults, clock)
     }
@@ -89,7 +89,7 @@ extension GuestAccessTests {
         let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
         mailbox.respond = Self.watchOwner
         let (guests, _) = try watchFixture(["rooms.milim.dev": mailbox], clock: clock)
-        let offer = try Self.offer()
+        let offer = try Self.watchOffer()
         guests.becameActive()
         defer { guests.wentToBackground() }
         guests.offered([offer])
@@ -109,7 +109,7 @@ extension GuestAccessTests {
         let clock = GuestTestClock()
         let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock)
         let (guests, _) = try watchFixture(["rooms.milim.dev": mailbox], clock: clock)
-        let offer = try Self.offer()
+        let offer = try Self.watchOffer()
         let url = try Self.inviteText(invite: "inv_watch0123456789", owner: "stranger", name: "Ana")
         guests.askPhone = { _ in .invite(url) }
         guests.becameActive()
@@ -133,12 +133,12 @@ extension GuestAccessTests {
         XCTAssertTrue(guests.store.all.isEmpty)
         var asked: [String] = []
         guests.askPhone = { asked.append($0.epoch); return .noAnswer }
-        guests.offered([try Self.offer()])
+        guests.offered([try Self.watchOffer()])
         guests.phoneReachable()
         guests.becameActive()
         try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertEqual(asked, [])
-        guests.offered([try Self.offer("epoch-2")])
+        guests.offered([try Self.watchOffer("epoch-2")])
         try await waitUntil { asked == ["epoch-2"] }
     }
 
@@ -173,7 +173,7 @@ extension GuestAccessTests {
         }
         guests.becameActive()
         defer { guests.wentToBackground() }
-        guests.offered([try Self.offer()])
+        guests.offered([try Self.watchOffer()])
         try await waitUntil { answered }
         try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertTrue(mailbox.kinds.isEmpty)
@@ -217,7 +217,7 @@ extension GuestAccessTests {
         XCTAssertTrue(guests.locked)
         XCTAssertTrue(guests.sessions.isEmpty)
         backend.unreadableAccounts = []
-        guests.offered([try Self.offer()])
+        guests.offered([try Self.watchOffer()])
         XCTAssertFalse(guests.locked)
         XCTAssertEqual(guests.sessions.count, 1)
         XCTAssertEqual(asked, 0)
@@ -379,7 +379,7 @@ extension GuestAccessTests {
         app.store.reload()
         app.refresh()
         defer { app.session(ownerInbox: access.ownerInbox)?.stop() }
-        XCTAssertEqual(told.last, [try Self.offer()])
+        XCTAssertEqual(told.last, [try Self.watchOffer()])
     }
 
     /// The Watch and iPhone apps update apart: a context from before guest access says nothing about it.
