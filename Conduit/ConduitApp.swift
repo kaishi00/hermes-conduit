@@ -188,6 +188,29 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let request = response.notification.request
+        // A guest's reminder that calls (stage 5): Answer and a tap open it, Decline is done from here. One
+        // that's over, or whose sharing is, opens as any guest notification does.
+        if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier,
+           let tap = GuestNotifications.ringTap(userInfo: request.content.userInfo) {
+            let action = response.actionIdentifier
+            if action == GuestRingNotifications.declineActionIdentifier {
+                Task { @MainActor in
+                    await GuestApp.shared.reminderCalls.decline(tap)
+                    completionHandler()
+                }
+                return
+            }
+            let answers = action == GuestRingNotifications.answerActionIdentifier
+            if answers || tap.ring.isRinging(at: Date()) {
+                Task { @MainActor in
+                    if !GuestApp.shared.reminderCalls.open(tap, answer: answers) {
+                        GuestApp.shared.open(GuestRoute(owner: tap.owner, bot: nil, chat: nil))
+                    }
+                    completionHandler()
+                }
+                return
+            }
+        }
         // A guest's notification (guest access stage 3) opens the guest chat it's for, never a
         // dashboard: no launch dashboard pick, and no dashboard routing.
         if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier {
@@ -371,6 +394,12 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         }
         if HermesCallNotifications.isCallCategory(notification.request.content.categoryIdentifier) {
             completionHandler([.banner, .list, .sound])
+            return
+        }
+        // A guest's reminder that calls: Conduit rings itself, so no second sound, but its Answer and
+        // Decline stay within reach (behind a sign-in, or once Conduit is left).
+        if notification.request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier {
+            completionHandler([.banner, .list])
             return
         }
         // Quiet for today, or an approval's answer, that couldn't be done in

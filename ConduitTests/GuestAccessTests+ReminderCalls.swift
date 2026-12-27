@@ -1,0 +1,370 @@
+//  GuestAccessTests+ReminderCalls.swift
+//  ConduitTests
+//
+//  Guest access stage 5: a reminder that calls. One ring, spoken only on the owner's ok, on one device.
+
+import Foundation
+import UserNotifications
+import XCTest
+@testable import Conduit
+
+@MainActor
+private final class RingSound: GuestRingSounding {
+    private(set) var on = false
+    private(set) var starts = 0
+    func start() { on = true; starts += 1 }
+    func stop() { on = false }
+}
+
+/// A voice that says when it was asked to, and finishes when told.
+@MainActor
+private final class RingVoice: OnDeviceSpeechSynthesizing {
+    private(set) var spoken: [String] = []
+    private(set) var stops = 0
+    var holds = false
+    private var done: (@MainActor () -> Void)?
+    var gaveUp = false
+
+    func speak(_ text: String, language: String?, onAudio: @escaping @MainActor (Data, Double) -> Void,
+               onDone: @escaping @MainActor () -> Void) {
+        spoken.append(text)
+        if holds { done = onDone }
+        Task { @MainActor in
+            onAudio(Data([1, 0]), 22_050)
+            if !self.holds { onDone() }
+        }
+    }
+
+    func finish() { done?(); done = nil }
+    func stop() { stops += 1; finish() }
+}
+
+@MainActor
+private final class RingPlayback: SpeechPlaybackService {
+    var isPlaying = false
+    var ownershipIntent: VoiceAudioIntent = .standalonePlayback
+    func start(sampleRate: Double) throws { isPlaying = true }
+    func enqueuePCM16(_ data: Data, sampleRate: Double) throws -> Int { data.count / 2 }
+    func playEncodedAudioData(_ data: Data) async throws {}
+    func finish() throws {}
+    func drain() async { isPlaying = false }
+    func stop() { isPlaying = false }
+}
+
+@MainActor
+private struct RingRig {
+    let app: GuestApp
+    let calls: GuestReminderCalls
+    let session: GuestSession
+    let mailbox: GuestFakeOwnerMailbox
+    let clock: GuestTestClock
+    let sound: RingSound
+    let voice: RingVoice
+    let audio: VoiceAudioSessionCoordinator
+}
+
+extension GuestAccessTests {
+    static let ringID = "0123456789abcdef.1798322400"
+
+    @MainActor
+    private func ringRig(active: Bool = true, onPhone: Bool = false,
+                         ring: @escaping (RoomEnvelope.Opened) -> [(String, GuestJSON)] = { opened in
+                             GuestAccessTests.ok(opened, .obj(["text": .string("Pick up the kids"), "bot": .string("furina"), "due": .int(1_798_322_400)]))
+                         }) throws -> RingRig {
+        let clock = GuestTestClock.real()
+        var record = try Self.access()
+        record.featureList = ["reminders"]
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.save(record))
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: clock, guest: record.keys)
+        mailbox.respond = { $0.kind == "guest.ring" ? ring($0) : [] }
+        let app = GuestApp(store: store, mailbox: { _ in mailbox })
+        app.refresh()
+        let session = try XCTUnwrap(app.session(ownerInbox: record.ownerInbox))
+        let sound = RingSound(), voice = RingVoice()
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession(), hasEarpiece: true)
+        audio.isOwnCallOn = { false }
+        let calls = GuestReminderCalls(app: app, audio: audio, sound: sound,
+                                       readout: GuestReadout(makeSynthesizer: { voice }, playback: RingPlayback()),
+                                       now: { clock.now }, isActive: { active }, isOnPhone: { onPhone }, clearNotification: { _ in })
+        addTeardownBlock { @MainActor in
+            calls.close()
+            session.stop()
+        }
+        return RingRig(app: app, calls: calls, session: session, mailbox: mailbox, clock: clock, sound: sound, voice: voice, audio: audio)
+    }
+
+    @MainActor
+    private func offer(_ rig: RingRig, id: String = GuestAccessTests.ringID, seconds: TimeInterval = 60) {
+        rig.calls.offer(id: id, bot: "furina", text: "Pick up the kids", until: rig.clock.now.addingTimeInterval(seconds), from: rig.session)
+    }
+
+    @MainActor
+    private func settles(_ rig: RingRig, _ phase: GuestReminderCalls.Phase, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<300 where rig.calls.phase != phase { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(rig.calls.phase, phase, file: file, line: line)
+    }
+
+    private static func asked(_ mailbox: GuestFakeOwnerMailbox) -> [String] {
+        mailbox.bodies("guest.ring").compactMap { $0["did"]?.string }
+    }
+
+    private static var missed: GuestReminderCalls.Phase { .notSaid("Missed reminder") }
+
+    // MARK: - Answering
+
+    @MainActor
+    func testAReminderCallRingsAndSpeaksOnlyOnTheOwnersOK() async throws {
+        let rig = try ringRig()
+        offer(rig)
+        XCTAssertFalse(rig.sound.on, "nothing rings before there's a screen to stop it on")
+        rig.calls.shown()
+        XCTAssertTrue(rig.sound.on)
+        XCTAssertTrue(rig.audio.hasGuestCall)
+        XCTAssertTrue(rig.voice.spoken.isEmpty)
+        rig.calls.answer()
+        XCTAssertFalse(rig.sound.on)
+        await settles(rig, .said(cut: false))
+        XCTAssertEqual(rig.voice.spoken, ["Pick up the kids"])
+        XCTAssertEqual(Self.asked(rig.mailbox), ["answer"])
+        XCTAssertEqual(rig.mailbox.bodies("guest.ring").last?["id"]?.string, Self.ringID)
+        XCTAssertFalse(rig.audio.hasGuestCall, "the sound is let go")
+        XCTAssertFalse(rig.audio.hasCaptureOwner, "no microphone")
+    }
+
+    @MainActor
+    func testARefusedAnswerShowsWhyAndSpeaksNothing() async throws {
+        for (code, words) in [("taken", "Answered on another device"), ("over", "Missed reminder"), ("gone", "This reminder was taken back.")] {
+            let rig = try ringRig { opened in
+                [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string(code)]))]
+            }
+            offer(rig)
+            rig.calls.answer()
+            await settles(rig, .notSaid(words))
+            XCTAssertTrue(rig.voice.spoken.isEmpty, code)
+            XCTAssertEqual(rig.calls.ring?.text.isEmpty, code == "gone", "words taken back aren't shown")
+            XCTAssertFalse(rig.audio.hasGuestCall)
+        }
+    }
+
+    @MainActor
+    func testDeclineEndsItAndTellsTheOwner() async throws {
+        let rig = try ringRig()
+        offer(rig)
+        rig.calls.shown()
+        rig.calls.decline()
+        XCTAssertNil(rig.calls.ring)
+        XCTAssertFalse(rig.sound.on)
+        for _ in 0..<200 where Self.asked(rig.mailbox).isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(Self.asked(rig.mailbox), ["decline"])
+        XCTAssertTrue(rig.voice.spoken.isEmpty)
+    }
+
+    @MainActor
+    func testNobodyAnsweringIsMissed() async throws {
+        let rig = try ringRig()
+        offer(rig)
+        rig.calls.shown()
+        rig.clock.advance(61)
+        await settles(rig, Self.missed)
+        XCTAssertFalse(rig.sound.on)
+        XCTAssertEqual(rig.calls.ring?.text, "Pick up the kids", "still there to read")
+        XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
+    }
+
+    @MainActor
+    func testAnotherDeviceSettlingItStopsThisOne() async throws {
+        let rig = try ringRig()
+        offer(rig)
+        rig.calls.shown()
+        rig.calls.over(id: "ffffffffffffffff.1", outcome: "answered", from: rig.session)
+        XCTAssertEqual(rig.calls.phase, .ringing, "another reminder's end")
+        rig.calls.over(id: Self.ringID, outcome: "answered", from: rig.session)
+        XCTAssertEqual(rig.calls.phase, .notSaid("Answered on another device"))
+        XCTAssertFalse(rig.sound.on)
+    }
+
+    // MARK: - Other calls
+
+    @MainActor
+    func testItNeverRingsOverAnotherCallOrInTheBackground() async throws {
+        let phone = try ringRig(onPhone: true)
+        offer(phone)
+        XCTAssertNil(phone.calls.ring)
+
+        let away = try ringRig(active: false)
+        offer(away)
+        XCTAssertNil(away.calls.ring)
+
+        let late = try ringRig()
+        offer(late, seconds: -1)
+        XCTAssertNil(late.calls.ring)
+
+        let busy = try ringRig()
+        let other = try XCTUnwrap(busy.audio.claimGuestCall {})
+        offer(busy)
+        XCTAssertNil(busy.calls.ring)
+        // Answered on its notification meanwhile: the words show, unread, and the other call goes on.
+        XCTAssertTrue(busy.calls.open(tap(busy), answer: true))
+        XCTAssertEqual(busy.calls.phase, .notSaid(GuestReminderCalls.soundTaken))
+        XCTAssertTrue(busy.audio.hasGuestCall)
+        busy.audio.releaseGuestCall(other)
+    }
+
+    @MainActor
+    func testTheOwnersCallTakingTheSoundStopsTheReading() async throws {
+        let rig = try ringRig()
+        rig.voice.holds = true
+        offer(rig)
+        rig.calls.answer()
+        await settles(rig, .speaking)
+        rig.audio.guestCallMustYield()
+        XCTAssertEqual(rig.calls.phase, .notSaid(GuestReminderCalls.soundTaken))
+        XCTAssertGreaterThan(rig.voice.stops, 0)
+        XCTAssertFalse(rig.audio.hasGuestCall)
+    }
+
+    // MARK: - The grant
+
+    @MainActor
+    func testTakenBackOrSharedAnewClosesItInEachPhase() async throws {
+        for shareAgain in [false, true] {
+            for speaking in [false, true] {
+                let rig = try ringRig()
+                rig.voice.holds = true
+                offer(rig)
+                rig.calls.shown()
+                if speaking {
+                    rig.calls.answer()
+                    await settles(rig, .speaking)
+                }
+                XCTAssertTrue(rig.session.update { access in
+                    if shareAgain { access.botShares = ["furina": "another-share"] } else { access.bots.removeAll { $0.id == "furina" } }
+                })
+                for _ in 0..<100 where rig.calls.ring != nil { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertNil(rig.calls.ring, "again \(shareAgain), speaking \(speaking)")
+                XCTAssertFalse(rig.sound.on)
+                XCTAssertFalse(rig.audio.hasGuestCall)
+            }
+        }
+    }
+
+    @MainActor
+    func testANotificationOfABotNoLongerSharedAnswersNothing() async throws {
+        let rig = try ringRig()
+        XCTAssertFalse(rig.calls.open(tap(rig, bot: "gone-bot"), answer: true))
+        XCTAssertFalse(rig.calls.open(tap(rig, owner: String(repeating: "x", count: 43)), answer: true))
+        XCTAssertNil(rig.calls.ring)
+        XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
+    }
+
+    // MARK: - Its notification
+
+    @MainActor
+    private func tap(_ rig: RingRig, bot: String = "furina", owner: String? = nil) -> GuestRingTap {
+        GuestRingTap(owner: owner ?? rig.session.access.ownerInbox, bot: bot, text: "Pick up the kids",
+                     ring: .init(id: Self.ringID, until: rig.clock.now.addingTimeInterval(60), over: nil))
+    }
+
+    @MainActor
+    func testAnswerOnTheNotificationWaitsForItsScreenAndAsksOnce() async throws {
+        let rig = try ringRig(active: false)
+        XCTAssertTrue(rig.calls.open(tap(rig), answer: true))
+        XCTAssertEqual(rig.calls.phase, .answering(asked: false))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(Self.asked(rig.mailbox).isEmpty, "behind a sign-in nothing is answered or spoken")
+        rig.calls.shown()
+        XCTAssertTrue(rig.calls.open(tap(rig), answer: true))
+        await settles(rig, .said(cut: false))
+        XCTAssertEqual(Self.asked(rig.mailbox), ["answer"])
+        XCTAssertEqual(rig.voice.spoken.count, 1)
+    }
+
+    @MainActor
+    func testDeclineOnTheNotificationNeedsNoScreen() async throws {
+        let rig = try ringRig(active: false)
+        await rig.calls.decline(tap(rig))
+        XCTAssertEqual(Self.asked(rig.mailbox), ["decline"])
+        XCTAssertNil(rig.calls.ring)
+    }
+
+    func testOnlyAGuestsPushRingsAndASilentOneStaysSilent() throws {
+        let until = Date().addingTimeInterval(60)
+        let ring: [String: Any] = ["id": Self.ringID, "until": Int(until.timeIntervalSince1970)]
+        XCTAssertNil(GuestRingNotifications.ring(["ring": ring]))
+        XCTAssertNil(GuestRingNotifications.ring(["guest": "g", "ring": ["id": "../x", "until": 5]]))
+        let read = try XCTUnwrap(GuestRingNotifications.ring(["guest": "g", "ring": ring]))
+
+        let content = UNMutableNotificationContent()
+        content.sound = .default
+        GuestRingNotifications.apply(read, to: content)
+        XCTAssertEqual(content.categoryIdentifier, GuestRingNotifications.categoryIdentifier)
+        XCTAssertNotEqual(content.sound, .default)
+
+        let silent = UNMutableNotificationContent()
+        GuestRingNotifications.apply(read, to: silent)
+        XCTAssertNil(silent.sound)
+
+        for (outcome, words) in [("missed", "Missed reminder"), ("answered", "Answered on another device")] {
+            let over = UNMutableNotificationContent()
+            over.body = "Pick up the kids"
+            GuestRingNotifications.apply(.init(id: Self.ringID, until: until, over: outcome), to: over)
+            XCTAssertEqual(over.categoryIdentifier, "", "no Answer on one that's over")
+            XCTAssertEqual(over.subtitle, words)
+            XCTAssertEqual(over.body, "Pick up the kids")
+        }
+        let category = GuestRingNotifications.category()
+        XCTAssertEqual(category.actions.map(\.identifier),
+                       [GuestRingNotifications.answerActionIdentifier, GuestRingNotifications.declineActionIdentifier])
+        XCTAssertTrue(category.actions[0].options.contains(.foreground))
+        XCTAssertFalse(category.actions[1].options.contains(.foreground))
+    }
+
+    func testTheRingIsInTheAppAndShortEnoughForIOS() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "guest-reminder-ring", withExtension: "wav"))
+        let size = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
+        XCTAssertLessThan(Double(size - 44) / 32_000, 30)
+    }
+
+    // MARK: - The mailbox
+
+    @MainActor
+    func testAReminderEnvelopeRingsOnceAndKeepsItsCard() throws {
+        let (_, session, mailbox, _, _) = try remindersFixture()
+        var seq = 0
+        func hear(_ kind: String, _ body: GuestJSON) throws {
+            seq += 1
+            session.handle(try mailbox.sealedForGuest(kind: kind, body: body, link: session.access.deviceID, seq: seq))
+        }
+        var rang: [String] = [], over: [String] = []
+        session.onRing = { id, _, _, _ in rang.append(id) }
+        session.onRingOver = { _, outcome in over.append(outcome) }
+        func body(_ id: String, ring: GuestJSON?) -> GuestJSON {
+            var fields: [String: GuestJSON] = ["id": .string(id), "bot": .string("furina"), "text": .string("Tea"), "due": .int(1_798_322_400)]
+            if let ring { fields["ring"] = ring }
+            return .obj(fields)
+        }
+        let until = GuestJSON.obj(["until": .int(1_798_322_460)])
+        try hear("guest.reminder", body(Self.ringID, ring: until))
+        try hear("guest.reminder", body(Self.ringID, ring: until))
+        XCTAssertEqual(rang, [Self.ringID], "a redelivery never rings again")
+        try hear("guest.reminder", body("1111111111111111.5", ring: nil))
+        try hear("guest.reminder", body("2222222222222222.5", ring: .obj(["until": .int(5), "over": .string("answered")])))
+        XCTAssertEqual(rang.count, 1)
+        XCTAssertEqual(session.access.arrivedReminders?.count, 3)
+        try hear("guest.ring_over", .obj(["id": .string(Self.ringID), "outcome": .string("missed")]))
+        XCTAssertEqual(over, ["missed"])
+    }
+
+    @MainActor
+    func testTheAppSaysItRingsWithItsZone() async throws {
+        let (_, session, mailbox, _, _) = try remindersFixture(respond: { Self.remindersOK($0, []) })
+        session.start()
+        defer { session.stop() }
+        _ = try await session.reminders()
+        XCTAssertEqual(mailbox.sent.last?.opened.body["rings"]?.bool, true)
+        let row = try XCTUnwrap(GuestReminderRow(json: Self.reminderRow(how: "call")))
+        XCTAssertEqual(row.how, .call)
+        XCTAssertEqual(GuestReminders.howText(row.how, language: .source), "Rings and reads aloud")
+    }
+}

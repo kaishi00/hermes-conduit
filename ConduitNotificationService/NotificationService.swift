@@ -157,6 +157,8 @@ final class NotificationService: UNNotificationServiceExtension {
             // Approve, Reject or Reply button, which would act on a dashboard this device doesn't have.
             if verified.content["guest"] is String {
                 content.categoryIdentifier = ""
+                // Its reminder that calls is the exception: it rings, with Answer and Decline.
+                if let ring = GuestRingNotifications.ring(verified.content) { GuestRingNotifications.apply(ring, to: content) }
             }
             // Pulse brought something up: the Pulse widget reads its cards
             // again, without Conduit running (issue 2190).
@@ -283,8 +285,9 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     /// The sound picked in Settings > Notifications (NotificationSound), on
-    /// a push that makes one, whichever sound its relay named.
+    /// a push that makes one, whichever sound its relay named. A guest's reminder that calls keeps its ring.
     private static func withPickedSound(_ content: UNNotificationContent) -> UNNotificationContent {
+        if content.categoryIdentifier == GuestRingNotifications.categoryIdentifier { return content }
         NotificationSound.picked.applied(to: content)
     }
 

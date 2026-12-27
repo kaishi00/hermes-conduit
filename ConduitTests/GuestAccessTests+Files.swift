@@ -200,7 +200,7 @@ extension GuestAccessTests {
         let sent = try await session.send(chat: "20261219_120000_abcd", bot: nil, text: "", files: files, voice: voice)
         let body = try XCTUnwrap(mailbox.sent.first?.opened.body)
         XCTAssertEqual(body["zone"]?.string, TimeZone.current.identifier)
-        assertSameBody(body.setting("turn", .string("turn_0000000c")).setting("zone", .null), vector.setting("zone", .null))
+        assertSameBody(body.setting("turn", .string("turn_0000000c")).setting("zone", .null).setting("rings", .null), vector.setting("zone", .null).setting("rings", .null))
         XCTAssertEqual(session.sentTurns[sent.turn]?.files, files)
         XCTAssertEqual(session.sentTurns[sent.turn]?.voice, voice)
     }

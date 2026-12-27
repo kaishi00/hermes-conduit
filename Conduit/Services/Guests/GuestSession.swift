@@ -100,6 +100,10 @@ final class GuestSession: ObservableObject {
     /// The owner's Hermes ended a Live call, and why.
     let liveOver = PassthroughSubject<(call: String, reason: String), Never>()
 
+    /// A reminder that calls came round (its id, bot, words and until when it rings), and how one ended.
+    var onRing: ((_ id: String, _ bot: String, _ text: String, _ until: Date) -> Void)?
+    var onRingOver: ((_ id: String, _ outcome: String) -> Void)?
+
     /// Called once when the owner revokes this guest (not on Leave).
     var onRevoked: ((GuestAccess) -> Void)?
 
@@ -305,7 +309,19 @@ final class GuestSession: ObservableObject {
             revokedNow()
         case "guest.reminder":
             guard isLive, !leaving else { return }
-            if !recordReminder(body) { reminderUnsaved = true }
+            let isNew = body["id"]?.string.map { !(access.seenReminderIDs ?? []).contains($0) } ?? false
+            guard recordReminder(body) else {
+                reminderUnsaved = true
+                return
+            }
+            // Kept first, so it's there to read whether or not anyone answers. A redelivery never rings again.
+            if isNew, let id = body["id"]?.string, GuestRingNotifications.isRingID(id), let bot = body["bot"]?.string,
+               let text = body["text"]?.string, let ring = body["ring"], ring["over"] == nil, let until = ring["until"]?.int {
+                onRing?(id, bot, text, Date(timeIntervalSince1970: TimeInterval(until)))
+            }
+        case "guest.ring_over":
+            guard isLive, !leaving, let id = body["id"]?.string, let outcome = body["outcome"]?.string else { return }
+            onRingOver?(id, outcome)
         default:
             return
         }
@@ -786,6 +802,7 @@ final class GuestSession: ObservableObject {
         }
         members.append(.init("text", .string(sent.text)))
         members.append(.init("zone", .string(zone())))
+        members.append(.init("rings", .bool(true)))
         if !sent.bot.isEmpty { members.append(.init("bot", .string(sent.bot))) }
         if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
         if let marker = sent.classic {

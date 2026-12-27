@@ -21,6 +21,8 @@ struct GuestReminderRow: Equatable, Identifiable, Sendable {
     enum How: Equatable, Sendable {
         case notification
         case message
+        /// Rings with Answer and Decline, then reads it aloud.
+        case call
         case other(String)
     }
 
@@ -105,6 +107,7 @@ struct GuestReminderRow: Equatable, Identifiable, Sendable {
         switch howText {
         case "notification": how = .notification
         case "message": how = .message
+        case "call": how = .call
         default: how = .other(howText)
         }
         self.init(id: id, bot: bot, text: text, how: how, at: at, zone: zone, start: start,
@@ -363,6 +366,8 @@ enum GuestReminders {
             return AppLocalization.string("Notification", language: language)
         case .message:
             return AppLocalization.string("Notification and message", table: .rooms, language: language)
+        case .call:
+            return AppLocalization.string("Rings and reads aloud", table: .rooms, language: language)
         case .other:
             return AppLocalization.string("Reminder", language: language)
         }
@@ -440,7 +445,7 @@ extension GuestSession {
         if action != .list {
             guard let id, GuestReminders.isReminderID(id) else { throw GuestRequestError(code: "unavailable") }
         }
-        var fields: [GuestJSON.Member] = [.init("zone", .string(zone()))]
+        var fields: [GuestJSON.Member] = [.init("zone", .string(zone())), .init("rings", .bool(true))]
         if action != .list { fields.append(.init("do", .string(action.rawValue))) }
         if let id { fields.append(.init("id", .string(id))) }
         let data: GuestJSON
