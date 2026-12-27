@@ -647,6 +647,158 @@ final class ConnectionRepairTests: XCTestCase {
         XCTAssertEqual(Set([first, afterPassword, grant, afterGrant]).count, 4)
     }
 
+    /// Commands saved under a browser sign-in that names nobody go with the
+    /// next sign-in, but not with one that fails and gives that session back.
+    func testRepairDeletesAnUnnamedSignInsCommandsOnlyOnceItWorks() async throws {
+        final class Host {
+            var refuses = false
+            var dropsWhileSyncing = false
+            weak var app: AppState?
+        }
+        let host = Host()
+        let harness = makeHarness(lifecycleOperations: activationFakes(connectClient: { _ in
+            if host.refuses { throw RepairControlledError.activationFailed }
+        }, loadCatalog: { _, _ in
+            if host.dropsWhileSyncing { host.app?.isConnected = false }
+            return [self.session("stored-a")]
+        }))
+        let app = harness.appState
+        host.app = app
+        app.connection = HermesConnection(baseUrl: ConnectionRepairTests.failedURL, ticket: "stale-ticket")
+        let configuration = ConnectionSetupResult(serverURL: ConnectionRepairTests.failedURL, username: "", password: "")
+        let browser = ConnectionRepairHandoff.browserSignIn(
+            ticket: "browser-ticket", baseURL: ConnectionRepairTests.failedURL, configuration: configuration)
+        func account() throws -> String { try XCTUnwrap(app.codeResumeOwner?.account) }
+        func save() throws -> SavedCodeFixture {
+            let saved = try SavedCodeFixture(try XCTUnwrap(app.activeDashboardID), account: account(), defaults: harness.defaults)
+            let files = saved.store.file.deletingLastPathComponent()
+            addTeardownBlock { try? FileManager.default.removeItem(at: files) }
+            return saved
+        }
+        let password = await app.performConnectionRepair(.native(candidate(ticket: "one", revision: 4, generation: 2)))
+        XCTAssertEqual(password, .activated)
+        let named = try save()
+        let first = await app.performConnectionRepair(browser)
+        XCTAssertEqual(first, .activated)
+        let unnamed = try save()
+        let before = try account()
+
+        // A native sign-in that can't connect is rolled back.
+        host.refuses = true
+        let tokens = oauthTokens("bob")
+        let failed = await app.performConnectionRepair(.nativeOAuth(
+            result: NativeOAuthLoginResult(tokens: tokens, ticket: "oauth", previousTokens: nil),
+            baseURL: ConnectionRepairTests.failedURL, configuration: configuration))
+        guard case .failed = failed else { return XCTFail("expected a failed activation, got \(failed)") }
+        app.showLogin = false
+        XCTAssertEqual(try account(), before, "The session before it is back, with its own shortcuts")
+        host.refuses = false
+        host.dropsWhileSyncing = true
+        let dropped = await app.performConnectionRepair(.nativeOAuth(
+            result: NativeOAuthLoginResult(tokens: tokens, ticket: "oauth", previousTokens: nil),
+            baseURL: ConnectionRepairTests.failedURL, configuration: configuration))
+        guard case .failed = dropped else { return XCTFail("expected a dropped activation, got \(dropped)") }
+        app.showLogin = false
+        XCTAssertEqual(try account(), before)
+        XCTAssertTrue(unnamed.kept, "Connecting for a moment deletes nothing: the sign-in was rolled back")
+        host.dropsWhileSyncing = false
+        await app.connect(with: HermesConnection(baseUrl: ConnectionRepairTests.failedURL, ticket: "again"))
+        XCTAssertTrue(app.isConnected)
+        XCTAssertEqual(try account(), before)
+        XCTAssertTrue(unnamed.kept)
+
+        // A browser's or a password's sign-in that drops while syncing deletes
+        // nothing either, and nor does the connection after it.
+        for handoff in [browser, .native(candidate(ticket: "two", revision: 5, generation: 3))] {
+            host.dropsWhileSyncing = true
+            let dropped = await app.performConnectionRepair(handoff)
+            guard case .failed = dropped else { return XCTFail("expected a dropped activation, got \(dropped)") }
+            host.dropsWhileSyncing = false
+            app.showLogin = false
+            await app.connect(with: HermesConnection(baseUrl: ConnectionRepairTests.failedURL, ticket: "later"))
+            XCTAssertTrue(app.isConnected)
+            XCTAssertNotEqual(try account(), before, "Its cookies are the new sign-in's")
+            XCTAssertTrue(unnamed.kept)
+        }
+
+        let second = await app.performConnectionRepair(browser)
+        XCTAssertEqual(second, .activated)
+        XCTAssertNotEqual(try account(), before)
+        XCTAssertTrue(unnamed.gone)
+        XCTAssertTrue(named.kept, "The password account finds its own again")
+    }
+
+    /// A failed browser repair leaves a native grant in use, so the account
+    /// that grant had keeps its shortcuts, named or not.
+    func testAFailedBrowserRepairKeepsTheStoredGrantsCodeAccount() async throws {
+        let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in
+            throw RepairControlledError.activationFailed
+        }))
+        let app = harness.appState
+        let url = ConnectionRepairTests.failedURL
+        let id = try XCTUnwrap(app.resolveDashboardID(forURL: url, registerIfMissing: true))
+        app.connection = HermesConnection(baseUrl: url, ticket: "stale-ticket")
+        KeychainHelper.saveNativeOAuthTokens(oauthTokens("one"), dashboardID: id)
+        defer { KeychainHelper.clearNativeOAuthTokens(dashboardID: id) }
+        let accounts = CodeAccounts(defaults: harness.defaults)
+        accounts.connected(id)
+        let account = try XCTUnwrap(accounts[id])
+        let outcome = await app.performConnectionRepair(.browserSignIn(
+            ticket: "browser-ticket", baseURL: url,
+            configuration: ConnectionSetupResult(serverURL: url, username: "", password: "")))
+        guard case .failed = outcome else { return XCTFail("expected a failed activation, got \(outcome)") }
+        XCTAssertEqual(accounts[id], account)
+    }
+
+    /// If the Keychain can't put the earlier grant back, the failed sign-in's
+    /// is what connects next, so it isn't given the earlier account's shortcuts.
+    func testAGrantTheKeychainCantRestoreKeepsItsOwnCodeAccount() async throws {
+        let backend = try XCTUnwrap(keychainBackend)
+        let url = ConnectionRepairTests.failedURL
+        let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in
+            backend.failingAccountPrefixes = ["hermes-conduit.native-oauth-tokens.v1"]
+            throw RepairControlledError.activationFailed
+        }))
+        let app = harness.appState
+        let id = try XCTUnwrap(app.resolveDashboardID(forURL: url, registerIfMissing: true))
+        app.connection = HermesConnection(baseUrl: url, ticket: "stale-ticket")
+        KeychainHelper.saveNativeOAuthTokens(oauthTokens("one"), dashboardID: id)
+        let accounts = CodeAccounts(defaults: harness.defaults)
+        accounts.connected(id)
+        let account = try XCTUnwrap(accounts[id])
+        let earlier = try SavedCodeFixture(id, account: account, defaults: harness.defaults)
+        let files = earlier.store.file.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: files) }
+        let candidate = oauthTokens("two")
+        let outcome = await app.performConnectionRepair(.nativeOAuth(
+            result: NativeOAuthLoginResult(tokens: candidate, ticket: "oauth", previousTokens: nil), baseURL: url,
+            configuration: ConnectionSetupResult(serverURL: url, username: "", password: "")))
+        guard case .failed = outcome else { return XCTFail("expected a failed activation, got \(outcome)") }
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: id), candidate)
+        XCTAssertNotEqual(accounts[id], account)
+        XCTAssertTrue(earlier.kept, "Nor is anything deleted")
+    }
+
+    /// Signing in again from the login screen clears an unnamed sign-in's
+    /// commands once it has worked.
+    func testABrowserSignInFromTheLoginScreenDeletesTheUnnamedOneBeforeIt() async throws {
+        let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in }))
+        let app = harness.appState
+        let url = ConnectionRepairTests.failedURL
+        let flow = LoginFlowModel()
+        flow.attach(app)
+        await flow.browserDeliveredTicket("one", baseURL: url)
+        let id = try XCTUnwrap(app.activeDashboardID)
+        let accounts = CodeAccounts(defaults: harness.defaults)
+        let first = try SavedCodeFixture(id, account: try XCTUnwrap(accounts[id]), defaults: harness.defaults)
+        let files = first.store.file.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: files) }
+        await flow.browserDeliveredTicket("two", baseURL: url)
+        XCTAssertTrue(app.isConnected)
+        XCTAssertTrue(first.gone)
+        XCTAssertNotNil(accounts[id])
+    }
+
     func testRepairToAnotherSavedDashboardsAddressConnectsAndWritesNothing() async {
         let connectCount = RepairConnectCount()
         let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in
