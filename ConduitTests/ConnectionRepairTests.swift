@@ -750,6 +750,35 @@ final class ConnectionRepairTests: XCTestCase {
         XCTAssertEqual(accounts[id], account)
     }
 
+    /// If the Keychain can't put the earlier grant back, the failed sign-in's
+    /// is what connects next, so it isn't given the earlier account's shortcuts.
+    func testAGrantTheKeychainCantRestoreKeepsItsOwnCodeAccount() async throws {
+        let backend = try XCTUnwrap(keychainBackend)
+        let url = ConnectionRepairTests.failedURL
+        let harness = makeHarness(lifecycleOperations: sessionPreservingFakes(connectClient: { _ in
+            backend.failingAccountPrefixes = ["hermes-conduit.native-oauth-tokens.v1"]
+            throw RepairControlledError.activationFailed
+        }))
+        let app = harness.appState
+        let id = try XCTUnwrap(app.resolveDashboardID(forURL: url, registerIfMissing: true))
+        app.connection = HermesConnection(baseUrl: url, ticket: "stale-ticket")
+        KeychainHelper.saveNativeOAuthTokens(oauthTokens("one"), dashboardID: id)
+        let accounts = CodeAccounts(defaults: harness.defaults)
+        accounts.connected(id)
+        let account = try XCTUnwrap(accounts[id])
+        let earlier = try SavedCodeFixture(id, account: account, defaults: harness.defaults)
+        let files = earlier.store.file.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: files) }
+        let candidate = oauthTokens("two")
+        let outcome = await app.performConnectionRepair(.nativeOAuth(
+            result: NativeOAuthLoginResult(tokens: candidate, ticket: "oauth", previousTokens: nil), baseURL: url,
+            configuration: ConnectionSetupResult(serverURL: url, username: "", password: "")))
+        guard case .failed = outcome else { return XCTFail("expected a failed activation, got \(outcome)") }
+        XCTAssertEqual(KeychainHelper.loadNativeOAuthTokens(dashboardID: id), candidate)
+        XCTAssertNotEqual(accounts[id], account)
+        XCTAssertTrue(earlier.kept, "Nor is anything deleted")
+    }
+
     /// Signing in again from the login screen clears an unnamed sign-in's
     /// commands once it has worked.
     func testABrowserSignInFromTheLoginScreenDeletesTheUnnamedOneBeforeIt() async throws {

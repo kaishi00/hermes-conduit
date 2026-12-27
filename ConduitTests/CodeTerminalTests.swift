@@ -1742,7 +1742,9 @@ extension CodeTerminalTests {
         var runtime = app.runtime
         runtime.cwd = "/link"
         app.setRuntime(runtime)
+        // The app may read other routes over the same bridge: answer by path.
         let held = HeldDashboardRequests(baseURL: saved.normalizedURL, dashboardID: saved.id)
+        defer { held.shutdown() }
         app.installDashboardTicketBridgeForTesting(held.bridge)
         app.isConnected = true
         app.setNotifierPluginStateForTesting(.reported(version: "1.1.0", capabilities: ["terminals"]))
@@ -1754,23 +1756,24 @@ extension CodeTerminalTests {
 
         let list = Task { try await host.list() }
         try await held.answer(["ok": true, "available": true, "reason": NSNull(), "enabled": true,
-                               "terminals": [answer("t1", "/data/project")]])
+                               "terminals": [answer("t1", "/data/project")]], toPathEnding: "/terminals")
         let rows = try await list.value
         XCTAssertEqual(host.workspace.shells(rows).map(\.id), ["t1"])
         let shell = try XCTUnwrap(rows.first)
 
         let create = Task { try await host.create() }
-        try await held.answer(["ok": true, "terminal": answer("t2", "/data/project")])
+        try await held.answer(["ok": true, "terminal": answer("t2", "/data/project")], toPathEnding: "/terminals")
         let created = try await create.value
         XCTAssertEqual(created.root, "/data/project")
 
         let rename = Task { try await host.rename(shell, title: "Build") }
-        try await held.answer(["ok": true, "terminal": answer("t1", "/third")])
+        try await held.answer(["ok": true, "terminal": answer("t1", "/third")], toPathEnding: "/terminals/rename")
         do {
             _ = try await rename.value
             XCTFail("A renamed shell can't be in another folder")
         } catch { XCTAssertEqual(error as? CodeFailure, .invalid) }
-        XCTAssertEqual(held.requests(method: "POST").count, 2, "Nothing is sent twice")
+        let sent = held.sent.filter { $0.path.contains("/terminals") }.map(\.method)
+        XCTAssertEqual(sent, ["GET", "POST", "POST"], "Nothing is sent twice")
     }
 }
 
