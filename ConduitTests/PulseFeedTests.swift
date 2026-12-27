@@ -1326,6 +1326,38 @@ final class PulseFeedTests: XCTestCase {
         XCTAssertNil(bodies[1]["new_chat"], "a named chat says where it went")
     }
 
+    /// Issue 5522: a card a scheduled job added comes from the job's run,
+    /// where Hermes refuses messages. Do it starts a new chat, whatever a
+    /// pick or the last Do it says, and names the run.
+    func testDoItNeverOpensAScheduledJobsRun() async throws {
+        let state = try appState()
+        let page = try XCTUnwrap(PulseFeedPage(json: json("""
+        {"home_chat_id": "pulse_chat", "cards": [
+          {"id": 2, "kind": "noticed", "topic": "intention", "level": "screen", "news": "Renew the domain",
+           "chat_id": "cron_job", "chat_title": "Morning check", "do_it_elsewhere": "cron",
+           "do_it_like": {"route": "own", "profile": ""}}
+        ]}
+        """)))
+        state.setNotifierPluginStateForTesting(.reported(version: "0.351.0", capabilities: [
+            PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+            PulseClient.foundActionsCapability, PulseClient.actedChatCapability, PulseClient.doItElsewhereCapability]))
+        state.applyPulseFeed(page)
+        let card = page.cards[0]
+        XCTAssertTrue(state.pulseCardHasChat(card), "the card still links to the run")
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(card))
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(card, in: .ownChat))
+        XCTAssertNil(state.pulseDoItLearned(for: card))
+        XCTAssertNil(state.pulseDoItLikeLastTime(card))
+        XCTAssertEqual(state.pulseDoItMessage(card), card.actionMessage + "\n\n" + card.cameFromLine)
+        state.isConnected = true
+        state.client = HermesClient(connection: HermesConnection(baseUrl: "https://one.example", ticket: "ticket"),
+                                    profile: "default")
+        state.widgetSessionCreatorOverride = { _, _ in ("fresh", "fresh", "default") }
+        let opened = await state.doPulseCard(card)
+        XCTAssertEqual(opened?.newChat, true)
+        XCTAssertEqual(state.activeSessionId, "fresh")
+    }
+
     func testADueWithNoTimeIsDueByTheEndOfItsDay() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))

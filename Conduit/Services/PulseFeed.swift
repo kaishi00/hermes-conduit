@@ -65,8 +65,12 @@ struct PulseCard: Equatable, Identifiable {
     let kanbanTask: String?
     /// Why Do it goes past the card's chat by default (notifier 0.228.0,
     /// issue 3827): "gateway" for a messaging platform's chat, "idle" for
-    /// one quiet for three days; nil when Do it opens it.
+    /// one quiet for three days, "cron" for a scheduled job's run; nil when
+    /// Do it opens it.
     let doItElsewhere: String?
+    /// Its chat is a scheduled job's run, where Hermes refuses messages
+    /// (issue 5522): Do it never opens it, picked or not.
+    var isFromScheduledRun: Bool { doItElsewhere == "cron" }
     /// Where Do it went the last time it got a card of this kind done
     /// (notifier 0.235.0, "do_it_like"): Do it goes there first, ahead of
     /// Settings > Pulse's pick (Eric, 2026-12-05); nil with no such Do it.
@@ -1546,12 +1550,13 @@ extension AppState {
     /// or has gone quiet (`doItElsewhere`, notifier 0.228.0, issue 3827)
     /// goes where a card from no chat goes, Settings > Pulse's Bot Chat or a
     /// new chat, unless its own chat is picked; with an older plugin a card
-    /// with a chat always opens it.
+    /// with a chat always opens it. A scheduled job's run is never opened,
+    /// picked or not (issue 5522).
     func pulseDoItOpensOwnChat(_ card: PulseCard, in picked: PulseDoItTarget? = nil) -> Bool {
         if let runtime = pulseRuntime, runtime !== shownRuntime {
             return act(onRuntime: runtime) { pulseDoItOpensOwnChat(card, in: picked) }
         }
-        guard pulseCardHasChat(card) else { return false }
+        guard pulseCardHasChat(card), !card.isFromScheduledRun else { return false }
         guard pulseDoItGoesPastChats else { return true }
         switch picked ?? pulseDoItLearned(for: card) {
         case .ownChat: return true
@@ -1877,7 +1882,7 @@ extension AppState {
         case .newChat:
             return .newChat
         case .ownChat:
-            return pulseCardHasChat(card) && pulseDoItGoesPastChats ? .ownChat : nil
+            return pulseCardHasChat(card) && !card.isFromScheduledRun && pulseDoItGoesPastChats ? .ownChat : nil
         }
     }
 

@@ -2159,12 +2159,13 @@ struct V2PulsePage: View {
     /// from no chat, a long press picks where it goes this once: a new
     /// chat or a bot's Bot Chat (`pulseDoItBotChoices`); for a card from a
     /// chat, with a plugin that follows Do it elsewhere (0.228.0, issue
-    /// 3827), its own chat too, first.
+    /// 3827), its own chat too, first, unless it's a scheduled job's run,
+    /// which takes no messages (issue 5522).
     private func doItButton(_ card: PulseCard, ask: PulseLook.Action? = nil, bar: Bool = false) -> some View {
         let (bots, ownChat): ([BotProfile], Bool) = appState.readingPulseRuntime {
             let hasChat = appState.pulseCardHasChat(card)
             guard !hasChat || appState.pulseDoItGoesPastChats else { return ([], false) }
-            return (appState.pulseDoItBotChoices, hasChat)
+            return (appState.pulseDoItBotChoices, hasChat && !card.isFromScheduledRun)
         }
         let (bot, opensOwn) = appState.readingPulseRuntime {
             (appState.pulseDoItBot(for: card), appState.pulseDoItOpensOwnChat(card))
