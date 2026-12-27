@@ -249,6 +249,9 @@ final class AppStateSessionCompressTests: XCTestCase {
             createdChats += 1
             return (sessionId: "new-chat", storedSessionId: nil, profile: "default")
         }
+        // Hermes' plugins hear which chat was left for which (issue 5498).
+        var replaced: [[String]] = []
+        operations.sessionReplaced = { replaced.append([$0, $1]) }
         let harness = makeHarness(lifecycleOperations: operations)
         installComposerClient(in: harness)
         harness.appState.isConnected = true
@@ -260,6 +263,7 @@ final class AppStateSessionCompressTests: XCTestCase {
 
         XCTAssertEqual(createdChats, 1)
         XCTAssertTrue(recorder.compressCalls.isEmpty)
+        XCTAssertEqual(replaced, [["composer-origin", "new-chat"]])
     }
 
     func testCompressPassesArgumentAsFocusTopic() async throws {
