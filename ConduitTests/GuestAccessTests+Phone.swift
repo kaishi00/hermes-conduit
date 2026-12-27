@@ -264,6 +264,14 @@ extension GuestAccessTests {
         XCTAssertTrue(rig.desk.isOn(.calendar, bot: "furina", in: rig.session))
     }
 
+    /// A lock comes before what's on screen: CarPlay can run the app with the phone locked, or on another app.
+    func testALockComesBeforeWhatIsOnScreen() {
+        XCTAssertEqual(GuestPhonePlace.of(waits: false, unlocked: true, onPhone: true), .front)
+        XCTAssertEqual(GuestPhonePlace.of(waits: false, unlocked: true, onPhone: false), .behind)
+        XCTAssertEqual(GuestPhonePlace.of(waits: false, unlocked: false, onPhone: true), .locked)
+        XCTAssertEqual(GuestPhonePlace.of(waits: true, unlocked: true, onPhone: true), .locked)
+    }
+
     func testTheSheetSaysTheYear() throws {
         let ask = try XCTUnwrap(GuestPhoneAsk(json: .obj([
             "ask": .string("a"), "turn": .string("t"), "chat": .string("c"), "bot": .string("furina"), "grant": .string("g"),

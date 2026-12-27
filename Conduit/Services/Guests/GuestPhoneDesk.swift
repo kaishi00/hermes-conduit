@@ -18,13 +18,14 @@ enum GuestPhonePlace {
     case locked
 
     @MainActor static var current: GuestPhonePlace {
-        let app = UIApplication.shared
-        if AppStateRuntimeRegistry.shared.appState.guestSharesWait || !app.isProtectedDataAvailable { return .locked }
-        // The phone's own window: CarPlay's keeps the app active with the phone locked or on another app.
-        let shows = app.connectedScenes.contains {
-            $0 is UIWindowScene && ($0.activationState == .foregroundActive || $0.activationState == .foregroundInactive)
-        }
-        return shows ? .front : .behind
+        of(waits: AppStateRuntimeRegistry.shared.appState.guestSharesWait, unlocked: UIApplication.shared.isProtectedDataAvailable,
+           onPhone: PhoneScenePresence.isInForeground)
+    }
+
+    /// `onPhone`: the phone's own window. CarPlay's keeps the app active with the phone locked or on another app.
+    static func of(waits: Bool, unlocked: Bool, onPhone: Bool) -> GuestPhonePlace {
+        if waits || !unlocked { return .locked }
+        return onPhone ? .front : .behind
     }
 }
 
