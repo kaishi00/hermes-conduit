@@ -332,7 +332,7 @@ extension ChatTypographyTests {
     /// look as the same text drawn whole.
     @MainActor
     func testTextStreamedInLooksAsDrawnWhole() throws {
-        let source = Self.streamedReply(paragraphs: 14)
+        let source = Self.streamedReply(paragraphs: 32)
         let characters = Array(source)
         XCTAssertGreaterThan(characters.count, 1_800)
         let coordinator = streamedView(String(characters.prefix(1))).makeCoordinator()
@@ -382,7 +382,7 @@ extension ChatTypographyTests {
         let shorter = String(characters.prefix(700))
         try show(shorter, fading: false)
         try compare(shorter, fading: false, "shorter")
-        let edited = source.replacingOccurrences(of: "Step 5", with: "**Stage five**, longer than it was,")
+        let edited = source.replacingOccurrences(of: "Step 6", with: "**Stage five**, longer than it was,")
         XCTAssertNotEqual(edited, source)
         try show(edited, fading: false)
         try compare(edited, fading: false, "edited")

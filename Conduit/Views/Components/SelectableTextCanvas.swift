@@ -32,9 +32,9 @@ final class SelectableTextCanvas: UIView {
     /// The width the tiles were last drawn for.
     private var drawnWidth: CGFloat?
     private var linkColor: UIColor?
-    /// The first character changed since the tiles were drawn, when only the
-    /// text from there on changed: a reply streaming in. The next layout
-    /// redraws from its line down.
+    /// Where the first paragraph changed since the tiles were drawn starts,
+    /// when only the text from there on changed: a reply streaming in. The
+    /// next layout redraws from the paragraph above it down.
     private var firstChange: Int?
     /// The pictures drawn in the text's lines still loading: each redraws
     /// the text as it arrives (InlineTextPicture).

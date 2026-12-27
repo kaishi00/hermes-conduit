@@ -470,17 +470,19 @@ enum MarkdownRenderCache {
     }()
 
     /// The blocks the replies streaming now have already formatted, so a
-    /// reply that grows formats only the block it grows in. One each for the
-    /// open chat's reply, one beside it and their live thinking.
+    /// reply that grows formats only the block it grows in. One for each reply
+    /// on screen: the open chat's, one kept beside it, a chat window's. Past
+    /// four at once they take turns, and are only formatted whole again.
     @MainActor private static var streamed: [MarkdownStreamedSegments] = []
     private static let streamedLimit = 4
 
     /// Where `document`'s blocks are kept while it streams: the reply that
     /// shares the most leading blocks with it, in the same style. Nil for a
-    /// single block, which is formatted afresh as it grows.
+    /// single block, which is formatted afresh as it grows, and for a reply
+    /// with a table or code, which isn't formatted as one text.
     @MainActor
     private static func streamedSegments(for document: MarkdownParsedDocument, style: [String]) -> MarkdownStreamedSegments? {
-        guard document.blocks.count > 1 else { return nil }
+        guard document.blocks.count > 1, document.blocks.allSatisfy(\.isSelectableFlowBlock) else { return nil }
         let match = streamed.enumerated()
             .filter { $0.element.style == style && $0.element.references == document.references }
             .map { (index: $0.offset, shared: $0.element.sharedBlocks(with: document.blocks)) }
@@ -543,7 +545,9 @@ enum MarkdownRenderCache {
         if isStreaming, let cached = streamingCache.object(forKey: key) { return cached }
         let document = MarkdownParser.parseDocument(source, recognizesGatewayMedia: recognizesGatewayMedia)
         let references = document.references.withLineBreaks(kept: keepsLineBreaks)
-        let streamed = isStreaming
+        // Settled, a reply's text is kept by the cache of settled ones.
+        if !isStreaming { streamed.removeAll { $0.style == style && $0.isPart(of: document.blocks) } }
+        let segments = isStreaming
             ? streamedSegments(for: MarkdownParsedDocument(blocks: document.blocks, references: references), style: style)
             : nil
         let rendering = MarkdownRendering(
@@ -556,7 +560,7 @@ enum MarkdownRenderCache {
                 usesAccentSurface: usesAccentSurface,
                 newestCharacterOpacities: [],
                 chatTextSize: chatTextSize,
-                streamed: streamed
+                streamed: segments
             )
         )
         // While streaming, `source` changes most frames, so a cached entry
@@ -709,6 +713,12 @@ final class MarkdownStreamedSegments {
     /// How many leading blocks are the same here and in `other`.
     func sharedBlocks(with other: [MarkdownBlock]) -> Int {
         zip(blocks, other).prefix { $0 == $1 }.count
+    }
+
+    /// Whether these are `other`'s blocks, but for the last, which was still
+    /// growing.
+    func isPart(of other: [MarkdownBlock]) -> Bool {
+        !blocks.isEmpty && blocks.count <= other.count && sharedBlocks(with: other) >= max(1, blocks.count - 1)
     }
 
     /// `block`'s text at `index`, from before or made now by `format`.
