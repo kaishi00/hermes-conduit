@@ -7530,7 +7530,8 @@ dock above the composer in chats, project chats and a Bot Chat (done,
 #2364) · Hermes' `session.control.update` event, which another client's change
 sends (done, #2364) · a message into the running turn, which pauses the
 goal: the line over the message box and in the full editor that says so,
-with Queue (done, #5545 with desktop#2625; not in the beside pane, which has no dock) · a chat opened, reopened or reconnected (done, #2364: read
+with Queue, and Steer and Interrupt in Send's menu, which say it too (done, #5545
+with desktop#2625 and desktop#2630; not in the beside pane, which has no dock) · a chat opened, reopened or reconnected (done, #2364: read
 after each resume) · Hermes Desktop's session-control panel (upstream, the
 reference) · not needed: group rooms (no slash commands), voice modes, Watch
 and CarPlay (no composer) · the notifier: Hermes' own verbs, but its
@@ -7541,14 +7542,14 @@ automated rows) · Text: the
 dock's captions and confirmations in every language (done); README names no
 such state
 
-**Desktop app:** has it: the goal, loop and heartbeat dock (`desktop/src/renderer/src/components/ControlDock.tsx`, `desktop/src/renderer/src/state/sessionControl.ts`, desktop#25), and before a message that can pause the goal, the line with Queue over the message box, in the pane beside too, and beside Send how the message goes (`desktop/src/renderer/src/components/Composer.tsx`, desktop#2625).
+**Desktop app:** has it: the goal, loop and heartbeat dock (`desktop/src/renderer/src/components/ControlDock.tsx`, `desktop/src/renderer/src/state/sessionControl.ts`, desktop#25), and before a message that can pause the goal, the line with Queue over the message box, in the pane beside too, beside Send how the message goes, and in Send's menu which modes can pause it (`desktop/src/renderer/src/components/Composer.tsx`, desktop#2625, desktop#2630).
 
 **Code**
 - State: `Conduit/Models/SessionControl.swift` (SessionControlSnapshot, SessionControlAction, SessionControlStore)
 - Verbs and event: `Conduit/Services/HermesClient.swift` (sessionControl, runSessionControl, StreamEvent.sessionControl), `Conduit/Services/StreamEventParser.swift` (session.control.update)
 - Actions and reads: `Conduit/Services/AppState+SessionControl.swift`, `Conduit/Services/AppState+Reconciliation.swift` (the read after a resume), `Conduit/Services/AppState+SlashCommands.swift` (sessionControlCommands)
 - Dock: `Conduit/Views/Components/SessionControlDock.swift`, `Conduit/Views/ChatView.swift`
-- The line before a message that pauses the goal: `Conduit/Views/Components/GoalPauseNotice.swift`, `Conduit/Views/Components/ComposerBar.swift` (messagePausesGoal)
+- The line before a message that pauses the goal: `Conduit/Views/Components/GoalPauseNotice.swift` (GoalPauseNotice, ComposerSendChoiceButton), `Conduit/Views/Components/ComposerBar.swift` (messagePausesGoal, pausesGoal)
 - Tests: `ConduitTests/AppStateSessionCompressTests.swift` (testTheDockShowsTheOpenChatsControlsAndNotAnotherChats, testADockActionSendsHermesItsNameAndShowsWhatHermesAnswers, testADockAnswerOrReadThatWasOvertakenIsDropped, testADockActionWithoutASnapshotStaysBusyUntilTheDockReadsHermes, testSettingAGoalReadsTheDockAfterHermesRunsIt, testTheDockActsOnlyOnWhatThisVisitRead), `Conduit/Services/AppState.swift` (activeSessionId's clear), `ConduitTests/GatewayRestartTests+HermesUpdate.swift` (testSessionControlUpdateCarriesTheWholeSnapshot, testFinishedLoopsAndClearedGoalsLeaveTheDock, testDockActionsUseHermesNames, testAGoalPausedByAMessageSaysSo, testOnlyWordsTheRunningTurnTakesInCanPauseTheGoal)
 
 **Rulings**
@@ -7564,7 +7565,7 @@ such state
 - The beside pane, a Work panel's chat and a chat window on iPad have no dock, so a message there pauses the goal with no word of it until the chat opens in its own column.
 - A Hermes without `session.control.read` shows no dock; the commands still run.
 
-**Checked:** 2026-12-27, #5545 with desktop#2625 (desktop issue 2623: what a message mid-turn does to the goal is said before it's sent, and after; the verbs, the event and the notifier's guard unchanged; voice modes, Watch and CarPlay not needed: no composer to say it in, and the dock says it after); 2026-12-10, #4312 (the notifier's guard against duplicate continuations, notifier #1445; the dock, slash commands and verbs unchanged; desktop: not needed, host-side); 2026-12-09, #4262 (issue 4255: the description names `/goal add` and `/loop … --later --forever`, which replaced `/subgoal` and `/heartbeat` in Hermes 0.23.6; docs only); 2026-12-09, #4247 (issue 4237: Clear Heartbeat's confirmation no longer names /heartbeat, which Hermes 0.23.6 retired into /loop … --later --forever; desktop#1497 the same); 2026-11-25, #3302 (the placeholder's Steer or Queue for another combined dashboard's chat is its own dashboard's busy mode, `chatBusyInputMode`, as the composer's Send action is; see Combined dashboards); 2026-11-16, #2630 (the dock is kept when the selected chat is opened again, issue 2396); 2026-11-13, #2384 (a chat opened clears the dock until Hermes answers; a criterion is removed only from the list it was picked from, issue 2372; the commands, the event and the resume read needed no change); 2026-11-13, #2366 (tests: an overtaken answer or read is dropped; an action without a snapshot stays busy through its read); 2026-11-13, #2364 (new: the dock, its actions, the event and the reads after a resume and after the commands).
+**Checked:** 2026-12-27, #5545 with desktop#2625 and desktop#2630 (desktop issue 2623: what a message mid-turn does to the goal is said before it's sent, in Send's menu too, and after; the verbs, the event and the notifier's guard unchanged; voice modes, Watch and CarPlay not needed: no composer to say it in, and the dock says it after); 2026-12-10, #4312 (the notifier's guard against duplicate continuations, notifier #1445; the dock, slash commands and verbs unchanged; desktop: not needed, host-side); 2026-12-09, #4262 (issue 4255: the description names `/goal add` and `/loop … --later --forever`, which replaced `/subgoal` and `/heartbeat` in Hermes 0.23.6; docs only); 2026-12-09, #4247 (issue 4237: Clear Heartbeat's confirmation no longer names /heartbeat, which Hermes 0.23.6 retired into /loop … --later --forever; desktop#1497 the same); 2026-11-25, #3302 (the placeholder's Steer or Queue for another combined dashboard's chat is its own dashboard's busy mode, `chatBusyInputMode`, as the composer's Send action is; see Combined dashboards); 2026-11-16, #2630 (the dock is kept when the selected chat is opened again, issue 2396); 2026-11-13, #2384 (a chat opened clears the dock until Hermes answers; a criterion is removed only from the list it was picked from, issue 2372; the commands, the event and the resume read needed no change); 2026-11-13, #2366 (tests: an overtaken answer or read is dropped; an action without a snapshot stays busy through its read); 2026-11-13, #2364 (new: the dock, its actions, the event and the reads after a resume and after the commands).
 
 ## Composer at rest and expanded
 

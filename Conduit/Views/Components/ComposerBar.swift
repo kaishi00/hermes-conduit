@@ -1987,11 +1987,9 @@ struct ComposerBar: View {
         } else {
             Menu {
                 ForEach(choices) { choice in
-                    Button {
-                        submit(choice)
-                    } label: {
-                        Label(choice.title, systemImage: choice.symbol)
-                    }
+                    ComposerSendChoiceButton(
+                        store: appState.sessionControl, choice: choice, canPauseGoal: pausesGoal(choice)
+                    ) { submit(choice) }
                 }
             } label: {
                 composerActionFace
@@ -2010,7 +2008,9 @@ struct ComposerBar: View {
             }
             .accessibilityActions {
                 ForEach(choices) { choice in
-                    Button(choice.title) { submit(choice) }
+                    ComposerSendChoiceButton(
+                        store: appState.sessionControl, choice: choice, canPauseGoal: pausesGoal(choice), isSpoken: true
+                    ) { submit(choice) }
                 }
             }
         }
@@ -2517,7 +2517,14 @@ struct ComposerBar: View {
     /// Hermes pauses the chat's goal for it (GoalPauseNotice). Only the chat
     /// on screen has its goal here, as only it has the dock. Not while a
     /// dictation holds Send: its Queue would cut off the words still coming.
-    private var messagePausesGoal: Bool {
+    private var messagePausesGoal: Bool { pausesGoal(action) }
+
+    /// The same for a way to send picked from the menu.
+    private func pausesGoal(_ choice: ComposerSendChoice) -> Bool {
+        choice.busyInputMode.map { pausesGoal($0.composerAction) } ?? false
+    }
+
+    private func pausesGoal(_ action: ComposerAction) -> Bool {
         guard writesToChatOnScreen, attachments.isEmpty, !isStagingDrop, !dictationHoldsSendSlot else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return GoalPauseNotice.applies(

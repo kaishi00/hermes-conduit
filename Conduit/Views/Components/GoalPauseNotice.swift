@@ -52,3 +52,36 @@ struct GoalPauseNotice: View {
         }
     }
 }
+
+/// One of the other ways to send in Send's menu. Picking Steer or Interrupt
+/// there on a Queue profile pauses the goal too, and no line said so.
+struct ComposerSendChoiceButton: View {
+    /// Observed here, not by the composer, as in GoalPauseNotice.
+    @ObservedObject var store: SessionControlStore
+    let choice: ComposerSendChoice
+    /// Hermes would pause an active goal for this choice.
+    let canPauseGoal: Bool
+    /// A VoiceOver action, whose name is one text.
+    var isSpoken = false
+    let send: () -> Void
+
+    var body: some View {
+        if isSpoken {
+            Button(note.map { "\(choice.title), \($0)" } ?? choice.title, action: send)
+        } else {
+            Button(action: send) {
+                Text(verbatim: choice.title)
+                if let note {
+                    // The menu shows a second text as the item's subtitle.
+                    Text(verbatim: note)
+                }
+                Image(systemName: choice.symbol)
+            }
+        }
+    }
+
+    private var note: String? {
+        guard canPauseGoal, store.snapshot.goal?.isActive == true else { return nil }
+        return AppLocalization.string("Can pause the goal", table: .chat)
+    }
+}
