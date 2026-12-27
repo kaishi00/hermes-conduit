@@ -376,6 +376,8 @@ struct V2ContentMatchRow: View {
     let title: String
     let time: String
     let snippet: SessionSearchSnippet
+    /// Which guest started it, over the matching line.
+    var starter: String? = nil
     var isUnread = false
     var isStarred = false
     /// Marked done (ChatDoneMarks): dimmed with a check, as its chat's row.
@@ -423,6 +425,12 @@ struct V2ContentMatchRow: View {
                         .lineLimit(1)
                         .layoutPriority(1)
                 }
+                if let starter {
+                    Text(starter)
+                        .scaledFont(.footnote)
+                        .foregroundStyle(Color.primary.opacity(0.45))
+                        .lineLimit(1)
+                }
                 if !snippet.runs.isEmpty {
                     Text(snippet.attributed())
                         .scaledFont(.subheadline)
@@ -448,6 +456,7 @@ struct V2ContentMatchRow: View {
             isUnread ? AppLocalization.string("Unread") : nil,
             isStarred ? AppLocalization.string("Starred", table: .chat) : nil,
             isDone ? AppLocalization.string("Done") : nil,
+            starter,
             snippet.plainText.isEmpty ? nil : snippet.plainText,
             time.isEmpty ? nil : time
         ]
@@ -491,8 +500,13 @@ extension AppState {
     /// The second line of a session row: the chat's newest message (issue
     /// 3717), else the listing's preview (its first prompt), else what the
     /// old row showed there (a saved call's engine, the call a job came
-    /// from), else the model.
+    /// from), else the model. A Shared chat a guest started says who first.
     func v2RowPreview(for session: SessionSummary) -> String {
+        [guestStarterLine(for: session), rowLine(for: session)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func rowLine(for session: SessionSummary) -> String {
         if let latest = latestPreviewLine(for: session) { return latest }
         if let preview = session.preview {
             let plain = PreviewText.plain(preview)

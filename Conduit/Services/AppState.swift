@@ -1656,6 +1656,12 @@ final class AppState: ObservableObject {
             objectWillChange.send()
         }
     }
+    /// Who started the Shared chats guests did, by chat id, from the same read
+    /// (GET /guests' shared_sessions): the label on those rows. A chat not in
+    /// it has none.
+    var guestChatStarters: [UUID: [String: GuestChatStarter]] = [:] {
+        didSet { if guestChatStarters != oldValue { objectWillChange.send() } }
+    }
     /// When each dashboard's Private guest chats were last asked for, so a chat list read asks again at most every 10 s.
     var guestPrivateReadAt: [UUID: Date] = [:]
     /// Sequence allocated when a Private-session request starts on each dashboard.
