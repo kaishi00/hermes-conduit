@@ -68,8 +68,14 @@ private final class FakeWatchSound: WatchGuestLiveSound {
     }
     func play(_ samples: [Int16]) { played += samples }
     func hush() {}
-    private(set) var forgotten = 0
-    func forget() { forgotten += 1 }
+    /// The Watch's own buffering, on a clock the test moves.
+    private var microphone = WatchGuestMicrophone(sampleRate: 16_000, batch: 1_600)
+    var now: TimeInterval = 100
+    func forget() { microphone.forget(at: now) }
+    /// A buffer the microphone recorded until `end`, handed over now.
+    func hear(_ samples: [Int16], endingAt end: TimeInterval) {
+        if let ready = microphone.heard(samples, endingAt: end) { onCapture?(ready) }
+    }
     func resume() {}
     func tick() {}
     func stop() { stopped = true }
@@ -185,11 +191,8 @@ extension GuestAccessTests {
         XCTAssertNil(asked["sdp"])
         XCTAssertTrue(parts.sound.started)
         parts.sound.onCapture?([1, 2, 3])
-        let before = parts.sound.forgotten
         parts.call.mute(true)
         parts.sound.onCapture?([4])
-        parts.call.mute(false)
-        XCTAssertEqual(parts.sound.forgotten, before + 2, "part of what was heard while muted never goes out after")
         try parts.line.give(WatchAudioBridgeWire.pcm([9, 8]), .audio)
         XCTAssertEqual(parts.line.got.map(\.kind), [.control, .audio])
         XCTAssertEqual(parts.line.got.last.map { WatchAudioBridgeWire.samples($0.plain) }, [1, 2, 3])
@@ -197,6 +200,79 @@ extension GuestAccessTests {
         let start = try GuestJSON.parse(parts.line.got[0].plain)
         XCTAssertEqual(Set(start.members?.map(\.key) ?? []), ["type", "engine"])
         XCTAssertEqual(parts.holds, [true])
+    }
+
+    /// The samples that went up on `line`, in order.
+    @MainActor
+    private static func sentUp(_ line: FakeWatchLine) -> [Int16] {
+        line.got.filter { $0.kind == .audio }.flatMap { WatchAudioBridgeWire.samples($0.plain) }
+    }
+
+    /// 50 ms of a sound no other has.
+    private static func sound(_ mark: Int16) -> [Int16] { Array(repeating: mark, count: 800) }
+
+    /// Said while muted: not in what's sent, whether it waited in a part batch, was still on its way from the
+    /// microphone at the unmute, or ran across it. What's said after goes out whole, once.
+    @MainActor
+    func testNothingSaidWhileMutedGoesOut() async throws {
+        let parts = try watchLiveParts()
+        defer { parts.call.end(); parts.session.stop() }
+        try await onWatchCall(parts)
+        let sound = parts.sound
+        // Said before, in full: it goes out. The part batch after it goes with the mute.
+        sound.now = 101
+        sound.hear(Self.sound(1), endingAt: 100.95)
+        sound.hear(Self.sound(2), endingAt: 101)
+        sound.hear(Self.sound(90), endingAt: 101.05)
+        sound.now = 101.05
+        parts.call.mute(true)
+        XCTAssertEqual(Self.sentUp(parts.line), Self.sound(1) + Self.sound(2))
+        // Muted: recorded before the mute and handed over now, then more than a full batch.
+        for (mark, end) in [(91, 101.04), (92, 102), (93, 102.05), (94, 102.10)] as [(Int16, TimeInterval)] {
+            sound.now = end + 0.02
+            sound.hear(Self.sound(mark), endingAt: end)
+        }
+        // A part batch still waits at the unmute, however the batches fell.
+        sound.now = 102.13
+        sound.hear(Array(repeating: 97, count: 400), endingAt: 102.125)
+        parts.call.mute(false)
+        // Recorded while muted, handed over after the unmute; then one that began muted and ended after.
+        sound.now = 102.18
+        sound.hear(Self.sound(95), endingAt: 102.12)
+        sound.hear(Self.sound(96), endingAt: 102.17)
+        XCTAssertEqual(Self.sentUp(parts.line), Self.sound(1) + Self.sound(2))
+        for (mark, end) in [(3, 102.22), (4, 102.27), (5, 102.32), (6, 102.37)] as [(Int16, TimeInterval)] {
+            sound.now = end + 0.01
+            sound.hear(Self.sound(mark), endingAt: end)
+        }
+        XCTAssertEqual(Self.sentUp(parts.line), (1...6).flatMap { Self.sound($0) })
+    }
+
+    /// Said while the link was down, or on its way when the new one started: not sent on it. After that, whole and once.
+    @MainActor
+    func testNothingSaidWhileAwayGoesOutOnTheNewLink() async throws {
+        let parts = try watchLiveParts(checkIn: .seconds(60))
+        defer { parts.call.end(); parts.session.stop() }
+        try await onWatchCall(parts)
+        let sound = parts.sound, first = parts.line
+        sound.now = 101
+        sound.hear(Self.sound(90), endingAt: 101)
+        first.onEvent?("close", ["code": 1006])
+        sound.now = 101.06
+        sound.hear(Self.sound(91), endingAt: 101.05)
+        sound.hear(Self.sound(92), endingAt: 101.10)
+        try await waitUntil { parts.lines.count == 2 }
+        sound.now = 102
+        try parts.line.start()
+        sound.now = 102.05
+        sound.hear(Self.sound(93), endingAt: 101.99)
+        sound.hear(Self.sound(94), endingAt: 102.03)
+        for (mark, end) in [(1, 102.09), (2, 102.14)] as [(Int16, TimeInterval)] {
+            sound.now = end + 0.01
+            sound.hear(Self.sound(mark), endingAt: end)
+        }
+        XCTAssertEqual(Self.sentUp(first), [])
+        XCTAssertEqual(Self.sentUp(parts.line), Self.sound(1) + Self.sound(2))
     }
 
     /// No microphone: nothing that costs the owner money is asked for.

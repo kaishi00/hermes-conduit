@@ -84,7 +84,8 @@ protocol WatchGuestLiveSound: AnyObject {
     func play(_ samples: [Int16])
     /// Stops what the voice is saying now.
     func hush()
-    /// Forgets what was heard and not passed on yet.
+    /// Nothing heard until now is passed on any more, also what the microphone still has to hand over
+    /// (WatchGuestMicrophone).
     func forget()
     /// After Siri or an alarm: a tap brings the microphone back.
     func resume()

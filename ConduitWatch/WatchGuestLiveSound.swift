@@ -28,14 +28,14 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     private var activatingSince: TimeInterval?
     private var activating: Bool { activatingSince.map { now - $0 < Owner.reactivationTimeout } ?? false }
     private var lastActivation: TimeInterval = 0
-    private var pending: [Int16] = []
+    /// A tenth of a second goes at a time.
+    private var microphone = WatchGuestMicrophone(sampleRate: WatchBridgeCallModel.captureRate,
+                                                  batch: Int(WatchBridgeCallModel.captureRate * WatchBridgeCallModel.flushInterval))
     private var speaking = false
     private var dropping = false
     private var lastLoud: TimeInterval?
     private var playbackEnded: TimeInterval?
     private var leadIn: [Int16] = []
-    /// A tenth of a second goes at a time.
-    private static let batch = Int(WatchBridgeCallModel.captureRate * WatchBridgeCallModel.flushInterval)
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -49,7 +49,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
             return "no_sound"
         }
         guard on else { return "no_sound" }
-        audio.onCapture = { [weak self] samples, _ in self?.captured(samples) }
+        audio.onCapture = { [weak self] samples, at in self?.captured(samples, endingAt: at) }
         audio.onDrained = { [weak self] in self?.playbackEnded = self?.now }
         audio.onInterruption = { [weak self] began in self?.interrupted(began) }
         do {
@@ -87,16 +87,9 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         return playbackEnded.map { now - $0 < Owner.echoTail } ?? false
     }
 
-    private func captured(_ samples: [Int16]) {
-        guard running, !held else {
-            pending = []
-            return
-        }
-        pending.append(contentsOf: samples)
-        guard pending.count >= Self.batch else { return }
-        let ready = pending
-        pending = []
-        onCapture?(ready)
+    private func captured(_ samples: [Int16], endingAt end: TimeInterval) {
+        guard running, !held else { return microphone.drop() }
+        if let ready = microphone.heard(samples, endingAt: end) { onCapture?(ready) }
     }
 
     func play(_ samples: [Int16]) {
@@ -130,7 +123,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         leadIn = []
     }
 
-    func forget() { pending = [] }
+    func forget() { microphone.forget(at: now) }
 
     func hush() {
         guard speaking || audio.isPlaying else { return }
@@ -143,7 +136,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     private func interrupted(_ began: Bool) {
         guard running else { return }
         if began {
-            pending = []
+            microphone.drop()
             audio.stopPlayback()
             speaking = false
             onPaused?(true)
@@ -183,7 +176,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     func stop() {
         guard running else { return }
         running = false
-        pending = []
+        microphone.drop()
         audio.onCapture = nil
         audio.onDrained = nil
         audio.onInterruption = nil
