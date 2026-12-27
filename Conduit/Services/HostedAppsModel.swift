@@ -132,7 +132,10 @@ final class HostedAppsModel {
     }
 
     func take(account: HostedAppAccount) {
-        snapshot?.accounts = snapshot?.accounts.map { $0.connectionID == account.connectionID ? account : $0 } ?? []
+        // Read before the write starts: reading `snapshot` inside its own
+        // assignment is an exclusivity conflict, which stops the app.
+        guard let accounts = snapshot?.accounts else { return }
+        snapshot?.accounts = accounts.map { $0.connectionID == account.connectionID ? account : $0 }
     }
 
     func drop(account id: String) {

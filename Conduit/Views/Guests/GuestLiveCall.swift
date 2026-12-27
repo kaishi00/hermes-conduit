@@ -121,6 +121,8 @@ final class GuestLiveCall: ObservableObject {
     private let audio: VoiceAudioSessionCoordinator
     private let times: Times
     private var session: GuestSession?
+    /// The call's chat, held for as long as the call is on: whoever started it may have no screen that does.
+    private var model: GuestChatModel?
     private var marker: String?
     private var peer: GPTLivePeer?
     private var words = GuestHeardWords()
@@ -165,6 +167,9 @@ final class GuestLiveCall: ObservableObject {
         case .ready, .over: break
         case .connecting, .on, .standby: return
         }
+        // A chat opened before the bot was shared anew belongs to the old sharing.
+        guard !model.sharingEnded else { return phase = .over("access_changed") }
+        guard asksPermission || microphoneAllowed() else { return phase = .over("no_microphone") }
         let call = "c" + GuestJoin.randomID(21)
         id = call
         marker = nil
@@ -178,9 +183,6 @@ final class GuestLiveCall: ObservableObject {
         muted = false
         sending = nil
         session = model.session
-        // A chat opened before the bot was shared anew belongs to the old sharing.
-        guard !model.sharingEnded else { return phase = .over("access_changed") }
-        guard asksPermission || microphoneAllowed() else { return phase = .over("no_microphone") }
         // Another call starting ends this one first. Before the offer is made, the first to take the microphone
         // is this call's own peer, once there is one: nobody holds it yet, and that isn't another call.
         claim = audio.claimGuestCall { [weak self] in
@@ -190,6 +192,7 @@ final class GuestLiveCall: ObservableObject {
         // One switch turns WebRTC's sound on and off for the whole app: ending this call would silence the other.
         guard claim != nil else { return phase = .over("other_call") }
         phase = .connecting
+        self.model = model
         model.session.liveOver.sink { [weak self] over in
             guard let self, over.call == self.id else { return }
             self.end(over.reason, tell: false)
@@ -219,6 +222,8 @@ final class GuestLiveCall: ObservableObject {
             peer.setMicrophoneEnabled(!muted)
             let offer = try await peer.makeOffer()
             guard isOn(call) else { return }
+            // The owner's own call that began meanwhile looked like this call's own peer taking the microphone.
+            guard !audio.ownersCallIsOn else { return end("replaced") }
             asked = true
             let answer = try await session.liveStart(call: call, bot: model.bot.id, marker: marker, offer: offer)
             guard isOn(call) else { return tellOver(call, session) }
@@ -397,6 +402,7 @@ final class GuestLiveCall: ObservableObject {
         for task in running { task.cancel() }
         let session = session
         self.session = nil
+        model = nil
         if tell, asked, let session { Task { try? await session.liveEnd(call: call) } }
     }
 

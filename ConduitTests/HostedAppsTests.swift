@@ -148,6 +148,24 @@ final class HostedAppsTests: XCTestCase {
         XCTAssertNil(model.notes["gmail"], "Another profile's section starts afresh")
     }
 
+    /// Renaming an account stopped the app: the section's apps were read
+    /// inside their own assignment (relay crash report, build 308).
+    @MainActor
+    func testARenamedAccountTakesItsPlaceAndNoOther() {
+        let work = HostedAppAccount(connectionID: "c1", connector: "gmail", label: "a@x.com", alias: "work")
+        let home = HostedAppAccount(connectionID: "c2", connector: "gmail", label: "b@x.com", alias: "home")
+        let renamed = HostedAppAccount(connectionID: "c1", connector: "gmail", label: "a@x.com", alias: "office")
+        let model = HostedAppsModel()
+        model.take(account: renamed)
+        XCTAssertNil(model.snapshot, "Nothing read yet, nothing to rename")
+        model.show(scope: "s", hermes: "h", kept: HostedAppsSnapshot(
+            available: true, catalog: [], statuses: [], accounts: [work, home], policy: nil))
+        model.take(account: renamed)
+        XCTAssertEqual(model.snapshot?.accounts, [renamed, home])
+        model.drop(account: "c1")
+        XCTAssertEqual(model.snapshot?.accounts, [home])
+    }
+
     /// What counts as the connection failing a sign-in's ask, which the
     /// sign-in waits out, rather than Hermes failing it.
     @MainActor

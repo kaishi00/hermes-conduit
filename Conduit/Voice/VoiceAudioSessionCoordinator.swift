@@ -362,12 +362,14 @@ final class VoiceAudioSessionCoordinator {
     /// Whether the owner's own call is on, also one that holds nothing now.
     var isOwnCallOn: @MainActor () -> Bool = { AppStateRuntimeRegistry.shared.existing?.isCallHoldingAudio ?? false }
 
+    var ownersCallIsOn: Bool { isInNativeCall || isOwnCallOn() }
+
     var hasGuestCall: Bool { guestCall != nil }
 
     /// nil while another call, the owner's or a guest's, or a recording is
     /// on: that one goes on.
     func claimGuestCall(yield: @escaping @MainActor () -> Void) -> VoiceAudioLease? {
-        guard guestCall == nil, !hasCaptureOwner, !isInNativeCall, !isOwnCallOn() else { return nil }
+        guard guestCall == nil, !hasCaptureOwner, !ownersCallIsOn else { return nil }
         let lease = VoiceAudioLease()
         guestCall = (lease, yield)
         return lease
