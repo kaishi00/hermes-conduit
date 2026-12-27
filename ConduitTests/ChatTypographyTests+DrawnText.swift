@@ -326,6 +326,145 @@ extension ChatTypographyTests {
         XCTAssertEqual(textView.text, "Read by Voice Control with its links")
     }
 
+    // MARK: - A reply streaming in
+
+    /// A reply streaming in redraws only its end, and every frame of it must
+    /// look as the same text drawn whole.
+    @MainActor
+    func testTextStreamedInLooksAsDrawnWhole() throws {
+        let source = Self.streamedReply(paragraphs: 14)
+        let characters = Array(source)
+        XCTAssertGreaterThan(characters.count, 1_800)
+        let coordinator = streamedView(String(characters.prefix(1))).makeCoordinator()
+        let host = streamedView(String(characters.prefix(1))).makeUIViewForTests(coordinator: coordinator, drawsUntilTouched: true)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 700, height: 3_000))
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        window.overrideUserInterfaceStyle = .light
+        defer { window.isHidden = true }
+        window.rootViewController?.view.addSubview(host)
+        let canvas = try XCTUnwrap(host.canvas)
+
+        func show(_ text: String, fading: Bool) throws {
+            streamedView(text, fading: fading).updateUIViewForTests(host, coordinator: coordinator)
+            host.frame = CGRect(x: 0, y: 0, width: 300, height: canvas.height(atWidth: 300))
+            host.layoutIfNeeded()
+            canvas.layoutIfNeeded()
+            canvas.subviews.forEach { $0.layer.displayIfNeeded() }
+        }
+        func compare(_ text: String, fading: Bool, _ name: String) throws {
+            let whole = streamedView(text, fading: fading)
+            let fresh = whole.makeUIViewForTests(coordinator: whole.makeCoordinator(), drawsUntilTouched: true)
+            let height = try XCTUnwrap(fresh.canvas).height(atWidth: 300)
+            XCTAssertEqual(host.bounds.height, height, "\(name): height")
+            fresh.frame = CGRect(x: 320, y: 0, width: 300, height: height)
+            window.rootViewController?.view.addSubview(fresh)
+            defer { fresh.removeFromSuperview() }
+            fresh.layoutIfNeeded()
+            let streamed = Self.pixels(of: host), drawn = Self.pixels(of: fresh)
+            XCTAssertEqual(streamed.count, drawn.count, "\(name): size")
+            XCTAssertTrue(drawn.contains { $0 < 100 }, "\(name): nothing was drawn")
+            let differing = zip(streamed, drawn).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > 48 ? 1 : 0) }
+            XCTAssertEqual(differing, 0, "\(name): the streamed text drew differently")
+        }
+
+        var steps = 0
+        for count in stride(from: 1, through: characters.count, by: 9) {
+            let text = String(characters.prefix(count))
+            try show(text, fading: true)
+            steps += 1
+            if steps % 40 == 0 { try compare(text, fading: true, "at \(count)") }
+        }
+        try show(source, fading: false)
+        try compare(source, fading: false, "settled")
+        XCTAssertGreaterThan(canvas.subviews.count, 1, "the reply must be taller than one tile")
+        // Another answer in its place, shorter, then one changed in its middle.
+        let shorter = String(characters.prefix(700))
+        try show(shorter, fading: false)
+        try compare(shorter, fading: false, "shorter")
+        let edited = source.replacingOccurrences(of: "Step 5", with: "**Stage five**, longer than it was,")
+        XCTAssertNotEqual(edited, source)
+        try show(edited, fading: false)
+        try compare(edited, fading: false, "edited")
+    }
+
+    /// The part of a long reply above its newest lines isn't drawn again for
+    /// every few characters (issue 1723).
+    @MainActor
+    func testAReplyStreamingInRedrawsOnlyItsEnd() throws {
+        let source = Self.streamedReply(paragraphs: 40)
+        let first = streamedView(source + "And")
+        let (window, host, _) = drawnAndPlainHosts(of: first, width: 300)
+        defer { window.isHidden = true }
+        let canvas = try XCTUnwrap(host.canvas)
+        let coordinator = try XCTUnwrap(host.coordinator)
+        canvas.subviews.forEach { $0.layer.displayIfNeeded() }
+        XCTAssertGreaterThan(canvas.subviews.count, 2)
+        XCTAssertFalse(canvas.subviews.contains { $0.layer.needsDisplay() })
+
+        streamedView(source + "And so").updateUIViewForTests(host, coordinator: coordinator)
+        XCTAssertEqual(canvas.height(atWidth: 300), host.bounds.height, "the same line")
+        host.layoutIfNeeded()
+        canvas.layoutIfNeeded()
+        let redrawn = canvas.subviews.sorted { $0.frame.minY < $1.frame.minY }.map { $0.layer.needsDisplay() }
+        XCTAssertEqual(redrawn.last, true, "the new words are drawn")
+        XCTAssertFalse(redrawn.dropLast(2).contains(true), "the lines above are drawn again: \(redrawn)")
+    }
+
+    /// Its finished blocks aren't formatted again either, and the text comes
+    /// out as if they were.
+    @MainActor
+    func testAReplyStreamingInFormatsOnlyItsLastBlocks() throws {
+        let characters = Array(Self.streamedReply(paragraphs: 12))
+        func rendered(_ source: String) -> MarkdownRendering {
+            MarkdownRenderCache.rendering(
+                source: source, recognizesGatewayMedia: false, foregroundStyle: .primary, usesAccentSurface: false,
+                isStreaming: true, chatTextSize: .default
+            )
+        }
+        var most = 0
+        for count in stride(from: 1, through: characters.count, by: 11) {
+            let source = String(characters.prefix(count))
+            let before = MarkdownStreamedSegments.formattedCount
+            let text = try XCTUnwrap(rendered(source).selectableText)
+            if count > 200 { most = max(most, MarkdownStreamedSegments.formattedCount - before) }
+            let document = MarkdownParser.parseDocument(source)
+            let whole = try XCTUnwrap(MarkdownSelectionFormatter.attributedText(
+                for: document.blocks, references: document.references, foregroundStyle: .primary,
+                usesAccentSurface: false, newestCharacterOpacities: []
+            ))
+            XCTAssertTrue(text.isEqual(to: whole), "reusing blocks changed the text at \(count)")
+        }
+        XCTAssertGreaterThan(most, 0)
+        XCTAssertLessThanOrEqual(most, 3, "a few new characters format the whole reply again")
+    }
+
+    private static func streamedReply(paragraphs: Int) -> String {
+        (0..<paragraphs).map { index in
+            switch index % 5 {
+            case 0: "## Part \(index)"
+            case 1: "Step \(index) reads **each file** once, names `the path` it came from and links [its page](https://example.com/\(index)), then goes on to the next line."
+            case 2: "- first point of \(index)\n- second point, long enough to wrap onto another line of the column\n- done ✅ 完成"
+            case 3: "> A quoted line for \(index) that wraps when the column is narrow."
+            default: "1. count \(index)\n2. compare it with *the last one*"
+            }
+        }.joined(separator: "\n\n") + "\n\n"
+    }
+
+    /// A streaming reply's text as MarkdownText hands it over.
+    @MainActor
+    private func streamedView(_ source: String, fading: Bool = false) -> SelectableTextView {
+        let document = MarkdownParser.parseDocument(source)
+        let text = MarkdownSelectionFormatter.attributedText(
+            for: document.blocks, references: document.references, foregroundStyle: .primary,
+            usesAccentSurface: false, newestCharacterOpacities: fading ? [0.9, 0.6, 0.3] : []
+        ) ?? NSAttributedString()
+        return SelectableTextView(
+            attributedText: text, font: ChatTypography.font(for: .body, chatSize: .default),
+            textColor: UIColor(Color.primary), lineSpacing: 4, keepsParagraphStyles: true
+        )
+    }
+
     // MARK: - Helpers
 
     @MainActor
