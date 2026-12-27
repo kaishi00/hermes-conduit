@@ -288,7 +288,7 @@ final class NotificationService: UNNotificationServiceExtension {
     /// a push that makes one, whichever sound its relay named. A guest's reminder that calls keeps its ring.
     private static func withPickedSound(_ content: UNNotificationContent) -> UNNotificationContent {
         if content.categoryIdentifier == GuestRingNotifications.categoryIdentifier { return content }
-        NotificationSound.picked.applied(to: content)
+        return NotificationSound.picked.applied(to: content)
     }
 
     /// Generic copy, and no routing data or envelope left to act on.

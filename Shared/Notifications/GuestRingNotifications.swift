@@ -14,7 +14,7 @@ enum GuestRingNotifications {
     static let soundFile = "guest-reminder-ring.wav"
 
     /// `ring` in a verified guest push.
-    struct Ring: Equatable {
+    struct Ring: Equatable, Sendable {
         /// This time it came round: `<reminder>.<due>`.
         let id: String
         let until: Date

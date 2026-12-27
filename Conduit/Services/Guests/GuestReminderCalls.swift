@@ -38,8 +38,9 @@ final class GuestRingSound: GuestRingSounding {
 
     private func play(_ run: Int) {
         guard run == ringing, sound != 0 else { return }
-        AudioServicesPlayAlertSoundWithCompletion(sound) { [weak self] in
-            Task { @MainActor in self?.play(run) }
+        // Called back off the main thread.
+        AudioServicesPlayAlertSoundWithCompletion(sound) { @Sendable [weak self] in
+            Task { @MainActor [weak self] in self?.play(run) }
         }
     }
 
@@ -95,7 +96,7 @@ final class GuestReminderCalls: ObservableObject {
         self.readout = readout ?? GuestReadout()
         self.now = now
         self.isActive = isActive
-        self.isOnPhone = isOnPhone ?? { Self.callObserver.calls.contains { !$0.hasEnded } }
+        self.isOnPhone = isOnPhone ?? { GuestReminderCalls.callObserver.calls.contains { !$0.hasEnded } }
         self.clearNotification = clearNotification
     }
 
@@ -303,13 +304,13 @@ final class GuestReminderCalls: ObservableObject {
 
     /// Its notification goes once it's settled here. Read back by what it says, as the relay names it.
     static func clearDelivered(_ id: String) {
-        let center = UNUserNotificationCenter.current()
-        center.getDeliveredNotifications { delivered in
+        // Called back off the main thread.
+        UNUserNotificationCenter.current().getDeliveredNotifications { @Sendable delivered in
             let gone = delivered.filter {
                 $0.request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier
                     && GuestNotifications.ringTap(userInfo: $0.request.content.userInfo)?.ring.id == id
             }.map(\.request.identifier)
-            if !gone.isEmpty { center.removeDeliveredNotifications(withIdentifiers: gone) }
+            if !gone.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: gone) }
         }
     }
 }
@@ -322,18 +323,17 @@ struct GuestRingTap: Equatable, Sendable {
     let ring: GuestRingNotifications.Ring
 }
 
-extension GuestRingNotifications.Ring: Sendable {}
-
 extension GuestNotifications {
     /// nil for any other push, one that can't be opened, or one whose guest record can't be read: those go the
     /// ordinary way. Reading it uses nothing up: the ring's own id makes answering it twice harmless.
     nonisolated static func ringTap(userInfo: [AnyHashable: Any], store: E2EKeyStoring = KeychainE2EKeyStore(),
                                     guests: [GuestAccess]? = nil) -> GuestRingTap? {
-        guard case .verified(let verified) = NotificationE2E.evaluate(
+        let known: [GuestAccess]? = guests ?? guestRecords()
+        guard let known, case .verified(let verified) = NotificationE2E.evaluate(
             userInfo, records: store.records(), knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
             keysProvisioned: NotificationSharedSettings.keysProvisioned),
             let ring = GuestRingNotifications.ring(verified.content),
-            let bound = boundRoute(record: verified.record, payload: verified.routingPayload, guests: guests ?? guestRecords()),
+            let bound = boundRoute(record: verified.record, payload: verified.routingPayload, guests: known),
             let bot = bound.bot else { return nil }
         return GuestRingTap(owner: bound.owner, bot: bot, text: verified.content["body"] as? String ?? "", ring: ring)
     }
