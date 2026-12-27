@@ -55,7 +55,7 @@ final class GuestApp: ObservableObject {
     /// A tapped notification's chat, for the guest home that takes it (`takesTaps`) to open.
     @Published var openRoute: GuestRoute?
     /// Goes up for a tapped notification that opens the guest home: the home closes what's open.
-    @Published private(set) var homeGeneration = 0
+    @Published var homeGeneration = 0
     /// Goes up for every tapped guest notification: the newest one wins (GuestTaps).
     @Published var taps = 0
     /// The guest home over whatever is on screen, for a tap with no guest home there to take it.
