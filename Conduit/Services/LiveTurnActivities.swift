@@ -327,15 +327,48 @@ final class LiveTurnActivities {
         adoptExisting()
         guard !activated else { return }
         activated = true
-        Task { [weak self] in
-            for await activity in Activity<HermesTurnAttributes>.activityUpdates {
-                self?.arrived(activity)
-            }
+        Self.follow({ Activity<HermesTurnAttributes>.activityUpdates }) { [weak self] activity in
+            self?.arrived(activity)
+            return true
         }
-        Task { [weak self] in
-            for await data in Activity<HermesTurnAttributes>.pushToStartTokenUpdates {
-                self?.startToken = data.map { String(format: "%02x", $0) }.joined()
-                self?.syncStartToken()
+        Self.follow({ Activity<HermesTurnAttributes>.pushToStartTokenUpdates }) { [weak self] data in
+            self?.startToken = Self.hexToken(data)
+            self?.syncStartToken()
+            return true
+        }
+    }
+
+    private nonisolated static let subscribing = DispatchQueue(label: "com.milim.relay.live-activity.subscribing", qos: .userInitiated)
+
+    /// Handed once, from the queue that subscribed to the task that reads it.
+    private struct Subscription<Iterator: AsyncIteratorProtocol>: @unchecked Sendable {
+        let iterator: Iterator
+    }
+
+    /// Hands each of ActivityKit's updates to `each` on the main actor, in
+    /// order, until it returns false. Subscribing itself happens off the
+    /// main thread: ActivityKit waits there for its own queue, which can be
+    /// waiting for the subscription's lock with an update in hand, and iOS
+    /// stopped Conduit for a main thread stuck in that wait (0x8BADF00D
+    /// "deadlock" on background launches, builds 308 and 313).
+    @discardableResult
+    nonisolated static func follow<Updates: AsyncSequence>(
+        _ updates: @escaping @Sendable () -> Updates,
+        _ each: @escaping @MainActor (Updates.Element) async -> Bool
+    ) -> Task<Void, Never> {
+        Task.detached(priority: .userInitiated) {
+            // On a queue of their own, one at a time: a wait that never ends
+            // holds that one thread, none of those Swift's tasks share.
+            let subscription = await withCheckedContinuation { (continuation: CheckedContinuation<Subscription<Updates.AsyncIterator>, Never>) in
+                subscribing.async { continuation.resume(returning: Subscription(iterator: updates().makeAsyncIterator())) }
+            }
+            var iterator = subscription.iterator
+            do {
+                while let update = try await iterator.next() {
+                    guard !Task.isCancelled, await each(update) else { return }
+                }
+            } catch {
+                // ActivityKit's sequences don't throw.
             }
         }
     }
@@ -760,22 +793,17 @@ final class LiveTurnActivities {
         // (and unregistered on end/dismiss) even if pushTokenUpdates doesn't
         // replay it.
         let initialToken = activity.pushToken.map(Self.hexToken)
-        let tokenTask = Task { [weak self] in
-            for await data in activity.pushTokenUpdates {
-                let token = Self.hexToken(data)
-                await self?.register(token: token, for: id, sessionIDs: sessionIDs)
-            }
+        let tokenTask = Self.follow({ activity.pushTokenUpdates }) { [weak self] data in
+            await self?.register(token: Self.hexToken(data), for: id, sessionIDs: sessionIDs)
+            return true
         }
         // Ended or dismissed outside Conduit (swiped away, the system's
         // 8 hours, a push from the relay): stop tracking it and let the
         // relay forget its token.
-        let stateTask = Task { [weak self] in
-            for await activityState in activity.activityStateUpdates {
-                if activityState == .ended || activityState == .dismissed {
-                    await self?.forget(id)
-                    return
-                }
-            }
+        let stateTask = Self.follow({ activity.activityStateUpdates }) { [weak self] activityState in
+            guard activityState == .ended || activityState == .dismissed else { return true }
+            await self?.forget(id)
+            return false
         }
         running[id] = Running(
             activity: activity,
