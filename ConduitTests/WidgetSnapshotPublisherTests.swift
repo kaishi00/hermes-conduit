@@ -242,13 +242,13 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
             id: readBefore.id, dashboardLabel: "Studio", profileLabel: "Mira",
             lastConversation: readBefore.choices.first?.reference, choices: readBefore.choices, recency: 5
         )))
-        let unread = AppState.combinedWidgetWorkspaces(
+        let whileUnread = AppState.combinedWidgetWorkspaces(
             dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["Mira"], sessions: [],
             bots: [], hiddenBots: [mira], botsProfile: "default",
             unreadProfiles: ["Mira"], previous: [saved.id: saved]
         ).first
-        XCTAssertEqual(unread?.choices.map(\.reference.sessionID), ["mira-chat"])
-        XCTAssertNotNil(unread?.lastConversation)
+        XCTAssertEqual(whileUnread?.choices.map(\.reference.sessionID), ["mira-chat"])
+        XCTAssertNotNil(whileUnread?.lastConversation)
     }
 
     /// Guest access stage 2 (#5002 review): a Private guest's chat is neither
