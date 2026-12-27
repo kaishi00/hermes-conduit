@@ -73,6 +73,23 @@ private final class FakeWatchSound: WatchGuestLiveSound {
     func stop() { stopped = true }
 }
 
+/// How the stand-in owner answers. Its mailbox asks off the main thread.
+private final class WatchLiveOwner: @unchecked Sendable {
+    private let lock = NSLock()
+    private var grantNow = "grant-1"
+    private var asksFirst = false
+    /// The relay grant the owner's Hermes names now.
+    var grant: String {
+        get { lock.withLock { grantNow } }
+        set { lock.withLock { grantNow = newValue } }
+    }
+    /// A request waits for the guest's OK.
+    var needsOK: Bool {
+        get { lock.withLock { asksFirst } }
+        set { lock.withLock { asksFirst = newValue } }
+    }
+}
+
 extension GuestAccessTests {
     @MainActor
     private final class WatchLiveParts {
@@ -84,9 +101,13 @@ extension GuestAccessTests {
         var lines: [FakeWatchLine] = []
         var now: TimeInterval = 0
         var holds: [Bool] = []
-        /// The relay grant the owner's Hermes names now.
-        var grant = "grant-1"
-        var refuse: [String: String] = [:]
+        let owner = WatchLiveOwner()
+        var mayStart = true
+        var attention = 0
+        func start() {
+            call.start(model, holding: { [unowned self] in holds.append($0) }, mayStart: { mayStart },
+                       attention: { [unowned self] in attention += 1 })
+        }
 
         var line: FakeWatchLine { lines.last! }
         func count(_ kind: String) -> Int { mailbox.bodies(kind).count }
@@ -104,22 +125,23 @@ extension GuestAccessTests {
         access.featureList = features
         access.bots = [GuestBot(id: "furina", name: "Furina", live: live ? true : nil)]
         let marker = String(repeating: "a", count: 64)
-        let (session, mailbox, _, _) = try sessionFixture(respond: { [unowned parts] opened in
-            MainActor.assumeIsolated {
-                if let code = parts.refuse[opened.kind] {
-                    return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string(code)]))]
-                }
-                switch opened.kind {
-                case "guest.bots":
-                    return Self.ok(opened, .obj(["bots": .array([.obj(["id": .string("furina"), "name": .string("Furina"), "live": .bool(live)])]),
-                                                 "features": .array(features.map(GuestJSON.string)), "classic": .string(marker)]))
-                case "guest.live", "guest.live.on":
-                    return Self.ok(opened, .obj(["call": opened.body["call"] ?? .null, "audio": Self.watchAudio(parts.grant)]))
-                case "guest.live.turn":
-                    return Self.ok(opened, .obj(["turn": opened.body["turn"] ?? .null, "chat": .string("c_live")]))
-                default:
-                    return Self.ok(opened, .obj([:]))
-                }
+        let owner = parts.owner
+        let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
+            switch opened.kind {
+            case "guest.bots":
+                return Self.ok(opened, .obj(["bots": .array([.obj(["id": .string("furina"), "name": .string("Furina"), "live": .bool(live)])]),
+                                             "features": .array(features.map(GuestJSON.string)), "classic": .string(marker)]))
+            case "guest.live", "guest.live.on":
+                return Self.ok(opened, .obj(["call": opened.body["call"] ?? .null, "audio": Self.watchAudio(owner.grant)]))
+            case "guest.live.turn":
+                let turn = opened.body["turn"] ?? .null
+                let prompt: [(String, GuestJSON)] = owner.needsOK ? [("guest.prompt", .obj([
+                    "turn": turn, "n": .int(0), "prompt": .string("p1"), "kind": .string("approval"),
+                    "text": .string("Send the email?"), "choices": .array([.string("once"), .string("deny")]),
+                ]))] : []
+                return Self.ok(opened, .obj(["turn": turn, "chat": .string("c_live")])) + prompt
+            default:
+                return Self.ok(opened, .obj([:]))
             }
         }, access: access)
         session.start()
@@ -133,13 +155,12 @@ extension GuestAccessTests {
         }, sound: { [unowned parts] in parts.sound }, times: .init(
             lateWords: .milliseconds(30), noWords: .milliseconds(200), hangUp: .milliseconds(100), checkIn: checkIn,
             started: .seconds(2), retry: .milliseconds(20), away: 40, tick: .milliseconds(20), pingEvery: 20), clock: { [unowned parts] in parts.now })
-        parts.call.holdSession = { [unowned parts] in parts.holds.append($0) }
         return parts
     }
 
     @MainActor
     private func onWatchCall(_ parts: WatchLiveParts) async throws {
-        parts.call.start(parts.model)
+        parts.start()
         try await waitUntil { !parts.lines.isEmpty }
         try parts.line.start()
         XCTAssertEqual(parts.call.phase, .on)
@@ -173,7 +194,7 @@ extension GuestAccessTests {
         let parts = try watchLiveParts()
         defer { parts.session.stop() }
         parts.sound.refusal = "no_microphone"
-        parts.call.start(parts.model)
+        parts.start()
         try await waitUntil { parts.call.phase == .over("no_microphone") }
         XCTAssertEqual(parts.count("guest.live"), 0)
         XCTAssertTrue(parts.sound.stopped)
@@ -185,7 +206,7 @@ extension GuestAccessTests {
     func testWatchLiveCallIsRefusedWhereItCantBe() async throws {
         for (features, live) in [(["watch"], true), (["watch", "watch-live"], false)] {
             let parts = try watchLiveParts(features: features, live: live)
-            parts.call.start(parts.model)
+            parts.start()
             XCTAssertEqual(parts.call.phase, .over("live_off"))
             XCTAssertTrue(parts.mailbox.kinds.isEmpty)
             XCTAssertFalse(parts.sound.started)
@@ -193,8 +214,8 @@ extension GuestAccessTests {
         }
         let parts = try watchLiveParts()
         defer { parts.session.stop() }
-        parts.call.mayStart = { false }
-        parts.call.start(parts.model)
+        parts.mayStart = false
+        parts.start()
         XCTAssertEqual(parts.call.phase, .over("other_call"))
         XCTAssertTrue(parts.mailbox.kinds.isEmpty)
         XCTAssertFalse(parts.sound.started)
@@ -231,6 +252,23 @@ extension GuestAccessTests {
         XCTAssertEqual(turns.first?["text"]?.string, "Will it rain tomorrow?")
         XCTAssertEqual(turns.first?["delegation"]?.string, "item_1")
         XCTAssertEqual(turns.first?["call"]?.string, parts.call.id)
+    }
+
+    /// The voice never says that something waits for a tap: the wrist is told, once, and the call goes on.
+    @MainActor
+    func testWatchLiveCallTellsTheWristOfAnApprovalOnce() async throws {
+        let parts = try watchLiveParts()
+        defer { parts.call.end(); parts.session.stop() }
+        parts.owner.needsOK = true
+        try await onWatchCall(parts)
+        try parts.line.event(["type": "session.input_transcript.delta", "delta": "Email Mei"])
+        try parts.line.event(["type": "session.delegation.created", "delegation": ["id": "item_1", "target": "client"]])
+        try await waitUntil { parts.attention == 1 }
+        // Several more looks at the same prompt.
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(parts.attention, 1)
+        XCTAssertEqual(parts.call.phase, .on)
+        XCTAssertFalse(parts.mailbox.kinds.contains("guest.answer"))
     }
 
     /// A drop comes back to the same call over a new stream: no second call is made.
@@ -285,7 +323,7 @@ extension GuestAccessTests {
         defer { parts.call.end(); parts.session.stop() }
         try await onWatchCall(parts)
         let old = parts.line
-        parts.grant = "grant-2"
+        parts.owner.grant = "grant-2"
         try old.give(GuestJSON.obj(["type": .string("moved"), "audio": Self.watchAudio("grant-2")]).encoded(), .control)
         XCTAssertEqual(parts.lines.count, 2)
         XCTAssertTrue(old.closed)

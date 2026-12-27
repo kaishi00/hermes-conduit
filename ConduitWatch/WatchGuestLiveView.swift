@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import WatchKit
 
 struct WatchGuestLiveView: View {
     @ObservedObject var guests: WatchGuests
@@ -26,7 +27,7 @@ struct WatchGuestLiveView: View {
             VStack(alignment: .leading, spacing: 10) {
                 status
                 controls
-                if let turn = model.turns.last {
+                ForEach(shownTurns) { turn in
                     Text(verbatim: turn.text).font(.caption).foregroundStyle(.secondary)
                     if case .done(let text, _, _) = model.reply(turn.id), !text.isEmpty { Text(verbatim: text).font(.caption) }
                     if let prompt = model.openPrompt(turn.id) { WatchGuestPrompt(model: model, prompt: prompt).id(prompt.id) }
@@ -45,6 +46,15 @@ struct WatchGuestLiveView: View {
             }
         }
         .onDisappear { call.end() }
+    }
+
+    /// The newest, and any earlier one that still runs or waits for a tap.
+    private var shownTurns: [GuestChatModel.Turn] {
+        let turns = model.turns
+        return turns.filter { turn in
+            turn.id == turns.last?.id || model.openPrompt(turn.id) != nil
+                || model.session.transcripts[turn.id].map { !$0.state.isClosed } ?? false
+        }
     }
 
     @ViewBuilder private var status: some View {
@@ -87,18 +97,23 @@ struct WatchGuestLiveView: View {
     @ViewBuilder private var controls: some View {
         if call.isOn {
             Button(call.muted ? String(localized: "Unmute") : String(localized: "Mute")) { call.mute(!call.muted) }
-            if model.runningTurn != nil { Button("Stop") { Task { await model.stop() } } }
             Button("End call", role: .destructive) { call.end() }
         } else {
             Button("Call") { start() }
         }
+        // A request can still run once the call is over.
+        if model.runningTurn != nil { Button("Stop") { Task { await model.stop() } } }
     }
 
     private func start() {
         let owner = model.session.access.ownerInbox
-        call.holdSession = { [weak guests] on in guests?.hold(owner, on) }
-        call.mayStart = { !WatchVoiceCall.shared.isActive && !HermesWatchCalls.shared.holdsCall }
-        call.start(model)
+        let bot = model.bot.name
+        call.start(model, holding: { [weak guests] on in guests?.hold(owner, on) },
+                   mayStart: { !WatchVoiceCall.shared.isActive && !HermesWatchCalls.shared.holdsCall },
+                   attention: {
+                       WKInterfaceDevice.current().play(.notification)
+                       AccessibilityNotification.Announcement(String(localized: "\(bot) needs your OK")).post()
+                   })
     }
 
     /// As on the iPhone (GuestLiveCall.overText).

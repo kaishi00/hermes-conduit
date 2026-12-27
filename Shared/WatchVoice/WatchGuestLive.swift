@@ -124,10 +124,10 @@ final class WatchGuestLiveCall: ObservableObject {
     @Published private(set) var sent = false
     private(set) var id = ""
 
-    /// Keeps the guest's session reading while the wrist is down, and lets it go after.
-    var holdSession: (Bool) -> Void = { _ in }
-    /// False while the wearer's own call, or one ringing, has the sound.
-    var mayStart: () -> Bool = { true }
+    private var holdSession: (Bool) -> Void = { _ in }
+    private var attention: () -> Void = {}
+    /// Prompts the guest was already told of.
+    private var noticed: Set<String> = []
 
     private let makeLine: (WatchGuestLiveAudio) -> WatchGuestLiveLine
     private let makeSound: () -> WatchGuestLiveSound
@@ -184,8 +184,14 @@ final class WatchGuestLiveCall: ObservableObject {
 
     // MARK: - Start
 
-    func start(_ model: GuestChatModel) {
+    /// - holding: keeps the guest's session reading while the wrist is down, and lets it go after.
+    /// - mayStart: false while the wearer's own call, or one ringing, has the sound.
+    /// - attention: something waits for the guest's tap. The voice never says so, and the wrist may be down.
+    func start(_ model: GuestChatModel, holding: @escaping (Bool) -> Void, mayStart: () -> Bool, attention: @escaping () -> Void) {
         guard !isOn else { return }
+        holdSession = holding
+        self.attention = attention
+        noticed = []
         let session = model.session
         let call = "c" + GuestJoin.randomID(21)
         id = call
@@ -500,7 +506,14 @@ final class WatchGuestLiveCall: ObservableObject {
             guard isOn(call) else { return }
             sound?.tick()
             ping(call)
+            noticePrompts()
         }
+    }
+
+    private func noticePrompts() {
+        guard let model else { return }
+        let new = model.turns.compactMap { model.openPrompt($0.id)?.id }.filter { noticed.insert($0).inserted }
+        if !new.isEmpty { attention() }
     }
 
     /// A link that died without closing says nothing: two pings unanswered in a row, and it's gone.
