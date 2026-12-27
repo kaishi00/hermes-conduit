@@ -206,8 +206,9 @@ final class CarPlayGuestCoordinator {
         let rows = rows
         guard rows != shownRows else { return }
         shownRows = rows
-        list.updateSections(CarPlayBrowseTemplateFactory.guestSections(rows: rows) { [weak self, generation] row in
-            guard let self, self.generation == generation, self.surface == .list else { return }
+        list.updateSections(CarPlayBrowseTemplateFactory.guestSections(rows: rows) { [weak self, weak list, generation] row in
+            // Only the list on the car now: an older one's Continue meant another chat.
+            guard let self, let list, self.list === list, self.generation == generation, self.surface == .list else { return }
             self.tapped(row)
         })
     }
@@ -231,7 +232,9 @@ final class CarPlayGuestCoordinator {
     /// A bot picked in the list. Always the exact sharing on its row: one taken back since starts nothing.
     private func start(_ bot: SharedBotListing, goesOn: Bool) {
         guard interfacing != nil else { return }
-        if !(goesOn && canGoOn && picked?.guest == bot.guest) {
+        // Continue is that one chat's: never a new one in its place.
+        if goesOn, !canGoOn || picked?.guest != bot.guest { return refreshList() }
+        if !goesOn {
             guard let chat = app.callChat(bot.guest) else {
                 readGuests()
                 return refreshList()
@@ -461,6 +464,12 @@ final class CarPlayGuestCoordinator {
         if shownState != opening { stateActivator(template, shownState) }
         guard startsWhenPresented, let model else { return }
         startsWhenPresented = false
+        // Another app took the sound since the tap: the call starts once it's back.
+        guard !interrupted else {
+            isHeld = true
+            if isDeclined { stopWaiting() }
+            return render()
+        }
         begin(model)
     }
 
@@ -671,7 +680,7 @@ final class CarPlaySceneRouter {
     private func present(_ next: GuestRootRoute, establishes: Bool) {
         guard let interfacing else { return }
         if let route, route != .guestApp, next == .guestApp { owner.handleDisconnect() }
-        guest.hide(endsDrive: true)
+        guest.hide()
         route = next
         if next == .guestApp {
             guest.showOwnHome = nil

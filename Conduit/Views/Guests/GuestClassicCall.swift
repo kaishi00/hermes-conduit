@@ -184,9 +184,11 @@ final class GuestClassicCall: ObservableObject {
                 // Hanging up releases audio, not a typed-equivalent turn already in flight.
                 let reply = try await model.classicReply(words, marker: marker)
                 try Task.checkCancellation()
+                // One that came meanwhile stays unread, also when the sound is back before the check is.
+                let unread = isSoundTaken()
                 if !reply.isEmpty { try await check(model) }
                 guard !isSoundTaken() else { throw CallError.interrupted }
-                if !reply.isEmpty {
+                if !reply.isEmpty, !unread {
                     phase = .speaking
                     readbackCut = try await readout.say(reply)
                 }

@@ -366,6 +366,72 @@ extension GuestAccessTests {
         try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
     }
 
+    /// Siri between the tap on a bot and its voice screen: the call starts once the sound is back.
+    @MainActor
+    func testAnInterruptionBeforeTheScreenHoldsTheStart() async throws {
+        for resumes in [true, false] {
+            let car = try car()
+            car.spy.completesImmediately = false
+            car.guest.show(on: car.spy)
+            try car.pick()
+            car.guest.audioInterrupted()
+            car.spy.completeParkedInstall()
+            try await waitUntil { car.guest.shownState == .ready }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertTrue(car.captures.isEmpty)
+            XCTAssertEqual(car.guest.surface, .voice)
+            car.spy.completesImmediately = true
+            car.guest.audioGivenBack(shouldResume: resumes)
+            if resumes {
+                try await waitUntil { car.guest.shownState == .listening && car.captures.count == 1 }
+            } else {
+                try await Task.sleep(for: .milliseconds(50))
+                XCTAssertTrue(car.captures.isEmpty)
+            }
+            car.guest.hide(endsDrive: true)
+        }
+    }
+
+    /// The answer comes during an interruption that ends while the call still checks its access: unread, and it listens again.
+    @MainActor
+    func testAnAnswerFromAnInterruptionStaysUnreadAfterIt() async throws {
+        let car = try car(respond: Self.host { _ in [] })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.speak()
+        try await waitUntil { car.guest.call?.phase == .waiting && car.guest.model?.runningTurn != nil }
+        car.guest.audioInterrupted()
+        car.mailbox.sendDelay = 0.6
+        let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
+        let done = Self.says("Hello")(turn)
+        try car.mailbox.deliver(kind: done[0].0, body: done[0].1, link: "dev_owner")
+        try await waitUntil { car.guest.model?.runningTurn == nil }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(car.guest.call?.phase, .waiting, "still checking")
+        car.guest.audioGivenBack()
+        car.mailbox.sendDelay = 0
+        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+        XCTAssertTrue(car.voice.spoken.isEmpty)
+    }
+
+    /// Continue whose chat can't go on any more starts nothing, rather than a new chat.
+    @MainActor
+    func testAnOldContinueNeverStartsAnotherChat() async throws {
+        let car = try car(respond: Self.host { _ in [] })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.speak()
+        try await waitUntil { car.guest.model?.runningTurn != nil }
+        car.guest.end()
+        let chat = car.guest.model
+        car.guest.tapped(.goOn(try XCTUnwrap(car.guest.picked)))
+        XCTAssertEqual(car.guest.surface, .list)
+        XCTAssertNil(car.guest.call)
+        XCTAssertTrue(car.guest.model === chat)
+    }
+
     /// The turn fails while the car says that a prompt waits: it stops saying so.
     @MainActor
     func testAFailureStopsThePromptAnnouncement() async throws {
@@ -503,8 +569,19 @@ extension GuestAccessTests {
         XCTAssertFalse(owner.isConnected)
         XCTAssertEqual(car.spy.voiceRootCount, 0)
         XCTAssertNil(car.guest.showOwnHome)
+        // A sign-in on the phone during the drive keeps the last guest chat for Continue.
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.guest.end()
+        let chat = try XCTUnwrap(car.guest.model)
+        let home = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "https://example.com")
+        state.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: home.id, dashboards: [home])
+        try await waitUntil { router.route == .fullApp }
+        XCTAssertEqual(car.guest.surface, .hidden)
+        XCTAssertTrue(car.guest.model === chat)
         router.disconnect()
         XCTAssertEqual(car.guest.surface, .hidden)
+        XCTAssertNil(car.guest.model)
     }
 
     /// Beside the driver's own Hermes, which the car opens on as before. The shared bots take the
