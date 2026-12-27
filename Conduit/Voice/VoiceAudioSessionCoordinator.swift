@@ -358,7 +358,7 @@ final class VoiceAudioSessionCoordinator {
     /// (the owner's own call from CarPlay, say): both would share WebRTC's
     /// one audio switch, so the guest's call ends and lets go first.
     private var guestCall: (lease: VoiceAudioLease, yield: @MainActor () -> Void)?
-    private var isGuestTakingMicrophone = false
+    private var keepsGuestCall = false
     /// Whether the owner's own call is on, also one that holds nothing now.
     var isOwnCallOn: @MainActor () -> Bool = { AppStateRuntimeRegistry.shared.existing?.isCallHoldingAudio ?? false }
 
@@ -378,15 +378,15 @@ final class VoiceAudioSessionCoordinator {
         if guestCall?.lease == lease { guestCall = nil }
     }
 
-    /// The guest's own call opening its microphone isn't another call.
-    func guestTakesMicrophone(_ open: () throws -> Void) rethrows {
-        isGuestTakingMicrophone = true
-        defer { isGuestTakingMicrophone = false }
+    /// Takes the session without ending the guest's call: its own microphone opening, or the microphone picker.
+    func keepingGuestCall(_ open: () throws -> Void) rethrows {
+        keepsGuestCall = true
+        defer { keepsGuestCall = false }
         try open()
     }
 
     func guestCallMustYield() {
-        if !isGuestTakingMicrophone { guestCall?.yield() }
+        if !keepsGuestCall { guestCall?.yield() }
     }
 
     /// True while anything other than the wake listener holds the session.

@@ -25,7 +25,7 @@ extension GuestSession {
     /// Says once, as it happens, that a call with `bot` has to end, and why: access was revoked or given up,
     /// or the bot was taken back, shared again since or not. Whoever holds the call needs no screen to hear it.
     func callMustEnd(bot: String) -> AnyPublisher<String, Never> {
-        let share = share(of: bot)
+        let share = self.share(of: bot)
         let wasShared = access.bots.contains { $0.id == bot }
         return Publishers.CombineLatest3($revoked, $stopped, $access).compactMap { revoked, stopped, access -> String? in
             if revoked || stopped { return "revoked" }

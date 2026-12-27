@@ -156,7 +156,7 @@ final class GuestClassicCall: ObservableObject {
                 try await check(model)
                 guard let marker, !model.sending, model.runningTurn == nil else { throw CancellationError() }
                 capture = mic
-                try audio.guestTakesMicrophone { try mic.startListening(includePreRoll: false) }
+                try audio.keepingGuestCall { try mic.startListening(includePreRoll: false) }
                 phase = .listening
                 let words: String
                 do {
@@ -212,7 +212,7 @@ final class GuestClassicCall: ObservableObject {
             case .listening: continue
             case .finished: return try mic.finishUtterance()
             // Discard silent PCM instead of accumulating an unbounded recording.
-            case .idle: try audio.guestTakesMicrophone { try mic.startListening(includePreRoll: false) }
+            case .idle: try audio.keepingGuestCall { try mic.startListening(includePreRoll: false) }
             }
         }
         throw CancellationError()
