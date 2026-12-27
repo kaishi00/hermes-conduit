@@ -357,8 +357,10 @@ final class LiveTurnActivities {
         _ each: @escaping @MainActor (Updates.Element) async -> Bool
     ) -> Task<Void, Never> {
         Task.detached(priority: .userInitiated) {
-            // On a queue of their own, one at a time: a wait that never ends
-            // holds that one thread, none of those Swift's tasks share.
+            // Subscribing runs on a queue of its own, one at a time: a wait
+            // there that never ends holds that one thread, none of those
+            // Swift's tasks share. Reading what comes doesn't: the crash
+            // reports show the wait only while subscribing.
             let subscription = await withCheckedContinuation { (continuation: CheckedContinuation<Subscription<Updates.AsyncIterator>, Never>) in
                 subscribing.async { continuation.resume(returning: Subscription(iterator: updates().makeAsyncIterator())) }
             }
