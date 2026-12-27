@@ -75,6 +75,9 @@ struct SettingsPageScope {
     /// Something on the page says a scope of its own at run time
     /// (SettingsScopeLine).
     var isMixed = false
+    /// Cards and rows whose scope what's picked, or the host, moves: they
+    /// say it on the page, and a search result, which can't know, says none.
+    var varies: Set<String> = []
 
     /// Nil for a page that sets nothing (Usage, Help & privacy).
     static func of(_ page: SettingsDestination) -> SettingsPageScope? {
@@ -120,7 +123,7 @@ struct SettingsPageScope {
                     "Calls from Hermes on the API key": .profileOnDevice,
                     "Calls from Hermes on Nous credits": .profileOnDevice,
                 ],
-            ])
+            ], varies: ["Listens with", "Speaks with", "Speaking voice", "Custom words", "Corrections"])
         case .hermesCalls:
             return SettingsPageScope(page: .profile, rows: ["Calls from Hermes": [
                 "Ring like a phone call": .device,
@@ -137,11 +140,12 @@ struct SettingsPageScope {
         case .botDirectory:
             return SettingsPageScope(page: .host)
         case .conduitPlugin:
-            return SettingsPageScope(page: .host, isMixed: true)
+            return SettingsPageScope(page: .host, isMixed: true, varies: ["Update notices"])
         case .gateway:
             return SettingsPageScope(page: .device, cards: ["Hermes": .host])
         case .location:
-            return SettingsPageScope(page: .device, cards: ["History on the host": .profile, "Place rules": .profile])
+            return SettingsPageScope(page: .device, cards: ["History on the host": .profile, "Place rules": .profile],
+                                     varies: ["History on the host", "Place rules"])
         case .appearance:
             return SettingsPageScope(page: .device, cards: [
                 "Accent color": .synced,
@@ -163,7 +167,7 @@ struct SettingsPageScope {
             return SettingsPageScope(page: .profile, cards: ["Junk": .device])
         case .savedDashboards:
             // The addresses reach the other devices; everything else stays.
-            return SettingsPageScope(page: .device, isMixed: true)
+            return SettingsPageScope(page: .device, isMixed: true, varies: ["Saved Dashboards"])
         case .syncedPreferences, .health, .phone:
             return SettingsPageScope(page: .device)
         case .usage, .screenQuestion, .about, .conduitDesktop:
@@ -182,6 +186,7 @@ struct SettingsScopes: Equatable {
     private var profileName: String
     private let cards: [String: SettingsScope]
     private let rows: [String: [String: SettingsScope]]
+    private let varies: Set<String>
 
     init?(_ destination: SettingsDestination, profileName: String, syncs: Bool) {
         guard let scope = SettingsPageScope.of(destination) else { return nil }
@@ -191,6 +196,7 @@ struct SettingsScopes: Equatable {
         self.page = page
         let rows = scope.rows.mapValues { $0.mapValues { $0.resolved(syncs: syncs) } }
         self.rows = rows
+        varies = scope.varies
         var titled: [String: SettingsScope] = [:]
         for (key, value) in scope.cards {
             let resolved = value.resolved(syncs: syncs)
@@ -234,8 +240,9 @@ struct SettingsScopes: Equatable {
     }
 
     /// What a search result says: the row's scope, or its card's, or the
-    /// one of the card it's inside, or the page's.
-    func result(row: String? = nil, card: String, within: [String]) -> String {
+    /// one of the card it's inside, or the page's; none where it varies.
+    func result(row: String? = nil, card: String, within: [String]) -> String? {
+        guard varies.isDisjoint(with: [card] + [row].compactMap { $0 }) else { return nil }
         if let row, let scope = rows[card]?[row] { return label(scope) }
         let around: [String] = [card] + within.reversed()
         return label(around.compactMap { cards[$0] }.first ?? page)

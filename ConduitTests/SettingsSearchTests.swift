@@ -81,6 +81,7 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(scope("Suggest replies", .chat, in: on), "This device only")
         XCTAssertEqual(scope("Animate the call orb", .voice, in: on), "Synced across devices")
         XCTAssertEqual(scope("Talk over Hermes on the speaker", .voice, in: on), "This profile, synced across devices · Furina")
+        XCTAssertNil(scope("Speaks with", .voice, in: on), "what's picked moves it, which a result can't know")
         let off = SettingsSearch.cardResults(pageTitles: titles, scopes: [.chat: try scopes(.chat, syncs: false)])
         XCTAssertEqual(scope("Return key sends", .chat, in: off), "This device only")
         XCTAssertNil(scope("Animate the call orb", .voice, in: off), "no scopes given for the page")

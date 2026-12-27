@@ -1622,7 +1622,8 @@ CarPlay has none) · a page opened from outside Settings, which says nothing
 - A new page, or a setting kept somewhere other than its page's, gets its scope in the same PR; the source tests fail on a page with none (2026-12-27, #5556).
 
 **Open gaps**
-- On the phone, where what's picked or the host moves a setting's scope, its row or card follows it but its search result gives the usual one: Classic's Listens with and Speaks with, Read Aloud's Speaking voice, the dictation words, Update notices, the profile's name, a bot's pet and an added dashboard's address (#5556).
+- On the phone, a search result says no scope where what's picked or the host moves it (Classic's Listens with and Speaks with, Read Aloud's Speaking voice, the dictation words, Update notices, location history and place rules, Saved Dashboards); the row or card itself does (#5556).
+- The pages Voice's Listens with and Speaks with open don't repeat the scope the row that opens them says (#5556).
 - Where a setting's value is inherited from (a profile left on Hermes' default) isn't said, only where it's kept (issue 5553).
 - Not yet seen on a device or simulator (#5556).
 

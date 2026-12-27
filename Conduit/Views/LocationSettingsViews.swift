@@ -476,8 +476,8 @@ struct LocationSettingsPage: View {
     /// History and place rules are kept with the profile this iPhone shares
     /// its location with, which may not be the one in use.
     private var sharingScopes: SettingsScopes? {
-        guard let profile = controller.binding?.profile else { return scopes }
-        return scopes?.naming(appState.profileDisplayName(profile))
+        guard let binding = controller.binding else { return scopes }
+        return scopes?.naming(appState.sessionsBotName(binding.profile, on: binding.dashboardID))
     }
 
     private var retentionSection: some View {
