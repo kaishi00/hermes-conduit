@@ -68,6 +68,8 @@ private final class FakeWatchSound: WatchGuestLiveSound {
     }
     func play(_ samples: [Int16]) { played += samples }
     func hush() {}
+    private(set) var forgotten = 0
+    func forget() { forgotten += 1 }
     func resume() {}
     func tick() {}
     func stop() { stopped = true }
@@ -183,8 +185,11 @@ extension GuestAccessTests {
         XCTAssertNil(asked["sdp"])
         XCTAssertTrue(parts.sound.started)
         parts.sound.onCapture?([1, 2, 3])
+        let before = parts.sound.forgotten
         parts.call.mute(true)
         parts.sound.onCapture?([4])
+        parts.call.mute(false)
+        XCTAssertEqual(parts.sound.forgotten, before + 2, "part of what was heard while muted never goes out after")
         try parts.line.give(WatchAudioBridgeWire.pcm([9, 8]), .audio)
         XCTAssertEqual(parts.line.got.map(\.kind), [.control, .audio])
         XCTAssertEqual(parts.line.got.last.map { WatchAudioBridgeWire.samples($0.plain) }, [1, 2, 3])

@@ -84,6 +84,8 @@ protocol WatchGuestLiveSound: AnyObject {
     func play(_ samples: [Int16])
     /// Stops what the voice is saying now.
     func hush()
+    /// Forgets what was heard and not passed on yet.
+    func forget()
     /// After Siri or an alarm: a tap brings the microphone back.
     func resume()
     /// Once a second.
@@ -195,9 +197,6 @@ final class WatchGuestLiveCall: ObservableObject {
         guard !isOn else { return }
         holdSession = holding
         self.attention = attention
-        noticed = []
-        noticing = nil
-        promptListener = nil
         let session = model.session
         let call = "c" + GuestJoin.randomID(21)
         id = call
@@ -406,6 +405,7 @@ final class WatchGuestLiveCall: ObservableObject {
             }
             switch WatchAudioBridgeWire.control(opened.plain) {
             case .started(let started) where started.engine == WatchAudioBridgeWire.gptLive:
+                if !lineLive { sound?.forget() }
                 lineLive = true
                 lostAt = nil
                 askedAt = nil
@@ -545,7 +545,11 @@ final class WatchGuestLiveCall: ObservableObject {
 
     // MARK: - Controls
 
-    func mute(_ on: Bool) { muted = on }
+    func mute(_ on: Bool) {
+        // Heard while muted, it must not go out with the first words after.
+        sound?.forget()
+        muted = on
+    }
 
     /// Stops the voice while it speaks, or brings the microphone back after Siri or an alarm.
     func tap() {

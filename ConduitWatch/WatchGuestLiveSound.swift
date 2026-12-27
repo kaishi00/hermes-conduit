@@ -23,7 +23,10 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     private typealias Owner = WatchBridgeCallModel
     private let audio = WatchAudio()
     private var running = false
-    private var activating = false
+    /// When the activation now running began. One that never returns stops counting after a while, or it
+    /// would swallow every later tap (WatchBridgeCallModel.restartAudio).
+    private var activatingSince: TimeInterval?
+    private var activating: Bool { activatingSince.map { now - $0 < Owner.reactivationTimeout } ?? false }
     private var lastActivation: TimeInterval = 0
     private var pending: [Int16] = []
     private var speaking = false
@@ -40,11 +43,12 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         running = true
         guard await WatchAudio.requestPermission() else { return "no_microphone" }
         guard running else { return "no_sound" }
-        guard await activate() else { return "no_sound" }
+        let on = await activate()
         guard running else {
             letGo()
             return "no_sound"
         }
+        guard on else { return "no_sound" }
         audio.onCapture = { [weak self] samples, _ in self?.captured(samples) }
         audio.onDrained = { [weak self] in self?.playbackEnded = self?.now }
         audio.onInterruption = { [weak self] began in self?.interrupted(began) }
@@ -57,6 +61,9 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     }
 
     private func activate() async -> Bool {
+        let began = now
+        activatingSince = began
+        defer { if activatingSince == began { activatingSince = nil } }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setWatchCallCategory()
@@ -69,8 +76,8 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     }
 
     private func letGo() {
-        // The wearer's own call may have it by now.
-        guard !WatchVoiceCall.shared.isActive, !HermesWatchCalls.shared.holdsCall else { return }
+        // The wearer's own call, or this guest's next one, may have it by now.
+        guard !WatchGuestLiveCall.isAnyOn, !WatchVoiceCall.shared.isActive, !HermesWatchCalls.shared.holdsCall else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
 
@@ -123,6 +130,8 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         leadIn = []
     }
 
+    func forget() { pending = [] }
+
     func hush() {
         guard speaking || audio.isPlaying else { return }
         audio.stopPlayback()
@@ -145,10 +154,8 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
 
     func resume() {
         guard running, !activating else { return }
-        activating = true
         Task {
             let on = await activate()
-            activating = false
             guard running else { return letGo() }
             // Still taken: the tap that brings it back stays on screen.
             guard on, (try? audio.start(options: WatchAudio.Options(activatesSession: false), playbackRate: Owner.playbackRate)) != nil else { return }
@@ -163,13 +170,12 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
             speaking = false
             playbackEnded = now
         }
-        guard !activating, now - lastActivation >= Owner.reactivateEvery else { return }
-        activating = true
+        // Not before the first one, which waits for the permission.
+        guard lastActivation > 0, !activating, now - lastActivation >= Owner.reactivateEvery else { return }
+        // One that failed is tried again after the same while, not every second.
+        lastActivation = now
         Task {
-            // One that failed is tried again after the same while, not every second.
-            lastActivation = now
             _ = await activate()
-            activating = false
             if !running { letGo() }
         }
     }

@@ -27,9 +27,13 @@ struct WatchGuestLiveView: View {
             VStack(alignment: .leading, spacing: 10) {
                 status
                 controls
+                // A finished request moves from the turns to the chat's saved messages.
+                ForEach(model.messages.suffix(4)) { message in
+                    Text(verbatim: message.text).font(.caption).foregroundStyle(message.role == "user" ? .secondary : .primary)
+                }
                 ForEach(shownTurns) { turn in
                     Text(verbatim: turn.text).font(.caption).foregroundStyle(.secondary)
-                    if case .done(let text, _, _) = model.reply(turn.id), !text.isEmpty { Text(verbatim: text).font(.caption) }
+                    reply(turn)
                     if let prompt = model.openPrompt(turn.id) { WatchGuestPrompt(model: model, prompt: prompt).id(prompt.id) }
                 }
                 if let notice = model.notice { Text(verbatim: notice).font(.caption2).foregroundStyle(Color.watchAttention) }
@@ -46,6 +50,22 @@ struct WatchGuestLiveView: View {
             }
         }
         .onDisappear { call.end() }
+    }
+
+    @ViewBuilder private func reply(_ turn: GuestChatModel.Turn) -> some View {
+        switch model.reply(turn.id) {
+        case .takingAMoment:
+            Text(verbatim: GuestChatModel.takingAMoment(bot: model.bot.name)).font(.caption2).foregroundStyle(.secondary)
+        case .arriving(let text), .checking(let text, _), .done(let text, _, _):
+            if !text.isEmpty { Text(verbatim: text).font(.caption) }
+        case .didntFinish(let text, let tools):
+            if !text.isEmpty { Text(verbatim: text).font(.caption) }
+            Text(verbatim: ([GuestChatModel.didntFinish] + tools).joined(separator: "\n")).font(.caption2).foregroundStyle(Color.watchAttention)
+        case .refused(let words):
+            Text(verbatim: words).font(.caption2).foregroundStyle(Color.watchAttention)
+        case .notSent:
+            Text(verbatim: GuestChatModel.notSent).font(.caption2).foregroundStyle(Color.watchAttention)
+        }
     }
 
     /// The newest, and any earlier one that still runs or waits for a tap.
