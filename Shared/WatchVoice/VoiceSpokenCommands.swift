@@ -248,6 +248,52 @@ struct LiveHandedOverWords {
     }
 }
 
+/// They asked for something and then said goodbye, in two drops of the
+/// connection: the call ends once the model is done with the request. Its
+/// first finished turn may only be "Sure.", said before it hands the request
+/// over, so the call waits for quiet, and for the answer to what was handed
+/// over, but never long: Hermes' later answer is in the chat. Every live
+/// call on the iPhone uses it; the desktop's is LeaveTaking (endCall.ts).
+struct LiveLeaveTaking {
+    static let quiet: TimeInterval = 3
+    static let answer: TimeInterval = 15
+    private var dueAt: TimeInterval?
+    private var owed = false
+
+    var isLeaving: Bool { dueAt != nil }
+
+    mutating func start(at time: TimeInterval) {
+        owed = false
+        dueAt = time + Self.answer
+    }
+
+    /// They said something else, or the call is ending already.
+    mutating func cancel() { dueAt = nil }
+
+    mutating func modelSpeaks(at time: TimeInterval) { wait(Self.answer, from: time) }
+
+    /// The model handed work over: what it says before the answer doesn't
+    /// end the call.
+    mutating func handedOver(at time: TimeInterval) {
+        owed = true
+        wait(Self.answer, from: time)
+    }
+
+    /// The model was given that answer.
+    mutating func told(at time: TimeInterval) {
+        owed = false
+        wait(Self.answer, from: time)
+    }
+
+    mutating func modelFinished(at time: TimeInterval) { wait(owed ? Self.answer : Self.quiet, from: time) }
+
+    func isDue(at time: TimeInterval) -> Bool { dueAt.map { time >= $0 } ?? false }
+
+    private mutating func wait(_ interval: TimeInterval, from time: TimeInterval) {
+        if isLeaving { dueAt = time + interval }
+    }
+}
+
 /// GPT-Live can hand over before the user's last words are written, and
 /// "Hang up" may go on ("… the laundry"): handoffs made on words that would
 /// end the call as they stand, or start to, wait for the turn's final, or

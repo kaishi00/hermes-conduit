@@ -147,6 +147,35 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         XCTAssertNil(words.finish(at: 36))
     }
 
+    /// A goodbye after a request, once the call is back: the call ends when
+    /// the model is done, not at its first finished turn.
+    func testLeavingWaitsForTheRequestSaidBeforeTheGoodbye() {
+        var leaving = LiveLeaveTaking()
+        leaving.modelFinished(at: 0)
+        XCTAssertFalse(leaving.isDue(at: 100), "any other call")
+        leaving.start(at: 0)
+        leaving.modelSpeaks(at: 1)
+        leaving.modelFinished(at: 2)
+        XCTAssertFalse(leaving.isDue(at: 4.9))
+        XCTAssertTrue(leaving.isDue(at: 5))
+        // Handed over after "Sure.", then said to be on its way.
+        leaving.handedOver(at: 4)
+        leaving.modelFinished(at: 6)
+        XCTAssertFalse(leaving.isDue(at: 20))
+        leaving.told(at: 20)
+        leaving.modelSpeaks(at: 21)
+        leaving.modelFinished(at: 24)
+        XCTAssertFalse(leaving.isDue(at: 26.9))
+        XCTAssertTrue(leaving.isDue(at: 27))
+        // A model that says nothing, or work that takes long.
+        leaving.start(at: 30)
+        XCTAssertTrue(leaving.isDue(at: 45))
+        leaving.handedOver(at: 31)
+        XCTAssertTrue(leaving.isDue(at: 46))
+        leaving.cancel()
+        XCTAssertFalse(leaving.isDue(at: 1_000))
+    }
+
     /// The wait the iPhone's and the Watch's GPT-Live calls share.
     func testHandoffsMadeOnAHangUpWaitForTheRestOfTheWords() {
         let phrases = ["goodbye"]

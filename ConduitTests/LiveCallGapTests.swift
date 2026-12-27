@@ -133,6 +133,51 @@ final class LiveCallGapTests: XCTestCase {
         controller.stop()
     }
 
+    /// A request in one drop and a goodbye in the next, on the calls Gemini,
+    /// Qwen, Grok and Local Live share: the request still goes, and the call
+    /// ends once the model is done with it.
+    func testALiveCallGivesTheModelARequestSaidBeforeAGoodbyeInALaterDrop() async {
+        let session = FakeGeminiLiveSessionControl()
+        let input = FakeGeminiLiveInput()
+        let tokens = FakeGeminiLiveTokens()
+        var current = Date(timeIntervalSince1970: 1_000)
+        let controller = GeminiLiveConversationController(
+            makeSession: { session },
+            availability: { try await tokens.availability() },
+            tools: GeminiLiveToolBridge(supervisor: VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))),
+            input: input,
+            output: FakeGeminiLiveOutput(),
+            now: { current },
+            routePolicy: { .fullDuplex },
+            endConversationPhrases: { ["goodbye"] },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        controller.playDropCue = {}
+        let transcriber = FakeLiveCallGapTranscriber()
+        controller.gapTranscriber = transcriber
+        await controller.start()
+        session.becomeReady()
+        for words in ["Take the next exit.", "Goodbye."] {
+            transcriber.words = words
+            session.isReady = false
+            session.onStateChange?(.reconnecting)
+            input.onChunk?(chunk(level: 8_000))
+            session.becomeReady()
+            await settle(until: { controller.transcript.last?.text == words })
+        }
+        XCTAssertFalse(controller.isEnding, "the request hasn't gone yet")
+        current += 5
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns, [LiveCallGap.note("Take the next exit.")])
+        session.onEvent?(.turnComplete)
+        current += LiveLeaveTaking.quiet - 0.5
+        XCTAssertFalse(controller.endIfLeavingIsDue(), "it may still hand the request over")
+        current += 1
+        XCTAssertTrue(controller.endIfLeavingIsDue())
+        XCTAssertTrue(controller.isEnding)
+        controller.stop()
+    }
+
     /// Issue 4096: speech during a reconnect that passed the recorder's
     /// speech threshold counts as the user speaking even when on-device
     /// transcription returns nothing, so an earlier call's job notice

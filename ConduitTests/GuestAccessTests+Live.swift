@@ -478,6 +478,11 @@ extension GuestAccessTests {
         XCTAssertFalse(shown.isEmpty)
         await live.load(["furina"], client: stub.client)
         XCTAssertEqual(live.settings, shown, "a host that isn't reached doesn't take the switch away")
+        for status in [0, 503] {
+            stub.answer = { _, _, _ in throw DashboardTicketBridgeError.http(status: status, detail: "Load failed") }
+            await live.load(["furina"], client: stub.client)
+            XCTAssertEqual(live.settings, shown, "nor one the dashboard's bridge couldn't reach (\(status))")
+        }
 
         stub.answer = { _, _, _ in throw GuestsRouteStub.refusal("not_found", status: 404) }
         await live.load(["furina"], client: stub.client)

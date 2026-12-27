@@ -2225,10 +2225,11 @@ extension VoiceConversationControllerTests {
         recoveryLine: String = "The deploy finished.",
         speakLine: @escaping @MainActor (String) async -> Void,
         endPhrases: [String] = [],
+        jobs: FakeVoiceJobBackend? = nil,
         clock: @escaping () -> Date
     ) -> GPTLiveConversationController {
         var left = sessions
-        let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
+        let supervisor = VoiceBackgroundJobSupervisor(backend: (jobs ?? FakeVoiceJobBackend()).backend, pollInterval: .seconds(3_600))
         let client = FakeGPTLiveClient()
         let controller = GPTLiveConversationController(
             makeSession: { _ in left.removeFirst() },
@@ -3812,7 +3813,9 @@ extension VoiceConversationControllerTests {
     func testGPTLiveGoodbyeSaidInASecondDropEndsTheCallOnceTheRequestIsAnswered() async {
         let sessions = (0..<3).map { _ in FakeGPTLiveSessionControl() }
         let transcriber = GatedLiveCallGapTranscriber()
-        let controller = makeDroppingGPTController(sessions, speakLine: { _ in }, endPhrases: ["goodbye"], clock: Date.init)
+        let backend = FakeVoiceJobBackend()
+        var current = Date(timeIntervalSince1970: 1_000)
+        let controller = makeDroppingGPTController(sessions, speakLine: { _ in }, endPhrases: ["goodbye"], jobs: backend, clock: { current })
         var inputs: [FakeGeminiLiveInput] = []
         controller.makeGapInput = { let input = FakeGeminiLiveInput(); inputs.append(input); return input }
         controller.gapTranscriber = transcriber
@@ -3834,7 +3837,18 @@ extension VoiceConversationControllerTests {
         await settle(until: { !sessions[2].speakable.isEmpty })
         XCTAssertTrue(sessions[2].speakable.first?.text.contains("Take the next exit.") == true, "the request still goes")
         XCTAssertNotEqual(controller.phase, .ending)
-        sessions[2].onEvent?(.turnDone(role: "assistant", transcript: "Will do. Bye!"))
+        // "Sure." is a turn of its own: the request is handed over after it, and still goes.
+        sessions[2].onEvent?(.turnDone(role: "assistant", transcript: "Sure."))
+        XCTAssertFalse(controller.endIfLeavingIsDue())
+        current += 2
+        sessions[2].onEvent?(.delegation(id: "del_1", text: "Take the next exit."))
+        await settle(until: { !backend.submissions.isEmpty })
+        XCTAssertEqual(backend.submissions.count, 1)
+        sessions[2].onEvent?(.turnDone(role: "assistant", transcript: "On it."))
+        current += 10
+        XCTAssertFalse(controller.endIfLeavingIsDue(), "its answer is still to come")
+        current += LiveLeaveTaking.answer
+        XCTAssertTrue(controller.endIfLeavingIsDue(), "but it's never waited for long")
         XCTAssertEqual(controller.phase, .ending)
         controller.stop()
     }

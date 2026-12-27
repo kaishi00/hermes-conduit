@@ -383,8 +383,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// they go with the next rejoin's note.
     private var carriedGapWords: String?
     /// They said goodbye after a request, in a later drop: the call ends
-    /// once the model has answered the request.
-    private var leavesOnceAnswered = false
+    /// once the model is done with the request.
+    private var leaving = LiveLeaveTaking()
+    private var leaveTask: Task<Void, Never>?
     /// An earlier drop's speech passed the recorder's threshold, so its
     /// words count as the user speaking even when none could be transcribed.
     private var carriedGapSpeech = false
@@ -962,7 +963,7 @@ final class GPTLiveConversationController: ObservableObject {
         gapTask = nil
         carriedGapWords = nil
         carriedGapSpeech = false
-        leavesOnceAnswered = false
+        stopLeaving()
         handedOver = LiveHandedOverWords()
         gapCall += 1
     }
@@ -1007,6 +1008,34 @@ final class GPTLiveConversationController: ObservableObject {
         }
     }
 
+    /// Closes the call once the model is done with what they asked for
+    /// before their goodbye.
+    private func leaveOnceAnswered() {
+        leaving.start(at: now().timeIntervalSinceReferenceDate)
+        leaveTask?.cancel()
+        leaveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled, self.leaving.isLeaving else { return }
+                if self.endIfLeavingIsDue() { return }
+            }
+        }
+    }
+
+    /// Internal so tests can check it at their own clock's time.
+    @discardableResult
+    func endIfLeavingIsDue() -> Bool {
+        guard leaving.isDue(at: now().timeIntervalSinceReferenceDate) else { return false }
+        requestEnd()
+        return true
+    }
+
+    private func stopLeaving() {
+        leaving.cancel()
+        leaveTask?.cancel()
+        leaveTask = nil
+    }
+
     /// The rejoin note, quoting what was said meanwhile, with words carried
     /// from an earlier drop first; the words go in the transcript as the user's.
     /// `heardSpeech`: the gap's audio passed the recorder's speech threshold,
@@ -1026,7 +1055,11 @@ final class GPTLiveConversationController: ObservableObject {
             // They asked to hang up while it was down.
             if VoiceSpokenCommands.asksToEndCall(words, endPhrases: activeEndPhrases) { return requestEnd() }
             // After a request from an earlier drop: the model answers that first.
-            leavesOnceAnswered = said.map { VoiceSpokenCommands.asksToEndCall($0, endPhrases: activeEndPhrases) } ?? false
+            if let said, VoiceSpokenCommands.asksToEndCall(said, endPhrases: activeEndPhrases) {
+                leaveOnceAnswered()
+            } else {
+                stopLeaving()
+            }
         } else if heardSpeech {
             // The user spoke, though nothing could be transcribed: it still
             // counts as speaking, so an earlier call's job notices may follow.
@@ -1238,6 +1271,7 @@ final class GPTLiveConversationController: ObservableObject {
     /// once GPT-Live's goodbye has played (or after `endTimeout`).
     func requestEnd() {
         guard isActive, endRequestedAt == nil else { return }
+        stopLeaving()
         retireAutomaticMemory()
         endRequestedAt = now()
         phase = .ending
@@ -1761,7 +1795,7 @@ final class GPTLiveConversationController: ObservableObject {
             traceFirstSpeech(of: .user, text)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
-                leavesOnceAnswered = false
+                stopLeaving()
                 handedOver.heard(at: now().timeIntervalSinceReferenceDate)
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
@@ -1780,6 +1814,7 @@ final class GPTLiveConversationController: ObservableObject {
                 interruptedAnswer = false
             }
             modelTurnActive = true
+            leaving.modelSpeaks(at: now().timeIntervalSinceReferenceDate)
             lastModelOutputAt = now()
             // An empty delta isn't speech: the recap gets nothing from it.
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1923,7 +1958,7 @@ final class GPTLiveConversationController: ObservableObject {
                 }
                 openAssistantEntry = nil
                 assistantTurnEntries = []
-                if leavesOnceAnswered { return requestEnd() }
+                leaving.modelFinished(at: now().timeIntervalSinceReferenceDate)
                 if endRequestedAt == nil { phase = restingPhase }
                 scheduleIdleFlush()
             default:
@@ -1940,6 +1975,7 @@ final class GPTLiveConversationController: ObservableObject {
             // starts may be reported (the bridge lets it), earlier calls'
             // notices keep waiting (#4096).
             // Delegating is not evidence that the answer was spoken.
+            leaving.handedOver(at: now().timeIntervalSinceReferenceDate)
             takeDelegation(id: id, text: text)
         case .sessionStarted, .error, .sessionClosed:
             break
@@ -2656,6 +2692,10 @@ final class GPTLiveConversationController: ObservableObject {
         let receipt = target.appendContextReceipt(text, channel: channel, delegationID: onDelegation)
         if receipt.delivered, receipt.pieces > 0, !tracedUserSpeech {
             preUserAppendCounts[Self.wireChannelName(for: channel, dialect: target.dialect), default: 0] += receipt.pieces
+        }
+        // The quiet ones only say where the work is; the answer is spoken.
+        if receipt.delivered, delegationID != nil, channel == .speakable {
+            leaving.told(at: now().timeIntervalSinceReferenceDate)
         }
         return receipt
     }
