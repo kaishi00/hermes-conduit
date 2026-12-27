@@ -124,6 +124,23 @@ falls back to the provider default when a key is absent. Its
 resolves speaking style through the per-request TTS tool parameter and never
 reads that config key.
 
+## The settings each provider shows
+
+Conduit offers only the settings Hermes reads for its own voices, so none
+saves and does nothing:
+
+| Provider | Settings, under `tts.<provider>` |
+| --- | --- |
+| Edge TTS, Piper | `voice` |
+| xAI | `voice_id`, `language` (blank speaks English, `auto` detects) |
+| Mistral, MiniMax | `model`, `voice_id` |
+| Gemini, DeepInfra, KittenTTS | `model`, `voice` |
+| NeuTTS | `model` |
+
+A provider that runs your own command (`tts.providers.<name>` with a
+`command`) shows the model and voice Hermes hands it, saved there. The
+Conduit plugin's upstream tests check these keys against new Hermes builds.
+
 ## Streaming vs fallback
 
 OpenAI-compatible does not guarantee streaming compatibility. Hermes decides
@@ -142,7 +159,8 @@ settings, Piper paths and tuning, command-provider command definitions,
 warm/release commands, process environment) remain Hermes-host
 administration concerns and are intentionally not mirrored here. Unknown or
 plugin providers discovered by Hermes still appear in the pickers with the
-generic model/language/voice fields.
+generic model/language/voice/delivery instruction fields, saved in the
+provider's own section. Which of them do anything is up to the plugin.
 
 ## Microphone and output
 

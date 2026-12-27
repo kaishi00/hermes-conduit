@@ -43,6 +43,8 @@ struct ConduitWatchApp: App {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             call.scenePhaseChanged(phase)
+            if phase == .active { link.guests.becameActive() }
+            if phase == .background { link.guests.wentToBackground() }
             // A suspended app sends nothing: the call log's waiting lines
             // go first.
             if phase == .background { WatchCallLog.shared.sendBatch() }
