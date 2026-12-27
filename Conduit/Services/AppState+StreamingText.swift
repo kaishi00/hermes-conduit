@@ -29,16 +29,16 @@ extension AppState {
     /// A provider's stray newline between two steps says nothing: whitespace
     /// alone opens no card, nor does it count as the turn's reasoning, so a
     /// completion that carries the real trace still shows it (issue 5455).
-    /// Inside an open card it is the text's own spacing and is kept.
+    /// It waits in the buffer: words that follow keep it as their spacing.
     func appendReasoning(_ text: String) {
-        guard shownChat.activeReasoningMessageId != nil || text.contains(where: { !$0.isWhitespace }) else { return }
         guard !text.isEmpty else { return }
-        shownChat.receivedReasoningForCurrentTurn = true
         shownChat.reasoningBuffer = mergedReasoning(
             existing: shownChat.reasoningBuffer,
             incoming: text
         )
         guard shownChat.activeReasoningMessageId != nil else {
+            guard MessageNormalizer.hasWords(shownChat.reasoningBuffer) else { return }
+            shownChat.receivedReasoningForCurrentTurn = true
             let id = "reasoning-\(Date().timeIntervalSince1970)"
             shownChat.activeReasoningMessageId = id
             TranscriptPerf.note(.reasoningProjectionPublish)
@@ -118,7 +118,7 @@ extension AppState {
 
         func commit(id: String, timestamp: String, content: String) {
             // Nor does a completion's trace of only whitespace leave a card.
-            guard content.contains(where: { !$0.isWhitespace }) else { return }
+            guard MessageNormalizer.hasWords(content) else { return }
             // Commit and the projection clear below must stay in ONE
             // transaction: ChatView relies on the committed row's id equaling
             // the live segment's id for a seamless live→settled transition —
@@ -149,6 +149,9 @@ extension AppState {
                 timestamp: Self.localTimestamp(),
                 content: text
             )
+        } else if liveReasoningSegment == nil {
+            // Whitespace that no words followed isn't the next thought's.
+            shownChat.reasoningBuffer = ""
         }
     }
 
@@ -386,8 +389,10 @@ extension AppState {
         removeAllPartials()
         // Some gateways repeat the full trace in completion after already
         // emitting reasoning events. Use it only when streaming supplied no
-        // reasoning so an existing card is not duplicated.
-        if !shownChat.receivedReasoningForCurrentTurn, let reasoning, !reasoning.isEmpty {
+        // reasoning so an existing card is not duplicated, nor one a read of
+        // the chat brought in before this.
+        if !shownChat.receivedReasoningForCurrentTurn, let reasoning, !reasoning.isEmpty,
+           sameTurnReplyIndex(role: .reasoning, content: reasoning) == nil {
             finalizeReasoning(reasoning)
         }
 
