@@ -448,7 +448,7 @@ struct PluginCatalogDetailPage: View {
         }
         if store.offersPluginRestart {
             PluginRestartCard {
-                store.pluginsNeedRestart = false
+                store.gatewayRestartEnded()
             }
         }
         if let message {

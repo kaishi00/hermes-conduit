@@ -172,8 +172,20 @@ final class CapabilitiesStore {
     private(set) var pluginsLoaded = false
     private(set) var pluginsError: String?
     private(set) var pluginBusy: Set<String> = []
-    /// A plugin change Hermes applies only after a gateway restart.
-    var pluginsNeedRestart = false
+    /// When a plugin change that Hermes applies only after a gateway restart
+    /// last landed.
+    private var pluginsChangedAt: ContinuousClock.Instant?
+    /// Whether one still waits for that restart. Read from when the last
+    /// restart was asked for, not from a card that watched it end: the card
+    /// is hidden while a change is on its way (#5482). A change that landed
+    /// after that may have missed it, and still waits.
+    var pluginsNeedRestart: Bool {
+        get {
+            guard let changed = pluginsChangedAt else { return false }
+            return gatewayRestarted().map { $0 < changed } ?? true
+        }
+        set { pluginsChangedAt = newValue ? .now : nil }
+    }
     /// Hermes' catalog as it answers, its marks for the dashboard's own
     /// (default) profile: `pluginCatalog` is it with the profile's own.
     @ObservationIgnored private var hermesPluginCatalog: [PluginCatalogEntry] = []
@@ -214,6 +226,8 @@ final class CapabilitiesStore {
     /// open. Only its page points it at the next ones, so an update that goes
     /// on after the page closed can't tell from `generation` (#5445).
     @ObservationIgnored private var isOpen: @MainActor () -> Bool = { true }
+    /// When its dashboard's last finished gateway restart was asked for.
+    @ObservationIgnored private var gatewayRestarted: @MainActor () -> ContinuousClock.Instant? = { nil }
     /// Bumped by every load of a list and every change made to it here: a
     /// load commits only if nothing newer touched its list meanwhile, so a
     /// refresh that answers late can't bring back an older list or undo a
@@ -249,9 +263,11 @@ final class CapabilitiesStore {
         answers: KeptAnswers? = nil,
         dashboardAnswers: KeptAnswers? = nil,
         plugins pluginManager: PluginManager? = nil,
-        isOpen: @escaping @MainActor () -> Bool = { true }
+        isOpen: @escaping @MainActor () -> Bool = { true },
+        gatewayRestarted: @escaping @MainActor () -> ContinuousClock.Instant? = { nil }
     ) {
         self.isOpen = isOpen
+        self.gatewayRestarted = gatewayRestarted
         self.requester = requester
         self.pluginManager = pluginManager
         self.profile = profile
@@ -396,6 +412,12 @@ final class CapabilitiesStore {
         onlyIn token: Int? = nil
     ) async throws -> [String: Any] {
         guard let requester else { throw CapabilitiesStoreError.notConnected }
+        // Still waiting, behind another save or for the dashboard's page,
+        // when another bot or dashboard opened: never sent.
+        let stillWanted: @MainActor @Sendable () throws -> Void = { [weak self] in
+            guard let token else { return }
+            guard let self, token == self.generation, self.isOpen() else { throw CancellationError() }
+        }
         let send = {
             try await requester.requestJSON(
                 path: path,
@@ -403,18 +425,18 @@ final class CapabilitiesStore {
                 body: body,
                 timeoutMilliseconds: timeout,
                 maxResponseBytes: DataURLLimits.maxJSONResponseBytes,
-                // Still waiting, behind another save or for the dashboard's
-                // page, when another bot or dashboard opened: never sent.
-                beforeSend: { [weak self] in
-                    guard let token else { return }
-                    guard let self, token == self.generation, self.isOpen() else { throw CancellationError() }
-                }
+                beforeSend: stillWanted
             )
         }
         // A backend, connector or install change makes Hermes rewrite the
         // profile config: in turn with every other config save.
         guard Self.writesProfileConfig(method: method, path: path) else { return try await send() }
-        return try await ProfileConfigWriteQueue.runThrowing { try await send() }
+        return try await ProfileConfigWriteQueue.runThrowing {
+            // Asked at its turn too: waiting for the page with a request that
+            // won't go out would hold every save behind it.
+            try stillWanted()
+            return try await send()
+        }
     }
 
     /// Writes Hermes keeps in the profile config. Keys (`/api/env`),
@@ -709,8 +731,7 @@ final class CapabilitiesStore {
             hubSkillUpdates = .checking
             Task {
                 guard token == self.generation else { return }
-                await self.checkHubSkillUpdates()
-                guard token == self.generation else { return }
+                guard await self.checkHubSkillUpdates(), token == self.generation else { return }
                 self.hubSkillsUpdateFinished = finished
             }
         }
@@ -752,7 +773,9 @@ final class CapabilitiesStore {
     /// Asks Hermes which hub skills have a newer version at their source
     /// (`hermes skills check`, which fetches from every source, so it can
     /// take a minute), as Hermes Desktop's Skills tab does.
-    func checkHubSkillUpdates() async {
+    /// False when a newer check, or an update since, answers in its place.
+    @discardableResult
+    func checkHubSkillUpdates() async -> Bool {
         let token = generation
         hubUpdatesCheck &+= 1
         let check = hubUpdatesCheck
@@ -761,7 +784,7 @@ final class CapabilitiesStore {
         hubSkillsUpdateFinished = false
         do {
             let answer = try await request(scoped("/api/skills/hub/updates"), timeout: 120_000)
-            guard token == generation, check == hubUpdatesCheck else { return }
+            guard token == generation, check == hubUpdatesCheck else { return false }
             hubSkillCheckProblems = (answer["provider_errors"] as? [Any] ?? []).compactMap { row in
                 guard let row = row as? [String: Any] else { return nil }
                 return [row["message"], row["code"], row["source"]].lazy.compactMap { $0 as? String }.first { !$0.isEmpty }
@@ -769,11 +792,12 @@ final class CapabilitiesStore {
             let rows = (answer["updates"] as? [Any] ?? []).compactMap(HubSkillUpdate.init)
             hubSkillUpdates = .found(rows)
         } catch {
-            guard token == generation, check == hubUpdatesCheck, !(error is CancellationError) else { return }
+            guard token == generation, check == hubUpdatesCheck, !(error is CancellationError) else { return false }
             hubSkillUpdates = Self.isMissingRoute(error)
                 ? .failed(AppLocalization.string("Update Hermes to check hub skills for updates.", table: .bots))
                 : .failed(UserFacingError.message(for: error))
         }
+        return true
     }
 
     // MARK: Check for Updates (hub skills and plugins)
@@ -787,6 +811,12 @@ final class CapabilitiesStore {
     /// nothing is on its way: it would cut off the rest of a batch, or an
     /// update, install or removal from a plugin's own page.
     var offersPluginRestart: Bool { pluginsNeedRestart && !updatesRunning && pluginBusy.isEmpty }
+
+    /// A card saw the restart end: lets go of what it applied, so views that
+    /// don't observe the restart draw again.
+    func gatewayRestartEnded() {
+        if !pluginsNeedRestart { pluginsChangedAt = nil }
+    }
 
     var checkingForUpdates: Bool { hubSkillUpdates == .checking || pluginCheck == .checking }
 
@@ -820,7 +850,7 @@ final class CapabilitiesStore {
         if skillsUpdate == .running { hubCheckAwaitsUpdate = true }
         // The last update's failure says nothing about this check.
         if asksHub, case .failed = skillsUpdate { skillsUpdate = nil }
-        async let hub: Void = asksHub ? checkHubSkillUpdates() : ()
+        async let hub = asksHub ? checkHubSkillUpdates() : false
         async let plugins: Void = asksPlugins ? checkPluginUpdates() : ()
         _ = await (hub, plugins)
     }
@@ -872,9 +902,9 @@ final class CapabilitiesStore {
         // This check answers a sheet opened again meanwhile, too.
         hubCheckAwaitsUpdate = false
         guard isOpen() else { return false }
-        await checkHubSkillUpdates()
+        let answered = await checkHubSkillUpdates()
         guard token == generation else { return false }
-        hubSkillsUpdateFinished = finished
+        if answered { hubSkillsUpdateFinished = finished }
         return finished
     }
 

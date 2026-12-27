@@ -91,7 +91,7 @@ struct CapabilityPluginsTab: View {
                     // The card watches the restart, so this tab doesn't
                     // observe AppState.
                     PluginRestartCard {
-                        store.pluginsNeedRestart = false
+                        store.gatewayRestartEnded()
                     }
                 }
                 if let message {
@@ -400,7 +400,7 @@ struct AgentPluginDetailPage: View {
                 .settingsCard()
                 if store.offersPluginRestart {
                     PluginRestartCard {
-                        store.pluginsNeedRestart = false
+                        store.gatewayRestartEnded()
                     }
                 }
                 if let message {

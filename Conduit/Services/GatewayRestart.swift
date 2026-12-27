@@ -49,6 +49,21 @@ struct GatewayRestartSlot: Equatable {
     private(set) var state: GatewayRestartState = .idle
     private(set) var dashboardID: UUID?
     private var restartID: UUID?
+    private var startedAt: ContinuousClock.Instant?
+    /// The last restart that brought its gateway back: where, and when it
+    /// was asked for. Kept once its outcome is cleared from the screen.
+    private var ended: Ended?
+
+    private struct Ended: Equatable {
+        let dashboardID: UUID?
+        let startedAt: ContinuousClock.Instant
+    }
+
+    /// When the dashboard's last finished restart was asked for: what
+    /// changed on the host before then is in the gateway that runs now.
+    func restarted(on activeDashboardID: UUID?) -> ContinuousClock.Instant? {
+        ended.flatMap { $0.dashboardID == activeDashboardID ? $0.startedAt : nil }
+    }
 
     func state(on activeDashboardID: UUID?) -> GatewayRestartState {
         dashboardID == activeDashboardID ? state : .idle
@@ -58,6 +73,7 @@ struct GatewayRestartSlot: Equatable {
     mutating func start(on dashboardID: UUID?) -> UUID {
         let id = UUID()
         restartID = id
+        startedAt = .now
         self.dashboardID = dashboardID
         state = .requesting
         return id
@@ -75,6 +91,7 @@ struct GatewayRestartSlot: Equatable {
         guard restartID == id else { return }
         if outcome != .idle, dashboardID == activeDashboardID {
             state = outcome
+            if case .restarted = outcome, let startedAt { ended = Ended(dashboardID: dashboardID, startedAt: startedAt) }
         } else {
             clear()
         }
@@ -90,6 +107,7 @@ struct GatewayRestartSlot: Equatable {
         state = .idle
         dashboardID = nil
         restartID = nil
+        startedAt = nil
     }
 }
 
