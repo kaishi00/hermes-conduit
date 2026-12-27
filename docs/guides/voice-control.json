@@ -7,7 +7,8 @@
   "needs": [
     "A talk key picked",
     "The microphone allowed",
-    "Control from Hermes on, for scrolling other apps"
+    "Control from Hermes on, for scrolling other apps",
+    "On Linux with Wayland, a desktop that passes global keys to apps: on most, the key may only work inside Conduit"
   ],
   "success": "The app in front scrolled, or Quick Ask answered, after a spoken request.",
   "apps": {
