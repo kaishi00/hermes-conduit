@@ -161,7 +161,7 @@ struct GuestSettingsView: View {
         guard let session = app.session(ownerInbox: owner), !turningWatch.contains(owner) else { return }
         watchError[owner] = nil
         guard !on else {
-            session.turnWatchOn()
+            if !session.turnWatchOn() { watchError[owner] = AppLocalization.string("Couldn't save") }
             return
         }
         turningWatch.insert(owner)

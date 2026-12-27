@@ -28,7 +28,8 @@ struct WatchGuestSection: View {
                     WatchGuestOwner(guests: guests, session: session)
                 }
             }
-            ForEach(guests.offers.filter { guests.sessions[$0.owner] == nil }, id: \.owner) { offer in
+            // Locked, nothing is known of them: never "ended".
+            ForEach(guests.locked ? [] : guests.offers.filter { guests.sessions[$0.owner] == nil }, id: \.owner) { offer in
                 Text(verbatim: offer.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 switch guests.waits[offer.owner] {
                 case .joining?:
