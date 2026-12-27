@@ -1035,25 +1035,14 @@ final class ChatScrollHostedTests: XCTestCase {
         var rode = false
         var rowID: String?
         let start = Date()
-        // A slow Mac's simulator can stand still for longer than a bubble
-        // may be on its way: the message is just shown then, as it should be.
-        var stoodStill: TimeInterval = 0
-        while Date().timeIntervalSince(start) < 30, rowID == nil || controller.dripPlayer.isPlaying || !rode {
-            let before = Date()
+        while Date().timeIntervalSince(start) < 10, rowID == nil || controller.dripPlayer.isPlaying || !rode {
             settle(mounted.host.view, seconds: 0.016)
             rowID = mounted.appState.messages.last { $0.role == .user && SentBubbleMark.isLocal($0.id) }?.id
-            // Before it's sent a stall changes nothing.
-            if rowID != nil { stoodStill = max(stoodStill, Date().timeIntervalSince(before)) }
             guard let rowID, controller.dripPlayer.isPlaying else { continue }
             rode = true
-            // Until it lands. The row's fade in after that ends a frame
-            // before the player does, and takes its animation with it.
-            if controller.dripPlayer.hidesRow, let cell = collectionCell(rowID, in: mounted) {
+            if let cell = collectionCell(rowID, in: mounted) {
                 XCTAssertNotNil(cell.layer.animation(forKey: SentBubbleFlight.awayKey), "the row isn't seen twice")
             }
-        }
-        if !rode, rowID != nil, stoodStill > SentBubbleFlight.longest {
-            throw XCTSkip("the simulator stood still for \(Int(stoodStill)) s as the bubble was due")
         }
         XCTAssertTrue(rode, "the sent message comes out of the composer")
         XCTAssertFalse(controller.dripPlayer.isPlaying)
