@@ -94,14 +94,40 @@ final class WatchGuests: ObservableObject {
     var guestOnly: Bool { defaults.bool(forKey: Self.guestOnlyKey) }
     static let guestOnlyKey = "watch.guest.only"
 
-    /// The iPhone's context, as it's read at launch and each time it changes.
+    /// Whether the iPhone's last word was read this launch, there being none counted too.
+    private var modeRead = false
+    private var awaitingMode: [(_ guestOnly: Bool) -> Void] = []
+    /// How long a call asked for at a cold start waits for that. It's read off the Watch itself, so the
+    /// iPhone being away doesn't hold it up; if it never comes, what was last heard decides.
+    var modeWait: Duration = .seconds(2)
+
+    /// Runs `act` once it's known whether the wearer has a Hermes of their own to call: at once, as a
+    /// rule, and never later than `modeWait`.
+    func whenModeKnown(_ act: @escaping (_ guestOnly: Bool) -> Void) {
+        guard !modeRead else { return act(guestOnly) }
+        awaitingMode.append(act)
+        guard awaitingMode.count == 1 else { return }
+        Task { [weak self, modeWait] in
+            try? await Task.sleep(for: modeWait)
+            self?.settleMode()
+        }
+    }
+
+    private func settleMode() {
+        let waiting = awaitingMode
+        awaitingMode = []
+        for act in waiting { act(guestOnly) }
+    }
+
+    /// The iPhone's context, as it's read at launch (nil: it never shared one) and each time it changes.
     func phoneSaid(_ context: WatchPhoneContext?) {
-        guard let context else { return }
-        if guestOnly != (context.guestOnly == true) {
+        if let context, guestOnly != (context.guestOnly == true) {
             objectWillChange.send()
             defaults.set(context.guestOnly == true, forKey: Self.guestOnlyKey)
         }
-        offered(context.guests)
+        modeRead = true
+        settleMode()
+        offered(context?.guests)
     }
 
     /// The iPhone's list. Nil (an iPhone app without this, or one that can't

@@ -133,6 +133,8 @@ final class WatchVoiceCall: ObservableObject {
     static let startsOnOpenKey = "watchStartsCallOnOpen"
     /// Whether coming to the front is an open that starts a call.
     private var callOnOpen = WatchCallOnOpen()
+    /// Each open that may start a call, and each tap that takes one back while it waits.
+    private var opens = 0
     /// The tapped notification the Watch says is the iPhone's, over
     /// whatever screen is up, until the user has read it (issue 5409).
     @Published private(set) var tappedNotification: WatchCallOnOpen.Tap?
@@ -206,8 +208,18 @@ final class WatchVoiceCall: ObservableObject {
         // at a cold launch) gets its bot once it does, and keeps it.
         WatchLink.shared.$phoneContext
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] context in self?.fillShownAgent(from: context) }
+            .sink { [weak self] context in
+                self?.fillShownAgent(from: context)
+                self?.endWithoutAHermes(context)
+            }
             .store(in: &cancellables)
+    }
+
+    /// The iPhone turned out to have guest access only: a call to the wearer's own Hermes has none to
+    /// reach. One from Hermes that was answered is that Hermes's to end.
+    private func endWithoutAHermes(_ context: WatchPhoneContext?) {
+        guard context?.guestOnly == true, isActive, !answersRing else { return }
+        takeBackCall()
     }
 
     /// Only a call that started before any context arrived, and only from
@@ -246,6 +258,8 @@ final class WatchVoiceCall: ObservableObject {
     /// for; nil for the hands-free profile.
     func start(ring: String? = nil, answer: HermesRingAnswer? = nil, engine chosen: WatchVoiceEngine? = nil, agent: WatchPhoneContext.WatchAgent? = nil) {
         guard !isActive else { return }
+        // Whatever asked: with guest access only there's no Hermes of the wearer's to call.
+        guard ring != nil || !WatchLink.shared.guests.guestOnly else { return }
         // The wearer asked for, or answered, their own call: a guest call ends for it.
         WatchGuestLiveCall.makeWay()
         callOnOpen.forgetStartedCall()
@@ -425,8 +439,19 @@ final class WatchVoiceCall: ObservableObject {
     }
 
     private func startRequested(source: String) {
-        // Guest access only: the shared bots are on Home, and there's no Hermes of the wearer's to call.
-        guard !WatchLink.shared.guests.guestOnly else { return }
+        WatchLink.shared.guests.whenModeKnown { [weak self] guestOnly in
+            // Guest access only: the shared bots are on Home, and there's no Hermes of the wearer's to call.
+            guard let self, !guestOnly else { return }
+            // Gone from the front while it waited: it starts when the app is back, as one asked for then.
+            guard self.scenePhase == .active else {
+                self.pendingRequest = (source, Date())
+                return
+            }
+            self.startRequestedNow(source: source)
+        }
+    }
+
+    private func startRequestedNow(source: String) {
         // A call from Hermes ringing or answered is the call.
         guard !isActive, !HermesWatchCalls.shared.holdsCall else {
             WatchCallLog.shared.note("callRequestDropped", ["source": source, "callOn": isActive, "hermesCall": HermesWatchCalls.shared.holdsCall])
@@ -439,11 +464,20 @@ final class WatchVoiceCall: ObservableObject {
     }
 
     private func startOnOpenIfWanted() {
+        opens += 1
+        let open = opens
+        WatchLink.shared.guests.whenModeKnown { [weak self] guestOnly in
+            // Another open, or a notification tapped to open this one, came meanwhile: that decides.
+            guard let self, !guestOnly, self.opens == open, self.scenePhase == .active else { return }
+            self.startOnOpenNow()
+        }
+    }
+
+    private func startOnOpenNow() {
         // A call from Hermes ringing or answered is the call.
         // On watchOS 10 the home screen says calls don't work there.
         // Opening the app never ends a guest call that's on.
         guard !isScreenshotFixture, Self.callsWork, startsOnOpen, !isActive, !HermesWatchCalls.shared.holdsCall, !WatchGuestLiveCall.isAnyOn else { return }
-        guard !WatchLink.shared.guests.guestOnly else { return }
         // Back from the background is an open, however soon after a call
         // ended: reading the summary with the wrist down and up again
         // never leaves inactive. Return to Clock running out on the summary
@@ -470,6 +504,7 @@ final class WatchVoiceCall: ObservableObject {
         let tap = WatchCallOnOpen.tap(identifier: identifier, category: category, action: action)
         WatchCallLog.shared.note("notificationTapped", ["tap": "\(tap)", "screen": scenePhase.map { "\($0)" } ?? "launching"])
         guard tap != .call else { return }
+        opens += 1
         // A call the user is in goes on.
         if callOnOpen.notificationTapped(), isActive { takeBackCall() }
         tappedNotification = tap

@@ -427,6 +427,49 @@ extension GuestAccessTests {
         XCTAssertFalse(WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults).guestOnly)
     }
 
+    /// A shortcut or call on open at a cold start waits for the mode, then does what it says; later ones don't wait.
+    @MainActor
+    func testAColdStartCallWaitsForTheMode() throws {
+        for (context, expected) in [(WatchPhoneContext(guestOnly: true), true), (WatchPhoneContext(activeDashboardID: "A"), false),
+                                    (WatchPhoneContext(activeDashboardID: "A", guests: [try Self.watchOffer()]), false)] {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+            // The other word from an earlier launch: only this launch's counts.
+            defaults.set(!expected, forKey: WatchGuests.guestOnlyKey)
+            let guests = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+            var heard: [Bool] = []
+            guests.whenModeKnown { heard.append($0) }
+            guests.whenModeKnown { heard.append($0) }
+            XCTAssertEqual(heard, [], "nothing starts before the mode is known")
+            guests.phoneSaid(context)
+            XCTAssertEqual(heard, [expected, expected])
+            guests.whenModeKnown { heard.append($0) }
+            XCTAssertEqual(heard, [expected, expected, expected])
+            guests.phoneSaid(context)
+            XCTAssertEqual(heard.count, 3, "each runs once")
+        }
+    }
+
+    /// An iPhone that never shared anything, or a link that never comes up, holds nobody's call for good.
+    @MainActor
+    func testAColdStartCallNeverWaitsForAMissingPhone() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+        let never = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+        var heard: [Bool] = []
+        never.phoneSaid(nil)
+        never.whenModeKnown { heard.append($0) }
+        XCTAssertEqual(heard, [false])
+        for last in [false, true] {
+            defaults.set(last, forKey: WatchGuests.guestOnlyKey)
+            let silent = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+            silent.modeWait = .milliseconds(30)
+            heard = []
+            silent.whenModeKnown { heard.append($0) }
+            try await waitUntil { heard == [last] }
+            silent.phoneSaid(nil)
+            XCTAssertEqual(heard, [last], "once only")
+        }
+    }
+
     /// The Watch and iPhone apps update apart: a context from before guest access says nothing about it.
     func testAContextWithoutGuestsSaysNothingAboutThem() throws {
         let older = try JSONDecoder().decode(WatchPhoneContext.self, from: Data(#"{"voices":{},"callsRing":true}"#.utf8))
