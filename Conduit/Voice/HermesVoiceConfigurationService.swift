@@ -930,7 +930,7 @@ enum VoiceConfigurationParser {
         ttsToolsetConfigAvailable: Bool
     ) -> VoiceConfigurationSnapshot {
         let selectedSTT = nestedString(config, "stt.provider") ?? "local"
-        let selectedTTS = nestedString(config, "tts.provider") ?? "edge"
+        let selectedTTS = speechProviderID(nestedString(config, "tts.provider")) ?? "edge"
         let readiness = readinessRows(sttReadiness, kind: .stt) + readinessRows(ttsReadiness, kind: .tts)
         let environmentRows = allCredentialRows(environment)
         let credentials = mergedCredentials(
@@ -989,6 +989,14 @@ enum VoiceConfigurationParser {
             environment: environmentRows, environmentLoaded: environment != nil,
             liveTranscription: nestedBool(config, "stt.streaming") ?? false
         )
+    }
+
+    /// `tts.provider` as Hermes reads it: `XAI` typed into the config is
+    /// `xai`, its section too. Blank is none set. Hermes takes
+    /// `stt.provider` as written, so that one isn't changed.
+    private static func speechProviderID(_ raw: String?) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !name.isEmpty else { return nil }
+        return name
     }
 
     private static func providerConfiguration(

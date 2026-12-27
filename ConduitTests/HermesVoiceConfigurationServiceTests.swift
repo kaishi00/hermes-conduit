@@ -1194,6 +1194,19 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         )
     }
 
+    /// Hermes trims and lowercases the voice provider it's set to, so one typed
+    /// into the config as XAI is the xAI row, with its fields.
+    func testAProviderTypedInCapitalsIsTheOneHermesReads() {
+        let snapshot = VoiceConfigurationParser.parse(
+            profile: "default", schema: nil,
+            config: ["tts": ["provider": " XAI "]],
+            sttReadiness: nil, ttsReadiness: nil, environment: nil, ttsToolsetConfigAvailable: false
+        )
+        XCTAssertEqual(snapshot.selectedTTSProvider, "xai")
+        XCTAssertEqual(snapshot.ttsProviders.map(\.descriptor.id), ["xai"])
+        XCTAssertEqual(snapshot.ttsProviders.first?.fields.first?.key, "tts.xai.voice_id")
+    }
+
     /// A provider that runs the user's own command is read from
     /// `<kind>.providers.<name>`, or `<kind>.<name>` without one there.
     func testACommandProvidersFieldsAreSavedWhereHermesReadsThem() {
