@@ -1274,6 +1274,12 @@ final class PushNotificationService: ObservableObject {
     static let e2ePath = "/api/plugins/conduit_push/e2e"
     /// Settings > Notifications disables Rotate while a run is under way.
     @Published private(set) var isProvisioningEncryption = false
+    /// The last provisioning run to start: its dashboard, and the profiles
+    /// it settled. One whose host didn't answer isn't among them, so a call
+    /// that waited for that profile still runs.
+    private var encryptionRun: (number: Int, dashboardID: UUID, settled: Set<String>)?
+    /// Calls waiting for the run under way to end.
+    private(set) var encryptionRunWaiters: [CheckedContinuation<Void, Never>] = []
 
     func refreshEncryptionState() {
         // Unreadable (a launch before first unlock): keep what was shown.
@@ -1391,6 +1397,12 @@ final class PushNotificationService: ObservableObject {
     /// that this iPhone lacks (a reinstall, or a save that never finished)
     /// gets a new one. The key only counts as established, and the
     /// downgrade rule only applies, after the plugin confirms it.
+    ///
+    /// A call made while another run is under way waits and then runs too:
+    /// that run may already be past the profile this one is for. A pairing
+    /// made meanwhile used to be left with no key until the next connect,
+    /// and its calls rang the Watch but ended at once on this iPhone, which
+    /// can't trust what it can't open (issue 5499).
     func provisionEncryption(
         dashboardID: UUID,
         profiles: [String],
@@ -1399,9 +1411,22 @@ final class PushNotificationService: ObservableObject {
         // One run at a time: two overlapping runs would each post a key for
         // the same pairing, and the plugin and this iPhone could keep
         // different ones.
-        guard !isProvisioningEncryption, let installationID = registration?.installationID else { return }
+        let lastStarted = encryptionRun?.number ?? 0
+        while isProvisioningEncryption {
+            await withCheckedContinuation { encryptionRunWaiters.append($0) }
+        }
+        // Another call that waited settled the same profiles meanwhile.
+        if let run = encryptionRun, run.number > lastStarted, run.dashboardID == dashboardID,
+           run.settled.isSuperset(of: profiles) { return }
+        guard let installationID = registration?.installationID else { return }
         isProvisioningEncryption = true
-        defer { isProvisioningEncryption = false }
+        encryptionRun = ((encryptionRun?.number ?? 0) + 1, dashboardID, [])
+        defer {
+            isProvisioningEncryption = false
+            let waiting = encryptionRunWaiters
+            encryptionRunWaiters = []
+            for waiter in waiting { waiter.resume() }
+        }
         // Keys that can't be read right now: new ones would replace them on
         // the plugin and leave them orphaned here. Provisioning runs again on
         // the next connect.
@@ -1481,18 +1506,22 @@ final class PushNotificationService: ObservableObject {
                     let rotatedThisRun = rotatedGateways.contains(held.gatewayID)
                     if let inlineSuite,
                        Self.wantsInlineRotation(held: held, suite: inlineSuite, hostAsks: hostAsks, rotatedThisRun: rotatedThisRun) {
-                        if await rotateInline(held, suite: inlineSuite, dashboardID: dashboardID, profile: profile,
-                                              records: &records, request: request) == .rotated {
+                        let outcome = await rotateInline(held, suite: inlineSuite, dashboardID: dashboardID, profile: profile,
+                                                         records: &records, request: request)
+                        if outcome == .rotated {
                             rotatedAny = true
                             rotatedGateways.insert(held.gatewayID)
                         }
-                    } else if rotates && hostAsks && !rotatedThisRun,
-                              await rotateEncryptionKey(of: held, dashboardID: dashboardID, profile: profile, path: path,
-                                                        records: &records, request: request) {
+                        // The host may seal with a key not held here.
+                        if outcome.keepsPending { continue }
+                    } else if rotates && hostAsks && !rotatedThisRun {
+                        guard await rotateEncryptionKey(of: held, dashboardID: dashboardID, profile: profile, path: path,
+                                                        records: &records, request: request) else { continue }
                         rotatedAny = true
                         rotatedGateways.insert(held.gatewayID)
                     }
                 }
+                encryptionRun?.settled.insert(profile)
                 continue
             }
             let record = NotificationE2E.newRecord(
@@ -1557,9 +1586,8 @@ final class PushNotificationService: ObservableObject {
             // the connection.
             if let inlineSuite,
                await rotateInline(record, suite: inlineSuite, dashboardID: dashboardID, profile: profile,
-                                  records: &records, request: request) == .rotated {
-                rotatedAny = true
-            }
+                                  records: &records, request: request).keepsPending { continue }
+            encryptionRun?.settled.insert(profile)
         }
         refreshEncryptionState()
     }
@@ -1619,6 +1647,12 @@ final class PushNotificationService: ObservableObject {
     ) async -> InlineRotationOutcome {
         guard let pending = try? NotificationKeyRotation.start(current: current, suite: suite) else { return .refused }
         pendingRotations[current.gatewayID] = pending
+        let outcome = await finishInlineRotation(pending, dashboardID: dashboardID, profile: profile, records: &records, request: request)
+        // A lost reply can mean the host already seals with a key this
+        // iPhone lacks, and its calls don't ring here until it has it: asked
+        // once more now, which the host answers with the same reply, rather
+        // than only on the next connect (issue 5499).
+        guard outcome == .unreachable else { return outcome }
         return await finishInlineRotation(pending, dashboardID: dashboardID, profile: profile, records: &records, request: request)
     }
 
