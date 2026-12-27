@@ -394,6 +394,11 @@ extension GatewayRestartTests {
         let elsewhere = ArtifactsListKey(dashboard: UUID(), profile: "default", sources: sources, filter: .all,
                                          query: "", showMissing: false)
         XCTAssertNil(ArtifactsShownFeeds.feed(for: elsewhere))
+        // A change on one dashboard leaves what another's lists showed.
+        ArtifactsShownFeeds.keep(feed, for: elsewhere)
+        ArtifactsShownFeeds.forget(dashboard: elsewhere.dashboard)
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: elsewhere))
+        XCTAssertNotNil(ArtifactsShownFeeds.feed(for: key))
         for index in 0..<ArtifactsShownFeeds.limit {
             ArtifactsShownFeeds.keep(feed, for: ArtifactsListKey(dashboard: nil, profile: "p\(index)", filter: .all,
                                                                  query: ""))

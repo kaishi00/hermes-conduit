@@ -96,9 +96,18 @@ final class ArtifactRemovalClient {
         var was: [String: Double] = [:]
     }
 
-    /// `failure`: the first one, when a profile didn't take it.
+    /// One for each profile, its batches together, for the lists it keeps.
+    static func byProfile(_ taken: [Taken]) -> [Taken] {
+        unique(taken.map(\.profile)).map { profile in
+            let its = taken.filter { $0.profile == profile }
+            return Taken(profile: profile, ids: its.flatMap(\.ids), was: its.reduce(into: [:]) { $0.merge($1.was) { was, _ in was } })
+        }
+    }
+
+    /// `rest`: what wasn't taken, to ask again; `failure`: the first reason.
     struct Change {
         var taken: [Taken] = []
+        var rest: [Taken] = []
         var failure: Error?
     }
 
@@ -120,7 +129,8 @@ final class ArtifactRemovalClient {
     }
 
     /// Undoes a removal where it was taken, and only that one: what an
-    /// earlier removal had taken out stays out.
+    /// earlier removal had taken out stays out. Also asks again for what an
+    /// Undo or a Put Back left.
     @MainActor
     func undo(_ taken: [Taken]) async -> Change {
         await change(.restore, taken)
@@ -137,12 +147,31 @@ final class ArtifactRemovalClient {
                 guard answer["ok"] as? Bool == true else { throw Failure.malformed }
                 let was = (answer["was"] as? [String: Any] ?? [:])
                     .compactMapValues { ($0 as? Double) ?? ($0 as? NSNumber)?.doubleValue }
-                change.taken.append(Taken(profile: one.profile, ids: one.ids, was: was))
+                change.taken.append(Taken(profile: one.profile, ids: one.ids, was: action == .restore ? one.was : was))
+            } catch DashboardTicketBridgeError.answeredAfterSwitch {
+                // Its dashboard took it; only what the phone keeps for that
+                // one follows, as another is on screen by now.
+                change.taken.append(one)
             } catch {
+                change.rest.append(one)
                 change.failure = change.failure ?? error
             }
         }
         return change
+    }
+
+    /// Which of `paths` the host no longer has where `profile` works.
+    /// Changes nothing; one it can't say, or didn't answer for, is left out.
+    @MainActor
+    func gone(_ paths: [String], profile: String) async -> Set<String> {
+        var gone: Set<String> = []
+        for some in Self.chunks(paths, of: Self.filesAtOnce) {
+            guard let answer = try? await request(Self.path("files/check", profile: profile), ["ids": some], true),
+                  answer["ok"] as? Bool == true else { continue }
+            let rows = Self.rows(answer, "files")
+            gone.formUnion(some.filter { rows[$0]?["refused"] as? String == FileStatus.gone.rawValue })
+        }
+        return gone
     }
 
     /// Asks the host which files a delete would remove. Changes nothing, and

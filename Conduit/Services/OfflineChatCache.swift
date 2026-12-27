@@ -565,6 +565,34 @@ struct KeptAnswers {
     var noteWrite: @MainActor (_ route: String) -> Void = { _ in }
 }
 
+/// The changes made lately to kept answers, numbered with the reads: an
+/// answer asked for before one still says what it changed, so it's changed
+/// the same way before it's kept.
+struct KeptAnswerChanges {
+    typealias Change = (_ route: String, _ answer: [String: Any]) -> [String: Any]?
+    static let remembered = 200
+
+    private var made: [(turn: Int, dashboardID: UUID, profile: String, change: Change)] = []
+    /// The newest one no longer remembered.
+    private var forgotten = 0
+
+    mutating func add(turn: Int, dashboardID: UUID, profile: String, _ change: @escaping Change) {
+        made.append((turn, dashboardID, profile, change))
+        guard made.count > Self.remembered else { return }
+        forgotten = made.removeFirst().turn
+    }
+
+    /// The answer to a read asked at `turn`, with every change made since,
+    /// or nil when some of them aren't remembered any more.
+    func answer(_ answer: [String: Any], for route: String, dashboardID: UUID, profile: String, asked turn: Int) -> [String: Any]? {
+        guard turn > forgotten else { return nil }
+        return made.reduce(answer) { answer, one in
+            guard one.turn > turn, one.dashboardID == dashboardID, one.profile == profile else { return answer }
+            return one.change(route, answer) ?? answer
+        }
+    }
+}
+
 /// File-backed store. Per (dashboard, profile): an index, a file for each
 /// saved conversation's rows and one for the Chats list, all JSON written
 /// atomically with complete-until-first-user-authentication protection and
@@ -1674,7 +1702,7 @@ final class OfflineChatCacheStore {
                     let written = try? fileManager.attributesOfItem(atPath: url.path)[.modificationDate]
                     // Memory first: a screen reading the file meanwhile takes memory's.
                     memoryLock.withLock { keepAnswerLocked(changed, at: url, bytes: read.bytes) }
-                    guard let bytes = writeKeptAnswer(changed, route: read.route, to: url) else {
+                    guard let bytes = writeKeptAnswer(changed, route: read.route, to: url, trims: false) else {
                         memoryLock.withLock { forgetAnswerLocked(url) }
                         continue
                     }
@@ -1848,7 +1876,9 @@ final class OfflineChatCacheStore {
     /// Writes the answer's file and returns its size, or removes the file
     /// and returns nil when the answer is too big to keep or the write
     /// failed (a full disk).
-    private func writeKeptAnswer(_ answer: [String: Any], route: String, to url: URL) -> Int? {
+    /// `trims` for an answer just read: one only changed stays as old as it
+    /// was, and mustn't push out a newer chat's while it looks newest.
+    private func writeKeptAnswer(_ answer: [String: Any], route: String, to url: URL, trims: Bool = true) -> Int? {
         let object: [String: Any] = ["route": route, "answer": answer]
         guard JSONSerialization.isValidJSONObject(object),
               let data = try? JSONSerialization.data(withJSONObject: object),
@@ -1858,7 +1888,7 @@ final class OfflineChatCacheStore {
             try? fileManager.removeItem(at: url)
             return nil
         }
-        if let infix = url.lastPathComponent.range(of: Self.lastOpenedAnswerInfix) {
+        if trims, let infix = url.lastPathComponent.range(of: Self.lastOpenedAnswerInfix) {
             Self.removeOldestFiles(
                 prefix: String(url.lastPathComponent[..<infix.upperBound]), in: directory,
                 beyond: Self.maxLastOpenedAnswers, bytes: Self.maxLastOpenedAnswerBytes, fileManager: fileManager

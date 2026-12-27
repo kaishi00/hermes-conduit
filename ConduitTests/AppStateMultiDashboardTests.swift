@@ -6039,6 +6039,47 @@ extension AppStateMultiDashboardTests {
                        "Its own dashboard opens on the written choice")
     }
 
+    /// A chat's Artifacts list asked before a removal is kept without what
+    /// was removed, though it answers after it; an Undo brings the row back;
+    /// and a change that ends after a switch follows its own dashboard's
+    /// lists, not those of the one on screen (#5479).
+    func testAnArtifactsListAskedBeforeARemovalIsKeptWithoutIt() async throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        let source = ArtifactSource(profile: "default", sessionIDs: ["s1"])
+        let route = try XCTUnwrap(ArtifactsClient.keptRoute(source, filter: .all, query: "", showMissing: true))
+        let rows: [String: Any] = ["ok": true, "items": ["/w/a", "/w/b"].map {
+            ["kind": "file", "source": "written", "path": $0, "session_id": "s1", "message_id": 1, "timestamp": 1_760_000_000.0]
+        }]
+        func opensOn(_ dashboard: UUID) -> [String?]? {
+            let store = appState.offlineChatCacheForTesting
+            return ArtifactsClient.keptPage(source, filter: .all, query: "", showMissing: true, in: KeptAnswers(
+                kept: { store.keptAnswer($0, dashboardID: dashboard, profile: "default") }, keep: { _, _, read in try await read() }
+            ))?.items.map(\.path)
+        }
+        var release: CheckedContinuation<Void, Never>?
+        let answers = appState.screenAnswers(profile: "default")
+        let late = Task { try await answers.keep(route, false) {
+            await withCheckedContinuation { release = $0 }
+            return rows
+        } }
+        while release == nil { await Task.yield() }
+        await appState.changeKeptArtifacts(.removed(["/w/a"]), profile: "default", on: mac)
+        release?.resume()
+        _ = try await late.value
+        appState.offlineChatCacheForTesting.waitForPendingWrites()
+        XCTAssertEqual(opensOn(mac), ["/w/b"])
+        await appState.changeKeptArtifacts(.restored(["/w/a"], was: [:]), profile: "default", on: mac)
+        XCTAssertEqual(opensOn(mac), ["/w/a", "/w/b"])
+
+        await appState.switchDashboard(to: vps.id)
+        appState.offlineChatCacheForTesting.recordAnswer(rows, route: route, dashboardID: vps.id, profile: "default")
+        await appState.changeKeptArtifacts(.deleted(["/w/a"]), profile: "default", on: mac)
+        await appState.changeKeptArtifacts(.removed(["/w/b"]), profile: "default", on: mac)
+        XCTAssertEqual(opensOn(mac), ["/w/a"])
+        XCTAssertEqual(opensOn(vps.id), ["/w/a", "/w/b"], "The one on screen kept its own")
+    }
+
     /// Capabilities' kept answers are those of the dashboard they were
     /// made for: a change that lands after a switch to another one changes
     /// that dashboard's copy, which its tabs open on when it's back, and the

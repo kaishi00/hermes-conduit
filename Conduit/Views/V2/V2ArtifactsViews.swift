@@ -1211,7 +1211,7 @@ private struct ArtifactsList: View {
             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         } else if let note = removedNote, showsFeed {
             ArtifactRemovedNotice(
-                isPartial: note.isPartial,
+                kind: note.kind,
                 undo: { Task { await undoRemoval(note) } },
                 close: { withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) { removedNote = nil } }
             )
@@ -1225,45 +1225,41 @@ private struct ArtifactsList: View {
         defer { isRemoving = false }
         removedNote = nil
         let owner = removalOwner
-        let sources = ownSources
         let change = await appState.artifactRemovalClient(on: store.dashboard).change(action, targets, profiles: store.profiles)
+        guard action == .remove else { return await settleBack(change, in: store, owner: owner) }
         let failed = change.failure != nil
-        guard appState.activeDashboardID == store.dashboard else { return }
-        // What other lists kept may hold a row that's out now, or lack one
-        // that's back.
-        ArtifactsShownFeeds.forgetAll()
-        if action == .remove, !change.taken.isEmpty {
-            await appState.changeKeptArtifacts(.removed, of: Set(change.taken.flatMap(\.ids)),
-                                               profiles: Set(change.taken.map(\.profile)), shownIn: sources)
+        // What other lists kept may hold a row that's out now: on the
+        // dashboard that took it, whichever shows by now.
+        ArtifactsShownFeeds.forget(dashboard: store.dashboard)
+        for taken in ArtifactRemovalClient.byProfile(change.taken) {
+            await appState.changeKeptArtifacts(.removed(Set(taken.ids)), profile: taken.profile, on: store.dashboard)
         }
         // Another list shows by now, which reads its own.
         guard removalOwner == owner else { return }
-        if failed, action == .remove, !change.taken.isEmpty {
-            // Taken by some of its profiles only: said, with an Undo for
-            // those.
+        if failed, !change.taken.isEmpty {
+            // Taken in part only: said, with an Undo for that part.
             Haptics.error()
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
                 selecting = false
-                removedNote = ArtifactRemovedNote(taken: change.taken, isPartial: true, store: store)
+                pickedIDs = []
+                removedNote = ArtifactRemovedNote(taken: change.taken, kind: .partlyRemoved, store: store)
             }
         } else if failed {
             Haptics.error()
-            removalFailure = action == .remove ? AppLocalization.string("Couldn’t remove from Artifacts", table: .chat)
-                : AppLocalization.string("Couldn’t put back in Artifacts", table: .chat)
+            removalFailure = AppLocalization.string("Couldn’t remove from Artifacts", table: .chat)
         } else {
             Haptics.success()
         }
-        if action == .remove, !failed {
+        if !failed {
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
                 feed?.noteRemoved(Set(targets.map(\.id)), showRemoved: currentKey.showRemoved)
                 selecting = false
                 pickedIDs = []
-                removedNote = ArtifactRemovedNote(taken: change.taken, store: store)
+                removedNote = ArtifactRemovedNote(taken: change.taken, kind: .removed, store: store)
             }
             await readAgainIfReading()
         } else {
-            // Put back, or taken by some of its profiles only: what Hermes
-            // lists now is what counts.
+            // Taken in part only: what Hermes lists now is what counts.
             await reload()
         }
     }
@@ -1275,14 +1271,26 @@ private struct ArtifactsList: View {
         removedNote = nil
         let owner = removalOwner
         let change = await appState.artifactRemovalClient(on: note.store.dashboard).undo(note.taken)
-        guard appState.activeDashboardID == note.store.dashboard else { return }
-        ArtifactsShownFeeds.forgetAll()
+        await settleBack(change, in: note.store, owner: owner)
+    }
+
+    /// After an Undo or a Put Back: what wasn't taken stays there to try
+    /// again, with when it had been taken out before.
+    private func settleBack(_ change: ArtifactRemovalClient.Change, in store: ArtifactRemovalStore, owner: RemovalOwner) async {
+        ArtifactsShownFeeds.forget(dashboard: store.dashboard)
+        for taken in ArtifactRemovalClient.byProfile(change.taken) {
+            await appState.changeKeptArtifacts(.restored(Set(taken.ids), was: taken.was), profile: taken.profile,
+                                               on: store.dashboard)
+        }
         guard removalOwner == owner else { return }
-        if change.failure == nil {
+        if change.rest.isEmpty {
             Haptics.success()
         } else {
             Haptics.error()
-            removalFailure = AppLocalization.string("Couldn’t put back in Artifacts", table: .chat)
+            withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                removedNote = ArtifactRemovedNote(taken: change.rest, kind: change.taken.isEmpty ? .notBack : .partlyBack,
+                                                  store: store)
+            }
         }
         await reload()
     }
@@ -1332,13 +1340,18 @@ private struct ArtifactsList: View {
         let owner = removalOwner
         let sources = ownSources
         let outcomes = await appState.artifactRemovalClient(on: agreed.dashboard).delete(files)
-        guard appState.activeDashboardID == agreed.dashboard else { return }
         let went = outcomes.filter(\.status.isGone).map(\.file)
         let gone = went.map(\.item)
         let left = ArtifactRemovalClient.left(outcomes, of: files)
-        ArtifactsShownFeeds.forgetAll()
-        await appState.changeKeptArtifacts(.deleted, of: Set(gone.map(\.hostID)), profiles: Set(sources.map(\.profile)),
-                                           shownIn: sources)
+        ArtifactsShownFeeds.forget(dashboard: agreed.dashboard)
+        // On the dashboard it was deleted on, whichever shows by now.
+        let deleted = Dictionary(grouping: went, by: \.profile).mapValues { Set($0.map(\.item.hostID)) }
+        for (profile, ids) in deleted {
+            await appState.changeKeptArtifacts(.deleted(ids), profile: profile, on: agreed.dashboard)
+        }
+        if !deleted.isEmpty {
+            Task { await appState.changeArtifactsKeptElsewhere(deleted: deleted, among: Set(sources.map(\.profile)), on: agreed.dashboard) }
+        }
         guard removalOwner == owner else { return }
         if left.isEmpty { Haptics.success() } else { Haptics.error() }
         let goneIDs = Set(gone.map(\.id))
