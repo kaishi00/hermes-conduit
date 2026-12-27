@@ -913,7 +913,6 @@ extension AppState {
 
         case .reasoningDelta(_, let text):
             finalizePendingStreamingCompletion()
-            shownChat.receivedReasoningForCurrentTurn = true
             appendReasoning(text)
             setRunning(true)
 

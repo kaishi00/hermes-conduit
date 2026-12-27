@@ -7755,7 +7755,8 @@ enum MessageNormalizer {
             }
 
             let retainedBefore = messages.count
-            if let reasoning, !reasoning.isEmpty, !isDuplicateReasoning(reasoning, content) {
+            // Only whitespace says nothing: no empty thinking card (issue 5455).
+            if let reasoning, reasoning.contains(where: { !$0.isWhitespace }), !isDuplicateReasoning(reasoning, content) {
                 messages.append(ChatMessage(
                     id: "\(id)-reasoning",
                     role: .reasoning,

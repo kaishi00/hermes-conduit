@@ -25,8 +25,15 @@ extension AppState {
     /// `reasoningBuffer` and republishes the PROJECTION at display cadence.
     /// The settled transcript is touched only once per segment, at the
     /// boundary commit.
+    ///
+    /// A provider's stray newline between two steps says nothing: whitespace
+    /// alone opens no card, nor does it count as the turn's reasoning, so a
+    /// completion that carries the real trace still shows it (issue 5455).
+    /// Inside an open card it is the text's own spacing and is kept.
     func appendReasoning(_ text: String) {
+        guard shownChat.activeReasoningMessageId != nil || text.contains(where: { !$0.isWhitespace }) else { return }
         guard !text.isEmpty else { return }
+        shownChat.receivedReasoningForCurrentTurn = true
         shownChat.reasoningBuffer = mergedReasoning(
             existing: shownChat.reasoningBuffer,
             incoming: text
@@ -110,7 +117,8 @@ extension AppState {
         shownChat.hasScheduledReasoningPublish = false
 
         func commit(id: String, timestamp: String, content: String) {
-            guard !content.isEmpty else { return }
+            // Nor does a completion's trace of only whitespace leave a card.
+            guard content.contains(where: { !$0.isWhitespace }) else { return }
             // Commit and the projection clear below must stay in ONE
             // transaction: ChatView relies on the committed row's id equaling
             // the live segment's id for a seamless live→settled transition —
