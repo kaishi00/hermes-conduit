@@ -136,7 +136,7 @@ final class GuestSession: ObservableObject {
     private var leaving = false
     /// Set by stop(): work still in flight then (a fetch, a send's accept) changes nothing saved, so a session
     /// stopped because its record was removed never writes the record back.
-    private var stopped = false
+    @Published private var stopped = false
 
     init(access: GuestAccess, store: GuestAccessStore, mailbox: GuestMailboxing, now: @escaping () -> Date = Date.init,
          requestWait: TimeInterval = GuestSession.requestWait, removalRetryDelay: TimeInterval = 2,

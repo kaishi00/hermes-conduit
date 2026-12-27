@@ -44,8 +44,7 @@ extension GuestApp {
         if store.unreadable { store.reload() }
         guard !store.unreadable else { throw ShortcutSendError.notConnected }
         refresh()
-        guard let session = self.session(ownerInbox: guest.owner), session.isLive,
-              let bot = session.access.bots.first(where: { $0.id == guest.bot }), session.share(of: bot.id) == guest.share else {
+        guard let (session, bot) = sharing(guest) else {
             throw ShortcutSendError(message: GuestChatModel.refusal("stale_bot", bot: guest.bot) ?? "")
         }
         let stillShared: @MainActor () -> Bool = {

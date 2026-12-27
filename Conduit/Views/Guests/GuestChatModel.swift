@@ -997,6 +997,9 @@ final class GuestChatModel: ObservableObject {
         session.transcripts[turn]?.openPrompt
     }
 
+    /// An approval or question that waits in this chat. A call can only say so: it's answered on the screen.
+    var waitingPrompt: GuestTranscript.Prompt? { turns.lazy.compactMap { self.openPrompt($0.id) }.first }
+
     static func offersAlways(_ prompt: GuestTranscript.Prompt) -> Bool {
         prompt.choices.contains("always")
     }

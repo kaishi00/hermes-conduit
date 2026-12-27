@@ -117,6 +117,7 @@ final class GuestLiveCall: ObservableObject {
 
     private let makePeer: @MainActor () -> GPTLivePeer
     private let microphone: @MainActor () async -> Bool
+    private let microphoneAllowed: @MainActor () -> Bool
     private let audio: VoiceAudioSessionCoordinator
     private let times: Times
     private var session: GuestSession?
@@ -134,14 +135,18 @@ final class GuestLiveCall: ObservableObject {
     private var hangUp: Task<Void, Never>?
     /// Requests go one after another, so the first names the chat the next go on in.
     private var sending: Task<Void, Never>?
-    private var listener: AnyCancellable?
+    private var listeners: Set<AnyCancellable> = []
+    /// This device's one guest call: held from the start to the end.
+    private var claim: VoiceAudioLease?
 
     init(makePeer: @escaping @MainActor () -> GPTLivePeer = { WebRTCGPTLivePeer() },
          microphone: @escaping @MainActor () async -> Bool = { await AVAudioApplication.requestRecordPermission() },
+         microphoneAllowed: @escaping @MainActor () -> Bool = { AVAudioApplication.shared.recordPermission == .granted },
          audio: VoiceAudioSessionCoordinator? = nil,
          times: Times = Times()) {
         self.makePeer = makePeer
         self.microphone = microphone
+        self.microphoneAllowed = microphoneAllowed
         self.audio = audio ?? .shared
         self.times = times
     }
@@ -154,7 +159,8 @@ final class GuestLiveCall: ObservableObject {
         }
     }
 
-    func start(_ model: GuestChatModel) {
+    /// `asksPermission`: false where nobody can answer the system's question (the phone is away while driving).
+    func start(_ model: GuestChatModel, asksPermission: Bool = true) {
         switch phase {
         case .ready, .over: break
         case .connecting, .on, .standby: return
@@ -172,11 +178,27 @@ final class GuestLiveCall: ObservableObject {
         muted = false
         sending = nil
         session = model.session
+        // A chat opened before the bot was shared anew belongs to the old sharing.
+        guard !model.sharingEnded else { return phase = .over("access_changed") }
+        guard asksPermission || microphoneAllowed() else { return phase = .over("no_microphone") }
+        // Another call starting ends this one first. Before the offer is made, the first to take the microphone
+        // is this call's own peer, once there is one: nobody holds it yet, and that isn't another call.
+        claim = audio.claimGuestCall { [weak self] in
+            guard let self, self.isOn(call), self.peer == nil || self.asked || self.audio.hasCaptureOwner else { return }
+            self.end("replaced")
+        }
+        // One switch turns WebRTC's sound on and off for the whole app: ending this call would silence the other.
+        guard claim != nil else { return phase = .over("other_call") }
         phase = .connecting
-        listener = model.session.liveOver.sink { [weak self] over in
+        model.session.liveOver.sink { [weak self] over in
             guard let self, over.call == self.id else { return }
             self.end(over.reason, tell: false)
-        }
+        }.store(in: &listeners)
+        model.session.callMustEnd(bot: model.bot.id).sink { [weak self] reason in
+            guard let self, self.isOn(call) else { return }
+            self.end(reason)
+        }.store(in: &listeners)
+        guard isOn(call) else { return }
         tasks = [Task { await connect(call, model) }]
     }
 
@@ -187,8 +209,6 @@ final class GuestLiveCall: ObservableObject {
             let marker = try await session.classicGrant(bot: model.bot.id)
             guard isOn(call) else { return }
             self.marker = marker
-            // One switch turns WebRTC's sound on and off for the whole app: ending this call would silence the other.
-            guard !audio.hasCaptureOwner else { return end("other_call") }
             let allowed = await microphone()
             guard isOn(call) else { return }
             guard allowed else { return end("no_microphone") }
@@ -197,12 +217,6 @@ final class GuestLiveCall: ObservableObject {
             self.peer = peer
             follow(peer, call, model)
             peer.setMicrophoneEnabled(!muted)
-            // Another call starting ends this one first. Before the offer is made, the first to take the
-            // microphone is this call's own peer: nobody holds it yet, and that isn't another call.
-            audio.onGuestCallMustYield = { [weak self] in
-                guard let self, self.isOn(call), self.asked || self.audio.hasCaptureOwner else { return }
-                self.end("replaced")
-            }
             let offer = try await peer.makeOffer()
             guard isOn(call) else { return }
             asked = true
@@ -364,8 +378,7 @@ final class GuestLiveCall: ObservableObject {
         let call = id
         guard isOn(call) else { return }
         phase = .over(reason)
-        audio.onGuestCallMustYield = nil
-        listener = nil
+        listeners = []
         drop?.cancel()
         drop = nil
         hangUp?.cancel()
@@ -379,6 +392,8 @@ final class GuestLiveCall: ObservableObject {
         peer?.onAudioPaused = nil
         peer?.close()
         peer = nil
+        if let claim { audio.releaseGuestCall(claim) }
+        claim = nil
         for task in running { task.cancel() }
         let session = session
         self.session = nil
@@ -429,10 +444,6 @@ struct GuestLiveBar: View {
         .onChange(of: scenePhase) { _, phase in
             // The system permission sheet can temporarily make the scene inactive.
             if phase == .background { call.end() }
-        }
-        .onChange(of: model.session.isLive) { _, live in if !live { call.end("revoked") } }
-        .onChange(of: model.session.access.bots) { _, bots in
-            if !bots.contains(where: { $0.id == model.bot.id }) { call.end("access_changed") }
         }
     }
 

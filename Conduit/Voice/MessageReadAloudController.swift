@@ -171,7 +171,7 @@ final class MessageReadAloudController: ObservableObject {
         nowPlaying: ReadAloudNowPlayingPresenting? = nil,
         microphoneIsHeld: @escaping @MainActor () -> Bool = {
             let coordinator = VoiceAudioSessionCoordinator.shared
-            return coordinator.hasCaptureOwner || coordinator.isInNativeCall
+            return coordinator.hasCaptureOwner || coordinator.isInNativeCall || coordinator.hasGuestCall
         },
         reportError: @escaping @MainActor (String) -> Void = { _ in }
     ) {
