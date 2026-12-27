@@ -188,6 +188,13 @@ struct HermesUpdater {
     var pollInterval: Duration = .milliseconds(1_500)
     var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var now: @MainActor () -> Date = { Date() }
+    /// Told when an update that finished also brought up a new gateway. The
+    /// gateway's status is read along the way only when this is set.
+    var gatewayRestarted: (@MainActor () -> Void)?
+
+    /// How long a gateway still on its way up is waited for once the update
+    /// is done.
+    static let gatewayComeBackLimit: TimeInterval = 30
 
     /// `force` asks Hermes to look again rather than answer from its
     /// day-long cache.
@@ -208,6 +215,8 @@ struct HermesUpdater {
     /// `.idle` when cancelled.
     func run(progress: (HermesUpdateState) -> Void) async -> HermesUpdateState {
         progress(.updating(.starting, detail: nil))
+        var gateway = GatewayRestartEvidence(before: await gatewayStatus())
+        if Task.isCancelled { return .idle }
         let started: [String: Any]
         do {
             started = try await request(Self.updatePath, "POST")
@@ -254,8 +263,12 @@ struct HermesUpdater {
                 restarting = false
                 if now() >= deadline { return .notBackYet }
                 progress(.updating(.updating, detail: latestLine))
+                gateway.observe(await gatewayStatus())
             case .succeeded:
-                return .updated(version: await updatedVersion())
+                let version = await updatedVersion()
+                await noteGateway(&gateway)
+                if Task.isCancelled { return .idle }
+                return .updated(version: version)
             case .failed:
                 return .failed(detail: latestLine)
             case .unknown:
@@ -268,8 +281,26 @@ struct HermesUpdater {
                 }
                 if now() >= deadline { return .notBackYet }
                 progress(.updating(.restarting, detail: latestLine))
+                gateway.observe(await gatewayStatus())
             }
         }
+    }
+
+    private func gatewayStatus() async -> GatewayRestartGatewayStatus? {
+        guard gatewayRestarted != nil, let json = try? await request(GatewayRestarter.statusPath, "GET") else { return nil }
+        return GatewayRestartGatewayStatus(json: json)
+    }
+
+    /// Says a new gateway is up, waiting a little for one that isn't yet.
+    private func noteGateway(_ gateway: inout GatewayRestartEvidence) async {
+        guard let gatewayRestarted else { return }
+        let end = now().addingTimeInterval(Self.gatewayComeBackLimit)
+        gateway.observe(await gatewayStatus())
+        while gateway.isComingBack, now() < end {
+            do { try await sleep(pollInterval) } catch { return }
+            gateway.observe(await gatewayStatus())
+        }
+        if gateway.restarted, !Task.isCancelled { gatewayRestarted() }
     }
 
     enum Verdict: Equatable { case running, succeeded, failed, unknown }

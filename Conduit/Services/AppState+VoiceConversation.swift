@@ -337,7 +337,7 @@ extension AppState {
     /// and Classic stop Read Aloud as they open, and dictation or a voice
     /// message taking the microphone ends it (onTakenOverByCapture).
     var readAloudAudioBusyReason: String? {
-        if isCallHoldingAudio {
+        if isCallHoldingAudio || VoiceAudioSessionCoordinator.shared.hasGuestCall {
             return AppLocalization.string("Read aloud can't play during a call.")
         }
         if VoiceAudioSessionCoordinator.shared.hasCaptureOwner {

@@ -165,8 +165,9 @@ final class WatchVoiceLink: ObservableObject {
     }
 
     private func resendGuests() {
-        // Nobody shared a context yet this launch, and there's none from before to add to: it goes
-        // with the first one, or once the session is up.
+        // What an earlier launch sent can't be read before the session is up, and an empty one in its
+        // place would take the Watch's bots and guest-only state away: it goes then, or with the first one shared.
+        guard context != nil || isActivated else { return }
         guard let guests, var next = context ?? lastSent ?? (guests.isEmpty ? nil : WatchPhoneContext()) else { return }
         next.guests = guests
         context = next

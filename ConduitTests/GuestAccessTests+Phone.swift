@@ -8,6 +8,7 @@
 //
 
 import CoreLocation
+import SwiftUI
 import XCTest
 @testable import Conduit
 
@@ -373,5 +374,152 @@ extension GuestAccessTests {
                              verticalAccuracy: 0, timestamp: Date(timeIntervalSince1970: 1_798_387_200))
         XCTAssertEqual(GuestPhoneReader.json(fix)["location"], .obj(["lat": .double(40.713), "lon": .double(-74.006), "accuracy_m": .int(100), "at": .int(1_798_387_200)]))
         XCTAssertEqual(GuestPhoneReader.words(String(repeating: "é", count: 300)).unicodeScalars.count, 200)
+    }
+}
+
+// MARK: - With a tapped notification
+
+/// The consent sheet and a tapped notification's chat (GuestTapHost) on one root, as RootView has them.
+extension GuestAccessTests {
+    private struct AskRoot: View {
+        let appState: AppState
+        let app: GuestApp
+        var body: some View {
+            Color.clear
+                .modifier(GuestTapHost(appState: appState, guestApp: app, isPrimaryWindow: true, rootIsHome: false))
+                .modifier(GuestPhoneAskHost(appState: appState, desk: app.phone, isPrimaryWindow: true))
+        }
+    }
+
+    @MainActor
+    private struct AskScreen {
+        let app: GuestApp
+        let mailbox: GuestFakeOwnerMailbox
+        let reader: FakePhone
+        let session: GuestSession
+        let window: UIWindow
+        var answers: [GuestJSON] { mailbox.bodies("guest.phone.answer") }
+
+        /// How many sheets are up, one over the other.
+        var sheets: Int {
+            var count = 0, top = window.rootViewController?.presentedViewController
+            while let shown = top, !shown.isBeingDismissed { count += 1; top = shown.presentedViewController }
+            return count
+        }
+
+        func ask(_ id: String) throws {
+            session.onPhoneAsk?(try XCTUnwrap(GuestPhoneAsk(json: .obj([
+                "ask": .string(id), "turn": .string("t_phone_0001"), "chat": .string("c_1"), "bot": .string("furina"),
+                "grant": .string(String(repeating: "a", count: 64)), "kind": .string("calendar"), "from": .string("2026-12-27"),
+                "to": .string("2026-12-27"), "audience": .string("shared"),
+                "until": .int(Int(Date().timeIntervalSince1970) + 600)]))))
+        }
+
+        /// As iOS hands a tapped notification over: another chat of the same bot.
+        func tap() {
+            app.openTapped(first: .guest(GuestRoute(owner: session.access.ownerInbox, bot: "furina", chat: "c_2")), read: { .other }, other: {})
+        }
+    }
+
+    @MainActor
+    private func askScreen() throws -> AskScreen {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        var access = try Self.access()
+        access.featureList = ["phone"]
+        access.botShares = ["furina": "share-1"]
+        access.phoneChoices = ["furina": GuestPhoneChoices(grant: String(repeating: "a", count: 64), share: "share-1", kinds: [.calendar])]
+        access.openTurns = [GuestOpenTurn(turn: "t_phone_0001", chat: "c_1", bot: "furina", text: "What's on today?", lastContiguous: -1,
+                                          sentAt: Date(), retryOf: nil, share: "share-1")]
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.save(access))
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: .real(), guest: access.keys)
+        mailbox.respond = { $0.kind == "guest.phone.answer" ? Self.ok($0, .obj([:])) : [] }
+        let reader = FakePhone(), root = Self.tempRoot()
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: root.appendingPathComponent("downloads"),
+                           uploadsRoot: root.appendingPathComponent("uploads"),
+                           phone: GuestPhoneDesk(reader: reader, defaults: makeScratchDefaults("GuestPhoneTap"), place: { .front }))
+        app.refresh()
+        let session = try XCTUnwrap(app.session(ownerInbox: access.ownerInbox))
+
+        let home = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "http://127.0.0.1:1")
+        let defaults = makeScratchDefaults("GuestPhoneTapApp")
+        let state = AppState(defaults: defaults, loadSavedConnection: false,
+                             dashboardRegistry: SavedDashboardRegistry(activeDashboardID: home.id, dashboards: [home]),
+                             clearSessionPresentationCache: {}, reconnectScheduler: { _, _ in {} },
+                             sessionPresentationCache: SessionPresentationCache(defaults: defaults))
+        state.showLogin = false
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map { UIWindow(windowScene: $0) }
+            ?? UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = UIHostingController(rootView: AskRoot(appState: state, app: app).environmentObject(state))
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            app.standDownTap()
+            for session in app.sessions.values { session.stop() }
+            window.rootViewController?.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        return AskScreen(app: app, mailbox: mailbox, reader: reader, session: session, window: window)
+    }
+
+    /// A notification tapped over the question opens its chat and answers nothing. The question is still
+    /// there under it, and the later OK goes to the ask it was put for.
+    @MainActor
+    func testATappedNotificationNeverAnswersAnAsk() async throws {
+        let screen = try askScreen()
+        try screen.ask("ask-1")
+        try await waitUntil(timeout: 20) { screen.sheets == 1 }
+        screen.tap()
+        try await waitUntil(timeout: 20) { screen.sheets == 2 && screen.app.tapScreenChat?.chat == "c_2" }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(screen.app.phone.question?.id, "ask-1")
+        XCTAssertEqual(screen.answers.count, 0)
+        XCTAssertEqual(screen.reader.reads.count, 0)
+
+        screen.app.closeTapScreen()
+        try await waitUntil(timeout: 20) { screen.sheets == 1 }
+        XCTAssertEqual(screen.app.phone.question?.id, "ask-1")
+        XCTAssertEqual(screen.answers.count, 0)
+        screen.app.phone.choose(.once, for: "ask-1")
+        try await waitUntil(timeout: 20) { screen.answers.count == 1 }
+        XCTAssertEqual(screen.answers.first?["ask"]?.string, "ask-1")
+        XCTAssertEqual(screen.answers.first?["ok"]?.bool, true)
+        XCTAssertEqual(screen.reader.reads.map(\.chat), ["c_1"])
+    }
+
+    /// A question over a tapped chat leaves that chat where it is. Closing the chat under it answers
+    /// nothing: the question comes back, and its no goes to the ask it was put for.
+    @MainActor
+    func testAnAskOverATappedChatLeavesItOpen() async throws {
+        let screen = try askScreen()
+        screen.tap()
+        try await waitUntil(timeout: 20) { screen.sheets == 1 && screen.app.tapScreenChat?.chat == "c_2" }
+        let tapped = screen.app.tapScreen
+        try screen.ask("ask-2")
+        try await waitUntil(timeout: 20) { screen.sheets == 2 }
+        XCTAssertEqual(screen.app.phone.question?.id, "ask-2")
+        XCTAssertEqual(screen.app.tapScreen, tapped)
+        XCTAssertEqual(screen.app.tapScreenChat?.chat, "c_2")
+
+        screen.app.closeTapScreen()
+        try await waitUntil(timeout: 20) { screen.app.tapScreen == nil && screen.sheets == 1 }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(screen.app.phone.question?.id, "ask-2")
+        XCTAssertEqual(screen.answers.count, 0)
+        screen.app.phone.choose(.deny, for: "ask-2")
+        try await waitUntil(timeout: 20) { screen.answers.count == 1 && screen.sheets == 0 }
+        XCTAssertEqual(screen.answers.first?["ask"]?.string, "ask-2")
+        XCTAssertEqual(screen.answers.first?["code"]?.string, "denied")
+        XCTAssertEqual(screen.reader.reads.count, 0)
+        XCTAssertNil(screen.app.openRoute)
+    }
+
+    /// Both hosts, and the share one, sit on the app's root once each.
+    func testTheRootHostsAsksTapsAndSharesOnce() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Conduit/Views/RootView.swift"), encoding: .utf8)
+        for host in ["GuestPhoneAskHost(", "GuestTapHost(", "GuestShareHost("] {
+            XCTAssertEqual(source.components(separatedBy: ".modifier(" + host).count, 2, host)
+        }
     }
 }

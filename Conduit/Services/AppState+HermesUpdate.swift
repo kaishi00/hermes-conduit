@@ -83,8 +83,15 @@ extension AppState {
         // Running from the tap, not from the task's first step: no other
         // restart starts in between (issue 2373).
         hermesUpdate = .updating(.starting, detail: nil)
-        let updater = hermesUpdater(for: dashboardID)
-        hermesUpdateTask = Task { [weak self] in
+        var updater = hermesUpdater(for: dashboardID)
+        // A plugin change made before now is in the gateway it brings up, so
+        // nothing asks for another restart (#5518).
+        let asked = ContinuousClock.now
+        updater.gatewayRestarted = { [weak self] in
+            guard let self, self.activeDashboardID == dashboardID else { return }
+            self.gatewayRestart.restartedElsewhere(on: dashboardID, askedAt: asked)
+        }
+        hermesUpdateTask = Task { [updater, weak self] in
             let outcome = await updater.run { state in
                 guard let self, !Task.isCancelled else { return }
                 guard self.activeDashboardID == dashboardID else {

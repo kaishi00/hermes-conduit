@@ -222,6 +222,8 @@ private struct ArtifactsList: View {
     @State private var onlyDashboard: UUID??
     @State private var query = ""
     @State private var feed: ArtifactFeed?
+    /// `ArtifactsShownFeeds.mark` from before the feed's rows were read.
+    @State private var feedMark: [Int] = []
     @State private var loadedKey: ArtifactsListKey?
     @State private var isLoading = false
     /// The cursor the next page is being read from. Apart from
@@ -456,7 +458,7 @@ private struct ArtifactsList: View {
         // would leave that store's rows out of the other list's first paint.
         .onChange(of: feed) { _, now in
             guard let now, let key = loadedKey, failure == nil, now.sources == key.sources else { return }
-            ArtifactsShownFeeds.keep(now, for: key)
+            ArtifactsShownFeeds.keep(now, for: key, mark: feedMark)
         }
         .sheet(item: $page) { page in
             HTMLPreviewSheet(name: page.name, html: page.html)
@@ -1230,10 +1232,12 @@ private struct ArtifactsList: View {
         let failed = change.failure != nil
         // What other lists kept may hold a row that's out now: on the
         // dashboard that took it, whichever shows by now.
-        ArtifactsShownFeeds.forget(dashboard: store.dashboard)
+        var mark = ArtifactsShownFeeds.forget(dashboard: store.dashboard, mark: feedMark)
         for taken in ArtifactRemovalClient.byProfile(change.taken) {
             await appState.changeKeptArtifacts(.removed(Set(taken.ids)), profile: taken.profile, on: store.dashboard)
         }
+        // Again: a list opened meanwhile may have read what was kept before.
+        mark = ArtifactsShownFeeds.forget(dashboard: store.dashboard, mark: mark)
         // Another list shows by now, which reads its own.
         guard removalOwner == owner else { return }
         if failed, !change.taken.isEmpty {
@@ -1252,6 +1256,7 @@ private struct ArtifactsList: View {
         }
         if !failed {
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                feedMark = mark
                 feed?.noteRemoved(Set(targets.map(\.id)), showRemoved: currentKey.showRemoved)
                 selecting = false
                 pickedIDs = []
@@ -1282,6 +1287,8 @@ private struct ArtifactsList: View {
             await appState.changeKeptArtifacts(.restored(Set(taken.ids), was: taken.was), profile: taken.profile,
                                                on: store.dashboard)
         }
+        // Again: a list opened meanwhile may have read what was kept before.
+        ArtifactsShownFeeds.forget(dashboard: store.dashboard)
         guard removalOwner == owner else { return }
         if change.rest.isEmpty {
             Haptics.success()
@@ -1343,12 +1350,14 @@ private struct ArtifactsList: View {
         let went = outcomes.filter(\.status.isGone).map(\.file)
         let gone = went.map(\.item)
         let left = ArtifactRemovalClient.left(outcomes, of: files)
-        ArtifactsShownFeeds.forget(dashboard: agreed.dashboard)
+        var mark = ArtifactsShownFeeds.forget(dashboard: agreed.dashboard, mark: feedMark)
         // On the dashboard it was deleted on, whichever shows by now.
         let deleted = Dictionary(grouping: went, by: \.profile).mapValues { Set($0.map(\.item.hostID)) }
         for (profile, ids) in deleted {
             await appState.changeKeptArtifacts(.deleted(ids), profile: profile, on: agreed.dashboard)
         }
+        // Again: a list opened meanwhile may have read what was kept before.
+        mark = ArtifactsShownFeeds.forget(dashboard: agreed.dashboard, mark: mark)
         if !deleted.isEmpty {
             Task { await appState.changeArtifactsKeptElsewhere(deleted: deleted, among: Set(sources.map(\.profile)), on: agreed.dashboard) }
         }
@@ -1364,6 +1373,7 @@ private struct ArtifactsList: View {
             changeSavedRows(profile: profile) { rows in rows = rows.map { goneIDs.contains($0.id) ? $0.goneFromHost : $0 } }
         }
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+            feedMark = mark
             feed?.noteDeleted(goneIDs, showMissing: showMissing)
             // What stayed stays picked, to look at or try again.
             pickedIDs = Set(left.map(\.file.item.id))
@@ -1800,6 +1810,7 @@ private struct ArtifactsList: View {
         // One store at a time: the host reads two lists at once at most.
         // A refresh keeps the list it refreshes until every store answers.
         let refreshing = loadedKey == key
+        let mark = ArtifactsShownFeeds.mark(for: key.dashboard)
         var pages: [ArtifactPage?] = []
         for (index, source) in key.sources.enumerated() {
             do {
@@ -1830,6 +1841,7 @@ private struct ArtifactsList: View {
             // Otherwise each store shows as it arrives, so a slow one
             // doesn't hold the page blank; the feed holds older rows back.
             guard !refreshing || pages.count == key.sources.count else { continue }
+            feedMark = mark
             feed = ArtifactFeed(sources: Array(key.sources.prefix(pages.count)), pages: pages)
             failure = nil
             loadedKey = key
@@ -1845,6 +1857,7 @@ private struct ArtifactsList: View {
         // What another list over the same stores showed last, this launch:
         // the page from Sessions and from Bots Home open alike.
         if let shown = ArtifactsShownFeeds.feed(for: key) {
+            feedMark = ArtifactsShownFeeds.mark(for: key.dashboard)
             feed = shown
             failure = nil
             loadedKey = key
@@ -1852,6 +1865,7 @@ private struct ArtifactsList: View {
         }
         let pages = key.sources.map { keptPage($0, for: key) }
         guard let first = pages.first, first != nil else { return }
+        feedMark = ArtifactsShownFeeds.mark(for: key.dashboard)
         feed = ArtifactFeed(sources: key.sources, pages: pages)
         failure = nil
         loadedKey = key
