@@ -503,6 +503,10 @@ private struct V2BesideChatRows: View {
         .defaultScrollAnchor(.bottom)
         .environment(\.imageGallery, imageGallery)
         .chatRowsBeside(profile: chat.profile, isBusy: isRunning, boards: boards, chat: chat)
+        // As in the chat column, text draws until a touch needs its text
+        // view. Without it a reply streaming here laid out and drew a whole
+        // UITextView again for every few characters (issue 1722).
+        .environment(\.selectableTextDrawsUntilTouched, true)
         // Its tool cards and running reply read files where its rows do.
         .environment(\.gatewayMediaFiles, gatewayResolver)
     }

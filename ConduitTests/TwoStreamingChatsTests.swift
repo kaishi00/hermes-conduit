@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftUI
 import XCTest
 @testable import Conduit
 
@@ -98,6 +99,50 @@ final class TwoStreamingChatsTests: XCTestCase {
         state.backgroundChats = [chat(UUID()), chat(UUID())]
         XCTAssertEqual(state.followedChatIndex(reboundTo: "new-runtime"), 0)
         XCTAssertNil(state.followedChatIndex(reboundTo: "another-runtime"))
+    }
+
+    /// The pane beside the open chat draws its text as the chat column does,
+    /// settled rows and the reply streaming alike: a text view of its own
+    /// for each was most of what a reply streaming there cost.
+    func testThePaneBesideTheChatDrawsItsTextWithoutTextViews() throws {
+        let state = makeState()
+        let chat = BackgroundChat(
+            sessionIDs: ["stored-1"], durableSessionID: "stored-1", title: "Beside",
+            dashboardID: try XCTUnwrap(state.activeDashboardID), profile: state.activeProfile, isBotChat: false,
+            rows: [
+                ChatMessage(id: "u1", role: .user, content: "Tell me a story", timestamp: "1"),
+                ChatMessage(id: "a1", role: .assistant, content: "A settled **answer**.", timestamp: "2"),
+                ChatMessage(id: "u2", role: .user, content: "And another", timestamp: "3"),
+            ],
+            streamingText: "Once upon a time"
+        )
+        let host = UIHostingController(rootView: V2BesideChatPane(chat: chat, windowKey: nil).environmentObject(state))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 420, height: 700))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        func texts() -> [SelectableTextViewHostView] { Self.all(SelectableTextViewHostView.self, in: window) }
+        func shows(_ words: String) -> Bool { texts().contains { $0.displayedText.contains(words) } }
+        XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) { shows("Once upon a time") && shows("A settled answer") },
+                      "the pane never drew its rows: \(texts().map(\.displayedText))")
+
+        chat.state.streamingBuffer += ", in a far land"
+        state.besideChatLive.moved(chat)
+        XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view) { shows("in a far land") },
+                      "the reply stopped growing: \(texts().map(\.displayedText))")
+        XCTAssertEqual(texts().filter { $0.textView != nil }.map(\.displayedText), [], "text no one touched has a text view")
+
+        // A touch still gets the real one, with its links and selection.
+        let settled = try XCTUnwrap(texts().first { $0.displayedText.contains("A settled answer") })
+        XCTAssertEqual(settled.mountTextViewForTouch().text, "A settled answer.")
+    }
+
+    private static func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
     }
 
     private func makeState() -> AppState {
