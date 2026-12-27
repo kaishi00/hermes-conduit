@@ -1013,10 +1013,10 @@ final class SessionPresentationCache {
     }
 
     /// The request ids of the kept question cards the session authority
-    /// speaks for, waiting on an answer with none on its way: no question of
-    /// theirs is being sent or answered (a form between its sends, or a
-    /// gateway card answered through the relay, keeps waiting, as ruled).
-    /// Relay cards (`conduit-push-…`) aren't the authority's to list.
+    /// speaks for with a question still open, one partly answered included.
+    /// Whether an answer is on its way isn't theirs to say
+    /// (`AppState.liveClarifySubmissions`). Relay cards (`conduit-push-…`)
+    /// aren't the authority's to list.
     func storedUnansweredClarifyRequestIDs(
         profile: String,
         sessionIDs: [String]
@@ -1026,7 +1026,7 @@ final class SessionPresentationCache {
             .compactMap { stored[key(profile: profile, sessionID: $0)] }
             .flatMap { session in session.messages.compactMap(\.clarify) }
             .filter { clarify in
-                Self.isPendingDecision(clarify) && !clarify.hasAnswerOnItsWay && clarify.isTheAuthoritys
+                Self.isPendingDecision(clarify) && clarify.isTheAuthoritys
             }
             .map(\.requestId))
     }
