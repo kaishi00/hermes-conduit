@@ -213,6 +213,7 @@ struct BotPetsSettingsSection: View {
             .disabled(!shown)
             Text(AppLocalization.string("\(botTitle)’s pet", table: .bots))
                 .scaledFont(.subheadline.weight(.semibold))
+            SettingsScopeLine(.profile)
             BotPetPicker(profile: profile)
         }
     }

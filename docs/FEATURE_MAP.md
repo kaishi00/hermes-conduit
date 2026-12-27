@@ -1567,7 +1567,7 @@ shows, on home and on every page under it, and opens its page on the row
 **Siblings:** Conduit for desktop (done, desktop#822) · the iPhone, iPad and
 Mac app's Settings (done, #3533) · Watch and CarPlay (not needed: the
 Watch's Settings is one screen with two pages, nothing to search, and CarPlay
-has none) · text: none yet (no caption or doc describes
+has none) · each result's scope (done, #5556: Settings scope) · text: none yet (no caption or doc describes
 Settings' layout)
 
 **Desktop app:** has it (desktop#822; in the sidebar since desktop#1125): the field in Settings' sidebar under the profile picker, a results card in the pane while it holds words, with the sidebar narrowed to the pages that have a match and how many, each result opening its page on the row, marked, with focus on its control; taking the field again shows the results again.
@@ -1590,7 +1590,44 @@ Settings' layout)
 - On the phone the generator doesn't reach the Model page that Voice replies opens: its card's title is built at run time (`helper?.title ?? "Voice replies"`, the same view drawing each helper model's card) and its TaggedModelChooserLink sits in a helper outside the card, so its Pinned and recent tiles aren't found. Voice jobs' are (#3982: a view two cards reach is walked under each), as are the Default model, Delegate model, Helper models, a custom endpoint's Models and Pulse Model pages' (#3959).
 - On the phone the generator doesn't yet read a card titled by a view's default property (Models' Fallback models) or rows labeled through a helper's argument (Notifications' toggles under Notify me when): their card or page is still found, not the row (#3533).
 
-**Checked:** 2026-12-24, #5354 (Calls from Hermes' "Ring about approvals just before they expire" row indexed); 2026-12-23, #5302 (GPT-Live's Voice row and its Custom voice… choice, drawn by a view of their own, stay on its card: `scripts/settings_search_index.py`, ROW_VIEWS; tested; Voice ID, shown only once Custom voice… is picked, isn't indexed; desktop: not needed, it builds its own); 2026-12-17, #4824 (the Settings index gains the Connection page's Client certificate card, regenerated; see Client certificates (mTLS)); 2026-12-15, #4648 (records #4590, issue 4591: the config pages' index is `SettingsSearch.Index`, kept in `IndexCache` and keyed on the schema's content, `SettingsSearch.schemaFingerprint`, so an answer about the same schema keeps the index; tested in testTheSchemaKeyFollowsWhatTheSchemaSays; desktop: not needed, desktop#822 builds its own); 2026-12-06, #4050 (#4040's Test a call card in the generated index); 2026-12-05, #3982 (issue 3967: the generator walks a view once per card it lands on, so Voice jobs' Pinned and recent tiles are found; the gap names Voice replies' own causes; the l10n check reads raw and multiline literals); 2026-12-05, #3964 (records the Voice pages' Model page as not reached by the index; the l10n check reads ModelQuickPickGrid's title); 2026-12-05, #3959 (a Model page's Pinned and recent tiles are found by "Pinned and recent" under Default model, Delegate model and Pulse's Model, where the Quick picks card was before #3958; the generator reads ModelQuickPickGrid as a card); 2026-12-05, #3948 (the Avatar shape card in Appearance, found by "Avatar shape"; index regenerated); 2026-12-04, #3917 (quote marks end a label word when ranking, so Where "Do it" opens ranks as a label word for "do"; desktop#1267 does the same); 2026-12-02, #3730 (the CarPlay & Watch page's cards; the generator reads Conduit/Watch too, so the Apple Watch card is found); 2026-12-01, #3724 (Voice's Advanced fold gone, so DISCLOSURES is empty; cards on the pages Voice pushes left off it; the generator reads Conduit/Voice too, so Microphone and output is found; index regenerated); 2026-11-30, #3631 (Chat's new Scheduled job reports card, Open reports in full, regenerated into the index; desktop#951 adds it to the desktop's); 2026-11-29, #3552 (records #3549: the generator rerun for #3541's "Start on the speaker" row, after the two crossed on main; no code change); 2026-11-29, #3546 (the phone's leftovers); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
+**Checked:** 2026-12-27, #5556 (a result says who its setting is for, Settings scope; matching and landing unchanged); 2026-12-24, #5354 (Calls from Hermes' "Ring about approvals just before they expire" row indexed); 2026-12-23, #5302 (GPT-Live's Voice row and its Custom voice… choice, drawn by a view of their own, stay on its card: `scripts/settings_search_index.py`, ROW_VIEWS; tested; Voice ID, shown only once Custom voice… is picked, isn't indexed; desktop: not needed, it builds its own); 2026-12-17, #4824 (the Settings index gains the Connection page's Client certificate card, regenerated; see Client certificates (mTLS)); 2026-12-15, #4648 (records #4590, issue 4591: the config pages' index is `SettingsSearch.Index`, kept in `IndexCache` and keyed on the schema's content, `SettingsSearch.schemaFingerprint`, so an answer about the same schema keeps the index; tested in testTheSchemaKeyFollowsWhatTheSchemaSays; desktop: not needed, desktop#822 builds its own); 2026-12-06, #4050 (#4040's Test a call card in the generated index); 2026-12-05, #3982 (issue 3967: the generator walks a view once per card it lands on, so Voice jobs' Pinned and recent tiles are found; the gap names Voice replies' own causes; the l10n check reads raw and multiline literals); 2026-12-05, #3964 (records the Voice pages' Model page as not reached by the index; the l10n check reads ModelQuickPickGrid's title); 2026-12-05, #3959 (a Model page's Pinned and recent tiles are found by "Pinned and recent" under Default model, Delegate model and Pulse's Model, where the Quick picks card was before #3958; the generator reads ModelQuickPickGrid as a card); 2026-12-05, #3948 (the Avatar shape card in Appearance, found by "Avatar shape"; index regenerated); 2026-12-04, #3917 (quote marks end a label word when ranking, so Where "Do it" opens ranks as a label word for "do"; desktop#1267 does the same); 2026-12-02, #3730 (the CarPlay & Watch page's cards; the generator reads Conduit/Watch too, so the Apple Watch card is found); 2026-12-01, #3724 (Voice's Advanced fold gone, so DISCLOSURES is empty; cards on the pages Voice pushes left off it; the generator reads Conduit/Voice too, so Microphone and output is found; index regenerated); 2026-11-30, #3631 (Chat's new Scheduled job reports card, Open reports in full, regenerated into the index; desktop#951 adds it to the desktop's); 2026-11-29, #3552 (records #3549: the generator rerun for #3541's "Start on the speaker" row, after the two crossed on main; no code change); 2026-11-29, #3546 (the phone's leftovers); 2026-11-29, #3533 (the phone's search); 2026-11-29, #3529 (added, with the desktop's search, desktop#822).
+
+## Settings scope
+
+Each Settings page says who its settings are for and where they're kept, and
+a card, row or search result that differs says its own: this profile, every
+profile on this Hermes, this device only, or synced (issue 5553).
+
+**Siblings:** the iPhone, iPad and Mac app's Settings pages, cards and rows
+(done, #5556) · Settings home's footnote (done, #5556) · Settings search's
+results (done, #5556) · Conduit for desktop (done, desktop#2633) · Watch and
+CarPlay (not needed: the Watch's Settings is one small screen of its own, and
+CarPlay has none) · a page opened from outside Settings, which says nothing
+(not needed)
+
+**Desktop app:** has it (desktop#2633): the same labels on its pages, sections, rows and search results, with "This computer only" where the phone says this device; it has no Sync across devices, so nothing there says synced (`desktop/src/renderer/src/state/settingsScope.ts`, `desktop/src/renderer/src/components/SettingsScope.tsx`).
+
+**Discovery:** None: a label on settings people already have.
+
+**Code**
+- Each page's, card's and row's scope, and the lines that say it: `Conduit/Views/SettingsScope.swift` (SettingsPageScope.of, SettingsScopes, SettingsPageScopeLine, SettingsCardScopeLine, SettingsRowScopeLine, SettingsScopeLine); where they're drawn: `Conduit/Views/AuxiliaryViews.swift` (SettingsDetailContainer's saysScope, ConduitSettingsSection, SettingsHome), `Conduit/Views/VoiceSettingsView.swift` (keptOnHermes); results: `Conduit/Views/SettingsSearch.swift` (cardResults, fieldResults)
+- Tests: `scripts/tests/test_settings_scope.py` (a page with no scope, a name the page doesn't draw, a row that doesn't say its own), `ConduitTests/SettingsSearchTests.swift` (testAResultSaysWhoItsSettingIsFor, testACardSaysItsScopeOnlyWhenItDiffers, testAPageIsUniformByWhatItsScopesComeTo)
+
+**Rulings**
+- It only says what is so: no setting moved, and nothing about what is shared or synced changed (issue 5553, #5556).
+- The page says its scope once, under its title, with where it's kept and what switching profiles does; a card or a row says its own only when it differs, so a page of one scope has one line. The six groups stay as they are (2026-12-27, #5556; Settings home's ruling).
+- A synced preference reads as this device's own while Sync across devices is off, or on a Hermes whose plugin doesn't keep synced preferences (2026-12-27, #5556).
+- The scope is where a choice is kept, not everything it reaches: the iPhone's calls on the Watch, or a live voice permission the desktop's calls follow, is said by the setting's own caption (2026-12-27, #5556).
+- A page whose settings differ gives no scope on its own row in search results; each setting's result does (2026-12-27, #5556).
+- A new page, or a setting kept somewhere other than its page's, gets its scope in the same PR; the source tests fail on a page with none (2026-12-27, #5556).
+
+**Open gaps**
+- On the phone, a search result says no scope where what's picked or the host moves it (Classic's Listens with and Speaks with, Read Aloud's Speaking voice, the dictation words, Update notices, location history and place rules, Saved Dashboards); the row or card itself does (#5556).
+- The pages Voice's Listens with and Speaks with open don't repeat the scope the row that opens them says (#5556).
+- Where a setting's value is inherited from (a profile left on Hermes' default) isn't said, only where it's kept (issue 5553).
+- Not yet seen on a device or simulator (#5556).
+
+**Checked:** 2026-12-27, #5556 with desktop#2633 (added, issue 5553).
 
 ## Voice settings page
 
