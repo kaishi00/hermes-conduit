@@ -166,8 +166,9 @@ final class LiveCallGapTests: XCTestCase {
             await settle(until: { controller.transcript.last?.text == words })
         }
         XCTAssertFalse(controller.isEnding, "the request hasn't gone yet")
-        // Not even at the limit, while it only waits for a quiet moment.
+        // At the limit it goes, quiet moment or not, and the call waits for it.
         current += LiveLeaveTaking.answer + 1
+        XCTAssertFalse(controller.endIfLeavingIsDue())
         XCTAssertFalse(controller.endIfLeavingIsDue())
         controller.flushPendingTextIfIdle()
         XCTAssertEqual(session.textTurns, [LiveCallGap.note("Take the next exit.")])
@@ -185,6 +186,107 @@ final class LiveCallGapTests: XCTestCase {
         XCTAssertTrue(controller.endIfLeavingIsDue())
         XCTAssertTrue(controller.isEnding)
         controller.stop()
+    }
+
+    /// "Sure." isn't the end of a request: a goodbye in a drop right after
+    /// it still leaves the model time to hand the request over.
+    func testAGoodbyeRightAfterTheModelsFirstWordStillWaitsForTheRequest() async {
+        for quietFor in [1.0, 10] {
+            let call = await makeLeavingCall()
+            await call.drop(saying: "Take the next exit.")
+            call.now += 5
+            call.controller.flushPendingTextIfIdle()
+            XCTAssertEqual(call.session.textTurns.count, 1)
+            call.session.onEvent?(.turnComplete)
+            call.now += quietFor
+            await call.drop(saying: "Goodbye.")
+            guard quietFor < LiveLeaveTaking.quiet else {
+                XCTAssertTrue(call.controller.isEnding, "that request was settled long ago")
+                call.controller.stop()
+                continue
+            }
+            XCTAssertFalse(call.controller.isEnding)
+            call.now += LiveLeaveTaking.quiet - 0.5
+            XCTAssertFalse(call.controller.endIfLeavingIsDue())
+            call.now += 1
+            XCTAssertTrue(call.controller.endIfLeavingIsDue())
+            call.controller.stop()
+        }
+    }
+
+    /// A goodbye still being written when the call drops again never ends it
+    /// in the middle of that drop: they may say something else in it.
+    func testAGoodbyeWrittenDuringAnotherDropWaitsForTheCallToBeBack() async {
+        for next in ["Wait, one more thing.", nil] {
+            let call = await makeLeavingCall()
+            let transcriber = GatedLiveCallGapTranscriber()
+            call.controller.gapTranscriber = transcriber
+            call.goDown()
+            call.input.onChunk?(chunk(level: 8_000))
+            call.session.becomeReady()
+            await settle(until: { transcriber.waiting == 1 })
+            call.goDown()
+            transcriber.answer(0, "Goodbye.")
+            await settle(until: { call.controller.transcript.last?.text == "Goodbye." })
+            call.now += 60
+            XCTAssertFalse(call.controller.endIfLeavingIsDue())
+            XCTAssertFalse(call.controller.isEnding)
+            if let next {
+                call.input.onChunk?(chunk(level: 8_000))
+                call.session.becomeReady()
+                await settle(until: { transcriber.waiting == 2 })
+                transcriber.answer(1, next)
+                await settle(until: { call.controller.transcript.last?.text == next })
+            } else {
+                call.session.becomeReady()
+            }
+            call.now += LiveLeaveTaking.quiet + 0.5
+            XCTAssertEqual(call.controller.endIfLeavingIsDue(), next == nil)
+            call.controller.stop()
+        }
+    }
+
+    @MainActor
+    private final class LeavingCall {
+        let session = FakeGeminiLiveSessionControl()
+        let input = FakeGeminiLiveInput()
+        let transcriber = FakeLiveCallGapTranscriber()
+        var now = Date(timeIntervalSince1970: 1_000)
+        var controller: GeminiLiveConversationController!
+
+        func goDown() {
+            session.isReady = false
+            session.onStateChange?(.reconnecting)
+        }
+
+        func drop(saying words: String) async {
+            transcriber.words = words
+            goDown()
+            input.onChunk?(chunk(level: 8_000))
+            session.becomeReady()
+            await settle(until: { controller.transcript.last?.text == words })
+        }
+    }
+
+    private func makeLeavingCall() async -> LeavingCall {
+        let call = LeavingCall()
+        let tokens = FakeGeminiLiveTokens()
+        call.controller = GeminiLiveConversationController(
+            makeSession: { call.session },
+            availability: { try await tokens.availability() },
+            tools: GeminiLiveToolBridge(supervisor: VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))),
+            input: call.input,
+            output: FakeGeminiLiveOutput(),
+            now: { call.now },
+            routePolicy: { .fullDuplex },
+            endConversationPhrases: { ["goodbye"] },
+            headsetMute: HeadsetMicrophoneMute(system: FakeSystemInputMute())
+        )
+        call.controller.playDropCue = {}
+        call.controller.gapTranscriber = call.transcriber
+        await call.controller.start()
+        call.session.becomeReady()
+        return call
     }
 
     /// Issue 4096: speech during a reconnect that passed the recorder's
