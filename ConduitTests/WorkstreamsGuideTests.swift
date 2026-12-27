@@ -22,6 +22,7 @@ final class WorkstreamsGuideTests: XCTestCase {
 
     override func tearDown() async throws {
         closeChat()
+        ComposerLayout.hardwareKeyboardForTesting = nil
         DiscoveryGuides.shared.resetForTesting()
         TipQueue.shared.setGuideOpen(false)
         defaults.removePersistentDomain(forName: suite)
@@ -66,29 +67,79 @@ final class WorkstreamsGuideTests: XCTestCase {
         XCTAssertEqual(Rules.step(after: progress(.ask), items: three), .open)
         XCTAssertEqual(Rules.step(after: progress(.askAgain), items: one), .askAgain)
         XCTAssertEqual(Rules.step(after: progress(.open), items: one), .open)
+        // One put away since still counts, so the second is the second.
+        var began = Rules.withWork(progress(.ask), items: two)
+        XCTAssertEqual(began.tried, ["W2"])
+        XCTAssertEqual(Rules.step(after: began, items: one), .askAgain)
+        began = Rules.withWork(began, items: try snapshot([row("W1"), row("W3")]).items)
+        XCTAssertEqual(began.tried, ["W2", "W3"])
+        XCTAssertEqual(Rules.step(after: began, items: one), .open)
         // Asked for again, it's at the step the work it has now is at.
         XCTAssertEqual(Rules.resumed(progress(.open), items: three), .open)
         XCTAssertEqual(Rules.resumed(progress(.open), items: two), .askAgain)
         XCTAssertEqual(Rules.resumed(progress(.open), items: one), .ask)
         XCTAssertEqual(Rules.resumed(progress(.setup), items: []), .setup)
         XCTAssertEqual(Rules.resumed(progress(.done), items: []), .teaser)
+        XCTAssertEqual(Rules.resumed(progress(.open), items: nil), .askAgain, "nothing to name before the work is read")
+        // The same first try, not a new one, unless it was put away.
+        XCTAssertEqual(Rules.resumed(progress(.ask), items: two), .askAgain)
+        // What it started still counts once it's resolved.
+        var one2 = progress(.askAgain)
+        one2.tried = ["W2"]
+        XCTAssertEqual(Rules.resumed(one2, items: one), .askAgain)
+        one2.tried = ["W2", "W3"]
+        XCTAssertEqual(Rules.resumed(one2, items: one), .askAgain, "none left to open")
+        XCTAssertEqual(Rules.resumed(one2, items: two), .open)
+        XCTAssertEqual(Rules.started(try snapshot([row("W2", ["session_id": ""])]).items, since: []), [], "it has no chat to open yet")
+        var away = progress(.ask)
+        away.isActive = false
+        XCTAssertEqual(Rules.resumed(away, items: two), .ask)
     }
 
-    func testGoingBackIntoOneOfItsOwnEndsTheTry() {
+    /// Opened before the bot's work was read, a try takes the first list
+    /// that comes for what was there before it.
+    func testATryBegunBeforeTheListCameCountsNoOlderWork() throws {
+        var early = progress(.ask, known: [])
+        early.unread = true
+        let older = try snapshot([row("W1"), row("W2")]).items
+        XCTAssertEqual(Rules.step(after: early, items: older), .ask)
+        let read = Rules.withWork(early, items: older)
+        XCTAssertEqual(read.known, ["W1", "W2"])
+        XCTAssertNil(read.unread)
+        XCTAssertEqual(Rules.step(after: read, items: older + (try snapshot([row("W3")]).items)), .askAgain)
+    }
+
+    /// A try kept by the build before these fields still reads.
+    func testATryKeptByAnEarlierBuildStillReads() throws {
+        let id = UUID()
+        let kept = #"{"step":"askAgain","dashboardID":"\#(id.uuidString)","profile":"herta","known":["W1"],"isActive":true,"startedAt":\#(Date().timeIntervalSinceReferenceDate)}"#
+        defaults.set(Data(kept.utf8), forKey: DiscoveryGuides.progressKey)
+        let read = DiscoveryGuides(defaults: defaults).progress(with: "herta", on: id)
+        XCTAssertEqual(read?.step, .askAgain)
+        XCTAssertEqual(read.map { Rules.withWork($0, items: (try? snapshot([row("W1"), row("W2")]).items) ?? []) }?.tried, ["W2"])
+    }
+
+    func testGoingBackIntoOneOfItsOwnEndsTheTry() throws {
         let guides = DiscoveryGuides(defaults: defaults)
+        let two = try snapshot([row("W1"), row("W2")]).items
+        let three = try snapshot([row("W1"), row("W2"), row("W3")]).items
+        guides.keep(progress(.askAgain))
+        guides.noteOpened("W2", of: "herta", on: nil, items: two)
+        XCTAssertEqual(guides.progress?.step, .askAgain, "with one started there's still the second to ask for")
         guides.keep(progress(.open))
-        guides.noteOpened("W1", of: "herta", on: nil)
-        guides.noteOpened("W2", of: "furina", on: nil)
-        guides.noteOpened("W2", of: "herta", on: UUID())
-        XCTAssertEqual(guides.progress?.step, .open, "older work, another bot's and another dashboard's don't count")
-        guides.noteOpened("W2", of: "herta", on: nil)
+        guides.noteOpened("W1", of: "herta", on: nil, items: three)
+        guides.noteOpened("W9", of: "herta", on: nil, items: three)
+        guides.noteOpened("W2", of: "furina", on: nil, items: three)
+        guides.noteOpened("W2", of: "herta", on: UUID(), items: three)
+        XCTAssertEqual(guides.progress?.step, .open, "older work, one it doesn't know, another bot's and another dashboard's don't count")
+        guides.noteOpened("W2", of: "herta", on: nil, items: three)
         XCTAssertEqual(guides.progress?.step, .done)
         XCTAssertEqual(DiscoveryGuides(defaults: defaults).progress?.step, .done, "kept between runs")
 
         var away = progress(.open)
         away.isActive = false
         guides.keep(away)
-        guides.noteOpened("W2", of: "herta", on: nil)
+        guides.noteOpened("W2", of: "herta", on: nil, items: three)
         XCTAssertEqual(guides.progress?.step, .open, "one put away is left alone")
     }
 
@@ -185,6 +236,9 @@ final class WorkstreamsGuideTests: XCTestCase {
         XCTAssertLessThan(first.back, second.back)
         XCTAssertLessThan(Story.word.0, first.back, "the toast is changed while the plans go on")
         XCTAssertEqual(Story.stills.last, Story.end)
+        XCTAssertEqual(Story.stills, Story.stills.sorted())
+        // Read in full, just before it shrinks into the toast.
+        XCTAssertEqual(Story.stills.filter { $0 > Story.word.0 + 0.2 && $0 < Story.word.1 - 0.05 }.count, 1, "a still shows the word")
         let clock = WorkstreamsStoryClock()
         let start = Date()
         XCTAssertEqual(clock.time(at: start), 0)
@@ -195,7 +249,7 @@ final class WorkstreamsGuideTests: XCTestCase {
 
     /// A bot's chat at rest, on a Hermes whose bot has never run a workstream.
     func mountChat(policy: String = "lookups", work: [[String: Any]] = [],
-                   style: UIUserInterfaceStyle = .dark) throws -> AppState {
+                   style: UIUserInterfaceStyle = .dark, shell: V2ShellContext = V2ShellContext(), older: Int = 0) throws -> AppState {
         var operations = ChatResumeLifecycleOperations.live
         operations.sendPrompt = { _, _, _ in .accepted }
         let appState = AppState(defaults: defaults, loadSavedConnection: false, chatResumeLifecycleOperations: operations)
@@ -225,7 +279,10 @@ final class WorkstreamsGuideTests: XCTestCase {
         )]
         appState.activeSessionId = "herta-chat"
         appState.isConnected = true
-        appState.messages = [
+        appState.messages = (0..<older).map {
+            ChatMessage(id: "o\($0)", role: $0.isMultiple(of: 2) ? .user : .assistant,
+                        content: String(repeating: "Something said before. ", count: 6), timestamp: "2026-01-01T08:00:00Z")
+        } + [
             ChatMessage(id: "m1", role: .user, content: "Where should we stay in Montréal?", timestamp: "2026-01-01T09:36:00Z"),
             ChatMessage(id: "m2", role: .assistant, content: "Start in Old Montréal on Saturday and keep Sunday for the market. It’s ten minutes from the station on foot.", timestamp: "2026-01-01T09:37:00Z"),
             ChatMessage(id: "m3", role: .user, content: "Perfect. Sunday morning or afternoon?", timestamp: "2026-01-01T09:38:00Z"),
@@ -239,7 +296,7 @@ final class WorkstreamsGuideTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = style
         let host = UIHostingController(rootView: DormancyHarnessEnvironment.applying(
-            ChatView().environment(\.v2ComposerRests, true).environmentObject(appState)
+            ChatView().environment(\.v2ComposerRests, true).environment(\.v2Shell, shell).environmentObject(appState)
         ))
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -319,6 +376,219 @@ final class WorkstreamsGuideTests: XCTestCase {
         XCTAssertFalse(TipQueue.shared.shows(HelperModelTip.id), "the guide is open, so the tips wait")
         XCTAssertEqual(guides.progress?.step, .askAgain)
         XCTAssertEqual(guides.progress?.known, ["W1"], "the same try, not a new one")
+    }
+
+    private func find<T: UIView>(_ type: T.Type, in view: UIView?) -> T? {
+        guard let view else { return nil }
+        if let match = view as? T { return match }
+        for subview in view.subviews { if let match = find(type, in: subview) { return match } }
+        return nil
+    }
+
+    private func keyboard(_ name: Notification.Name) { NotificationCenter.default.post(name: name, object: nil) }
+
+    /// The tap takes nothing but its room; the first word puts it away.
+    func testTheFirstWordTypedOverItPutsItAwayWithTheKeyboardUp() throws {
+        try XCTSkipIf(BotsHomeGesturesTip.hiddenForTesting, "tips are off in this run")
+        ComposerLayout.hardwareKeyboardForTesting = false
+        let guides = DiscoveryGuides.shared
+        _ = try mountChat()
+        wait(20) { guides.showsDrawing }
+        XCTAssertTrue(guides.showsDrawing, "it offers itself")
+        let field = try XCTUnwrap(find(ReturnKeyTextView.self, in: window))
+        field.becomeFirstResponder()
+        wait(0.3)
+        keyboard(UIResponder.keyboardWillShowNotification)
+        wait(5) { !guides.showsDrawing }
+        XCTAssertFalse(guides.showsDrawing, "the keyboard has its room")
+        XCTAssertFalse(guides.isDone, "and that's all it has")
+        field.insertText("H")
+        wait(5) { guides.isDone }
+        XCTAssertTrue(guides.isDone)
+        field.deleteBackward()
+        field.resignFirstResponder()
+        keyboard(UIResponder.keyboardWillHideNotification)
+        wait(3) { guides.showsDrawing }
+        XCTAssertFalse(guides.showsDrawing, "nor is it back once the word is deleted")
+    }
+
+    /// With a hardware keyboard its room stays under the words, so the
+    /// messages hold still, and goes once they're deleted.
+    func testWithAHardwareKeyboardItsRoomGoesOnceTheWordsAreDeleted() throws {
+        try XCTSkipIf(BotsHomeGesturesTip.hiddenForTesting, "tips are off in this run")
+        ComposerLayout.hardwareKeyboardForTesting = true
+        let guides = DiscoveryGuides.shared
+        _ = try mountChat()
+        let list = try XCTUnwrap(find(UICollectionView.self, in: window))
+        wait(20) { guides.showsDrawing }
+        XCTAssertTrue(guides.showsDrawing, "it offers itself")
+        let field = try XCTUnwrap(find(ReturnKeyTextView.self, in: window))
+        field.becomeFirstResponder()
+        // A simulator brings its on-screen keyboard too, which adds its own.
+        wait(2)
+        let held = list.contentInset.bottom
+        field.insertText("H")
+        wait(5) { guides.isDone }
+        XCTAssertTrue(guides.isDone)
+        wait(2.5)
+        XCTAssertEqual(list.contentInset.bottom, held, accuracy: 2, "the messages hold still under the word")
+        field.deleteBackward()
+        wait(6) { list.contentInset.bottom < held - 60 }
+        XCTAssertLessThan(list.contentInset.bottom, held - 60, "no empty room stays")
+        XCTAssertFalse(guides.showsDrawing)
+    }
+
+    /// Asked for with a draft already there, a tap into the box doesn't
+    /// count as typing over it.
+    func testAskedForOverADraftItOutlivesATapIntoTheBox() throws {
+        ComposerLayout.hardwareKeyboardForTesting = false
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat(work: [row("W1")])
+        appState.prefillComposer("Half a thought")
+        wait(1)
+        guides.ask()
+        wait(10) { guides.showsDrawing }
+        XCTAssertTrue(guides.showsDrawing, "asked for, it shows over a draft")
+        let field = try XCTUnwrap(find(ReturnKeyTextView.self, in: window))
+        field.becomeFirstResponder()
+        wait(0.3)
+        keyboard(UIResponder.keyboardWillShowNotification)
+        wait(5) { !guides.showsDrawing }
+        XCTAssertFalse(guides.showsDrawing)
+        XCTAssertFalse(guides.isDone)
+        field.resignFirstResponder()
+        keyboard(UIResponder.keyboardWillHideNotification)
+        wait(5) { guides.showsDrawing }
+        XCTAssertTrue(guides.showsDrawing, "it's back as the keyboard goes")
+        XCTAssertEqual(field.text, "Half a thought")
+    }
+
+    /// Someone reading further up isn't interrupted, and is asked once
+    /// they're back at the end.
+    func testItWaitsForTheReaderToBeAtTheEnd() throws {
+        try XCTSkipIf(BotsHomeGesturesTip.hiddenForTesting, "tips are off in this run")
+        let guides = DiscoveryGuides.shared
+        _ = try mountChat(older: 30)
+        let list = try XCTUnwrap(find(UICollectionView.self, in: window))
+        let controller = try XCTUnwrap(list.delegate as? TranscriptViewController)
+        wait(0.5)
+        controller.scroller.userDragBegan()
+        list.contentOffset.y -= 600
+        controller.scroller.userDragEnded()
+        wait(4) { guides.showsDrawing }
+        XCTAssertFalse(guides.showsDrawing)
+        controller.scroller.userDragBegan()
+        list.contentOffset.y = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+        controller.scroller.userDragEnded()
+        wait(10) { guides.showsDrawing }
+        XCTAssertTrue(guides.showsDrawing)
+    }
+
+    /// Behind Settings in the chat's own column it would use up its one
+    /// showing unseen.
+    func testItDoesntOfferItselfBehindSettings() throws {
+        let guides = DiscoveryGuides.shared
+        var covered = V2ShellContext()
+        covered.isChatCovered = true
+        _ = try mountChat(shell: covered)
+        wait(5) { guides.showsDrawing }
+        XCTAssertFalse(guides.showsDrawing)
+        XCTAssertFalse(guides.isDone)
+        XCTAssertFalse(asked.contains("GET \(BotWorkSettingsClient.path)"), "nor does it ask whether it could")
+    }
+
+    /// Its chat isn't one to introduce workstreams in, also when only the
+    /// list of every workstream's chat knows it (a resolved one, by a link).
+    func testAResolvedWorkstreamsChatHasNoGuide() throws {
+        let appState = try mountChat()
+        XCTAssertNotNil(appState.workstreamsGuidePlace)
+        let other = try XCTUnwrap(BotWorkSnapshot(
+            response: ["ok": true, "policy": "lookups", "bot": "Furina", "work": [], "workstream_sessions": ["herta-chat"]], profile: "furina"
+        ))
+        appState.botWork.set(other)
+        XCTAssertNotNil(appState.workstreamsGuidePlace, "another bot's chat can have the same id")
+        appState.botWork.set(try snapshot([], ["workstream_sessions": ["herta-chat"]]))
+        XCTAssertNil(appState.workstreamsGuidePlace)
+    }
+
+    /// One beside the Bot Chat counts once it has opened, and as its own
+    /// dashboard's.
+    func testAWorkstreamBesideCountsOnceItsOpenAndOnItsOwnDashboard() throws {
+        let appState = try mountChat(work: [row("W2")])
+        let item = try XCTUnwrap(appState.botWork.snapshot("herta")?.items.first)
+        let far = UUID()
+        func beside(owner: FarChatOwner?, isOpening: Bool) -> WorkBesideChat {
+            WorkBesideChat(ids: ["s-W2"], owner: owner, botProfile: "herta", item: item, farDashboardID: owner?.dashboardID, isOpening: isOpening)
+        }
+        appState.workBeside = beside(owner: nil, isOpening: true)
+        XCTAssertNil(appState.workstreamOnScreenRef)
+        appState.workBeside = beside(owner: nil, isOpening: false)
+        XCTAssertEqual(appState.workstreamOnScreenRef, WorkstreamOnScreen(dashboardID: appState.activeDashboardID, profile: "herta", ref: "W2"))
+        appState.workBeside = beside(owner: FarChatOwner(dashboardID: far, profile: "herta"), isOpening: false)
+        XCTAssertEqual(appState.workstreamOnScreenRef?.dashboardID, far)
+        appState.workBeside = nil
+    }
+
+    /// The bot's work comes in after the try began, then the try's own.
+    func testATryInTheChatCountsFromTheFirstListRead() throws {
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat(work: [row("W1")])
+        guides.finish()
+        var kept = try snapshot([row("W1")])
+        kept.isKept = true
+        appState.botWork.set(kept)
+        var early = progress(.ask, known: [])
+        early.unread = true
+        early.dashboardID = appState.activeDashboardID
+        guides.keep(early)
+        wait(1)
+        XCTAssertEqual(guides.progress?.unread, true, "the phone's own copy isn't Hermes' answer")
+        appState.botWork.set(try snapshot([row("W1"), row("W2")]))
+        wait(5) { guides.progress?.unread == nil }
+        XCTAssertEqual(guides.progress?.known, ["W1", "W2"])
+        XCTAssertEqual(guides.progress?.step, .ask)
+        appState.botWork.set(try snapshot([row("W1"), row("W2"), row("W3")]))
+        wait(5) { guides.progress?.step == .askAgain }
+        XCTAssertEqual(guides.progress?.step, .askAgain)
+        XCTAssertEqual(guides.progress?.tried, ["W3"])
+    }
+
+    /// Resolved work leaves nothing to open: the guide goes, and is back
+    /// with the bot's next. Asked for meanwhile, it's the same try.
+    func testATryWhoseWorkWasResolvedGoesOnWithTheNext() throws {
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat(work: [row("W1"), row("W2"), row("W3")])
+        guides.finish()
+        var kept = progress(.askAgain)
+        kept.dashboardID = appState.activeDashboardID
+        guides.keep(kept)
+        TipQueue.shared.setReady(HelperModelTip.id, true)
+        defer { TipQueue.shared.setReady(HelperModelTip.id, false) }
+        func isOpen() -> Bool { !TipQueue.shared.shows(HelperModelTip.id) }
+        appState.activeSessionId = nil
+        wait(0.5)
+        appState.activeSessionId = "herta-chat"
+        wait(10) { isOpen() && guides.progress?.step == .open }
+        XCTAssertTrue(isOpen())
+        XCTAssertEqual(guides.progress?.tried, ["W2", "W3"])
+        appState.botWork.set(try snapshot([row("W1")]))
+        wait(5) { !isOpen() }
+        XCTAssertFalse(isOpen(), "nothing to open")
+        guides.ask()
+        wait(5) { isOpen() }
+        XCTAssertTrue(isOpen())
+        XCTAssertEqual(guides.progress?.step, .askAgain)
+        XCTAssertEqual(guides.progress?.known, ["W1"], "the same try")
+        XCTAssertEqual(guides.progress?.tried, ["W2", "W3"])
+        appState.botWork.set(try snapshot([row("W1"), row("W4")]))
+        wait(5) { guides.progress?.step == .open }
+        XCTAssertEqual(guides.progress?.step, .open)
+        appState.botWork.set(try snapshot([row("W1")]))
+        wait(5) { !isOpen() }
+        XCTAssertFalse(isOpen())
+        appState.botWork.set(try snapshot([row("W1"), row("W5")]))
+        wait(5) { isOpen() }
+        XCTAssertTrue(isOpen(), "back by itself with the next")
     }
 
     /// Not to someone whose bot has worked, nor where workstreams are off.

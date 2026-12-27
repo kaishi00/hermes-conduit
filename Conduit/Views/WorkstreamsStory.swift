@@ -17,7 +17,8 @@ import SwiftUI
 enum WorkstreamsStoryTime {
     static let end = 8.8
     /// Under Reduce Motion: these moments as still pictures, changed in place.
-    static let stills: [Double] = [1, 2.65, 3.55, 4.65, 6.4, 7.6, end]
+    /// One is your word arriving in the toast, before it shrinks into it.
+    static let stills: [Double] = [1, 2.65, 3.55, 4.65, 5.54, 6.4, 7.6, end]
     static let stillLasts: Duration = .milliseconds(1500)
     /// You go back into the toast, and your word arrives.
     static let word = (4.7, 5.6)
@@ -305,9 +306,11 @@ struct WorkstreamsStory<Face: View>: View {
         let own = widths["word"] ?? 0
         let there = T.part(t, T.word.0, T.word.1, T.inOut)
         let x = min(max(0, slots.left + slots.widths[1] / 2 - own / 2), max(0, width - own))
+        // A still picture has it over the name, not on it: both are read.
+        let y = reduceMotion ? barTop - 30 : T.mix(height + 12, barTop + 4, there)
         return wordLabel
             .scaleEffect(CGFloat(T.mix(1, 0.7, T.part(t, T.word.1 - 0.05, T.told))))
-            .offset(x: CGFloat(x), y: CGFloat(T.mix(height + 12, barTop + 4, there)))
+            .offset(x: CGFloat(x), y: CGFloat(y))
             .opacity(T.part(t, T.word.0, T.word.0 + 0.2) * (1 - T.part(t, T.told - 0.12, T.told + 0.04)))
             .accessibilityHidden(true)
     }

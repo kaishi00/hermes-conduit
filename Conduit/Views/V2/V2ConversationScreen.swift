@@ -58,10 +58,18 @@ struct V2ComposerTypingKey: PreferenceKey {
 
 /// The composer holds words: a guide over it goes for them, and leaves them
 /// alone (WorkstreamsGuide).
+/// Whether they're being typed comes with them: told apart from a draft that
+/// waits, also at the first character, when both change at once.
 struct V2ComposerDraftKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = value || nextValue()
+    struct Words: Equatable {
+        var holds = false
+        var typing = false
+    }
+
+    static let defaultValue = Words()
+    static func reduce(value: inout Words, nextValue: () -> Words) {
+        let next = nextValue()
+        value = Words(holds: value.holds || next.holds, typing: value.typing || next.typing)
     }
 }
 
