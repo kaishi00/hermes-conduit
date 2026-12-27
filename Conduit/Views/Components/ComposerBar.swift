@@ -2508,9 +2508,10 @@ struct ComposerBar: View {
 
     /// Whether the typed message would go into the running turn, where
     /// Hermes pauses the chat's goal for it (GoalPauseNotice). Only the chat
-    /// on screen has its goal here, as only it has the dock.
+    /// on screen has its goal here, as only it has the dock. Not while a
+    /// dictation holds Send: its Queue would cut off the words still coming.
     private var messagePausesGoal: Bool {
-        guard writesToChatOnScreen, attachments.isEmpty, !isStagingDrop else { return false }
+        guard writesToChatOnScreen, attachments.isEmpty, !isStagingDrop, !dictationHoldsSendSlot else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return GoalPauseNotice.applies(
             to: action,
