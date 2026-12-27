@@ -873,6 +873,7 @@ final class GPTLiveConversationController: ObservableObject {
         // The greeting is once per call: its fallback ended with this session
         // (retireSession let go of its hold).
         phase = .reconnecting
+        leaving.pause()
         trace("Reconnecting as a new GPT-Live session")
         playDropCue()
         startGapCapture()
@@ -1025,7 +1026,8 @@ final class GPTLiveConversationController: ObservableObject {
     /// Internal so tests can check it at their own clock's time.
     @discardableResult
     func endIfLeavingIsDue() -> Bool {
-        guard leaving.isDue(at: now().timeIntervalSinceReferenceDate) else { return false }
+        let holding = sendClaim != nil || workClaim.isWaiting
+        guard leaving.isDue(at: now().timeIntervalSinceReferenceDate, holding: holding) else { return false }
         requestEnd()
         return true
     }
@@ -1064,6 +1066,9 @@ final class GPTLiveConversationController: ObservableObject {
             // The user spoke, though nothing could be transcribed: it still
             // counts as speaking, so an earlier call's job notices may follow.
             hasUserSpoken = true
+            stopLeaving()
+        } else {
+            leaving.resume(at: now().timeIntervalSinceReferenceDate)
         }
         sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
         // The user spoke while it reconnected: past the line, as speech on a
@@ -1931,6 +1936,7 @@ final class GPTLiveConversationController: ObservableObject {
                 // Local speech and notices do not depend on permission to recall.
                 if !(wholeTurn ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     hasUserSpoken = true
+                    stopLeaving()
                     if endRequestedAt == nil, deferredJobNoticeCheck {
                         deferredJobNoticeCheck = false
                         deliverPendingJobUpdates()
@@ -2170,7 +2176,9 @@ final class GPTLiveConversationController: ObservableObject {
               lastUserSpeechAt.map({ current.timeIntervalSince($0) >= Self.sendClaimGrace }) ?? true else { return }
         sendClaim = nil
         conduitSentAt = current
-        takeDelegation(id: Self.conduitDelegationPrefix + UUID().uuidString, text: "")
+        let id = Self.conduitDelegationPrefix + UUID().uuidString
+        leaving.handedOver(id, at: now().timeIntervalSinceReferenceDate)
+        takeDelegation(id: id, text: "")
     }
 
     /// How long after Conduit sent the words a model delegation with none
@@ -2756,6 +2764,7 @@ final class GPTLiveConversationController: ObservableObject {
                 }
                 return
             }
+            if item.channel == .speakable { leaving.modelSpeaks(at: now().timeIntervalSinceReferenceDate) }
             // The model's next reply is about this, which can say work is done.
             if item.channel == .speakable, item.text != LiveWorkClaim.delegationNote { workClaim.told(at: now().timeIntervalSinceReferenceDate) }
             if let id = item.reminder {

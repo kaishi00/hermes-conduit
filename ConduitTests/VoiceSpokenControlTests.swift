@@ -182,8 +182,20 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         XCTAssertTrue(leaving.isDue(at: 45))
         leaving.handedOver("a", at: 31)
         XCTAssertTrue(leaving.isDue(at: 46))
+        // Its request is still being put right.
+        XCTAssertFalse(leaving.isDue(at: 60, holding: true))
+        XCTAssertTrue(leaving.isDue(at: 61, holding: true))
+        // Down again: it waits to hear whether they say something else.
+        leaving.pause()
+        XCTAssertFalse(leaving.isDue(at: 1_000))
+        leaving.resume(at: 1_000)
+        XCTAssertFalse(leaving.isDue(at: 1_014))
+        XCTAssertTrue(leaving.isDue(at: 1_015))
+        leaving.pause()
         leaving.cancel()
         XCTAssertFalse(leaving.isDue(at: 1_000))
+        leaving.resume(at: 1_000)
+        XCTAssertFalse(leaving.isDue(at: 2_000), "nothing to resume")
     }
 
     /// The wait the iPhone's and the Watch's GPT-Live calls share.

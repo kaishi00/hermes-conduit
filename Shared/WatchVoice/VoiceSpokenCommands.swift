@@ -258,6 +258,7 @@ struct LiveLeaveTaking {
     static let quiet: TimeInterval = 3
     static let answer: TimeInterval = 15
     private var dueAt: TimeInterval?
+    private var paused = false
     /// The handoffs whose answer is still to come: one answered, or
     /// cancelled, says nothing of the others.
     private var owed: Set<String> = []
@@ -266,11 +267,25 @@ struct LiveLeaveTaking {
 
     mutating func start(at time: TimeInterval) {
         owed = []
+        paused = false
         dueAt = time + Self.answer
     }
 
     /// They said something else, or the call is ending already.
-    mutating func cancel() { dueAt = nil }
+    mutating func cancel() {
+        dueAt = nil
+        paused = false
+    }
+
+    /// The connection dropped again: they may say something else meanwhile.
+    mutating func pause() { paused = isLeaving }
+
+    /// It's back, and they said nothing: the goodbye stands.
+    mutating func resume(at time: TimeInterval) {
+        guard paused else { return }
+        paused = false
+        wait(Self.answer, from: time)
+    }
 
     mutating func modelSpeaks(at time: TimeInterval) { wait(Self.answer, from: time) }
 
@@ -289,7 +304,13 @@ struct LiveLeaveTaking {
 
     mutating func modelFinished(at time: TimeInterval) { wait(owed.isEmpty ? Self.quiet : Self.answer, from: time) }
 
-    func isDue(at time: TimeInterval) -> Bool { dueAt.map { time >= $0 } ?? false }
+    /// `holding`: their request is still being put right (it hasn't gone out,
+    /// or the model spoke of work it never handed over), which gets a while
+    /// longer.
+    func isDue(at time: TimeInterval, holding: Bool = false) -> Bool {
+        guard let dueAt, !paused else { return false }
+        return time >= dueAt + (holding ? Self.answer : 0)
+    }
 
     private mutating func wait(_ interval: TimeInterval, from time: TimeInterval) {
         if isLeaving { dueAt = time + interval }

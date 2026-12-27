@@ -166,9 +166,18 @@ final class LiveCallGapTests: XCTestCase {
             await settle(until: { controller.transcript.last?.text == words })
         }
         XCTAssertFalse(controller.isEnding, "the request hasn't gone yet")
-        current += 5
+        // Not even at the limit, while it only waits for a quiet moment.
+        current += LiveLeaveTaking.answer + 1
+        XCTAssertFalse(controller.endIfLeavingIsDue())
         controller.flushPendingTextIfIdle()
         XCTAssertEqual(session.textTurns, [LiveCallGap.note("Take the next exit.")])
+        session.onEvent?(.turnComplete)
+        // Down again, with nothing said: never ended meanwhile, and the goodbye stands.
+        session.isReady = false
+        session.onStateChange?(.reconnecting)
+        current += 60
+        XCTAssertFalse(controller.endIfLeavingIsDue())
+        session.becomeReady()
         session.onEvent?(.turnComplete)
         current += LiveLeaveTaking.quiet - 0.5
         XCTAssertFalse(controller.endIfLeavingIsDue(), "it may still hand the request over")

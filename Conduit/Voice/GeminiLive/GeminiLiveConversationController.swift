@@ -1269,6 +1269,7 @@ final class GeminiLiveConversationController: ObservableObject {
         case .reconnecting:
             if endRequestedAt == nil {
                 phase = .reconnecting
+                leaving.pause()
                 // Once per drop: a retry within it keeps recording.
                 if !gap.isRecording {
                     playDropCue()
@@ -1338,7 +1339,7 @@ final class GeminiLiveConversationController: ObservableObject {
             backgroundInactivityWatchdog.recordActivity()
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
-                gapWordsUnanswered = false
+                gapWordsUnanswered = gapNoteWaits
                 stopLeaving()
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
@@ -1387,7 +1388,7 @@ final class GeminiLiveConversationController: ObservableObject {
             runDeferredRespeaks()
             lastModelTurnEndedAt = now()
             // A turn that ended before their words went out answered something else.
-            if !pendingTextTurns.contains(where: { $0.hasPrefix(LiveCallGap.notePrefix) }) {
+            if !gapNoteWaits {
                 gapWordsUnanswered = false
                 leaving.modelFinished(at: now().timeIntervalSinceReferenceDate)
             }
@@ -1528,7 +1529,11 @@ final class GeminiLiveConversationController: ObservableObject {
     /// transcribed on the device and given to the model, and shown as their
     /// line (issue 3874). Nothing goes while the call is saying goodbye.
     private func deliverGap() {
-        guard let audio = gap.finish(), endRequestedAt == nil else { return }
+        guard let audio = gap.finish(), endRequestedAt == nil else {
+            // An earlier drop's words, still being written, decide it.
+            if gapTask == nil { leaving.resume(at: now().timeIntervalSinceReferenceDate) }
+            return
+        }
         let epoch = callEpoch
         let transcriber = gapTranscriber
         // An earlier drop's words still transcribing go first, never dropped;
@@ -1548,6 +1553,7 @@ final class GeminiLiveConversationController: ObservableObject {
                 // so earlier calls' job notices may follow once quiet.
                 self.trace("Words said while reconnecting not transcribed")
                 self.hasUserSpoken = true
+                self.stopLeaving()
                 self.pendingTextTurns.append(LiveCallGap.lostNote)
                 self.scheduleIdleFlush()
                 return
@@ -1600,10 +1606,13 @@ final class GeminiLiveConversationController: ObservableObject {
     /// Internal so tests can check it at their own clock's time.
     @discardableResult
     func endIfLeavingIsDue() -> Bool {
-        guard leaving.isDue(at: now().timeIntervalSinceReferenceDate) else { return false }
+        guard leaving.isDue(at: now().timeIntervalSinceReferenceDate, holding: gapNoteWaits || workClaim.isWaiting) else { return false }
         requestEnd()
         return true
     }
+
+    /// What they said while it was down hasn't gone to the model yet.
+    private var gapNoteWaits: Bool { pendingTextTurns.contains { $0.hasPrefix(LiveCallGap.notePrefix) } }
 
     private func stopLeaving() {
         leaving.cancel()
