@@ -6539,6 +6539,8 @@ final class OfflineChatCacheTests: XCTestCase {
         state.sessions = [session("a"), session("b")]
         state.isConnected = true
         state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
         state.besideChatIDs = ["a"]
         state.setActiveSessionState(id: "b")
         let composer = KeptComposerChat(try XCTUnwrap(state.besideChat), appState: state)
