@@ -389,7 +389,7 @@ final class AuthorityQueueAppStateTests: XCTestCase {
             XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-2"])
         }
         // Beside the open chat, another client's message starts there.
-        let app = makeAppState()
+        let app = makeQueueAppState().appState
         let client = try await installAuthorityClient(app, socket: ClarifyFakeSocket(), transport: ClarifyFakeTransport())
         defer { client.disconnect() }
         let kept = try makeKeptChat(app, client: client)
