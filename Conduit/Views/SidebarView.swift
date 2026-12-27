@@ -984,7 +984,7 @@ struct SessionList: View {
                 liveStatus: nest?.liveStatus ?? appState.sessionLiveStatus(session),
                 isVoiceJob: appState.isVoiceJobSession(session),
                 category: appState.sessionCategory(for: session),
-                detail: appState.guestStarterLine(for: session) ?? appState.voiceSessionDetail(for: session),
+                detail: appState.guestStarterDetail(for: session),
                 showsDisclosureIndicator: nest?.showsDisclosureIndicator ?? true
             )
             .contentShape(Rectangle())
@@ -1276,7 +1276,7 @@ struct ArchivedSessionsSheet: View {
                                     session: session,
                                     isVoiceJob: appState.isVoiceJobSession(session),
                                     category: appState.sessionCategory(for: session),
-                                    detail: appState.guestStarterLine(for: session) ?? appState.voiceSessionDetail(for: session),
+                                    detail: appState.guestStarterDetail(for: session),
                                     showsDisclosureIndicator: false
                                 )
 
@@ -2086,7 +2086,7 @@ private struct ProjectSessionsSheet: View {
                                             liveStatus: appState.sessionLiveStatus(session),
                                             isVoiceJob: appState.isVoiceJobSession(session),
                                             category: appState.sessionCategory(for: session),
-                                            detail: appState.guestStarterLine(for: session) ?? appState.voiceSessionDetail(for: session)
+                                            detail: appState.guestStarterDetail(for: session)
                                         )
                                             .contentShape(Rectangle())
                                     }

@@ -286,7 +286,7 @@ struct GuestsClient {
 
     static func isPrivate(_ session: SessionSummary, in hidden: Set<String>) -> Bool {
         hidden.contains(session.id) || session.storedSessionId.map(hidden.contains) == true
-            || session.alternateIds.contains(where: hidden.contains)
+            || session.alternateIds.contains(where: hidden.contains) || session.lineageRootId.map(hidden.contains) == true
     }
 
     // MARK: - Helpers
@@ -386,9 +386,16 @@ extension AppState {
     /// "Mei started this" for a Shared chat a guest started, "A guest started this" once that guest was removed.
     /// Nil for every other chat, one Conduit hasn't heard about included: nothing else says who started it.
     func guestStarterLine(for session: SessionSummary) -> String? {
-        guestStarterLine(ids: [session.id, session.storedSessionId].compactMap { $0 } + session.alternateIds,
+        guestStarterLine(ids: [session.id, session.storedSessionId, session.lineageRootId].compactMap { $0 } + session.alternateIds,
                          bot: session.profile ?? (session.combinedDashboardID == nil ? activeProfile : nil),
                          dashboard: session.combinedDashboardID)
+    }
+
+    /// An older row's second line: who started it ahead of what it says anyway. Nil for the model alone.
+    func guestStarterDetail(for session: SessionSummary) -> String? {
+        let detail = voiceSessionDetail(for: session)
+        guard let starter = guestStarterLine(for: session) else { return detail }
+        return [starter, detail ?? session.model].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The same for a chat only the search found.
@@ -400,8 +407,8 @@ extension AppState {
     private func guestStarterLine(ids: [String], bot: String?, dashboard: UUID?) -> String? {
         guard let dashboard = dashboard ?? activeDashboardID, let starters = guestChatStarters[dashboard], !starters.isEmpty,
               guestPrivateSessions[dashboard]?.isDisjoint(with: ids) ?? true,
-              let starter = ids.lazy.compactMap({ starters[$0] }).first,
-              let bot, Self.profilesMatch(bot, starter.bot) else { return nil }
+              let bot, let starter = ids.lazy.compactMap({ starters[$0] }).first(where: { Self.profilesMatch(bot, $0.bot) })
+        else { return nil }
         guard let name = starter.name else { return AppLocalization.string("A guest started this", table: .rooms) }
         return String(format: AppLocalization.string("%@ started this", table: .rooms), name)
     }

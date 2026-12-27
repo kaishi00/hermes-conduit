@@ -2839,7 +2839,7 @@ struct V2ChatsView: View {
                 title: row.title,
                 time: contentMatchTime(row),
                 snippet: row.hit.snippet,
-                starter: row.session.map { appState.guestStarterLine(for: $0) } ?? appState.guestStarterLine(for: row.hit),
+                starter: row.session.flatMap { appState.guestStarterLine(for: $0) } ?? appState.guestStarterLine(for: row.hit),
                 isUnread: row.session.map { appState.isSessionUnread($0) } ?? false,
                 isStarred: row.session.map { appState.isSessionStarred($0) } ?? false,
                 isDone: row.session.map { appState.isSessionDone($0) } ?? false,

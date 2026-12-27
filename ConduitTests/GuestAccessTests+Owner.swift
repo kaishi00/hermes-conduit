@@ -639,6 +639,11 @@ extension GuestAccessTests {
         XCTAssertEqual(state.guestStarterLine(for: row("shared", "atlas")), "Mei started this")
         XCTAssertEqual(state.v2RowPreview(for: row("shared", "atlas")), "Mei started this · Plans")
         XCTAssertEqual(state.guestStarterLine(for: row("tip", "atlas", alternates: ["shared"])), "Mei started this")
+        var compacted = row("tip", "atlas")
+        compacted.lineageRootId = "shared"
+        XCTAssertEqual(state.guestStarterLine(for: compacted), "Mei started this")
+        XCTAssertEqual(state.guestStarterDetail(for: row("shared", "atlas")), "Mei started this · Hermes")
+        XCTAssertNil(state.guestStarterDetail(for: row("unknown", "atlas")), "the row shows its model as before")
         XCTAssertEqual(state.guestStarterLine(for: row("own", nil)), "Mei started this", "a row naming no bot is the active one's")
         XCTAssertEqual(state.guestStarterLine(for: row("gone", "atlas")), "A guest started this")
         XCTAssertNil(state.guestStarterLine(for: row("shared", "default")), "another bot's chat with the same id")
@@ -657,6 +662,41 @@ extension GuestAccessTests {
         state.acceptGuestPrivateSessions([], starters: GuestsClient.starters(["guests": [], "private_sessions": [String]()]),
                                          for: try XCTUnwrap(state.beginGuestPrivateRead(on: id)))
         XCTAssertNil(state.guestStarterLine(for: row("shared", "atlas")))
+    }
+
+    /// A rename and a removal reach the chat rows at once, and a list read that began earlier can't bring the old name back.
+    @MainActor
+    func testChatRowsFollowARenamedAndARemovedGuest() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        var name: String? = "Mei"
+        let client = GuestsClient(dashboardID: id) { _, method, body, _ in
+            var row = Self.guestRow
+            if method == "PATCH" { name = body?["name"] as? String }
+            if method == "DELETE" { name = nil; return ["ok": true] }
+            row["name"] = name ?? ""
+            if method == "PATCH" { return ["ok": true, "guest": row] }
+            let starter: [String: Any] = ["id": "shared", "bot": "atlas", "guest": "g_mei", "name": name.map { $0 as Any } ?? NSNull()]
+            return ["guests": name == nil ? [[String: Any]]() : [row], "private_sessions": [String](), "shared_sessions": [starter]]
+        }
+        let model = OwnerGuestsModel(client: client)
+        model.privacyState = state
+        await model.load()
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei")
+        let earlier = try XCTUnwrap(state.beginGuestPrivateRead(on: id))
+        await model.setName("g_mei", "Mei Lin")
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei Lin")
+        state.acceptGuestPrivateSessions([], starters: ["shared": GuestChatStarter(bot: "atlas", name: "Mei")], for: earlier)
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei Lin")
+        let removed = await model.revoke("g_mei", deletePrivateChats: true)
+        XCTAssertTrue(removed)
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"], GuestChatStarter(bot: "atlas", name: nil))
     }
 
     /// A content search hit in a Private guest's chat stays out of the owner's results.
@@ -743,6 +783,9 @@ extension GuestAccessTests {
         XCTAssertTrue(GuestsClient.isPrivate(row("runtime_1", stored: "20261219_private"), in: hidden))
         XCTAssertTrue(GuestsClient.isPrivate(row("runtime_2", alternates: ["20261219_private"]), in: hidden))
         XCTAssertFalse(GuestsClient.isPrivate(row("20261219_mine"), in: hidden))
+        var compacted = row("20261220_tip")
+        compacted.lineageRootId = "20261219_private"
+        XCTAssertTrue(GuestsClient.isPrivate(compacted, in: hidden), "a host that names only its first session")
     }
 
     func testOwnerGuestRowSummary() throws {

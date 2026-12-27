@@ -108,6 +108,13 @@ final class OwnerGuestsModel: ObservableObject {
         let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
         guard !trimmed.isEmpty, guest(id)?.name != trimmed else { return }
         await change(id, "name", { $0.name = trimmed }) { try await self.client.update(id, name: trimmed) }
+        await refreshStarters()
+    }
+
+    /// Chats' "Mei started this" follows a new name or a removal at once. A read that began before either can't undo it.
+    private func refreshStarters() async {
+        guard let privacyState, privacyState.activeDashboardID == client.dashboardID else { return }
+        _ = await privacyState.readGuestExclusions(using: client)
     }
 
     func setMode(_ id: String, _ mode: GuestMode) async {
@@ -151,6 +158,7 @@ final class OwnerGuestsModel: ObservableObject {
             stoppingAgain[id] = nil
             errors[id] = nil
             errorSetting[id] = nil
+            await refreshStarters()
             return true
         } catch {
             take(error, for: id, guestName: name, again: .revoke(deletePrivateChats: deletePrivateChats))

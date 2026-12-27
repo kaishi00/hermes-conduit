@@ -942,6 +942,12 @@ extension AppState {
         do {
             let loaded = try await dashboardArchivedSessions(profile: profile, using: owner.bridge)
             guard profile == activeProfile, ownsDashboardRuntime(owner) else { return }
+            // Private guests' chats are known before the rows show, as All profiles waits for them.
+            if canShareWithGuests {
+                let known = await readGuestExclusions(using: guestsClient)
+                guard profile == activeProfile, ownsDashboardRuntime(owner) else { return }
+                guard known else { throw HermesError.invalidResponse }
+            }
             archivedSessions = uniqueSessions(loaded.filter { sessionBelongsToProfile($0, profile: profile) })
         } catch {
             guard profile == activeProfile, ownsDashboardRuntime(owner) else { return }
