@@ -756,6 +756,13 @@ extension BotModeTests {
             XCTAssertEqual([old.workingCount, old.resolvedCount], [0, 0])
             XCTAssertEqual(old.reopening(started).workingCount, 1)
         }
+        for odd in [true, 1.5, "1", -1, Int.max] as [Any] {
+            let asked = try read("questions", odd)
+            XCTAssertEqual([asked.questionCount, asked.needsYouCount], [0, 0], "\(odd)")
+            var response = countedResponse()
+            response["bot_chat_agents"] = odd
+            XCTAssertEqual(BotWorkSnapshot(response: response, profile: "furina")?.botChatAgentCount, 0, "\(odd)")
+        }
         XCTAssertEqual(try read("at_work", 7).workingCount, 7)
     }
 
@@ -2737,6 +2744,9 @@ extension BotModeTests {
         XCTAssertNil(free())
         XCTAssertEqual(appState.botWork.snapshot("furina")?.waitingCount, 1, "the rest of the list stays")
         XCTAssertEqual(held.requests(method: "GET").count, 0, "not read before Hermes has the limit")
+        // A list read while the save is on its way still counts by the old limit.
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: countedResponse(), profile: "furina")))
+        XCTAssertNil(free())
         try await held.answer(["ok": true, "policy": "lookups", "max_running": 2])
         let saved = await save.value
         XCTAssertEqual(saved?.maxRunning, 2)
