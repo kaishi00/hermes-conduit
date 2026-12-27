@@ -238331,6 +238331,94 @@
           }
         }
       }
+    },
+    "This folder is too large to search in full. There may be matches deeper inside." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist zu groß, um ihn ganz zu durchsuchen. Weiter innen kann es noch Treffer geben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is too large to search in full. There may be matches deeper inside."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta carpeta es demasiado grande para buscar en toda ella. Puede haber coincidencias más adentro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce dossier est trop volumineux pour être parcouru en entier. Il peut y avoir des résultats plus loin dans ses sous-dossiers."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder ini terlalu besar untuk dicari seluruhnya. Mungkin ada kecocokan di bagian yang lebih dalam."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa cartella è troppo grande per cercare ovunque. Potrebbero esserci risultati più in profondità."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダは大きすぎるため、すべては検索できません。さらに深い階層に一致するものがあるかもしれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 폴더는 너무 커서 전체를 검색할 수 없습니다. 더 깊은 곳에 일치하는 항목이 있을 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten folder jest zbyt duży, by przeszukać go w całości. Głębiej mogą być jeszcze wyniki."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta pasta é grande demais para ser pesquisada por completo. Pode haver correspondências mais ao fundo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта папка слишком большая, чтобы просмотреть её целиком. Глубже могут быть совпадения."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu klasör, tamamı aranamayacak kadar büyük. Daha derinde eşleşmeler olabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件夹太大，无法全部搜索。更深层可能还有匹配项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此檔案夾太大，無法全部搜尋。更深層可能還有符合項目。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -107,6 +107,35 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(NotifierPluginStatus(state: .predatesCapabilities).mayServe(ArtifactsClient.capability))
     }
 
+    /// A search that stopped early says so, also when it found nothing, and
+    /// suggests narrowing it only when the list is full (notifier issue 2007).
+    func testASearchThatStoppedEarlySaysSoAndAWholeOneDoesNot() async throws {
+        func note(names: Int, matches: Int, truncated: Bool) async throws -> String? {
+            let client = workspaceClient(answer: { _, _, _ in
+                [
+                    "ok": true,
+                    "truncated": truncated,
+                    "names": (0..<names).map { ["name": "n\($0)", "path": "/w/n\($0)"] },
+                    "matches": (0..<matches).map { ["path": "/w/m\($0)", "lines": [["line": 1, "text": "a"], ["line": 2, "text": "a"]]] },
+                ]
+            })
+            return try await client.search(root: "/w", query: "a").partialNote
+        }
+        let tooLarge = AppLocalization.string("This folder is too large to search in full. There may be matches deeper inside.")
+        let first = AppLocalization.string("Showing the first matches. Search for something more specific to find the rest.")
+
+        let whole = [try await note(names: 0, matches: 0, truncated: false), try await note(names: 200, matches: 200, truncated: false)]
+        XCTAssertEqual(whole, [nil, nil], "a whole search adds nothing")
+        let nothing = try await note(names: 0, matches: 0, truncated: true)
+        XCTAssertEqual(nothing, tooLarge, "finding nothing in part of a folder isn't finding nothing in it")
+        let few = try await note(names: 1, matches: 199, truncated: true)
+        XCTAssertEqual(few, tooLarge)
+        let fullMatches = try await note(names: 0, matches: 200, truncated: true)
+        XCTAssertEqual(fullMatches, first)
+        let fullNames = try await note(names: 200, matches: 0, truncated: true)
+        XCTAssertEqual(fullNames, first)
+    }
+
     func testWorkspaceSearchReadsNamesAndMatchedLines() async throws {
         let client = workspaceClient(answer: { _, _, _ in
             [
