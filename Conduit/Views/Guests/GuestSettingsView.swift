@@ -21,6 +21,10 @@ struct GuestSettingsView: View {
     /// Owners whose Notifications switch is being turned on or off now.
     @State private var turning: Set<String> = []
     @State private var notificationError: [String: String] = [:]
+    @ObservedObject private var watch = WatchVoiceLink.shared
+    /// Owners whose Apple Watch switch is being turned off now.
+    @State private var turningWatch: Set<String> = []
+    @State private var watchError: [String: String] = [:]
 
     var body: some View {
         NavigationStack {
@@ -64,6 +68,21 @@ struct GuestSettingsView: View {
                         if app.joined.filter(\.takesPush).count > 1 { Text(verbatim: access.ownerName) }
                     } footer: {
                         Text(verbatim: notificationError[access.ownerInbox] ?? Self.notificationsCaption(access))
+                    }
+                }
+                // Still there with the Watch unpaired, to end its access.
+                ForEach(app.joined.filter { $0.takesWatch && (watch.isWatchAppInstalled || $0.watchEpoch != nil) }) { access in
+                    Section {
+                        Toggle(isOn: Binding(
+                            get: { access.watchEpoch != nil },
+                            set: { on in setWatch(on, for: access) }
+                        )) { Text(verbatim: "Apple Watch") }
+                        .disabled(turningWatch.contains(access.ownerInbox) || app.session(ownerInbox: access.ownerInbox) == nil)
+                        .accessibilityIdentifier("guest.watch")
+                    } header: {
+                        if app.joined.filter(\.takesWatch).count > 1 { Text(verbatim: access.ownerName) }
+                    } footer: {
+                        Text(verbatim: watchError[access.ownerInbox] ?? GuestWatchText.caption(access))
                     }
                 }
                 ForEach(app.store.all) { access in
@@ -134,6 +153,21 @@ struct GuestSettingsView: View {
                 await GuestNotifications.turnOff(session, push: PushNotificationService.shared)
             }
             turning.remove(owner)
+        }
+    }
+
+    private func setWatch(_ on: Bool, for access: GuestAccess) {
+        let owner = access.ownerInbox
+        guard let session = app.session(ownerInbox: owner), !turningWatch.contains(owner) else { return }
+        watchError[owner] = nil
+        guard !on else {
+            session.turnWatchOn()
+            return
+        }
+        turningWatch.insert(owner)
+        Task {
+            do { try await session.turnWatchOff() } catch { watchError[owner] = GuestWatchText.offFailed(access) }
+            turningWatch.remove(owner)
         }
     }
 

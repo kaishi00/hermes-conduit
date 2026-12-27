@@ -54298,6 +54298,252 @@
           }
         }
       }
+    },
+    "Chat with %@'s bots on your Apple Watch, also away from your iPhone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chatte mit den Bots von %@ auf deiner Apple Watch, auch ohne dein iPhone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chatea con los bots de %@ en tu Apple Watch, también lejos de tu iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discutez avec les bots de %@ sur votre Apple Watch, même loin de votre iPhone."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mengobrol dengan bot milik %@ di Apple Watch Anda, juga saat jauh dari iPhone."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chatta con i bot di %@ su Apple Watch, anche lontano dall'iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneが近くになくても、Apple Watchで%@のボットとチャットできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone이 멀리 있어도 Apple Watch에서 %@의 봇과 채팅할 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czatuj z botami użytkownika %@ na Apple Watch, także z dala od iPhone'a."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converse com os bots de %@ no Apple Watch, mesmo longe do iPhone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Общайтесь с ботами пользователя %@ на Apple Watch, даже когда iPhone не рядом."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adlı kişinin botlarıyla iPhone'unuzdan uzaktayken de Apple Watch'unuzda sohbet edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Apple Watch 上与 %@ 的机器人聊天，iPhone 不在身边也可以。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Apple Watch 上與 %@ 的機器人聊天，iPhone 不在身邊也可以。"
+          }
+        }
+      }
+    },
+    "Open Conduit on your Apple Watch near your iPhone once to finish. It then works without your iPhone too." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne Conduit einmal auf deiner Apple Watch in der Nähe deines iPhones, um fertig zu werden. Danach geht es auch ohne iPhone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Conduit una vez en tu Apple Watch cerca de tu iPhone para terminar. Después también funciona sin tu iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez Conduit une fois sur votre Apple Watch près de votre iPhone pour terminer. Il fonctionne ensuite aussi sans votre iPhone."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka Conduit sekali di Apple Watch di dekat iPhone Anda untuk menyelesaikan. Setelah itu juga berfungsi tanpa iPhone."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri Conduit una volta su Apple Watch vicino all'iPhone per finire. Poi funziona anche senza iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneの近くでApple WatchのConduitを一度開くと完了します。その後はiPhoneがなくても使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 가까이에서 Apple Watch의 Conduit을 한 번 열면 완료됩니다. 이후에는 iPhone 없이도 작동합니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz raz Conduit na Apple Watch w pobliżu iPhone'a, aby dokończyć. Potem działa też bez iPhone'a."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o Conduit uma vez no Apple Watch perto do iPhone para concluir. Depois funciona também sem o iPhone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Один раз откройте Conduit на Apple Watch рядом с iPhone, чтобы закончить. Потом всё работает и без iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bitirmek için Conduit'i Apple Watch'unuzda iPhone'unuzun yakınında bir kez açın. Sonra iPhone olmadan da çalışır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 附近打开一次 Apple Watch 上的 Conduit 即可完成。之后没有 iPhone 也能使用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 附近開啟一次 Apple Watch 上的 Conduit 即可完成。之後沒有 iPhone 也能使用。"
+          }
+        }
+      }
+    },
+    "Couldn't reach %@'s Hermes, so your Apple Watch still has access. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes von %@ nicht erreichbar, deine Apple Watch hat also noch Zugriff. Versuch es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo contactar con el Hermes de %@, así que tu Apple Watch aún tiene acceso. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre le Hermes de %@ : votre Apple Watch y a donc encore accès. Réessayez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes milik %@ tidak dapat dihubungi, jadi Apple Watch Anda masih punya akses. Coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile raggiungere l'Hermes di %@, quindi Apple Watch ha ancora accesso. Riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のHermesに接続できなかったため、Apple Watchはまだアクセスできます。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 Hermes에 연결할 수 없어 Apple Watch에 아직 접근 권한이 있습니다. 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się połączyć z Hermesem użytkownika %@, więc Apple Watch nadal ma dostęp. Spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível acessar o Hermes de %@, então o Apple Watch ainda tem acesso. Tente de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось связаться с Hermes пользователя %@, поэтому у Apple Watch ещё есть доступ. Попробуйте снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adlı kişinin Hermes'ine ulaşılamadı, bu yüzden Apple Watch'unuzun hâlâ erişimi var. Yeniden deneyin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接 %@ 的 Hermes，因此 Apple Watch 仍有访问权限。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線至 %@ 的 Hermes，因此 Apple Watch 仍有存取權限。請重試。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
