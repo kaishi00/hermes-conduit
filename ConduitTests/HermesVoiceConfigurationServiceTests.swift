@@ -1170,6 +1170,61 @@ final class HermesVoiceConfigurationServiceTests: XCTestCase {
         XCTAssertFalse(fields.contains { $0.key == "tts.elevenlabs.instruction" })
     }
 
+    /// Each built-in voice offers only the keys Hermes reads for it: xAI,
+    /// Mistral and MiniMax take `voice_id`, and a voice saved as `voice`
+    /// there saved and changed nothing (issue 5525).
+    func testBuiltInVoicesOfferOnlyTheKeysHermesReads() {
+        let expected: [String: [String]] = [
+            "edge": ["tts.edge.voice"],
+            "xai": ["tts.xai.voice_id", "tts.xai.language"],
+            "mistral": ["tts.mistral.model", "tts.mistral.voice_id"],
+            "minimax": ["tts.minimax.model", "tts.minimax.voice_id"],
+            "gemini": ["tts.gemini.model", "tts.gemini.voice"],
+            "deepinfra": ["tts.deepinfra.model", "tts.deepinfra.voice"],
+            "kittentts": ["tts.kittentts.model", "tts.kittentts.voice"],
+            "neutts": ["tts.neutts.model"],
+            "piper": ["tts.piper.voice"]
+        ]
+        for (id, keys) in expected {
+            XCTAssertEqual(VoiceConfigurationParser.typedFields(id: id, kind: .tts).map(\.key), keys, id)
+        }
+        XCTAssertEqual(
+            VoiceConfigurationParser.typedFields(id: "xai", kind: .stt).map(\.key),
+            ["stt.xai.model", "stt.xai.language"]
+        )
+    }
+
+    /// A provider that runs the user's own command is read from
+    /// `<kind>.providers.<name>`, or `<kind>.<name>` without one there.
+    func testACommandProvidersFieldsAreSavedWhereHermesReadsThem() {
+        let config: [String: Any] = [
+            "tts": ["provider": "kokoro",
+                    "providers": ["kokoro": ["type": "command", "command": "say {input_path}"],
+                                  "xai": ["command": "ignored"]],
+                    "older": ["command": "say {input_path}"],
+                    "acme_voice": ["voice": "a"]],
+            "stt": ["providers": ["mine": ["command": "hear {input_path}"]]]
+        ]
+        func keys(_ id: String, _ kind: VoiceProviderDescriptor.Kind) -> [String] {
+            VoiceConfigurationParser.typedFields(id: id, kind: kind, config: config).map(\.key)
+        }
+        XCTAssertEqual(keys("kokoro", .tts), ["tts.providers.kokoro.model", "tts.providers.kokoro.voice"])
+        XCTAssertEqual(keys("older", .tts), ["tts.older.model", "tts.older.voice"])
+        XCTAssertEqual(keys("mine", .stt), ["stt.providers.mine.model", "stt.providers.mine.language"])
+        // Hermes' own names never mean a command, and a plugin's keeps its section.
+        XCTAssertEqual(keys("xai", .tts), ["tts.xai.voice_id", "tts.xai.language"])
+        XCTAssertTrue(keys("acme_voice", .tts).contains("tts.acme_voice.voice"))
+
+        let snapshot = VoiceConfigurationParser.parse(
+            profile: "default", schema: nil, config: config, sttReadiness: nil, ttsReadiness: nil,
+            environment: nil, ttsToolsetConfigAvailable: false
+        )
+        XCTAssertEqual(
+            snapshot.ttsProviders.first { $0.descriptor.id == "kokoro" }?.fields.map(\.key),
+            ["tts.providers.kokoro.model", "tts.providers.kokoro.voice"]
+        )
+    }
+
     /// Provider-specific editors stay scoped: openai/elevenlabs fields must
     /// not leak into other providers' editors, and unknown providers keep
     /// the full generic surface (plugin configs live in their own sections

@@ -1594,6 +1594,7 @@ don't understand all this", and the desktop didn't match).
 **Siblings:** the phone's Voice page (done, #3724) · Conduit for desktop's
 Voice page (done, desktop#1046) · Speaks with's
 OpenAI-compatible service (fish.audio and other servers; done, #3724) ·
+each speech provider's own fields and the Hermes keys they save (done on the phone and the desktop, #5529, desktop#2617; the notifier's check of them against new Hermes builds, notifier#2064) ·
 Settings search (its index, done) · Read replies aloud (its voice row) ·
 the setup status Voice's start buttons and calls read (done: the same
 steps) · text: docs/VOICE_SETTINGS.md, docs/OWN_VOICE_SERVER.md (done)
@@ -1603,17 +1604,19 @@ steps) · text: docs/VOICE_SETTINGS.md, docs/OWN_VOICE_SERVER.md (done)
 **Code**
 - Page: `Conduit/Views/VoiceSettingsView.swift` (body, setupSection, setupStatus, classicSection, providerLinkRow, providerPageView, providerChoiceGroups, providerSetupSection, callsSection, readAloudVoice)
 - OpenAI-compatible service: `Conduit/Views/VoiceSettingsView.swift` (compatiblePresets, compatibleServiceSection, saveVoiceServerAddress, compatibleKeyRow, useOpenAIsOwnServer); its key counted as ready: `Conduit/Voice/HermesVoiceConfigurationService.swift` (VoiceConfigurationParser.parse); tests: `ConduitTests/HermesVoiceConfigurationServiceTests.swift`
+- Each provider's fields: `Conduit/Voice/HermesVoiceConfigurationService.swift` (typedFields, builtInSpeechKeys, commandRoot), `desktop/src/renderer/src/state/hermesSpeech.ts` (speechFields, BUILT_IN_SPEECH_KEYS, commandRoot); tests: `ConduitTests/HermesVoiceConfigurationServiceTests.swift` (testBuiltInVoicesOfferOnlyTheKeysHermesReads, testACommandProvidersFieldsAreSavedWhereHermesReadsThem), `desktop/test/hermesSpeech.test.ts`, `notifier/upstream/test_speech_fields.py`
 
 **Rulings**
 - Layout A: status first (the switch, then "Ready to talk." or only the steps that need a fix), then Voice mode and the chosen mode's settings, then what every mode shares: Read Aloud, Microphone and output, Calls, wake phrase, spoken controls, models. In Classic, Listens with and Speaks with each open a page that lists every choice by where it runs (On this iPhone, On Hermes, Your own service) with the chosen one's setup under it. No Advanced fold, and no Private voice or Credentials card: each provider's key is on its own setup (Eric picked A over one long page, 2026-12-01, #3724).
 - Each setting has one place; another place that needs it links there (Read Aloud's voice row opens Speaks with). The same names and order on the phone and the computer; the computer leaves out what it can't have but never reorders (Eric, 2026-12-01, the Settings map).
 - Another OpenAI-compatible server is Speaks with's OpenAI-compatible service, not a Base URL field under OpenAI: it saves `tts.openai.base_url` before it picks OpenAI, so nothing goes to OpenAI on the way, keeps the service's key in `tts.openai.api_key` so the OpenAI key chat uses stays, and a known service (fish.audio) fills in its address and the PCM rate it streams at (44.1 kHz), since Hermes assumes 24 kHz. Picking OpenAI itself, clearing the address or typing OpenAI's own takes what the service set out (address, rate, key, voice ID, model; the last two are OpenAI's keys too, so a voice or model set for OpenAI before goes as well) in one request, setting the service up takes its key with the address, saved first, and the key can be replaced but not removed on its own (a keyless service would get the OpenAI key), text that isn't an address keeps the service, a preset's address typed in brings its rate unless one was picked by hand, and that key counts as ready only with the service's address (2026-12-01, #3724, PeteInBrissie on Reddit).
+- A built-in voice shows only the settings Hermes reads, by the key it reads: xAI, Mistral and MiniMax take `voice_id`, the rest `voice`, since a key Hermes ignores saves and does nothing. A provider that runs the user's own command saves in `<kind>.providers.<name>` when it's set there; a plugin's keeps every field, as which it reads is up to the plugin (issue 5525, #5529).
 
 **Open gaps**
 - fish.audio is checked against its docs, not yet against the live service with a key (#3724).
 - Dictation, the chat voice button and agent settings still sit at the bottom of the phone's Voice page; the Settings map moves them to Chat in its next stage (CarPlay, the Watch and Siri calls moved to Settings > CarPlay & Watch in #3730).
 
-**Checked:** 2026-12-02, #3730 (the CarPlay, Watch and Siri calls cards left the Voice page for Settings > CarPlay & Watch; the gap names what's left); 2026-12-01, #3724 (added: layout A on the phone with the OpenAI-compatible service).
+**Checked:** 2026-12-27, #5529 with desktop#2617 and notifier#2064 (issue 5525: an xAI, Mistral or MiniMax voice saved under a key Hermes ignores; the page's layout unchanged); 2026-12-02, #3730 (the CarPlay, Watch and Siri calls cards left the Voice page for Settings > CarPlay & Watch; the gap names what's left); 2026-12-01, #3724 (added: layout A on the phone with the OpenAI-compatible service).
 
 ## The open chat in the list beside it
 
