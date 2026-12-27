@@ -98,7 +98,7 @@ extension GuestAccessTests {
     }
 
     @MainActor
-    private func watchLiveParts(features: [String] = ["watch", "watch-live"], live: Bool = true) throws -> WatchLiveParts {
+    private func watchLiveParts(features: [String] = ["watch", "watch-live"], live: Bool = true, checkIn: Duration = .milliseconds(150)) throws -> WatchLiveParts {
         let parts = WatchLiveParts()
         var access = try Self.access()
         access.featureList = features
@@ -131,7 +131,7 @@ extension GuestAccessTests {
             parts.lines.append(line)
             return line
         }, sound: { [unowned parts] in parts.sound }, times: .init(
-            lateWords: .milliseconds(30), noWords: .milliseconds(200), hangUp: .milliseconds(100), checkIn: .milliseconds(150),
+            lateWords: .milliseconds(30), noWords: .milliseconds(200), hangUp: .milliseconds(100), checkIn: checkIn,
             started: .seconds(2), retry: .milliseconds(20), away: 40, tick: .milliseconds(20), pingEvery: 20), clock: { [unowned parts] in parts.now })
         parts.call.holdSession = { [unowned parts] in parts.holds.append($0) }
         return parts
@@ -247,6 +247,22 @@ extension GuestAccessTests {
         XCTAssertEqual(parts.call.phase, .on)
         XCTAssertNotEqual(parts.line.streamID, first.streamID)
         XCTAssertEqual(parts.count("guest.live"), 1)
+    }
+
+    /// A renewed link can refuse the Watch until the host is on it: tried again and again, the host asked once.
+    @MainActor
+    func testWatchLiveCallKeepsTryingARefusedLink() async throws {
+        let parts = try watchLiveParts(checkIn: .seconds(60))
+        defer { parts.call.end(); parts.session.stop() }
+        try await onWatchCall(parts)
+        for tries in 2...6 {
+            parts.line.onEvent?("close", ["code": 4503])
+            try await waitUntil { parts.lines.count == tries }
+        }
+        try parts.line.start()
+        XCTAssertEqual(parts.call.phase, .on)
+        XCTAssertEqual(parts.count("guest.live"), 1)
+        try await waitUntil { parts.count("guest.live.on") == 1 }
     }
 
     /// Away longer than the owner's Hermes waits: over, and the sound is let go.

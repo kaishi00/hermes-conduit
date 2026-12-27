@@ -105,6 +105,8 @@ final class WatchGuestLiveCall: ObservableObject {
         var retry: Duration = .seconds(1)
         /// Away longer than this, the owner's Hermes ends the call (AWAY_S there is 45 s).
         var away: TimeInterval = 40
+        /// While away, the owner's Hermes is asked about the call this often.
+        var askAgain: TimeInterval = 10
         var tick: Duration = .seconds(1)
         var pingEvery: TimeInterval = 20
     }
@@ -145,6 +147,8 @@ final class WatchGuestLiveCall: ObservableObject {
     private var lineLive = false
     private var streams = 0
     private var lostAt: TimeInterval?
+    /// When a lost link last had the owner's Hermes asked about the call.
+    private var askedAt: TimeInterval?
     private var sendsWaiting = 0
     private var pingAt: TimeInterval = 0
     private var pingMisses = 0
@@ -196,6 +200,7 @@ final class WatchGuestLiveCall: ObservableObject {
         audio = nil
         streams = 0
         lostAt = nil
+        askedAt = nil
         guard !model.sharingEnded, session.isLive else { return phase = .over("access_changed") }
         guard session.access.takesWatchLive, session.access.bots.first(where: { $0.id == model.bot.id })?.live == true else {
             return phase = .over("live_off")
@@ -340,10 +345,13 @@ final class WatchGuestLiveCall: ObservableObject {
             guard self.clock() - since < self.times.away else {
                 return self.end(self.phase == .connecting ? "live_failed" : "lost")
             }
-            // Whether it's still on, and what to connect with now.
-            await self.refresh(call, session, reopens: false)
-            guard !Task.isCancelled, self.isOn(call) else { return }
             self.retrying = nil
+            // Whether it's still on, and what to connect with now: asked now and then, and never waited for,
+            // since a renewed link can turn this Watch away for a while before the host's side is there.
+            if self.askedAt.map({ self.clock() - $0 >= self.times.askAgain }) ?? true {
+                self.askedAt = self.clock()
+                self.tasks.append(Task { await self.refresh(call, session) })
+            }
             self.open(call)
         }
     }
@@ -376,13 +384,14 @@ final class WatchGuestLiveCall: ObservableObject {
         case .control:
             // The relay's grant was renewed: the same call, over a new link.
             if let object = try? GuestJSON.parse(opened.plain), object["type"]?.string == "moved" {
-                if let moved = WatchGuestLiveAudio(json: object["audio"]) { adopt(moved, call, reopens: true) }
+                if let moved = WatchGuestLiveAudio(json: object["audio"]) { adopt(moved, call) }
                 return
             }
             switch WatchAudioBridgeWire.control(opened.plain) {
             case .started(let started) where started.engine == WatchAudioBridgeWire.gptLive:
                 lineLive = true
                 lostAt = nil
+                askedAt = nil
                 if phase != .standby { phase = .on }
             case .started, .ended, .error:
                 lost(call)
@@ -392,11 +401,11 @@ final class WatchGuestLiveCall: ObservableObject {
         }
     }
 
-    private func adopt(_ next: WatchGuestLiveAudio, _ call: String, reopens: Bool) {
+    private func adopt(_ next: WatchGuestLiveAudio, _ call: String) {
         guard next != audio else { return }
         if next.grantID != audio?.grantID { streams = 0 }
         audio = next
-        if reopens { open(call) }
+        open(call)
     }
 
     // MARK: - What's said
@@ -465,15 +474,15 @@ final class WatchGuestLiveCall: ObservableObject {
         while true {
             try? await Task.sleep(for: times.checkIn)
             guard isOn(call), !Task.isCancelled else { return }
-            await refresh(call, session, reopens: true)
+            await refresh(call, session)
         }
     }
 
-    private func refresh(_ call: String, _ session: GuestSession, reopens: Bool) async {
+    private func refresh(_ call: String, _ session: GuestSession) async {
         do {
             let next = try await session.watchLiveOn(call: call)
             guard isOn(call), let next else { return }
-            adopt(next, call, reopens: reopens)
+            adopt(next, call)
         } catch let error as GuestRequestError where error.code != "unreachable" && error.code != "unavailable" {
             guard isOn(call) else { return }
             end(error.code == "call_ended" ? "lost" : error.code, tell: false)
