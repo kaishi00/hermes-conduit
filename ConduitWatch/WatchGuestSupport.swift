@@ -70,6 +70,16 @@ enum KeychainHelper {
     }
 }
 
+/// The built-in end phrases in the Watch's language, as VoiceTypes.swift reads the iPhone's.
+enum VoiceSpokenCommandDefaults {
+    static var endConversationPhrases: [String] {
+        let key = "Built-in end conversation phrases"
+        let value = String(localized: "Built-in end conversation phrases")
+        let phrases = value == key ? [] : VoiceSpokenCommands.canonicalizedPhraseList(value.components(separatedBy: "|"))
+        return phrases.isEmpty ? VoiceSpokenCommands.previousDefaultEndConversationPhrases : phrases
+    }
+}
+
 // The Watch pastes, shares and converts nothing: GuestChatModel's phone-only paths end here.
 
 enum LongPasteOutcome {

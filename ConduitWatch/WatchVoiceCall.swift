@@ -246,6 +246,8 @@ final class WatchVoiceCall: ObservableObject {
     /// for; nil for the hands-free profile.
     func start(ring: String? = nil, answer: HermesRingAnswer? = nil, engine chosen: WatchVoiceEngine? = nil, agent: WatchPhoneContext.WatchAgent? = nil) {
         guard !isActive else { return }
+        // The wearer asked for, or answered, their own call: a guest call ends for it.
+        WatchGuestLiveCall.makeWay()
         callOnOpen.forgetStartedCall()
         startUnconfirmed = false
         callEngine = chosen ?? engine
@@ -439,7 +441,8 @@ final class WatchVoiceCall: ObservableObject {
     private func startOnOpenIfWanted() {
         // A call from Hermes ringing or answered is the call.
         // On watchOS 10 the home screen says calls don't work there.
-        guard !isScreenshotFixture, Self.callsWork, startsOnOpen, !isActive, !HermesWatchCalls.shared.holdsCall else { return }
+        // Opening the app never ends a guest call that's on.
+        guard !isScreenshotFixture, Self.callsWork, startsOnOpen, !isActive, !HermesWatchCalls.shared.holdsCall, !WatchGuestLiveCall.isAnyOn else { return }
         guard WatchLink.shared.phoneContext?.guestOnly != true else { return }
         // Back from the background is an open, however soon after a call
         // ended: reading the summary with the wrist down and up again
