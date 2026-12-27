@@ -26,6 +26,8 @@ struct PredictiveRow: View {
     /// animation so the composer around it grows and shrinks with it rather
     /// than jumping (a change the store publishes animates only this view).
     @State private var shown: Shown?
+    /// The strip's visible width, what's left beside its ⋯ menu.
+    @State private var visibleWidth: CGFloat?
 
     struct Shown: Equatable {
         var next: [Predictive.Guess]
@@ -90,8 +92,9 @@ struct PredictiveRow: View {
                             replyChip(guess)
                         }
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, Self.edgePadding)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { visibleWidth = $0 }
                 moreMenu
             }
             Rectangle()
@@ -104,9 +107,21 @@ struct PredictiveRow: View {
         .accessibilityLabel(Text("Suggestions"))
     }
 
+    /// The space before the first guess and after the last.
+    private static let edgePadding: CGFloat = 6
+
+    /// How wide a whole message's words may run: 250 pt, or less where the
+    /// strip shows less (a phone's composer beside the call button), so each
+    /// of its lines can be read without scrolling.
+    static func replyWidth(visibleWidth: CGFloat?) -> CGFloat {
+        guard let visibleWidth, visibleWidth > 0 else { return PredictiveStripReply.widestText }
+        let room = visibleWidth - 2 * (edgePadding + PredictiveStripReply.sidePadding)
+        return min(PredictiveStripReply.widestText, max(room, 44))
+    }
+
     /// A whole message: tap sends it, long-press puts it in the composer.
     private func replyChip(_ guess: Predictive.Guess) -> some View {
-        PredictiveStripReply(text: guess.text, send: send, edit: edit)
+        PredictiveStripReply(text: guess.text, maxWidth: Self.replyWidth(visibleWidth: visibleWidth), send: send, edit: edit)
     }
 
     /// The next words of the draft: tap puts them after it.
@@ -215,20 +230,25 @@ struct PredictiveStripDivider: View {
 /// A whole message in the strip (PredictiveRow): tap sends it, long-press
 /// puts it in the composer.
 struct PredictiveStripReply: View {
+    static let widestText: CGFloat = 250
+    static let sidePadding: CGFloat = 10
+
     let text: String
+    /// Where its words wrap (PredictiveRow.replyWidth).
+    var maxWidth: CGFloat = widestText
     let send: (String) -> Void
     let edit: (String) -> Void
 
     var body: some View {
         // A tap sends it, so it shows all of it: never cut short with an
         // ellipsis, it wraps instead.
-        WrapsPastWidth(maxWidth: 250) {
+        WrapsPastWidth(maxWidth: maxWidth) {
             Text(text)
                 .multilineTextAlignment(.leading)
         }
         .scaledFont(.subheadline)
         .foregroundStyle(.primary)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, Self.sidePadding)
         .padding(.vertical, 7)
         // A 44 pt target around the words.
         .frame(minHeight: 44)
