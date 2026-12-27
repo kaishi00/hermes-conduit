@@ -505,13 +505,11 @@ extension AppState {
     }
 
     /// A reading that failed says why on the chat's error line; an Inbox
-    /// report's has no chat under it, so a notice over the screen says it.
+    /// report's says it on its own page (FeedReportReadAloudError), since a
+    /// chat's line, or a notice, would be behind the report's sheet.
     func readAloudFailed(_ message: String) {
-        if case .failed(let messageID, _) = messageReadAloudController.state, messageID.hasPrefix(Self.feedReadAloudPrefix) {
-            showNotice(message, systemImage: "exclamationmark.triangle.fill")
-        } else {
-            errorMessage = message
-        }
+        if case .failed(let messageID, _) = messageReadAloudController.state, messageID.hasPrefix(Self.feedReadAloudPrefix) { return }
+        errorMessage = message
     }
 
     func toggleReadAloud(messageID: String, content: String, speakingAs: String? = nil, isReport: Bool = false) {

@@ -63,9 +63,10 @@ struct CronBotChatReport: Equatable {
     }
 
     /// What Read Aloud says: the job's name, then the whole report, folded
-    /// or not. A delivered picture or file is a tag in `shown`, which Read
-    /// Aloud leaves out.
-    var spoken: String { "\(job)\n\n\(shown)" }
+    /// or not, without the lines that only deliver a picture or file.
+    var spoken: String {
+        "\(job)\n\n" + lines.filter { $0.media == nil }.map(\.text).joined(separator: "\n")
+    }
 
     /// The report for the folded card: each delivered picture or file by
     /// its name, never its path on the host. A tag in fenced code or a

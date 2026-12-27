@@ -602,7 +602,7 @@ final class MessageReadAloudController: ObservableObject {
     }
 
     private func startPlayback(messageID: String, content: String, isReport: Bool = false) {
-        startOperation(messageID: messageID, title: ReadAloudNowPlaying.title(for: content), traceLabel: "\(content.count) characters") { [weak self] generation in
+        startOperation(messageID: messageID, title: ReadAloudNowPlaying.title(for: content, isReport: isReport), traceLabel: "\(content.count) characters") { [weak self] generation in
             await self?.runPlayback(generation: generation, content: content, isReport: isReport)
         }
     }

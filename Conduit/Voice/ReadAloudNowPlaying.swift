@@ -108,8 +108,8 @@ final class SystemReadAloudNowPlaying: ReadAloudNowPlayingPresenting {
 
 extension ReadAloudNowPlaying {
     /// A short Now Playing title from the reply: its first spoken line.
-    static func title(for content: String) -> String {
-        let spoken = SpokenTextFilter.filter(content)
+    static func title(for content: String, isReport: Bool = false) -> String {
+        let spoken = SpokenTextFilter.filter(content, keepsActions: isReport)
         let source = spoken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? content : spoken
         // Markdown emphasis and code markers read as noise on the lock
         // screen; heading, quote, and list markers too. A spaced "*" is

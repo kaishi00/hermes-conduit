@@ -1010,10 +1010,14 @@ struct V2FeedReportView: View {
         // The Read Aloud player (and a minimised call), as under the list
         // this page was pushed from; a sheet covers the screen's own.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if inSheet {
-                ReadAloudPlayerBar(controller: appState.messageReadAloudController)
-            } else {
-                V2ListCallBar()
+            VStack(spacing: 0) {
+                FeedReportReadAloudError(controller: appState.messageReadAloudController,
+                                         messageID: AppState.feedReadAloudID(row))
+                if inSheet {
+                    ReadAloudPlayerBar(controller: appState.messageReadAloudController)
+                } else {
+                    V2ListCallBar()
+                }
             }
         }
         .toolbar {
@@ -1094,6 +1098,40 @@ private struct FeedReportReadAloudButton: View {
             appState.toggleReadAloud(feedReport: row)
         }
         .accessibilityIdentifier("feed.report.readAloud")
+    }
+}
+
+/// Why the report couldn't be read, where its player was, until the next
+/// try. Only a failure that comes while the page is open.
+private struct FeedReportReadAloudError: View {
+    @ObservedObject var controller: MessageReadAloudController
+    let messageID: String
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let failure {
+                Label {
+                    Text(verbatim: failure)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .scaledFont(.footnote)
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.bar)
+            }
+        }
+        .onChange(of: controller.state) { _, state in
+            guard case .failed(let id, let message) = state, id == messageID else {
+                failure = nil
+                return
+            }
+            failure = message
+            AccessibilityNotification.Announcement(message).post()
+        }
     }
 }
 

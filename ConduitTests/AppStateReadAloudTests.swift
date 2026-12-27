@@ -667,12 +667,8 @@ extension AppStateReadAloudTests {
     func testAnInboxReportReadsItsTitleAndTextButNotItsLinks() async throws {
         let harness = makeHarness(snapshot: ttsOnlySnapshot)
         let app = harness.appState
-        var gateway: MockVoiceGateway?
-        app.readAloudGatewayFactoryForTesting = { profile in
-            let made = MockVoiceGateway(pausesAfterEmission: true, profile: profile)
-            gateway = made
-            return made
-        }
+        // The active profile's gateway, which the harness starts with.
+        let gateway = harness.readAloudGateway
         app.botChatSessionProfiles["bot-chat"] = "atlas"
         app.activeSessionId = "bot-chat"
         let report = try XCTUnwrap(FeedReport([
@@ -685,10 +681,10 @@ extension AppStateReadAloudTests {
 
         app.toggleReadAloud(feedReport: row)
         await awaitUntil("the report to play") { harness.readAloudController.state == .playing(messageID: id) }
-        await awaitUntil("the report's words to be sent") { gateway?.streams.first?.appended.isEmpty == false }
-        XCTAssertEqual(harness.readAloudController.gateway?.profile, "default")
+        await awaitUntil("the report's words to be sent") { gateway.streams.first?.appended.isEmpty == false }
+        XCTAssertTrue(harness.readAloudController.gateway === gateway, "not the open Bot Chat's bot")
         // A line in italics is the report's own words, not a narrated action.
-        XCTAssertEqual(gateway?.streams.first?.appended,
+        XCTAssertEqual(gateway.streams.first?.appended,
                        ["Backup failed\n\nThe disk is full.\n\n*Run it again after cleaning up.*"])
 
         app.toggleReadAloud(feedReport: row)
@@ -708,15 +704,19 @@ extension AppStateReadAloudTests {
         }
         app.botChatSessionProfiles["bot-chat"] = "atlas"
         app.activeSessionId = "bot-chat"
-        let report = CronBotChatReport(job: "Morning news", report: "Rain at 9.\n@image:/cards/map.png")
+        let report = CronBotChatReport(job: "Morning news", report: "*Rain at nine today.*\n@image:/cards/map.png\n@file:output/results.bin")
 
         app.toggleReadAloud(cronReport: report, messageID: "note-1")
         await awaitUntil("the report to play") { harness.readAloudController.state == .playing(messageID: "note-1") }
         await awaitUntil("the report's words to be sent") { gateway?.streams.first?.appended.isEmpty == false }
         XCTAssertEqual(harness.readAloudController.gateway?.profile, "atlas")
         let said = try XCTUnwrap(gateway?.streams.first?.appended.first)
-        XCTAssertTrue(said.hasPrefix("Morning news\n\nRain at 9."), said)
-        XCTAssertFalse(said.contains("map.png"), said)
+        XCTAssertEqual(said, "Morning news\n\n*Rain at nine today.*")
+        XCTAssertEqual(ReadAloudNowPlaying.title(for: "*End of day totals*\nAll good.", isReport: true), "End of day totals")
+
+        // A chat's reading still says why it failed on the chat's error line.
+        app.readAloudFailed("No voice")
+        XCTAssertEqual(app.errorMessage, "No voice")
         harness.readAloudController.stop()
     }
 
