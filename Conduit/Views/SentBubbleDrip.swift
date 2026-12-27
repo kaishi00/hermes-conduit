@@ -284,7 +284,8 @@ final class SentBubbleFlight {
     /// When the thread snapped, and how far over the composer.
     private var letGo: (at: CFTimeInterval, gap: CGFloat)?
     private var letsGoEarly = false
-    private var rowIsBack = false
+    /// The bubble has landed, and the row fades in under it.
+    private(set) var rowIsBack = false
     /// The row is on its own: its cell went to another row, or the player
     /// stopped, also in the middle of `step` (its picture's layout pass).
     private var hasEnded = false
@@ -442,6 +443,8 @@ final class SentBubbleDripPlayer: NSObject {
     private weak var scene: UIWindowScene?
     /// A message is on its way.
     var isPlaying: Bool { !flights.isEmpty }
+    /// Its bubble hasn't landed: its row mustn't be seen too.
+    var hidesRow: Bool { flights.contains { !$0.rowIsBack } }
 
     override init() {
         super.init()

@@ -32,6 +32,12 @@ struct WorkstreamsGuideProgress: Codable, Equatable {
     /// The bot's work there was before the first try, so only what the try
     /// starts counts.
     var known: [String] = []
+    /// What the try has started so far, one since put away too. This and the
+    /// next are nil in a try kept by a build before them.
+    var tried: [String]?
+    /// The bot's work wasn't read yet as the try began: the first list to
+    /// come is what there was before it.
+    var unread: Bool?
     /// It comes up by itself for the next step; not once it was put away.
     var isActive = true
     var startedAt = Date()
@@ -71,23 +77,55 @@ enum WorkstreamsGuideRules {
             .sorted { number($0) < number($1) }
     }
 
+    /// A try with the bot's work as just read: what it has started, added to
+    /// what it had.
+    static func withWork(_ progress: WorkstreamsGuideProgress, items: [BotWorkItem]) -> WorkstreamsGuideProgress {
+        var next = progress
+        if progress.unread == true {
+            next.known = items.map(\.ref)
+            next.tried = []
+            next.unread = nil
+            return next
+        }
+        let before = progress.tried ?? []
+        let more = started(items, since: progress.known + before).map(\.ref)
+        if !more.isEmpty { next.tried = before + more }
+        return next
+    }
+
     /// The step a try is at, by the work it started. Only ever a later one.
     static func step(after progress: WorkstreamsGuideProgress, items: [BotWorkItem]) -> WorkstreamsGuideProgress.Step {
         guard progress.step.isTry else { return progress.step }
-        let count = started(items, since: progress.known).count
+        let count = withWork(progress, items: items).tried?.count ?? 0
         return count > 1 ? .open : count == 1 ? .askAgain : progress.step
     }
 
-    /// Where a try left midway goes on: by the work it has now, since some
-    /// may be resolved.
-    static func resumed(_ progress: WorkstreamsGuideProgress, items: [BotWorkItem]) -> WorkstreamsGuideProgress.Step {
+    /// Where a try goes on when it's asked for again: by the work it has
+    /// now, since some may be resolved. One put away before it started
+    /// anything begins anew. Without the bot's work (nil), nothing can be
+    /// named yet.
+    static func resumed(_ progress: WorkstreamsGuideProgress, items: [BotWorkItem]?) -> WorkstreamsGuideProgress.Step {
         switch progress.step {
-        case .askAgain, .open:
-            let count = started(items, since: progress.known).count
-            return count > 1 ? .open : count == 1 ? .askAgain : .ask
         case .done: return .teaser
+        case .ask where !progress.isActive || items == nil: return .ask
+        case .ask, .askAgain, .open:
+            guard let items else { return .askAgain }
+            let count = progress.unread == true ? 0 : started(items, since: progress.known).count
+            return count > 1 ? .open : count == 1 ? .askAgain : .ask
         default: return progress.step
         }
+    }
+
+    /// A try after one of the bot's workstreams was opened: going back into
+    /// one it started was the last thing to learn, once it has started two.
+    /// With one there's still the second to ask for.
+    static func opened(_ ref: String, in progress: WorkstreamsGuideProgress, items: [BotWorkItem]) -> WorkstreamsGuideProgress {
+        guard progress.isActive, progress.step == .askAgain || progress.step == .open else { return progress }
+        var next = withWork(progress, items: items)
+        let tried = next.tried ?? []
+        guard tried.contains(ref), progress.step == .open || tried.count > 1 else { return progress }
+        next.step = .done
+        return next
     }
 
     /// The room a guide has over the composer.
@@ -191,8 +229,9 @@ final class DiscoveryGuides {
     private(set) var asked: UUID?
     /// Its drawing stands where the bot's own bar does.
     var showsDrawing = false
-    /// The bot a session's guide leads to: its chat takes up there.
-    @ObservationIgnored var leadsTo: String?
+    /// The bot a session's guide leads to, whose chat takes up there with
+    /// what the session's had read.
+    @ObservationIgnored var leadsTo: (profile: String, readiness: WorkstreamsGuideRules.Readiness)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -233,12 +272,10 @@ final class DiscoveryGuides {
         showsDrawing = false
     }
 
-    /// One of the bot's workstreams is on screen: going back into one the
-    /// try started was the last thing to learn.
-    func noteOpened(_ ref: String, of profile: String, on dashboardID: UUID?) {
-        guard var kept = progress(with: profile, on: dashboardID), kept.isActive, !kept.known.contains(ref),
-              kept.step == .askAgain || kept.step == .open else { return }
-        kept.step = .done
-        keep(kept)
+    /// One of the bot's workstreams is on screen, with its work as last read.
+    func noteOpened(_ ref: String, of profile: String, on dashboardID: UUID?, items: [BotWorkItem]) {
+        guard let kept = progress(with: profile, on: dashboardID) else { return }
+        let next = WorkstreamsGuideRules.opened(ref, in: kept, items: items)
+        if next != kept { keep(next) }
     }
 }

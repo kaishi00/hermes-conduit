@@ -453,7 +453,7 @@ struct ChatView: View {
                     onScreen: appState.workstreamOnScreenRef,
                     isTyping: composerTyping,
                     hasWords: composerHoldsDraft,
-                    isAtEnd: { [weak scroller] in scroller?.showsJumpToLatest == false }
+                    chrome: scroller.chrome
                 )
             }
             // A bot's chat and its workstreams', a tap apart. Next to the
