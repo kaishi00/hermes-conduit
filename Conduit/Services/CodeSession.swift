@@ -28,7 +28,7 @@ final class CodeSession: ObservableObject {
     private var tabKey: String { shortcutKey + ".openTabs" }
 
     private func saveTabs() {
-        guard folderPage, restoredTabs, let defaults else { return }
+        guard folderPage, restoredTabs, host.ownsShortcuts, let defaults else { return }
         let hashes = tabs.filter { !hidden($0) && parked[$0.id]?.exited != true }
             .map { CodeShortcuts.digest($0.id) }
         if hashes.isEmpty { defaults.removeObject(forKey: tabKey) }
@@ -97,8 +97,7 @@ final class CodeSession: ObservableObject {
     private let shortcutKey: String
     @Published private var shortcuts: CodeShortcuts {
         didSet {
-            guard shortcuts != oldValue else { return }
-            guard let defaults else { return }
+            guard shortcuts != oldValue, host.ownsShortcuts, let defaults else { return }
             if shortcuts == CodeShortcuts() { defaults.removeObject(forKey: shortcutKey) }
             else if let data = try? JSONEncoder().encode(shortcuts) { defaults.set(data, forKey: shortcutKey) }
         }
@@ -111,6 +110,7 @@ final class CodeSession: ObservableObject {
         let key = host.shortcutScope
         shortcutKey = key
         shortcuts = Self.saved(key, in: defaults)
+        host.noteSavedCommands()
         if let shell, shell.matches(host.workspace), !shell.exited { initialResume = shell }
     }
 
@@ -129,7 +129,7 @@ final class CodeSession: ObservableObject {
     }
 
     private func canEdit(_ row: CodeShell) -> Bool {
-        visible && host.current && !updating && !endPending && row.matches(host.workspace)
+        visible && host.current && !updating && !endPending
             && ((phase == .choosing && shells.contains(row)) || (phase == .live && selected == row))
     }
 
@@ -296,7 +296,7 @@ final class CodeSession: ObservableObject {
     /// The host owns the name, so other clients see it too.
     func rename(_ id: String, to raw: String) {
         guard visible, host.current, !updating, acceptsInput, let title = CodeShell.validTitle(raw),
-              let row = selected, row.id == id, row.matches(host.workspace) else { return }
+              let row = selected, row.id == id else { return }
         let visit = generation
         renaming = true
         renamer = Task { [weak self, host] in
@@ -305,7 +305,7 @@ final class CodeSession: ObservableObject {
                 guard let self, self.generation == visit else { return }
                 self.renaming = false
                 guard host.current else { return }
-                guard result.id == id, result.matches(host.workspace),
+                guard result.isSame(as: row),
                       let i = self.tabs.firstIndex(where: { $0.id == id }) else { throw CodeFailure.invalid }
                 self.tabs[i] = result
                 self.selected = result
@@ -321,7 +321,7 @@ final class CodeSession: ObservableObject {
     /// tab. Input stops at once; the request is never retried.
     func end(_ id: String) {
         guard visible, host.current, !updating, acceptsInput,
-              let row = selected, row.id == id, row.matches(host.workspace) else { return }
+              let row = selected, row.id == id else { return }
         let gate = host.endGate
         let key = gate.map { _ in CodeEndGate.key(row, host.workspace) }
         if let gate, let key, !gate.begin(key) { return }
@@ -359,7 +359,7 @@ final class CodeSession: ObservableObject {
 
     func choose(_ shell: CodeShell) {
         guard visible, host.current, phase == .choosing, shells.contains(shell), !hidden(shell),
-              shell.matches(host.workspace), !shell.exited else { return }
+              !shell.exited else { return }
         select(shell)
         // The listing already validated this tab. Only recency needs hello.
         saveTabs()
@@ -400,19 +400,23 @@ final class CodeSession: ObservableObject {
                 if create {
                     let row = try await host.create()
                     guard self?.generation == visit else { return }
-                    guard host.current, row.matches(host.workspace), !row.exited else { throw CodeFailure.invalid }
+                    // The host made it for this folder, under whatever path it names.
+                    guard host.current, host.workspace.shells([row]) == [row], !row.exited else { throw CodeFailure.invalid }
                     self?.select(row)
                     // A failed socket open must not lose a successful creation.
                     self?.saveTabs()
                 }
                 guard let shell = self?.selected else {
-                    let rows = try await host.list().filter { !$0.exited && $0.matches(host.workspace) }
-                    guard self?.generation == visit else { return }
+                    let listed = try await host.list()
+                    guard let self, self.generation == visit else { return }
+                    let running = listed.filter { !$0.exited }
+                    // A resumed shell's folder came from the host, so it's exact.
+                    let rows = self.folderPage ? host.workspace.shells(running) : running.filter { $0.matches(host.workspace) }
                     guard host.current else { throw CodeFailure.changed }
-                    self?.shortcuts.reconcile(rows)
-                    self?.shells = rows
-                    self?.refreshTabs(rows)
-                    self?.phase = .choosing
+                    self.shortcuts.reconcile(rows)
+                    self.shells = rows
+                    self.refreshTabs(rows)
+                    self.phase = .choosing
                     return
                 }
                 let channel = try await host.open(id: shell.id, since: self?.cursor.end ?? 0)
@@ -426,7 +430,7 @@ final class CodeSession: ObservableObject {
                     guard let self, self.generation == visit else { return }
                     guard host.current else { throw CodeFailure.changed }
                     let frame = try JSONDecoder().decode(CodeFrame.self, from: bytes)
-                    if let output = try self.cursor.consume(frame, shell: shell, workspace: host.workspace) {
+                    if let output = try self.cursor.consume(frame, shell: shell) {
                         self.draw?(output)
                     }
                     if self.cursor.exited {

@@ -3454,7 +3454,9 @@ extension AppState {
         // here or elsewhere, and is let go instead of shown again at the end
         // of the chat (issue 3276). A relay card isn't its to list. A
         // standalone dashboard's Hermes says the same of the requests it
-        // sent, by their ids (desktop#2568).
+        // sent, by their ids (desktop#2568). A question answered here before
+        // doesn't keep the rest of its card: only an answer still being sent
+        // does (`liveClarifySubmissions`, desktop#2586).
         let standaloneOnly = result.snapshot.openClarifyRequestIDs == nil
         let openClarifies = result.snapshot.openClarifyRequestIDs ?? result.standaloneOpenRequestIDs
         if let openClarifies {
@@ -3466,7 +3468,8 @@ extension AppState {
                 return false
             }
             if let openClarifies, let clarify = message.clarify, standaloneOnly ? clarify.isAServerRequest : clarify.isTheAuthoritys,
-               !clarify.hasAnswerOnItsWay, !openClarifies.contains(clarify.requestId) { return false }
+               clarify.hasPendingDecision, liveClarifySubmissions[clarify.requestId] == nil,
+               !openClarifies.contains(clarify.requestId) { return false }
             return true
         }
         let restored = sessionPresentationCache.merge(
@@ -4606,7 +4609,8 @@ extension AppState {
     /// authority's open questions (`open`, request ids) leave out. Only for
     /// a resume that lists them: an older gateway can leave an open question
     /// out of its resume, so its kept cards stay. A card with an answer on
-    /// its way stays too: only its answer's completion settles it. A relay
+    /// its way (a form until its last one) stays too: only its answer's
+    /// completion settles it. A relay
     /// card was asked by another Hermes process, so it stays as well.
     /// `serverRequestsOnly`: the list is a standalone dashboard's, which
     /// speaks only for the requests Hermes sent itself.
@@ -4615,6 +4619,7 @@ extension AppState {
         let cacheIDs = Array(Set(presentationCacheSessionIDs(for: sessionID) + sessionIDs))
         let closed = sessionPresentationCache.storedUnansweredClarifyRequestIDs(profile: profile, sessionIDs: cacheIDs)
             .filter { !serverRequestsOnly || $0.hasPrefix(ClarifyActivity.serverRequestPrefix) }
+            .filter { liveClarifySubmissions[$0] == nil }
             .subtracting(open)
         for requestID in closed {
             sessionPresentationCache.removePendingDecision(key: "clarify:\(requestID)", profile: profile, sessionIDs: cacheIDs)

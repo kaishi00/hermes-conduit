@@ -382,9 +382,7 @@ final class AppStateChatResumeTests: XCTestCase {
         harness.appState.activeSessionId = "stored-queue"
 
         await harness.appState.syncSession()
-        for _ in 0..<1_000 where harness.appState.messages.compactMap({ $0.approval }).count < 2 {
-            await Task.yield()
-        }
+        await waitUntil { harness.appState.messages.compactMap({ $0.approval }).count >= 2 }
 
         XCTAssertEqual(
             harness.appState.messages.compactMap { $0.approval?.requestId },
@@ -7654,7 +7652,7 @@ final class AppStateChatResumeTests: XCTestCase {
         await catalogGate.waitUntilSuspended()
         // The saved chat's resume goes out beside the list read; the drag
         // comes after it, so the order doesn't depend on scheduling.
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [active.id], "resumed beside the list read")
         XCTAssertTrue(harness.appState.isConnected)
         XCTAssertEqual(harness.appState.turnState, .synchronizing)
@@ -7712,7 +7710,7 @@ final class AppStateChatResumeTests: XCTestCase {
         await catalogGate.waitUntilSuspended()
         // Bounded, so a resume that waits for the list again fails here
         // instead of hanging with the gate still closed.
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [active.id], "resumed while the list is out")
         catalogGate.resume()
         await connecting.value
@@ -7748,7 +7746,7 @@ final class AppStateChatResumeTests: XCTestCase {
         }
         await rosterGate.waitUntilSuspended()
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [active.id], "resumed while the bots are still out")
         rosterGate.resume()
         catalogGate.resume()
@@ -7787,9 +7785,9 @@ final class AppStateChatResumeTests: XCTestCase {
         await rosterGate.waitUntilSuspended()
         await catalogGate.waitUntilSuspended()
         XCTAssertEqual(catalogLoadCount, 1, "the list is being read while the bots are still out")
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [visible.id], "the open chat is resumed while both are still out")
-        for _ in 0..<2000 where harness.appState.turnState != .idle { await Task.yield() }
+        await waitUntil { harness.appState.turnState == .idle }
         XCTAssertEqual(harness.appState.turnState, .idle, "and usable")
         catalogGate.resume()
         rosterGate.resume()
@@ -7825,7 +7823,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<2000 where !order.contains("bots") { await Task.yield() }
+        await waitUntil { order.contains("bots") }
         XCTAssertEqual(order, ["list", "chat \(visible.id)", "bots"], "while the list is still out")
         catalogGate.resume()
         await reconnecting.value
@@ -7853,7 +7851,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where !order.contains("bots") { await Task.yield() }
+        await waitUntil { order.contains("bots") }
         XCTAssertEqual(Set(order), ["list", "bots"], "both out while the list is still gated")
         catalogGate.resume()
         await reconnecting.value
@@ -7882,7 +7880,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .automaticReturn)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<2000 where !order.contains("bots") { await Task.yield() }
+        await waitUntil { order.contains("bots") }
         XCTAssertEqual(order, ["list", "chat \(newer.id)", "bots"], "while the list is still out")
         catalogGate.resume()
         await reconnecting.value
@@ -7911,7 +7909,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .automaticReturn)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<2000 where !order.contains("bots") { await Task.yield() }
+        await waitUntil { order.contains("bots") }
         XCTAssertEqual(Set(order), ["list", "bots"], "both out while the list is still gated")
         catalogGate.resume()
         await reconnecting.value
@@ -7943,7 +7941,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where attempts == 0 { await Task.yield() }
+        await waitUntil { attempts > 0 }
         XCTAssertEqual(attempts, 1)
         catalogGate.resume()
         await reconnecting.value
@@ -7977,7 +7975,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where attempts == 0 { await Task.yield() }
+        await waitUntil { attempts > 0 }
         XCTAssertEqual(attempts, 1)
         catalogGate.resume()
         await reconnecting.value
@@ -8015,7 +8013,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where asked == 0 { await Task.yield() }
+        await waitUntil { asked > 0 }
         for _ in 0..<200 { await Task.yield() }
         XCTAssertEqual(asked, 1, "asked once beside the list")
         XCTAssertEqual(harness.appState.activeSessionId, visible.id, "not rebound before the list lands")
@@ -8061,7 +8059,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where asked == 0 { await Task.yield() }
+        await waitUntil { asked > 0 }
         catalogGate.resume()
         await reconnecting.value
 
@@ -8100,7 +8098,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.reconnectForRetry(purpose: .preserveCurrent)
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where asked == 0 { await Task.yield() }
+        await waitUntil { asked > 0 }
         for _ in 0..<200 { await Task.yield() }
         _ = await harness.appState.openSession(other.id)
         XCTAssertEqual(harness.appState.activeSessionId, other.id)
@@ -8187,7 +8185,7 @@ final class AppStateChatResumeTests: XCTestCase {
         }
         await rosterGate.waitUntilSuspended()
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [active.id], "went out on the kept bots")
         rosterGate.resume()
         catalogGate.resume()
@@ -8320,7 +8318,7 @@ final class AppStateChatResumeTests: XCTestCase {
         await catalogGate.waitUntilSuspended()
         // Bounded, so a resume that waits for the list again fails here
         // instead of hanging with the gate still closed.
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         catalogGate.resume()
         await connecting.value
 
@@ -8520,7 +8518,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.connect(with: HermesConnection(baseUrl: "https://one.example", ticket: "t"))
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [newer.id], "opened while the list is out")
         catalogGate.resume()
         await connecting.value
@@ -8550,7 +8548,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.connect(with: HermesConnection(baseUrl: "https://one.example", ticket: "t"))
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [older.id])
         catalogGate.resume()
         await connecting.value
@@ -8640,7 +8638,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.connect(with: HermesConnection(baseUrl: "https://one.example", ticket: "t"))
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [kept.id], "opened from the kept list while the list is out")
         catalogGate.resume()
         await connecting.value
@@ -8684,7 +8682,7 @@ final class AppStateChatResumeTests: XCTestCase {
             await harness.appState.connect(with: HermesConnection(baseUrl: "https://one.example", ticket: "t"))
         }
         await catalogGate.waitUntilSuspended()
-        for _ in 0..<500 where openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !openedSessionIDs.isEmpty }
         XCTAssertEqual(openedSessionIDs, [kept.id])
         catalogGate.resume()
         await connecting.value
@@ -9279,7 +9277,7 @@ final class AppStateChatResumeTests: XCTestCase {
         let sent = try XCTUnwrap(appState.newestCatalogPageRead)
         XCTAssertTrue(sent.serves(sent.key, fence: sent.fence), "out, and waited for")
         sync.cancel()
-        for _ in 0..<200 where sent.waitingReads > 0 { await Task.yield() }
+        await waitUntil { sent.waitingReads == 0 }
         XCTAssertEqual(sent.waitingReads, 0)
         XCTAssertFalse(sent.serves(sent.key, fence: sent.fence), "stopped: a read now sends its own")
     }
@@ -12548,7 +12546,7 @@ final class AppStateChatResumeTests: XCTestCase {
 
         let activation = fixture.harness.appState.handleScenePhase(.active)
         await rosterGate.waitUntilSuspended()
-        for _ in 0..<500 where counters.openedSessionIDs.isEmpty { await Task.yield() }
+        await waitUntil { !counters.openedSessionIDs.isEmpty }
         XCTAssertEqual(counters.openedSessionIDs, [fixture.saved.id], "resumed while the bots are still out")
         rosterGate.resume()
         await activation?.value
@@ -12889,6 +12887,25 @@ final class AppStateChatResumeTests: XCTestCase {
         XCTAssertGreaterThan(counters.profileLoads, profileLoadsAfterFailedFallback)
         XCTAssertEqual(counters.catalogLoads, 3, "The retried owed sync must load the catalog again")
         XCTAssertEqual(harness.appState.turnState, .idle)
+    }
+
+    /// Waits for `condition` by time, not by turns of the scheduler: one
+    /// stall of the main thread (a web process that takes 10 s to start)
+    /// uses up any number of `Task.yield()`s before the work gets its turn.
+    private func waitUntil(
+        timeout: Duration = .seconds(60),
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: () -> Bool
+    ) async {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Timed out waiting", file: file, line: line)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     private func makeHarness(

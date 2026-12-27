@@ -956,6 +956,7 @@ final class LoginFlowModel {
     /// A sign-in finished: its dashboard stays whatever happens to the sheet.
     private func finishSignIn(at baseURL: String) {
         nameSavedDashboardFromCode(at: baseURL)
+        appState?.codeSignInSucceeded(at: baseURL)
         if let appState, let id = appState.resolveDashboardID(forURL: baseURL, registerIfMissing: false) {
             unfinishedAddresses = unfinishedAddresses.filter {
                 appState.resolveDashboardID(forURL: $0, registerIfMissing: false) != id
