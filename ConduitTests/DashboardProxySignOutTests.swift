@@ -281,6 +281,62 @@ final class DashboardProxySignOutTests: XCTestCase {
         )
     }
 
+    /// A reverse proxy that adds `Referrer-Policy: no-referrer` to every
+    /// answer, the page's too: WebKit then said "Origin: null" for a write,
+    /// which Hermes refuses as another page's (notifier#2025). A write names
+    /// the dashboard's origin, goes out once, and still never follows a
+    /// redirect to another origin.
+    func testARealPageServedWithNoReferrerNamesItsOriginOnAWrite() async throws {
+        let elsewhere = try LoopbackHTTPServer.start { _ in .json(status: 200, body: "{}") }
+        defer { elsewhere.stop() }
+        let elsewherePort = elsewhere.port
+        let policy = ("Referrer-Policy", "no-referrer")
+        let dashboard = try LoopbackHTTPServer.start { request in
+            if request.method == "GET" {
+                return .json(status: 200, headers: [policy], body: #"{"version":"fixture"}"#)
+            }
+            if request.path == "/api/moved" {
+                return LoopbackHTTPResponse(
+                    status: 307, headers: [("Location", "http://localhost:\(elsewherePort)/api/moved"), policy], body: Data()
+                )
+            }
+            // As Hermes' own check reads a cookie write.
+            guard let origin = request.headers["origin"], origin != "null", origin == "http://\(request.headers["host"] ?? "")" else {
+                return .json(status: 403, headers: [policy], body: #"{"detail":"Cookie-authenticated writes must come from the Webapp's own origin."}"#)
+            }
+            return .json(status: 200, headers: [policy], body: #"{"saved":true}"#)
+        }
+        defer { dashboard.stop() }
+        let bridge = DashboardTicketBridge(
+            baseURL: "http://127.0.0.1:\(dashboard.port)",
+            dashboardID: UUID(),
+            readinessPollAttempts: 100,
+            readinessPollInterval: .milliseconds(100)
+        )
+        bridge.webViewCanRun = { true }
+        defer { bridge.invalidate() }
+
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            let path = "/api/write-\(method.lowercased())"
+            let answer = try await bridge.requestJSON(path: path, method: method, body: ["value": method])
+            XCTAssertEqual(answer["saved"] as? Bool, true, method)
+            let sent = dashboard.receivedRequests.filter { $0.path == path }
+            XCTAssertEqual(sent.map(\.method), [method], "sent once")
+            XCTAssertEqual(sent.first?.headers["origin"], "http://127.0.0.1:\(dashboard.port)", method)
+            let body = try XCTUnwrap(sent.first?.body)
+            XCTAssertEqual((try JSONSerialization.jsonObject(with: body) as? [String: String])?["value"], method)
+        }
+
+        do {
+            _ = try await bridge.requestJSON(path: "/api/moved", method: "POST", body: ["value": "secret"])
+            XCTFail("A write redirected to another origin has no answer")
+        } catch {
+            // Sign-in or a network failure, as before.
+        }
+        XCTAssertEqual(dashboard.receivedRequests.filter { $0.path == "/api/moved" && $0.method == "POST" }.count, 1)
+        XCTAssertTrue(elsewhere.receivedRequests.isEmpty, "nothing reaches the other origin")
+    }
+
     /// The same real page, redirected within the dashboard to an ordinary
     /// page: ready, and the ticket is minted.
     func testARealSameOriginRedirectToAnOrdinaryPageMintsATicket() async throws {
