@@ -408,6 +408,8 @@ struct RootView: View {
         }
         .modifier(GuestInviteLinkHost(appState: appState, guestApp: guestApp, isPrimaryWindow: isPrimaryWindow))
         .modifier(GuestShareHost(appState: appState, guestApp: guestApp, isPrimaryWindow: isPrimaryWindow))
+        .modifier(GuestTapHost(appState: appState, guestApp: guestApp, isPrimaryWindow: isPrimaryWindow,
+                               rootIsHome: guestRoute == .guestApp))
         // A dashboard of one's own signed in: a later removal returns to the shared bots, not sign-in.
         .onChange(of: appState.savedDashboardRegistry.dashboards.isEmpty, initial: true) { _, empty in
             if !empty { guestApp.wantsOwnLogin = false }
