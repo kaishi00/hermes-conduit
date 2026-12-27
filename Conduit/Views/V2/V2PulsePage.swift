@@ -2164,7 +2164,7 @@ struct V2PulsePage: View {
     private func doItButton(_ card: PulseCard, ask: PulseLook.Action? = nil, bar: Bool = false) -> some View {
         let (bots, ownChat): ([BotProfile], Bool) = appState.readingPulseRuntime {
             let hasChat = appState.pulseCardHasChat(card)
-            guard !hasChat || appState.pulseDoItGoesPastChats else { return ([], false) }
+            guard !hasChat || appState.pulseDoItGoesPast(chatOf: card) else { return ([], false) }
             return (appState.pulseDoItBotChoices, hasChat && !card.isFromScheduledRun)
         }
         let (bot, opensOwn) = appState.readingPulseRuntime {

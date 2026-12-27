@@ -1335,14 +1335,22 @@ final class PulseFeedTests: XCTestCase {
         {"home_chat_id": "pulse_chat", "cards": [
           {"id": 2, "kind": "noticed", "topic": "intention", "level": "screen", "news": "Renew the domain",
            "chat_id": "cron_job", "chat_title": "Morning check", "do_it_elsewhere": "cron",
-           "do_it_like": {"route": "own", "profile": ""}}
+           "do_it_like": {"route": "own", "profile": ""}},
+          {"id": 3, "kind": "noticed", "topic": "date", "level": "screen", "news": "Renew the certificate",
+           "chat_id": "cron_job", "do_it_elsewhere": "cron", "do_it_like": {"route": "new"}}
         ]}
         """)))
-        state.setNotifierPluginStateForTesting(.reported(version: "0.351.0", capabilities: [
-            PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
-            PulseClient.foundActionsCapability, PulseClient.actedChatCapability, PulseClient.doItElsewhereCapability]))
+        let older: Set<String> = [PulseClient.feedCapability, PulseClient.doneCapability, PulseClient.actedCapability,
+                                  PulseClient.foundActionsCapability, PulseClient.actedChatCapability]
+        // The plugin's status was read before its update; the feed after it.
+        state.setNotifierPluginStateForTesting(.reported(version: "0.226.5", capabilities: older))
         state.applyPulseFeed(page)
-        let card = page.cards[0]
+        let card = page.cards[0], learnedNew = page.cards[1]
+        XCTAssertFalse(state.pulseDoItOpensOwnChat(card))
+        XCTAssertTrue(state.pulseDoItGoesPast(chatOf: card), "the long press still offers a new chat")
+        XCTAssertNil(state.pulseDoItLikeLastTime(learnedNew), "a new chat is where it goes anyway")
+        state.setNotifierPluginStateForTesting(.reported(version: "0.351.0",
+                                                         capabilities: older.union([PulseClient.doItElsewhereCapability])))
         XCTAssertTrue(state.pulseCardHasChat(card), "the card still links to the run")
         XCTAssertFalse(state.pulseDoItOpensOwnChat(card))
         XCTAssertFalse(state.pulseDoItOpensOwnChat(card, in: .ownChat))

@@ -1557,7 +1557,7 @@ extension AppState {
             return act(onRuntime: runtime) { pulseDoItOpensOwnChat(card, in: picked) }
         }
         guard pulseCardHasChat(card), !card.isFromScheduledRun else { return false }
-        guard pulseDoItGoesPastChats else { return true }
+        guard pulseDoItGoesPast(chatOf: card) else { return true }
         switch picked ?? pulseDoItLearned(for: card) {
         case .ownChat: return true
         case .newChat, .bot: return false
@@ -1568,6 +1568,11 @@ extension AppState {
     /// Do it can open somewhere other than a card's own chat, and Pulse's
     /// check follows it there (notifier 0.228.0).
     var pulseDoItGoesPastChats: Bool { notifierPlugin.reports(PulseClient.doItElsewhereCapability) }
+
+    /// `pulseDoItGoesPastChats` for this card: a scheduled job's run always,
+    /// since only a plugin that follows Do it elsewhere marks one, though
+    /// its status read before an update may not say so yet (issue 5522).
+    func pulseDoItGoesPast(chatOf card: PulseCard) -> Bool { pulseDoItGoesPastChats || card.isFromScheduledRun }
 
     /// What Do it leaves in the composer: the card's reminder (or an Ask's
     /// `words`), and, in a chat other than the one it came from, where it
@@ -1882,7 +1887,7 @@ extension AppState {
         case .newChat:
             return .newChat
         case .ownChat:
-            return pulseCardHasChat(card) && !card.isFromScheduledRun && pulseDoItGoesPastChats ? .ownChat : nil
+            return pulseCardHasChat(card) && !card.isFromScheduledRun && pulseDoItGoesPast(chatOf: card) ? .ownChat : nil
         }
     }
 
@@ -1913,7 +1918,7 @@ extension AppState {
     /// Whether Do it would open the card's own chat with nothing learned.
     private func pulseDoItOpensOwnChatByDefault(_ card: PulseCard) -> Bool {
         guard pulseCardHasChat(card) else { return false }
-        return !pulseDoItGoesPastChats || card.doItElsewhere == nil
+        return !pulseDoItGoesPast(chatOf: card) || card.doItElsewhere == nil
     }
 
     /// The chat Do it opened in `bot`'s profile, for acted to name, so
