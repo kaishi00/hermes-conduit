@@ -110,6 +110,21 @@ final class GuestPhoneDesk: ObservableObject {
         return GuestPhoneKind.allCases.filter(choices.kinds.contains)
     }
 
+    /// Asks the owner which grant each bot is under now, so a switch chosen under an older one shows off
+    /// before the bot asks. One that can't be checked stays: the ask itself is checked anyway.
+    func recheck(_ session: GuestSession) async {
+        for bot in session.access.bots.map(\.id) {
+            guard let chosen = choices(bot, in: session), let grant = try? await session.classicGrant(bot: bot),
+                  grant != chosen.grant, choices(bot, in: session)?.grant == chosen.grant else { continue }
+            drop(bot, in: session)
+        }
+    }
+
+    private func drop(_ bot: String, in session: GuestSession) {
+        session.update { access in access.phoneChoices?.removeValue(forKey: bot) }
+        unsaved[key(bot, session)] = nil
+    }
+
     enum TurnOnFailure: Equatable { case notAllowed, unreachable }
 
     /// Turns a kind on once the guest has read what it means: iOS is asked, then the owner for the
@@ -170,6 +185,10 @@ final class GuestPhoneDesk: ObservableObject {
     }
 
     private func answer(_ ask: GuestPhoneAsk, from session: GuestSession) async {
+        // Days it can't say or read are never put to the guest.
+        if ask.kind == .calendar, ask.from.flatMap(GuestPhoneDays.start) == nil || ask.to.flatMap(GuestPhoneDays.start) == nil {
+            return await refuse(ask, refusal(ask, in: session) ?? .failed, from: session)
+        }
         if refusal(ask, in: session) == nil, needsOK(ask, in: session) {
             switch await put(ask, from: session) {
             case .deny: denied.insert(Self.denial(ask))
@@ -208,14 +227,15 @@ final class GuestPhoneDesk: ObservableObject {
               choices.kinds.contains(ask.kind) else { return .off }
         guard choices.grant == ask.grant else {
             // Shared anew since: what was chosen before is over, and the switches show it.
-            session.update { access in access.phoneChoices?.removeValue(forKey: ask.bot) }
+            drop(ask.bot, in: session)
             return .off
         }
         guard !denied.contains(Self.denial(ask)) else { return .denied }
         guard reader.isAllowed(ask.kind) else { return .notAllowed }
         switch place() {
         case .front: return nil
-        case .behind: return ask.kind == .location || needsOK(ask, in: session) ? .openApp : nil
+        // Never into a chat others can see, though it was allowed for that chat: the guest isn't here to see it go.
+        case .behind: return ask.kind == .location || ask.shared || needsOK(ask, in: session) ? .openApp : nil
         case .locked: return .openApp
         }
     }

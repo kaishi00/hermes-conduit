@@ -72,6 +72,7 @@ private struct GuestPhoneOwnerSections: View {
                 if let failed = failure[bot.id] { failedText(failed) }
             }
         }
+        .task { await desk.recheck(session) }
         .alert(Text(verbatim: asking.map { GuestPhoneWords.title($0.kind, always: $0.always, bot: $0.bot.name) } ?? ""),
                isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { asked in
             Button(AppLocalization.string("Turn on")) { turnOn(asked) }

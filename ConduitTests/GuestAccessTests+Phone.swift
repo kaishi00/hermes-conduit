@@ -108,7 +108,7 @@ extension GuestAccessTests {
         let rig = try phone()
         try ask(rig)
         try ask(rig)
-        await waitUntil { rig.answers.count == 1 }
+        try await waitUntil { rig.answers.count == 1 }
         await settle()
         XCTAssertEqual(rig.answers.count, 1)
         XCTAssertEqual(rig.answers.first?["ask"]?.string, "ask-1")
@@ -136,7 +136,7 @@ extension GuestAccessTests {
         for kind in GuestPhoneKind.allCases { XCTAssertFalse(rig.desk.isOn(kind, bot: "furina", in: rig.session)) }
         XCTAssertEqual(rig.session.phoneOffers?("furina"), [])
         try ask(rig)
-        await waitUntil { rig.answers.count == 1 }
+        try await waitUntil { rig.answers.count == 1 }
         XCTAssertEqual(rig.codes, ["off"])
         XCTAssertEqual(rig.reader.reads.count, 0)
     }
@@ -161,7 +161,7 @@ extension GuestAccessTests {
     func testAnotherGrantOfTheBotTurnsTheSwitchesOff() async throws {
         let rig = try phone()
         try ask(rig, grant: String(repeating: "b", count: 64))
-        await waitUntil { rig.answers.count == 1 }
+        try await waitUntil { rig.answers.count == 1 }
         XCTAssertEqual(rig.codes, ["off"])
         XCTAssertFalse(rig.desk.isOn(.calendar, bot: "furina", in: rig.session))
         XCTAssertEqual(rig.reader.reads.count, 0)
@@ -172,15 +172,15 @@ extension GuestAccessTests {
         let rig = try phone()
         for id in ["ask-1", "ask-2"] {
             try ask(rig, id: id, kind: .location)
-            await waitUntil { rig.desk.question?.id == id }
+            try await waitUntil { rig.desk.question?.id == id }
             XCTAssertEqual(rig.desk.question?.offersChat, false)
             XCTAssertEqual(rig.reader.reads.count, id == "ask-1" ? 0 : 1)
             rig.desk.choose(.once, for: id)
-            await waitUntil { rig.answers.count == (id == "ask-1" ? 1 : 2) }
+            try await waitUntil { rig.answers.count == (id == "ask-1" ? 1 : 2) }
         }
         rig.desk.setAlwaysLocation(true, bot: "furina", in: rig.session)
         try ask(rig, id: "ask-3", kind: .location)
-        await waitUntil { rig.answers.count == 3 }
+        try await waitUntil { rig.answers.count == 3 }
         XCTAssertEqual(rig.reader.reads.count, 3)
     }
 
@@ -189,18 +189,18 @@ extension GuestAccessTests {
     func testAChatOthersCanSeeAsksFirst() async throws {
         let rig = try phone(always: true)
         try ask(rig, kind: .location, audience: "shared")
-        await waitUntil { rig.desk.question != nil }
+        try await waitUntil { rig.desk.question != nil }
         let question = try XCTUnwrap(rig.desk.question)
         XCTAssertTrue(question.offersChat)
         XCTAssertTrue(GuestPhoneWords.audience(question).contains("Eric"))
         XCTAssertEqual(rig.reader.reads.count, 0)
         rig.desk.choose(.chat, for: question.id)
-        await waitUntil { rig.answers.count == 1 }
+        try await waitUntil { rig.answers.count == 1 }
         // Allowed for this chat and this kind only.
         try ask(rig, id: "ask-2", kind: .location, audience: "shared")
-        await waitUntil { rig.answers.count == 2 }
+        try await waitUntil { rig.answers.count == 2 }
         try ask(rig, id: "ask-3", kind: .calendar, audience: "anything else")
-        await waitUntil { rig.desk.question?.id == "ask-3" }
+        try await waitUntil { rig.desk.question?.id == "ask-3" }
         XCTAssertEqual(rig.reader.reads.count, 2)
     }
 
@@ -208,11 +208,11 @@ extension GuestAccessTests {
     func testANoStandsForTheRestOfTheMessage() async throws {
         let rig = try phone()
         try ask(rig, audience: "shared")
-        await waitUntil { rig.desk.question != nil }
+        try await waitUntil { rig.desk.question != nil }
         rig.desk.choose(.deny, for: "ask-1")
-        await waitUntil { rig.answers.count == 1 }
+        try await waitUntil { rig.answers.count == 1 }
         try ask(rig, id: "ask-2", audience: "shared")
-        await waitUntil { rig.answers.count == 2 }
+        try await waitUntil { rig.answers.count == 2 }
         XCTAssertEqual(rig.codes, ["denied", "denied"])
         XCTAssertEqual(rig.reader.reads.count, 0)
         XCTAssertNil(rig.desk.question)
@@ -223,11 +223,11 @@ extension GuestAccessTests {
     func testAnAskThatWentAwayUnansweredIsNeverAYes() async throws {
         let rig = try phone()
         try ask(rig, kind: .location)
-        await waitUntil { rig.desk.question != nil }
+        try await waitUntil { rig.desk.question != nil }
         rig.place = .behind
-        await waitUntil { rig.desk.question == nil }
+        try await waitUntil { rig.desk.question == nil }
         rig.place = .front
-        await waitUntil { rig.answers.count == 1 }
+        try await waitUntil { rig.answers.count == 1 }
         XCTAssertEqual(rig.codes, ["open_app"])
         XCTAssertEqual(rig.reader.reads.count, 0)
     }
@@ -247,7 +247,7 @@ extension GuestAccessTests {
             let rig = try phone()
             rig.reader.meanwhile = { change(rig) }
             try ask(rig)
-            await waitUntil { rig.reader.reads.count == 1 }
+            try await waitUntil { rig.reader.reads.count == 1 }
             await settle()
             XCTAssertEqual(rig.codes, code.map { [$0] } ?? [], name)
             XCTAssertFalse(rig.answers.contains { $0["data"] != nil }, name)
@@ -264,9 +264,9 @@ extension GuestAccessTests {
     func testStopEndsAnAskAtOnce() async throws {
         let rig = try phone()
         try ask(rig, kind: .location)
-        await waitUntil { rig.desk.question != nil }
+        try await waitUntil { rig.desk.question != nil }
         Task { try? await rig.session.stopTurn(Self.phoneTurn) }
-        await waitUntil { rig.desk.question == nil }
+        try await waitUntil { rig.desk.question == nil }
         await settle()
         XCTAssertEqual(rig.answers.count, 0)
         XCTAssertEqual(rig.reader.reads.count, 0)
@@ -280,12 +280,43 @@ extension GuestAccessTests {
         try ask(rig, id: "calendar")
         try ask(rig, id: "shared", audience: "shared")
         try ask(rig, id: "location", kind: .location)
-        await waitUntil { rig.answers.count == 3 }
+        try await waitUntil { rig.answers.count == 3 }
         rig.place = .locked
         try ask(rig, id: "locked")
-        await waitUntil { rig.answers.count == 4 }
+        try await waitUntil { rig.answers.count == 4 }
         XCTAssertEqual(rig.codes, [nil, "open_app", "open_app", "open_app"])
         XCTAssertEqual(rig.reader.reads.map(\.id), ["calendar"])
+    }
+
+    /// Allowed for the whole chat, one others can see still waits for Conduit in front.
+    @MainActor
+    func testBehindAnotherAppAChatOthersCanSeeWaits() async throws {
+        let rig = try phone()
+        try ask(rig, audience: "shared")
+        try await waitUntil { rig.desk.question != nil }
+        rig.desk.choose(.chat, for: "ask-1")
+        try await waitUntil { rig.answers.count == 1 }
+        rig.place = .behind
+        try ask(rig, id: "ask-2", audience: "shared")
+        try await waitUntil { rig.answers.count == 2 }
+        XCTAssertEqual(rig.codes, [nil, "open_app"])
+        XCTAssertEqual(rig.reader.reads.count, 1)
+    }
+
+    /// Opening What bots can see turns off what was chosen under an older grant.
+    @MainActor
+    func testOpeningTheSwitchesChecksTheGrant() async throws {
+        let rig = try phone(open: false)
+        await rig.desk.recheck(rig.session)
+        XCTAssertTrue(rig.desk.isOn(.calendar, bot: "furina", in: rig.session))
+        rig.mailbox.respond = { opened in
+            opened.kind == "guest.bots" ? Self.ok(opened, .obj([
+                "bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")])]), "features": .array([.string("phone")]),
+                "classic": .string(String(repeating: "b", count: 64))])) : []
+        }
+        await rig.desk.recheck(rig.session)
+        XCTAssertFalse(rig.desk.isOn(.calendar, bot: "furina", in: rig.session))
+        XCTAssertNil(rig.session.access.phoneChoices?["furina"])
     }
 
     /// A message says what's on; an owner's plugin without this gets nothing more than before.
