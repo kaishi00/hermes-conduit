@@ -85,11 +85,12 @@ final class GuestFakeFileOwner: GuestFetching {
 
 extension GuestAccessTests {
     static func tempRoot() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("guest-tests-" + UUID().uuidString, isDirectory: true)
+        folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
     static func sampleFile(_ count: Int, name: String = "menu.jpg") throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(UUID().uuidString + "-" + name)
         try Data((0..<count).map { UInt8($0 % 251) }).write(to: url)
         return url
     }
@@ -135,7 +136,7 @@ extension GuestAccessTests {
     @MainActor
     func testStageRefusesPast16MB() async throws {
         let uploads = GuestUploads(owner: Self.owner, root: Self.tempRoot(), session: GuestFakeUploadOwner())
-        let big = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let big = try Self.sampleFile(0, name: "big.bin")
         try Data(count: GuestFilesProtocol.maxFileBytes + 1).write(to: big)
         do {
             _ = try await uploads.stage(big, name: "big.bin")

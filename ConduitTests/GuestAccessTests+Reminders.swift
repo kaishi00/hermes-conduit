@@ -5,6 +5,7 @@
 //  the feature gate, actions and refusals, arrived cards and their words.
 
 import Foundation
+import UIKit
 import XCTest
 @testable import Conduit
 
@@ -645,6 +646,192 @@ extension GuestAccessTests {
     }
 
     // MARK: - Words
+
+    /// Monday 00:30 in Tokyo is Sunday in Los Angeles: beside a time read there, "Mon" says whose Monday it is.
+    func testRepeatDaysNameTheirZoneWhereTheReadersClockDiffers() throws {
+        func words(days: [Int]?, unit: GuestReminderRow.Repeat.Unit = .week, zone: String = "Asia/Tokyo", reader: String) throws -> String? {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: reader))
+            let row = GuestReminderRow(id: "0123456789abcdef", bot: "furina", text: "Call Mum", how: .notification,
+                                       at: Date(timeIntervalSince1970: 1_798_385_400), zone: zone, start: "2026-12-28T00:30",
+                                       repeatRule: .init(unit: unit, interval: 1, days: days), paused: false)
+            return GuestReminders.repeatText(for: row, locale: Locale(identifier: "en_US"), calendar: calendar, language: .source)
+        }
+        XCTAssertEqual(try words(days: [0], reader: "America/Los_Angeles"), "Every week on Mon (Asia/Tokyo)")
+        XCTAssertEqual(try words(days: [0, 1, 2, 3, 4], reader: "America/Los_Angeles"), "Every weekday (Asia/Tokyo)")
+        // The same clock, words that name no day, and a zone nobody knows.
+        XCTAssertEqual(try words(days: [0], reader: "Asia/Tokyo"), "Every week on Mon")
+        XCTAssertEqual(try words(days: nil, unit: .day, reader: "America/Los_Angeles"), "Every day")
+        XCTAssertEqual(try words(days: [0], zone: "Mars/Base", reader: "America/Los_Angeles"), "Every week on Mon")
+    }
+
+    /// The guest home reads its next reminder again after a change made on the list, which has a model of its own.
+    @MainActor
+    func testTheHomeReadsAgainAfterAChangeOnTheList() async throws {
+        let row = Self.reminderRow(), other = Self.reminderRow(id: "fedcba9876543210", text: "Water the plants", at: 1_797_700_000)
+        var rows = [row, other]
+        let (list, session, _, _, _) = try remindersFixture(respond: { opened in
+            guard opened.kind == "guest.reminders" else { return [] }
+            if opened.body["do"]?.string == "pause" { rows = [other, Self.reminderRow(at: nil, paused: true)] }
+            return Self.remindersOK(opened, rows)
+        })
+        session.start()
+        defer { session.stop() }
+        let home = GuestRemindersModel(session: session)
+        await home.load()
+        await list.load()
+        XCTAssertEqual(GuestReminders.next(home.reminders)?.text, "Pick up the kids")
+        let before = session.remindersHomeKey, listKey = session.remindersKey
+        let paused = await list.pause(try XCTUnwrap(list.reminders.first))
+        XCTAssertTrue(paused)
+        XCTAssertNotEqual(session.remindersHomeKey, before)
+        XCTAssertEqual(session.remindersKey, listKey, "the list has the answer already")
+        await home.load()
+        XCTAssertEqual(GuestReminders.next(home.reminders)?.text, "Water the plants")
+    }
+
+    /// Why a change was refused goes with the next list that's read, and not with the read the refusal itself asks for.
+    @MainActor
+    func testARefusalGoesOnceANewerListIsShown() async throws {
+        var code = "past"
+        let (model, session, _, _, _) = try remindersFixture(respond: { opened in
+            guard opened.kind == "guest.reminders" else { return [] }
+            if opened.body["do"] == nil { return Self.remindersOK(opened, [Self.reminderRow()]) }
+            return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string(code)]))]
+        })
+        session.start()
+        defer { session.stop() }
+        await model.load()
+        let row = try XCTUnwrap(model.reminders.first)
+        _ = await model.resume(row)
+        XCTAssertEqual(model.actionError, "That reminder's time has passed.")
+        await model.load()
+        XCTAssertNil(model.actionError)
+        code = "gone"
+        _ = await model.pause(row)
+        XCTAssertEqual(model.actionError, "That reminder is gone.")
+    }
+
+    @MainActor
+    func testANewDayOrZoneDrawsTheTimesAgain() async throws {
+        let center = NotificationCenter()
+        let day = GuestDayChange(center: center)
+        XCTAssertEqual(day.count, 0)
+        center.post(name: UIApplication.significantTimeChangeNotification, object: nil)
+        for _ in 0..<200 where day.count == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(day.count, 1)
+    }
+
+    /// A chat a notification opened, before the owner's list is read: nothing says whose it is until the owner has.
+    @MainActor
+    func testAChatOpenedByANotificationLearnsWhoStartedIt() async throws {
+        func row(_ id: String, mine: Bool) -> GuestJSON {
+            .obj(["id": .string(id), "title": .string("Trip"), "updated_at": .int(1_797_600_000),
+                  "started_by": mine ? .obj(["id": .string("g_mei"), "name": .string("Mei")]) : .string("owner"), "mine": .bool(mine)])
+        }
+        var answers = false
+        let (_, session, mailbox, _, clock) = try remindersFixture(respond: { opened in
+            switch opened.kind {
+            case "guest.page": return Self.ok(opened, .obj(["messages": .array([]), "more": .bool(false)]))
+            case "guest.chats" where answers: return Self.ok(opened, .obj(["chats": .array([row("c_mine", mine: true), row("c_owner", mine: false)])]))
+            default: return []
+            }
+        })
+        session.start()
+        defer { session.stop() }
+        let bot = GuestBot(id: "furina", name: "Furina")
+        let shared = GuestChatModel(session: session, bot: bot, chat: "c_owner", isShared: nil, now: { clock.now })
+        shared.learnWhoStartedIt()
+        await shared.asking?.value
+        XCTAssertNil(shared.shared)
+        XCTAssertFalse(shared.isShared)
+        XCTAssertTrue(shared.shouldRefresh(at: clock.now), "read again as a Shared one until it's known")
+        answers = true
+        await shared.tick()
+        XCTAssertNotNil(shared.asking, "the chat's clock doesn't wait for the answer")
+        await shared.asking?.value
+        XCTAssertTrue(shared.isShared)
+        let mine = GuestChatModel(session: session, bot: bot, chat: "c_mine", isShared: nil, now: { clock.now })
+        mine.learnWhoStartedIt()
+        await mine.asking?.value
+        XCTAssertEqual(mine.shared, false)
+        XCTAssertFalse(mine.shouldRefresh(at: clock.now.addingTimeInterval(120)))
+        // Known already: nothing is asked.
+        let asked = mailbox.sent.filter { $0.opened.kind == "guest.chats" }.count
+        mine.learnWhoStartedIt()
+        XCTAssertNil(mine.asking)
+        XCTAssertEqual(mailbox.sent.filter { $0.opened.kind == "guest.chats" }.count, asked)
+
+        let listed = [GuestChatRow(id: "c_owner", title: "", updatedAt: clock.now, startedBy: .owner, mine: false)]
+        let arrived = [GuestArrivedReminder(id: "r.1", bot: "furina", text: "Hi", due: clock.now, chat: "c_mine")]
+        XCTAssertEqual(GuestOwnerSection.isShared(chat: "c_owner", chats: listed, arrived: arrived), true)
+        XCTAssertEqual(GuestOwnerSection.isShared(chat: "c_mine", chats: listed, arrived: arrived), false)
+        XCTAssertNil(GuestOwnerSection.isShared(chat: "c_other", chats: listed, arrived: nil))
+    }
+
+    /// The guest's own chat, opened by a notification while its first read got no answer: read again, not left empty.
+    @MainActor
+    func testAChatWhoseFirstReadFailedIsReadAgain() async throws {
+        var answers = false
+        let (_, session, mailbox, _, clock) = try remindersFixture(respond: { opened in
+            switch opened.kind {
+            case "guest.page" where answers:
+                return Self.ok(opened, .obj(["messages": .array([.obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"),
+                                                                       "at": .int(1_797_600_000)])]), "more": .bool(false)]))
+            case "guest.chats":
+                return Self.ok(opened, .obj(["chats": .array([.obj(["id": .string("c_mine"), "title": .string("Trip"),
+                    "updated_at": .int(1_797_600_000), "started_by": .obj(["id": .string("g_mei"), "name": .string("Mei")]), "mine": .bool(true)])])]))
+            default: return []
+            }
+        })
+        session.start()
+        defer { session.stop() }
+        let chat = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_mine", isShared: nil, now: { clock.now })
+        await chat.load()
+        chat.learnWhoStartedIt()
+        await chat.asking?.value
+        XCTAssertEqual(chat.shared, false)
+        XCTAssertTrue(chat.messages.isEmpty)
+        answers = true
+        await chat.tick()
+        XCTAssertTrue(chat.messages.isEmpty, "not every second")
+        clock.advance(31)
+        await chat.tick()
+        XCTAssertEqual(chat.messages.map(\.text), ["Hi"])
+        // Read once: a chat of one's own isn't read again by the clock.
+        let reads = mailbox.sent.filter { $0.opened.kind == "guest.page" }.count
+        clock.advance(31)
+        await chat.tick()
+        XCTAssertEqual(mailbox.sent.filter { $0.opened.kind == "guest.page" }.count, reads)
+    }
+
+    /// A change overtaken by a newer list, with another refused in between: the list read after both takes the words away.
+    @MainActor
+    func testAnOvertakenChangeReadsAListThatTakesAnOlderRefusalAway() async throws {
+        let rows = [Self.reminderRow(), Self.reminderRow(id: "fedcba9876543210", text: "Water the plants")]
+        let (model, session, mailbox, _, _) = try remindersFixture(respond: { opened in
+            switch opened.body["do"]?.string {
+            case "pause": return []
+            case "delete": return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("past")]))]
+            default: return Self.remindersOK(opened, rows)
+            }
+        })
+        session.start()
+        defer { session.stop() }
+        await model.load()
+        let one = try XCTUnwrap(model.reminders.first), two = try XCTUnwrap(model.reminders.last)
+        let pausing = Task { await model.pause(one) }
+        try await waitUntil { mailbox.kinds.count == 2 }
+        let asked = try XCTUnwrap(mailbox.sent.last?.opened)
+        await model.load()
+        _ = await model.delete(two)
+        XCTAssertEqual(model.actionError, "That reminder's time has passed.")
+        for (kind, body) in Self.remindersOK(asked, rows) { try mailbox.deliver(kind: kind, body: body, link: asked.link) }
+        let paused = await pausing.value
+        XCTAssertTrue(paused)
+        XCTAssertNil(model.actionError)
+        XCTAssertEqual(mailbox.kinds.count, 5, "read again after both")
+    }
 
     func testRepeatWordsAndArrivalWords() {
         let locale = Locale(identifier: "en_US")

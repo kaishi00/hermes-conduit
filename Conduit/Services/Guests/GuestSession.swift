@@ -90,6 +90,10 @@ final class GuestSession: ObservableObject {
     @Published private(set) var heardAt: Date?
     /// When a `guest.reminder` for a chat came round, so an open chat refreshes its page (stage 5).
     @Published var reminderChatAt: [String: Date] = [:]
+    /// Goes up when this device pauses, resumes or deletes a reminder, or finds one gone: the guest home reads its next one again.
+    @Published var remindersChanges = 0
+    /// Goes up with each turn that closes: its bot may have set a reminder.
+    @Published private(set) var turnsClosed = 0
     /// Goes up when the owner shares or takes back a bot: a reminders list or answer from before it is another grant's.
     @Published private(set) var grantGeneration = 0
 
@@ -975,6 +979,7 @@ final class GuestSession: ObservableObject {
     private func closed(turn: String) {
         guard let index = access.openTurns.firstIndex(where: { $0.turn == turn }) else { return }
         let open = access.openTurns.remove(at: index)
+        turnsClosed += 1
         // A closed turn stays kept until the page holds it: a relaunch still draws a failed or lost
         // reply with its notice and Retry, and a finished one the page hasn't read yet.
         if let transcript = transcripts[turn], let state = GuestKeptTurn.closed(transcript.state) {

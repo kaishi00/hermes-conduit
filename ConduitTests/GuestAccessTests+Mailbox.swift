@@ -204,13 +204,14 @@ extension GuestAccessTests {
         let sealed = Data((0..<1_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
         let page = Data(#"{"envelopes":[{"seq":7,"sender":"lane","body":"\#(sealed.base64EncodedString())"}],"next":7}"#.utf8)
         GuestMailboxURLProtocolStub.handler = { _ in (200, page, [:]) }
-        let began = ContinuousClock.now
+        // The work it takes, not the time on the wall: a hosted simulator can stand still for 20 s (#5347).
+        let began = ContinuousClock.now, worked = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
         let got = try await mailbox.fetch(keys: guest, after: 0, limit: 50, wait: 0)
-        let took = began.duration(to: .now)
-        print("guest mailbox page: \(page.count) bytes in \(took)")
+        let seconds = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - worked) / 1_000_000_000
+        print("guest mailbox page: \(page.count) bytes, \(seconds) s of work in \(began.duration(to: .now))")
         XCTAssertEqual(got.next, 7)
         XCTAssertEqual(got.envelopes.map(\.data), [sealed])
-        XCTAssertLessThan(took, .seconds(20))
+        XCTAssertLessThan(seconds, 20)
     }
 
     func testFetchSignsAndSendsWait() async throws {

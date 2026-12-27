@@ -52268,19 +52268,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jeden Wochentag"
+            "value" : "Montag bis Freitag"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cada día laborable"
+            "value" : "De lunes a viernes"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chaque jour de semaine"
+            "value" : "Du lundi au vendredi"
           }
         },
         "id" : {
@@ -52292,7 +52292,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ogni giorno feriale"
+            "value" : "Dal lunedì al venerdì"
           }
         },
         "ja" : {

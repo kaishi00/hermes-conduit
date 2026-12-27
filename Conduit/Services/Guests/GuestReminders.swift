@@ -340,6 +340,16 @@ enum GuestReminders {
         }
     }
 
+    /// The row's repeat. Its days are those of the zone it was set in, and its time reads in this device's:
+    /// where the two clocks differ, days carry the zone's name, as Scheduled does ("Every week on Mon (Asia/Tokyo)").
+    static func repeatText(for row: GuestReminderRow, locale: Locale = AppLocalization.formattingLocale,
+                           calendar: Calendar = .current, language: AppLanguage? = nil) -> String? {
+        guard let rule = row.repeatRule, let words = repeatText(rule, locale: locale, language: language) else { return nil }
+        guard rule.unit == .week, rule.days?.isEmpty == false,
+              let zone = ProfileTimeZone.scheduleZoneLabel(profileSetting: row.zone, device: calendar.timeZone) else { return words }
+        return AppLocalization.string("\(words) (\(zone))", language: language)
+    }
+
     private static func weekdayNames(_ days: [Int], locale: Locale) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
@@ -402,6 +412,12 @@ extension GuestSession {
     /// changed, or the owner's plugin takes reminders no longer.
     var remindersKey: String { "\(access.takesReminders):\(grantGeneration):\(access.seenReminderIDs?.last ?? "")" }
 
+    /// What the guest home's next reminder depends on besides: a change made on the list, and a reply
+    /// that finished, whose bot may have set one.
+    var remindersHomeKey: String {
+        "\(remindersKey):\(remindersChanges):\(turnsClosed)"
+    }
+
     /// The whole list. `zone` is read at send time.
     func reminders() async throws -> GuestRemindersList {
         try await reminderRequest(.list, id: nil)
@@ -427,7 +443,14 @@ extension GuestSession {
         var fields: [GuestJSON.Member] = [.init("zone", .string(zone()))]
         if action != .list { fields.append(.init("do", .string(action.rawValue))) }
         if let id { fields.append(.init("id", .string(id))) }
-        let data = try await request("guest.reminders", fields)
+        let data: GuestJSON
+        do {
+            data = try await request("guest.reminders", fields)
+        } catch let error as GuestRequestError where error.code == "gone" {
+            remindersChanges += 1
+            throw error
+        }
+        if action != .list { remindersChanges += 1 }
         return try GuestRemindersList.decode(data)
     }
 

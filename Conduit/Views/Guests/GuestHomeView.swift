@@ -55,7 +55,8 @@ struct GuestChatOpen: Hashable, Identifiable {
     let ownerInbox: String
     let bot: GuestBot
     let chat: String?
-    var isShared = false
+    /// Others can post in it. nil: a notification opened it before the owner's list was read, so the chat asks.
+    var isShared: Bool? = false
     /// Opened to call the bot.
     var call: GuestCallKind?
 }
@@ -206,20 +207,22 @@ struct GuestOwnerSection: View {
         opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: bot, chat: chat, isShared: false)
     }
 
-    /// A notification's chat: this owner's bot picked, and its chat opened (a chat this device
-    /// started shows as its own; the page says who wrote what either way).
+    /// Whether others can post in a chat, when it's known here: the owner's list says who started it, and a reminder is
+    /// only ever written into a chat this guest started. This device's own turns don't: it writes in shared ones too.
+    static func isShared(chat: String, chats: [GuestChatRow], arrived: [GuestArrivedReminder]?) -> Bool? {
+        if let row = chats.first(where: { $0.id == chat }) { return !row.mine }
+        return (arrived ?? []).contains(where: { $0.chat == chat }) ? false : nil
+    }
+
+    /// A notification's chat: this owner's bot picked, and its chat opened.
     private func openRoute(_ wanted: GuestRoute?) {
         guard let wanted, wanted.owner == session.access.ownerInbox else { return }
         route.wrappedValue = nil
         if let id = wanted.bot, let picked = session.access.bots.first(where: { $0.id == id }) { bot = picked }
         guard let chat = wanted.chat else { return }
         guard let picked = chosen else { return }
-        // The owner's list knows who started it. Before it's read: a turn of this device's still kept, or a reminder,
-        // which is only ever written into a chat this guest started.
-        let mine = chats.first(where: { $0.id == chat })?.mine
-            ?? (session.sentTurns.values.contains { (session.chatOfTurn[$0.turn] ?? $0.chat) == chat }
-                || (session.access.arrivedReminders ?? []).contains { $0.chat == chat })
-        opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: picked, chat: chat, isShared: !mine)
+        let shared = Self.isShared(chat: chat, chats: chats, arrived: session.access.arrivedReminders)
+        opened.wrappedValue = GuestChatOpen(ownerInbox: session.access.ownerInbox, bot: picked, chat: chat, isShared: shared)
     }
 
     private func load() async {
