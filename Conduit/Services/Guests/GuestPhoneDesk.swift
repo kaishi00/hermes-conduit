@@ -1,0 +1,249 @@
+import Combine
+import Foundation
+import UIKit
+
+/// Why a bot's ask got nothing, as the owner's plugin takes it.
+enum GuestPhoneRefusal: String {
+    case off, denied, failed, over
+    case notAllowed = "not_allowed"
+    case openApp = "open_app"
+}
+
+/// Where Conduit is as an ask comes in.
+enum GuestPhonePlace {
+    case front
+    /// Behind another app or Siri, with the phone unlocked.
+    case behind
+    /// The phone is locked, or Conduit waits behind its own sign-in.
+    case locked
+
+    @MainActor static var current: GuestPhonePlace {
+        if AppStateRuntimeRegistry.shared.appState.guestSharesWait { return .locked }
+        if UIApplication.shared.applicationState != .background { return .front }
+        return UIApplication.shared.isProtectedDataAvailable ? .behind : .locked
+    }
+}
+
+/// Reads this device's calendar, reminders and location (GuestPhoneReader); a fake stands in for tests.
+@MainActor
+protocol GuestPhoneReading: AnyObject {
+    /// iOS lets Conduit read it now.
+    func isAllowed(_ kind: GuestPhoneKind) -> Bool
+    /// Asks iOS, showing its prompt the first time.
+    func requestAccess(_ kind: GuestPhoneKind) async -> Bool
+    /// The answer's `data`, or nil when it couldn't be read.
+    func read(_ ask: GuestPhoneAsk) async -> GuestJSON?
+}
+
+/// What bots people share with this device may read on it: the switches, and each ask.
+///
+/// A bot asks in a message's own turn, and only the device that sent it is asked. Every ask is checked
+/// here again (`refusal`) as it comes, after the guest's answer, and once more with what was read in
+/// hand, so a switch turned off, Pause, Stop, a revoke or iOS taking the permission away also stops
+/// one on its way. Nothing is read otherwise, and nothing is kept.
+@MainActor
+final class GuestPhoneDesk: ObservableObject {
+    enum Choice { case once, chat, deny }
+
+    /// An ask waiting for the guest's OK, for its sheet.
+    struct Question: Identifiable, Equatable {
+        let ask: GuestPhoneAsk
+        let botName: String
+        let ownerName: String
+        /// Asked only because others can see the chat, so it can be allowed for the whole chat.
+        let offersChat: Bool
+        var id: String { ask.id }
+    }
+
+    @Published private(set) var question: Question?
+    /// Stops every read on this device, keeping what's chosen.
+    @Published var paused: Bool { didSet { defaults.set(paused, forKey: Self.pausedKey) } }
+    static let pausedKey = "guest.phone.paused"
+
+    private let reader: GuestPhoneReading
+    private let defaults: UserDefaults
+    private let now: () -> Date
+    private let place: @MainActor () -> GuestPhonePlace
+    private var chosen: Choice?
+    /// Said no to in this turn: a bot that asks again isn't put to them twice.
+    private var denied: Set<String> = []
+    /// Asks taken already: an envelope that comes again changes nothing.
+    private var taken: Set<String> = []
+    /// One at a time, so two asks never put up two sheets.
+    private var line: Task<Void, Never>?
+
+    init(reader: GuestPhoneReading? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
+         place: @escaping @MainActor () -> GuestPhonePlace = { GuestPhonePlace.current }) {
+        self.reader = reader ?? GuestPhoneReader()
+        self.defaults = defaults
+        self.now = now
+        self.place = place
+        paused = defaults.bool(forKey: Self.pausedKey)
+    }
+
+    func attach(_ session: GuestSession) {
+        session.phoneOffers = { [weak self, weak session] bot in
+            guard let self, let session else { return nil }
+            return self.offers(bot, in: session)
+        }
+        session.onPhoneAsk = { [weak self, weak session] ask in
+            guard let self, let session else { return }
+            self.take(ask, from: session)
+        }
+    }
+
+    // MARK: The switches
+
+    /// What a bot may read here now.
+    func choices(_ bot: String, in session: GuestSession) -> GuestPhoneChoices? {
+        guard let saved = session.phoneChoices(of: bot) else { return nil }
+        if let newer = unsaved[key(bot, session)], newer.grant == saved.grant, newer.share == saved.share { return newer }
+        return saved
+    }
+
+    func isOn(_ kind: GuestPhoneKind, bot: String, in session: GuestSession) -> Bool {
+        choices(bot, in: session)?.kinds.contains(kind) == true
+    }
+
+    private func offers(_ bot: String, in session: GuestSession) -> [GuestPhoneKind] {
+        guard !paused, let choices = self.choices(bot, in: session) else { return [] }
+        return GuestPhoneKind.allCases.filter(choices.kinds.contains)
+    }
+
+    enum TurnOnFailure: Equatable { case notAllowed, unreachable }
+
+    /// Turns a kind on once the guest has read what it means: iOS is asked, then the owner for the
+    /// grant it's for. Nil when it's on.
+    func turnOn(_ kind: GuestPhoneKind, bot: String, in session: GuestSession) async -> TurnOnFailure? {
+        let share = session.share(of: bot)
+        guard await reader.requestAccess(kind) else { return .notAllowed }
+        guard let grant = try? await session.classicGrant(bot: bot), session.isLive, session.share(of: bot) == share else { return .unreachable }
+        var next = GuestPhoneChoices(grant: grant, share: share)
+        if let now = choices(bot, in: session), now.grant == grant, now.share == share { next = now }
+        if !next.kinds.contains(kind) { next.kinds.append(kind) }
+        guard save(next, bot: bot, in: session) else { return .unreachable }
+        unsaved[key(bot, session)] = nil
+        return nil
+    }
+
+    /// Off at once, with what was allowed for whole chats.
+    func turnOff(_ kind: GuestPhoneKind, bot: String, in session: GuestSession) {
+        change(bot, in: session) { choices in
+            choices.kinds.removeAll { $0 == kind }
+            if kind == .location { choices.alwaysLocation = false }
+            choices.chats = choices.chats.mapValues { $0.filter { $0 != kind } }.filter { !$0.value.isEmpty }
+        }
+    }
+
+    func setAlwaysLocation(_ on: Bool, bot: String, in session: GuestSession) {
+        change(bot, in: session) { $0.alwaysLocation = on && $0.kinds.contains(.location) }
+    }
+
+    private func change(_ bot: String, in session: GuestSession, _ edit: (inout GuestPhoneChoices) -> Void) {
+        guard var next = choices(bot, in: session) else { return }
+        edit(&next)
+        // One the Keychain won't take now still counts until Conduit quits: a failed save never leaves a switch on.
+        unsaved[key(bot, session)] = save(next, bot: bot, in: session) ? nil : next
+    }
+
+    private func save(_ choices: GuestPhoneChoices, bot: String, in session: GuestSession) -> Bool {
+        session.update { access in
+            var all = access.phoneChoices ?? [:]
+            all[bot] = choices
+            access.phoneChoices = all
+        }
+    }
+
+    /// Changes the Keychain didn't take, by owner and bot.
+    @Published private var unsaved: [String: GuestPhoneChoices] = [:]
+    private func key(_ bot: String, _ session: GuestSession) -> String { session.access.ownerInbox + "|" + bot }
+
+    // MARK: An ask
+
+    private func take(_ ask: GuestPhoneAsk, from session: GuestSession) {
+        guard taken.insert(ask.id).inserted else { return }
+        let before = line
+        line = Task { [weak self] in
+            await before?.value
+            await self?.answer(ask, from: session)
+        }
+    }
+
+    private func answer(_ ask: GuestPhoneAsk, from session: GuestSession) async {
+        if refusal(ask, in: session) == nil, needsOK(ask, in: session) {
+            switch await put(ask, from: session) {
+            case .deny: denied.insert(Self.denial(ask))
+            case .chat:
+                change(ask.bot, in: session) { $0.chats[ask.chat, default: []].append(ask.kind) }
+            case .once: break
+            case nil:
+                // It went away unanswered: never a yes, even if everything stands again by now.
+                return await refuse(ask, refusal(ask, in: session) ?? .openApp, from: session)
+            }
+        }
+        if let code = refusal(ask, in: session) { return await refuse(ask, code, from: session) }
+        guard let data = await reader.read(ask) else {
+            return await refuse(ask, refusal(ask, in: session) ?? .failed, from: session)
+        }
+        // Once more after a moment without the network, each time only if it still may.
+        for attempt in 0..<2 {
+            if let code = refusal(ask, in: session) { return await refuse(ask, code, from: session) }
+            if await session.answerPhone(ask, [.init("ok", .bool(true)), .init("data", data)]) { return }
+            if attempt == 0 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+        }
+    }
+
+    private func refuse(_ ask: GuestPhoneAsk, _ code: GuestPhoneRefusal, from session: GuestSession) async {
+        guard code != .over else { return }  // nobody waits for it any more
+        _ = await session.answerPhone(ask, [.init("ok", .bool(false)), .init("code", .string(code.rawValue))])
+    }
+
+    /// Why an ask gets nothing as things are now; nil while it may be answered.
+    private func refusal(_ ask: GuestPhoneAsk, in session: GuestSession) -> GuestPhoneRefusal? {
+        guard session.isLive, now() < ask.until, !session.stoppedTurns.contains(ask.turn),
+              let open = session.access.openTurns.first(where: { $0.turn == ask.turn }), open.bot == ask.bot,
+              session.access.bots.contains(where: { $0.id == ask.bot }), open.share == session.share(of: ask.bot),
+              (session.chatOfTurn[ask.turn] ?? ask.chat) == ask.chat else { return .over }
+        guard !paused, let choices = self.choices(ask.bot, in: session),
+              choices.kinds.contains(ask.kind) else { return .off }
+        guard choices.grant == ask.grant else {
+            // Shared anew since: what was chosen before is over, and the switches show it.
+            session.update { access in access.phoneChoices?.removeValue(forKey: ask.bot) }
+            return .off
+        }
+        guard !denied.contains(Self.denial(ask)) else { return .denied }
+        guard reader.isAllowed(ask.kind) else { return .notAllowed }
+        switch place() {
+        case .front: return nil
+        case .behind: return ask.kind == .location || needsOK(ask, in: session) ? .openApp : nil
+        case .locked: return .openApp
+        }
+    }
+
+    /// Asked for each time: location, unless always allowed, and anything in a chat others can see,
+    /// unless allowed for that chat.
+    private func needsOK(_ ask: GuestPhoneAsk, in session: GuestSession) -> Bool {
+        eachTime(ask, in: session) || (ask.shared && choices(ask.bot, in: session)?.chats[ask.chat]?.contains(ask.kind) != true)
+    }
+
+    private func eachTime(_ ask: GuestPhoneAsk, in session: GuestSession) -> Bool {
+        ask.kind == .location && choices(ask.bot, in: session)?.alwaysLocation != true
+    }
+
+    private static func denial(_ ask: GuestPhoneAsk) -> String { ask.turn + "|" + ask.kind.rawValue }
+
+    /// Puts the ask to the guest, until they answer or it's over. Nil when it was over first.
+    private func put(_ ask: GuestPhoneAsk, from session: GuestSession) async -> Choice? {
+        chosen = nil
+        question = Question(ask: ask, botName: session.access.bots.first { $0.id == ask.bot }?.name ?? ask.bot,
+                            ownerName: session.access.ownerName, offersChat: ask.shared && !eachTime(ask, in: session))
+        while chosen == nil, refusal(ask, in: session) == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+        question = nil
+        return chosen
+    }
+
+    func choose(_ choice: Choice, for id: String) {
+        guard question?.id == id, chosen == nil else { return }
+        chosen = choice
+    }
+}

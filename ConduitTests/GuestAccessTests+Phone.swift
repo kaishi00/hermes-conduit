@@ -1,0 +1,329 @@
+//
+//  GuestAccessTests+Phone.swift
+//  ConduitTests
+//
+//  Guest access stage 6: what a shared bot may read on this device
+//  (GuestPhoneDesk), over the real sealed lane, a fake owner's mailbox and
+//  made-up phone data.
+//
+
+import CoreLocation
+import XCTest
+@testable import Conduit
+
+@MainActor
+private final class FakePhone: GuestPhoneReading {
+    var allowed: Set<GuestPhoneKind> = Set(GuestPhoneKind.allCases)
+    var grants = true
+    var reads: [GuestPhoneAsk] = []
+    /// What happens while a read is going on.
+    var meanwhile: () -> Void = {}
+    static let word = "Zebrafinch"
+
+    func isAllowed(_ kind: GuestPhoneKind) -> Bool { allowed.contains(kind) }
+    func requestAccess(_ kind: GuestPhoneKind) async -> Bool {
+        if grants { allowed.insert(kind) }
+        return grants
+    }
+    func read(_ ask: GuestPhoneAsk) async -> GuestJSON? {
+        reads.append(ask)
+        meanwhile()
+        return .obj(["events": .array([.obj(["title": .string(Self.word)])]), "more": .bool(false)])
+    }
+}
+
+extension GuestAccessTests {
+    private static let marker = String(repeating: "a", count: 64)
+    private static let turn = "t_phone_0001"
+
+    @MainActor
+    private final class PhoneRig {
+        let session: GuestSession
+        let mailbox: GuestFakeOwnerMailbox
+        let clock: GuestTestClock
+        let desk: GuestPhoneDesk
+        let reader: FakePhone
+        var place = GuestPhonePlace.front
+
+        init(session: GuestSession, mailbox: GuestFakeOwnerMailbox, clock: GuestTestClock, defaults: UserDefaults) {
+            self.session = session
+            self.mailbox = mailbox
+            self.clock = clock
+            let phone = FakePhone()
+            reader = phone
+            var here: @MainActor () -> GuestPhonePlace = { .front }
+            desk = GuestPhoneDesk(reader: phone, defaults: defaults, now: { clock.now }, place: { here() })
+            here = { [unowned self] in self.place }
+            desk.attach(session)
+        }
+
+        var answers: [GuestJSON] { mailbox.bodies("guest.phone.answer") }
+        var codes: [String?] { answers.map { $0["code"]?.string } }
+    }
+
+    /// A device whose Furina is shared, with a message of its own under way.
+    @MainActor
+    private func phone(on kinds: [GuestPhoneKind] = GuestPhoneKind.allCases, always: Bool = false,
+                       features: [String] = ["phone"], open: Bool = true) throws -> PhoneRig {
+        var access = try Self.access()
+        access.featureList = features
+        access.botShares = ["furina": "share-1"]
+        if !kinds.isEmpty {
+            access.phoneChoices = ["furina": GuestPhoneChoices(grant: Self.marker, share: "share-1", kinds: kinds, alwaysLocation: always)]
+        }
+        let turns = open ? [GuestOpenTurn(turn: Self.turn, chat: "c_1", bot: "furina", text: "What's on today?", lastContiguous: -1,
+                                          sentAt: Date(timeIntervalSince1970: 1_797_600_000), retryOf: nil, share: "share-1")] : []
+        let marker = Self.marker
+        let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+            switch opened.kind {
+            case "guest.phone.answer": return Self.ok(opened, .obj([:]))
+            case "guest.bots":
+                return Self.ok(opened, .obj(["bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")])]),
+                                             "features": .array([.string("phone")]), "classic": .string(marker)]))
+            case "guest.send": return Self.ok(opened, .obj(["turn": opened.body["turn"] ?? .null, "chat": .string("c_1")]))
+            default: return []
+            }
+        }, openTurns: turns, access: access)
+        session.start()
+        addTeardownBlock { @MainActor in session.stop() }
+        return PhoneRig(session: session, mailbox: mailbox, clock: clock, defaults: makeScratchDefaults("GuestPhone"))
+    }
+
+    @MainActor
+    private func ask(_ rig: PhoneRig, id: String = "ask-1", kind: GuestPhoneKind = .calendar, audience: String = "private",
+                     grant: String? = nil, turn: String? = nil, bot: String = "furina", chat: String = "c_1", ends: TimeInterval = 60) throws {
+        let ask = try XCTUnwrap(GuestPhoneAsk(json: .obj([
+            "ask": .string(id), "turn": .string(turn ?? Self.turn), "chat": .string(chat), "bot": .string(bot),
+            "grant": .string(grant ?? Self.marker), "kind": .string(kind.rawValue), "from": .string("2026-12-27"), "to": .string("2026-12-27"),
+            "audience": .string(audience), "until": .int(Int(rig.clock.now.addingTimeInterval(ends).timeIntervalSince1970))])))
+        rig.session.onPhoneAsk?(ask)
+    }
+
+    @MainActor
+    private func settle() async { try? await Task.sleep(nanoseconds: 400_000_000) }
+
+    /// A switched-on calendar in a Private chat answers by itself, once however often the ask comes.
+    @MainActor
+    func testAPrivateChatsCalendarAskIsAnsweredOnce() async throws {
+        let rig = try phone()
+        try ask(rig)
+        try ask(rig)
+        await waitUntil { rig.answers.count == 1 }
+        await settle()
+        XCTAssertEqual(rig.answers.count, 1)
+        XCTAssertEqual(rig.answers.first?["ask"]?.string, "ask-1")
+        XCTAssertEqual(rig.answers.first?["ok"]?.bool, true)
+        XCTAssertEqual(rig.reader.reads.count, 1)
+        XCTAssertNil(rig.desk.question)
+    }
+
+    /// Everything that isn't this device's own open message, under this very grant, reads nothing.
+    @MainActor
+    func testAnAskThatIsntForThisMessageReadsNothing() async throws {
+        let rig = try phone()
+        try ask(rig, id: "other-turn", turn: "t_other_00001")
+        try ask(rig, id: "other-bot", bot: "kumo")
+        try ask(rig, id: "other-chat", chat: "c_2")
+        try ask(rig, id: "late", ends: -1)
+        await settle()
+        XCTAssertEqual(rig.answers.count, 0)
+        XCTAssertEqual(rig.reader.reads.count, 0)
+    }
+
+    @MainActor
+    func testNothingIsOnUntilTheGuestTurnsItOn() async throws {
+        let rig = try phone(on: [])
+        for kind in GuestPhoneKind.allCases { XCTAssertFalse(rig.desk.isOn(kind, bot: "furina", in: rig.session)) }
+        XCTAssertEqual(rig.session.phoneOffers?("furina"), [])
+        try ask(rig)
+        await waitUntil { rig.answers.count == 1 }
+        XCTAssertEqual(rig.codes, ["off"])
+        XCTAssertEqual(rig.reader.reads.count, 0)
+    }
+
+    @MainActor
+    func testTurningOnAsksIOSAndBindsToTheGrant() async throws {
+        let rig = try phone(on: [])
+        rig.reader.allowed = []
+        rig.reader.grants = false
+        let refused = await rig.desk.turnOn(.calendar, bot: "furina", in: rig.session)
+        XCTAssertEqual(refused, .notAllowed)
+        XCTAssertNil(rig.session.access.phoneChoices)
+        rig.reader.grants = true
+        let failed = await rig.desk.turnOn(.calendar, bot: "furina", in: rig.session)
+        XCTAssertNil(failed)
+        XCTAssertEqual(rig.session.access.phoneChoices?["furina"], GuestPhoneChoices(grant: Self.marker, share: "share-1", kinds: [.calendar]))
+        XCTAssertEqual(rig.session.phoneOffers?("furina"), [.calendar])
+    }
+
+    /// Shared again since: the owner's new marker turns every switch off, not only this ask down.
+    @MainActor
+    func testAnotherGrantOfTheBotTurnsTheSwitchesOff() async throws {
+        let rig = try phone()
+        try ask(rig, grant: String(repeating: "b", count: 64))
+        await waitUntil { rig.answers.count == 1 }
+        XCTAssertEqual(rig.codes, ["off"])
+        XCTAssertFalse(rig.desk.isOn(.calendar, bot: "furina", in: rig.session))
+        XCTAssertEqual(rig.reader.reads.count, 0)
+    }
+
+    @MainActor
+    func testLocationIsAskedForEachTimeUnlessAlwaysAllowed() async throws {
+        let rig = try phone()
+        for id in ["ask-1", "ask-2"] {
+            try ask(rig, id: id, kind: .location)
+            await waitUntil { rig.desk.question?.id == id }
+            XCTAssertEqual(rig.desk.question?.offersChat, false)
+            XCTAssertEqual(rig.reader.reads.count, id == "ask-1" ? 0 : 1)
+            rig.desk.choose(.once, for: id)
+            await waitUntil { rig.answers.count == (id == "ask-1" ? 1 : 2) }
+        }
+        rig.desk.setAlwaysLocation(true, bot: "furina", in: rig.session)
+        try ask(rig, id: "ask-3", kind: .location)
+        await waitUntil { rig.answers.count == 3 }
+        XCTAssertEqual(rig.reader.reads.count, 3)
+    }
+
+    /// In a chat others can see every kind asks first, and says so, Always allow or not.
+    @MainActor
+    func testAChatOthersCanSeeAsksFirst() async throws {
+        let rig = try phone(always: true)
+        try ask(rig, kind: .location, audience: "shared")
+        await waitUntil { rig.desk.question != nil }
+        let question = try XCTUnwrap(rig.desk.question)
+        XCTAssertTrue(question.offersChat)
+        XCTAssertTrue(GuestPhoneWords.audience(question).contains("Eric"))
+        XCTAssertEqual(rig.reader.reads.count, 0)
+        rig.desk.choose(.chat, for: question.id)
+        await waitUntil { rig.answers.count == 1 }
+        // Allowed for this chat and this kind only.
+        try ask(rig, id: "ask-2", kind: .location, audience: "shared")
+        await waitUntil { rig.answers.count == 2 }
+        try ask(rig, id: "ask-3", kind: .calendar, audience: "anything else")
+        await waitUntil { rig.desk.question?.id == "ask-3" }
+        XCTAssertEqual(rig.reader.reads.count, 2)
+    }
+
+    @MainActor
+    func testANoStandsForTheRestOfTheMessage() async throws {
+        let rig = try phone()
+        try ask(rig, audience: "shared")
+        await waitUntil { rig.desk.question != nil }
+        rig.desk.choose(.deny, for: "ask-1")
+        await waitUntil { rig.answers.count == 1 }
+        try ask(rig, id: "ask-2", audience: "shared")
+        await waitUntil { rig.answers.count == 2 }
+        XCTAssertEqual(rig.codes, ["denied", "denied"])
+        XCTAssertEqual(rig.reader.reads.count, 0)
+        XCTAssertNil(rig.desk.question)
+    }
+
+    /// The sheet goes when Conduit leaves the screen. Back a moment later, nothing was allowed.
+    @MainActor
+    func testAnAskThatWentAwayUnansweredIsNeverAYes() async throws {
+        let rig = try phone()
+        try ask(rig, kind: .location)
+        await waitUntil { rig.desk.question != nil }
+        rig.place = .behind
+        await waitUntil { rig.desk.question == nil }
+        rig.place = .front
+        await waitUntil { rig.answers.count == 1 }
+        XCTAssertEqual(rig.codes, ["open_app"])
+        XCTAssertEqual(rig.reader.reads.count, 0)
+    }
+
+    /// Whatever ends the guest's OK while the phone is being read, what was read stays here.
+    @MainActor
+    func testWhatChangesDuringAReadStopsItsAnswer() async throws {
+        let changes: [(String, String?, @MainActor (PhoneRig) -> Void)] = [
+            ("switched off", "off", { $0.desk.turnOff(.calendar, bot: "furina", in: $0.session) }),
+            ("paused", "off", { $0.desk.paused = true }),
+            ("iOS permission", "not_allowed", { $0.reader.allowed = [] }),
+            ("locked", "open_app", { $0.place = .locked }),
+            ("revoked", nil, { $0.session.handle(Self.revokes($0)) }),
+            ("time up", nil, { $0.clock.advance(120) }),
+        ]
+        for (name, code, change) in changes {
+            let rig = try phone()
+            rig.reader.meanwhile = { change(rig) }
+            try ask(rig)
+            await waitUntil { rig.reader.reads.count == 1 }
+            await settle()
+            XCTAssertEqual(rig.codes, code.map { [$0] } ?? [], name)
+            XCTAssertFalse(rig.answers.contains { $0["data"] != nil }, name)
+        }
+    }
+
+    @MainActor
+    private static func revokes(_ rig: PhoneRig) -> GuestDelivered {
+        try! rig.mailbox.sealedForGuest(kind: "guest.revoked", body: .obj([:]), link: "dev_owner", seq: 99)
+    }
+
+    /// Stop counts here at once, before the owner has heard it.
+    @MainActor
+    func testStopEndsAnAskAtOnce() async throws {
+        let rig = try phone()
+        try ask(rig, kind: .location)
+        await waitUntil { rig.desk.question != nil }
+        Task { try? await rig.session.stopTurn(Self.turn) }
+        await waitUntil { rig.desk.question == nil }
+        await settle()
+        XCTAssertEqual(rig.answers.count, 0)
+        XCTAssertEqual(rig.reader.reads.count, 0)
+    }
+
+    /// Behind Siri on an unlocked phone a Private chat's calendar still answers; what needs an OK doesn't.
+    @MainActor
+    func testBehindAnotherAppOnlyWhatNeedsNoOKIsRead() async throws {
+        let rig = try phone(always: true)
+        rig.place = .behind
+        try ask(rig, id: "calendar")
+        try ask(rig, id: "shared", audience: "shared")
+        try ask(rig, id: "location", kind: .location)
+        await waitUntil { rig.answers.count == 3 }
+        rig.place = .locked
+        try ask(rig, id: "locked")
+        await waitUntil { rig.answers.count == 4 }
+        XCTAssertEqual(rig.codes, [nil, "open_app", "open_app", "open_app"])
+        XCTAssertEqual(rig.reader.reads.map(\.id), ["calendar"])
+    }
+
+    /// A message says what's on; an owner's plugin without this gets nothing more than before.
+    @MainActor
+    func testAMessageSaysWhatThisDeviceShares() async throws {
+        let rig = try phone(on: [.location, .calendar], open: false)
+        _ = try await rig.session.send(chat: "c_1", bot: "furina", text: "Hi")
+        XCTAssertEqual(rig.mailbox.bodies("guest.send").last?["phone"], .array([.string("calendar"), .string("location")]))
+        rig.desk.paused = true
+        _ = try await rig.session.send(chat: "c_1", bot: "furina", text: "Hi")
+        XCTAssertEqual(rig.mailbox.bodies("guest.send").last?["phone"], .array([]))
+        let old = try phone(features: ["files"], open: false)
+        _ = try await old.session.send(chat: "c_1", bot: "furina", text: "Hi")
+        XCTAssertNil(old.mailbox.bodies("guest.send").last?["phone"])
+    }
+
+    /// The owner takes the bot back and shares it again: the switches start off.
+    @MainActor
+    func testABotTakenBackLosesItsSwitches() async throws {
+        let rig = try phone(open: false)
+        rig.mailbox.respond = { opened in
+            opened.kind == "guest.bots" ? Self.ok(opened, .obj(["bots": .array([]), "features": .array([.string("phone")])])) : []
+        }
+        await rig.session.refreshBots()
+        XCTAssertNil(rig.session.access.phoneChoices)
+        XCTAssertEqual(rig.session.phoneOffers?("furina"), [])
+    }
+
+    func testDaysAndPlacesOnTheWire() throws {
+        XCTAssertNil(GuestPhoneDays.start("2026-02-31"))
+        XCTAssertNil(GuestPhoneDays.start("tomorrow"))
+        let day = try XCTUnwrap(GuestPhoneDays.start("2026-12-27"))
+        XCTAssertEqual(GuestPhoneDays.text(day, time: true), "2026-12-27T00:00")
+        XCTAssertEqual(GuestPhoneDays.after(day).map { GuestPhoneDays.text($0, time: false) }, "2026-12-28")
+        XCTAssertEqual(GuestPhoneDays.text(DateComponents(year: 2026, month: 1, day: 5), time: false), "2026-01-05")
+        let fix = CLLocation(coordinate: .init(latitude: 40.712776, longitude: -74.005974), altitude: 0, horizontalAccuracy: 5,
+                             verticalAccuracy: 0, timestamp: Date(timeIntervalSince1970: 1_798_387_200))
+        XCTAssertEqual(GuestPhoneReader.json(fix)["location"], .obj(["lat": .double(40.713), "lon": .double(-74.006), "accuracy_m": .int(100), "at": .int(1_798_387_200)]))
+        XCTAssertEqual(GuestPhoneReader.words(String(repeating: "é", count: 300)).unicodeScalars.count, 200)
+    }
+}

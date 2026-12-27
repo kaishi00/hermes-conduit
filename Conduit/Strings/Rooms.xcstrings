@@ -54298,6 +54298,2470 @@
           }
         }
       }
+    },
+    "What bots can see" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was Bots sehen können"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What bots can see"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué pueden ver los bots"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que les bots peuvent voir"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yang dapat dilihat bot"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cosa possono vedere i bot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボットが見られるもの"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "봇이 볼 수 있는 항목"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co mogą zobaczyć boty"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que os bots podem ver"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что видят боты"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Botlar neleri görebilir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "机器人可以看到什么"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "機器人可以看到什麼"
+          }
+        }
+      }
+    },
+    "Your calendar, reminders and location, if you allow it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Kalender, deine Erinnerungen und dein Standort, wenn du es erlaubst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your calendar, reminders and location, if you allow it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu calendario, tus recordatorios y tu ubicación, si lo permites."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre calendrier, vos rappels et votre position, si vous l'autorisez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalender, pengingat, dan lokasi Anda, jika Anda mengizinkannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo calendario, i promemoria e la posizione, se lo consenti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可した場合のみ、カレンダー、リマインダー、位置情報。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용한 경우에만 캘린더, 미리 알림, 위치."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twój kalendarz, przypomnienia i lokalizacja, jeśli na to pozwolisz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu calendário, lembretes e localização, se você permitir."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваш календарь, напоминания и геопозиция, если вы разрешите."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin verirseniz takviminiz, anımsatıcılarınız ve konumunuz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的日历、提醒事项和位置，前提是你允许。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的行事曆、提醒事項和位置，前提是你允許。"
+          }
+        }
+      }
+    },
+    "Pause for all bots" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für alle Bots pausieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause for all bots"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausar para todos los bots"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suspendre pour tous les bots"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeda untuk semua bot"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metti in pausa per tutti i bot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべてのボットで一時停止"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 봇에 대해 일시 중지"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wstrzymaj dla wszystkich botów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausar para todos os bots"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приостановить для всех ботов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm botlar için duraklat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对所有机器人暂停"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對所有機器人暫停"
+          }
+        }
+      }
+    },
+    "Everything is off until you turn it on. A bot reads only when you ask it something that needs it, from the device you ask on. Pause keeps your choices and shares nothing." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles ist aus, bis du es einschaltest. Ein Bot liest nur, wenn du ihn etwas fragst, wofür er es braucht, und nur auf dem Gerät, auf dem du fragst. Pausieren behält deine Auswahl und teilt nichts."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything is off until you turn it on. A bot reads only when you ask it something that needs it, from the device you ask on. Pause keeps your choices and shares nothing."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo está desactivado hasta que lo actives. Un bot solo lee cuando le preguntas algo que lo necesita, en el dispositivo desde el que preguntas. Pausar conserva tus opciones y no comparte nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout est désactivé tant que vous ne l'activez pas. Un bot ne lit que lorsque vous lui demandez quelque chose qui le nécessite, sur l'appareil que vous utilisez. La pause garde vos choix et ne partage rien."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Semuanya nonaktif sampai Anda mengaktifkannya. Bot hanya membaca saat Anda menanyakan sesuatu yang memerlukannya, dari perangkat yang Anda pakai. Jeda menyimpan pilihan Anda dan tidak membagikan apa pun."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È tutto disattivato finché non lo attivi. Un bot legge solo quando gli chiedi qualcosa che lo richiede, dal dispositivo che usi. La pausa mantiene le tue scelte e non condivide nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンにするまで、すべてオフです。ボットが読み取るのは、それが必要なことをあなたが尋ねたときだけで、尋ねたデバイスからのみです。一時停止すると、選択内容は残り、何も共有されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜기 전까지는 모두 꺼져 있어요. 봇은 필요한 내용을 물어볼 때만, 물어본 기기에서만 읽어요. 일시 중지하면 선택은 그대로 두고 아무것도 공유하지 않아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wszystko jest wyłączone, dopóki tego nie włączysz. Bot czyta tylko wtedy, gdy zapytasz o coś, do czego tego potrzebuje, i tylko z urządzenia, na którym pytasz. Wstrzymanie zachowuje Twoje wybory i niczego nie udostępnia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tudo fica desativado até você ativar. Um bot só lê quando você pergunta algo que precisa disso, no dispositivo que você está usando. Pausar mantém suas escolhas e não compartilha nada."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё выключено, пока вы не включите. Бот читает данные, только когда вы спрашиваете то, для чего они нужны, и только с того устройства, с которого вы спросили. Пауза сохраняет ваш выбор и ничего не передаёт."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siz açana kadar her şey kapalıdır. Bir bot yalnızca bunu gerektiren bir şey sorduğunuzda ve sorduğunuz cihazdan okur. Duraklatma seçimlerinizi korur ve hiçbir şey paylaşmaz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你开启之前，一切都是关闭的。只有当你问到需要用到的内容时，机器人才会读取，而且只读取你提问时所用的设备。暂停会保留你的选择，不共享任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你開啟之前，一切都是關閉的。只有當你問到需要用到的內容時，機器人才會讀取，而且只讀取你提問時所用的裝置。暫停會保留你的選擇，不分享任何內容。"
+          }
+        }
+      }
+    },
+    "Always allow location" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standort immer erlauben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always allow location"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir siempre la ubicación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours autoriser la position"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu izinkan lokasi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti sempre la posizione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位置情報を常に許可"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위치 항상 허용"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze zezwalaj na lokalizację"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre permitir a localização"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всегда разрешать геопозицию"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuma her zaman izin ver"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终允许位置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "永遠允許位置"
+          }
+        }
+      }
+    },
+    "Always let %@ see your location?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Darf %@ deinen Standort immer sehen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always let %@ see your location?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Permitir siempre que %@ vea tu ubicación?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours laisser %@ voir votre position ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu izinkan %@ melihat lokasi Anda?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consentire sempre a %@ di vedere la tua posizione?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@に位置情報を常に見せますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 위치를 항상 보여줄까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze pokazywać lokalizację botowi %@?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre permitir que %@ veja sua localização?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всегда показывать геопозицию боту %@?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konumunuzu her zaman görebilsin mi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "始终让%@查看你的位置吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "永遠讓%@查看你的位置嗎？"
+          }
+        }
+      }
+    },
+    "Let %@ read your calendar?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Darf %@ deinen Kalender lesen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let %@ read your calendar?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Permitir que %@ lea tu calendario?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laisser %@ lire votre calendrier ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izinkan %@ membaca kalender Anda?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consentire a %@ di leggere il tuo calendario?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@にカレンダーを見せますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 캘린더를 보여줄까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozwolić botowi %@ czytać Twój kalendarz?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir que %@ leia seu calendário?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить боту %@ читать ваш календарь?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ takviminizi okuyabilsin mi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让%@读取你的日历吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓%@讀取你的行事曆嗎？"
+          }
+        }
+      }
+    },
+    "Let %@ read your reminders?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Darf %@ deine Erinnerungen lesen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let %@ read your reminders?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Permitir que %@ lea tus recordatorios?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laisser %@ lire vos rappels ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izinkan %@ membaca pengingat Anda?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consentire a %@ di leggere i tuoi promemoria?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@にリマインダーを見せますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 미리 알림을 보여줄까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozwolić botowi %@ czytać Twoje przypomnienia?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir que %@ leia seus lembretes?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить боту %@ читать ваши напоминания?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ anımsatıcılarınızı okuyabilsin mi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让%@读取你的提醒事项吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓%@讀取你的提醒事項嗎？"
+          }
+        }
+      }
+    },
+    "Let %@ see your location?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Darf %@ deinen Standort sehen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let %@ see your location?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Permitir que %@ vea tu ubicación?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laisser %@ voir votre position ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izinkan %@ melihat lokasi Anda?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consentire a %@ di vedere la tua posizione?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@に位置情報を見せますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 위치를 보여줄까요?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazać lokalizację botowi %@?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir que %@ veja sua localização?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать геопозицию боту %@?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konumunuzu görebilsin mi?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让%@查看你的位置吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓%@查看你的位置嗎？"
+          }
+        }
+      }
+    },
+    "Your location then goes without asking you each time, whenever you ask %@ something that needs it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Standort wird dann ohne Nachfrage gesendet, wenn du %@ etwas fragst, wofür er nötig ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your location then goes without asking you each time, whenever you ask %@ something that needs it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu ubicación se enviará sin preguntarte cada vez, cuando le preguntes a %@ algo que la necesite."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre position est alors envoyée sans vous le demander à chaque fois, lorsque vous demandez à %@ quelque chose qui la nécessite."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokasi Anda kemudian dikirim tanpa bertanya setiap kali, saat Anda menanyakan sesuatu yang memerlukannya kepada %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tua posizione verrà inviata senza chiedertelo ogni volta, quando chiedi a %@ qualcosa che la richiede."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@に位置情報が必要なことを尋ねると、毎回確認せずに位置情報が送信されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 위치가 필요한 내용을 물어보면 매번 묻지 않고 위치를 보내요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokalizacja będzie wtedy wysyłana bez pytania za każdym razem, gdy zapytasz %@ o coś, co jej wymaga."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua localização será enviada sem perguntar a cada vez, quando você perguntar a %@ algo que precise dela."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тогда геопозиция будет отправляться без вопроса каждый раз, когда вы спросите у %@ то, для чего она нужна."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bundan sonra %@ ile konumunuzu gerektiren bir şey konuştuğunuzda konumunuz her seferinde sorulmadan gönderilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后，每当你问%@需要用到位置的内容时，位置会直接发送，不再每次询问你。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之後，每當你問%@需要用到位置的內容時，位置會直接傳送，不再每次詢問你。"
+          }
+        }
+      }
+    },
+    "When you ask %@ something that needs it, this device sends the titles, times and places of your events on those days." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du %@ etwas fragst, wofür es nötig ist, sendet dieses Gerät Titel, Zeiten und Orte deiner Ereignisse an diesen Tagen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you ask %@ something that needs it, this device sends the titles, times and places of your events on those days."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando le preguntas a %@ algo que lo necesita, este dispositivo envía los títulos, las horas y los lugares de tus eventos de esos días."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lorsque vous demandez à %@ quelque chose qui le nécessite, cet appareil envoie les titres, heures et lieux de vos événements de ces jours-là."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat Anda menanyakan sesuatu yang memerlukannya kepada %@, perangkat ini mengirim judul, waktu, dan tempat acara Anda pada hari-hari tersebut."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando chiedi a %@ qualcosa che lo richiede, questo dispositivo invia titoli, orari e luoghi dei tuoi eventi di quei giorni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@にカレンダーが必要なことを尋ねると、このデバイスはその日のイベントのタイトル、時刻、場所を送信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 캘린더가 필요한 내용을 물어보면 이 기기가 해당 날짜의 이벤트 제목, 시간, 장소를 보내요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy zapytasz %@ o coś, co tego wymaga, to urządzenie wysyła tytuły, godziny i miejsca Twoich wydarzeń z tych dni."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando você pergunta a %@ algo que precisa disso, este dispositivo envia os títulos, horários e locais dos seus eventos desses dias."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда вы спрашиваете у %@ то, для чего это нужно, устройство отправляет названия, время и места ваших событий за эти дни."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ile bunu gerektiren bir şey konuştuğunuzda bu cihaz, o günlerdeki etkinliklerinizin başlıklarını, saatlerini ve yerlerini gönderir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当你问%@需要用到日历的内容时，这台设备会发送那几天日程的标题、时间和地点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當你問%@需要用到行事曆的內容時，這部裝置會傳送那幾天行程的標題、時間和地點。"
+          }
+        }
+      }
+    },
+    "When you ask %@ something that needs it, this device sends the titles and due times of your open reminders in Apple's Reminders app." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du %@ etwas fragst, wofür es nötig ist, sendet dieses Gerät Titel und Fälligkeiten deiner offenen Erinnerungen aus Apples App „Erinnerungen“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you ask %@ something that needs it, this device sends the titles and due times of your open reminders in Apple's Reminders app."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando le preguntas a %@ algo que lo necesita, este dispositivo envía los títulos y vencimientos de tus recordatorios pendientes de la app Recordatorios de Apple."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lorsque vous demandez à %@ quelque chose qui le nécessite, cet appareil envoie les titres et échéances de vos rappels en cours dans l'app Rappels d'Apple."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat Anda menanyakan sesuatu yang memerlukannya kepada %@, perangkat ini mengirim judul dan tenggat pengingat Anda yang belum selesai di app Pengingat Apple."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando chiedi a %@ qualcosa che lo richiede, questo dispositivo invia titoli e scadenze dei tuoi promemoria aperti nell'app Promemoria di Apple."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@にリマインダーが必要なことを尋ねると、このデバイスはAppleの「リマインダー」アプリにある未完了のリマインダーのタイトルと期限を送信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 미리 알림이 필요한 내용을 물어보면 이 기기가 Apple 미리 알림 앱에 있는 미완료 항목의 제목과 마감 시간을 보내요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy zapytasz %@ o coś, co tego wymaga, to urządzenie wysyła tytuły i terminy Twoich otwartych przypomnień z aplikacji Przypomnienia firmy Apple."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando você pergunta a %@ algo que precisa disso, este dispositivo envia os títulos e prazos dos seus lembretes pendentes no app Lembretes da Apple."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда вы спрашиваете у %@ то, для чего это нужно, устройство отправляет названия и сроки ваших незавершённых напоминаний из приложения Apple «Напоминания»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ile bunu gerektiren bir şey konuştuğunuzda bu cihaz, Apple'ın Anımsatıcılar uygulamasındaki açık anımsatıcılarınızın başlıklarını ve bitiş zamanlarını gönderir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当你问%@需要用到提醒事项的内容时，这台设备会发送 Apple“提醒事项”App 中未完成事项的标题和到期时间。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當你問%@需要用到提醒事項的內容時，這部裝置會傳送 Apple「提醒事項」App 中未完成事項的標題和到期時間。"
+          }
+        }
+      }
+    },
+    "When you ask %@ something that needs it, this device sends where you are, to about 100 meters. You're asked each time." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du %@ etwas fragst, wofür es nötig ist, sendet dieses Gerät, wo du bist, auf etwa 100 Meter genau. Du wirst jedes Mal gefragt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you ask %@ something that needs it, this device sends where you are, to about 100 meters. You're asked each time."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando le preguntas a %@ algo que lo necesita, este dispositivo envía dónde estás, con una precisión de unos 100 metros. Se te pregunta cada vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lorsque vous demandez à %@ quelque chose qui le nécessite, cet appareil envoie votre position, à environ 100 mètres près. On vous le demande à chaque fois."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat Anda menanyakan sesuatu yang memerlukannya kepada %@, perangkat ini mengirim lokasi Anda dengan ketelitian sekitar 100 meter. Anda ditanya setiap kali."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando chiedi a %@ qualcosa che lo richiede, questo dispositivo invia dove ti trovi, con una precisione di circa 100 metri. Ti viene chiesto ogni volta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@に位置情報が必要なことを尋ねると、このデバイスはあなたの居場所を約100メートルの精度で送信します。毎回確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에게 위치가 필요한 내용을 물어보면 이 기기가 약 100미터 정확도로 현재 위치를 보내요. 매번 먼저 물어봐요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy zapytasz %@ o coś, co tego wymaga, to urządzenie wysyła Twoje położenie z dokładnością do około 100 metrów. Za każdym razem zobaczysz pytanie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando você pergunta a %@ algo que precisa disso, este dispositivo envia onde você está, com precisão de cerca de 100 metros. Você é consultado a cada vez."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда вы спрашиваете у %@ то, для чего это нужно, устройство отправляет, где вы, с точностью примерно до 100 метров. Разрешение запрашивается каждый раз."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ile bunu gerektiren bir şey konuştuğunuzda bu cihaz, nerede olduğunuzu yaklaşık 100 metre hassasiyetle gönderir. Her seferinde size sorulur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当你问%@需要用到位置的内容时，这台设备会发送你所在的位置，精确到约 100 米。每次都会先询问你。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當你問%@需要用到位置的內容時，這部裝置會傳送你所在的位置，精確到約 100 公尺。每次都會先詢問你。"
+          }
+        }
+      }
+    },
+    "It goes to %@'s computer and the AI model used there, which another company may run. It stays in the chat, and whoever runs that computer can read it, in Private chats too. In a chat others can see, you're asked first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es geht an den Computer von %@ und an das dort genutzte KI-Modell, das eine andere Firma betreiben kann. Es bleibt im Chat, und wer diesen Computer verwaltet, kann es lesen, auch in privaten Chats. In einem Chat, den andere sehen, wirst du zuerst gefragt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It goes to %@'s computer and the AI model used there, which another company may run. It stays in the chat, and whoever runs that computer can read it, in Private chats too. In a chat others can see, you're asked first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Va al ordenador de %@ y al modelo de IA que se usa allí, que puede gestionar otra empresa. Queda en el chat, y quien administra ese ordenador puede leerlo, también en los chats privados. En un chat que otros pueden ver, se te pregunta primero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela va à l'ordinateur de %@ et au modèle d'IA utilisé là-bas, qu'une autre entreprise peut exploiter. Cela reste dans la discussion, et la personne qui gère cet ordinateur peut le lire, même dans les discussions privées. Dans une discussion que d'autres peuvent voir, on vous demande d'abord."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data dikirim ke komputer %@ dan model AI yang dipakai di sana, yang mungkin dijalankan perusahaan lain. Data tetap ada di obrolan, dan siapa pun yang mengelola komputer itu dapat membacanya, juga di obrolan Pribadi. Di obrolan yang dapat dilihat orang lain, Anda ditanya lebih dulu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Va al computer di %@ e al modello IA usato lì, che può essere gestito da un'altra azienda. Resta nella chat e chi gestisce quel computer può leggerlo, anche nelle chat private. In una chat che altri possono vedere, ti viene chiesto prima."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のコンピュータと、そこで使われるAIモデル（別の会社が運営している場合があります）に送られます。チャットに残り、そのコンピュータの管理者はプライベートチャットでも読むことができます。ほかの人が見られるチャットでは、先に確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 컴퓨터와 그곳에서 쓰는 AI 모델로 전송되며, 이 모델은 다른 회사가 운영할 수 있어요. 채팅에 남고, 그 컴퓨터를 관리하는 사람은 비공개 채팅에서도 읽을 수 있어요. 다른 사람이 볼 수 있는 채팅에서는 먼저 물어봐요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafia to na komputer użytkownika %@ i do używanego tam modelu AI, który może prowadzić inna firma. Pozostaje w czacie, a osoba zarządzająca tym komputerem może to przeczytać, także w czatach prywatnych. W czacie widocznym dla innych najpierw zobaczysz pytanie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vai para o computador de %@ e para o modelo de IA usado lá, que outra empresa pode operar. Fica na conversa, e quem administra esse computador pode ler, também em conversas privadas. Em uma conversa que outras pessoas podem ver, você é consultado primeiro."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные попадают на компьютер пользователя %@ и в используемую там ИИ-модель, которой может управлять другая компания. Они остаются в чате, и администратор этого компьютера может их прочитать, в приватных чатах тоже. В чате, который видят другие, разрешение запрашивается заранее."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adlı kişinin bilgisayarına ve orada kullanılan, başka bir şirketin işletebileceği yapay zeka modeline gider. Sohbette kalır ve o bilgisayarı yöneten kişi, Özel sohbetlerde de okuyabilir. Başkalarının görebildiği bir sohbette önce size sorulur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内容会发送到%@的电脑以及那里使用的 AI 模型，该模型可能由其他公司运营。内容会留在聊天中，管理那台电脑的人可以读取，私密聊天也不例外。在他人可以看到的聊天中，会先询问你。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內容會傳送到%@的電腦以及那裡使用的 AI 模型，該模型可能由其他公司營運。內容會留在聊天中，管理那部電腦的人可以讀取，私密聊天也不例外。在他人可以看到的聊天中，會先詢問你。"
+          }
+        }
+      }
+    },
+    "iOS doesn't let Conduit read this. You can allow it for Conduit in the Settings app." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS lässt Conduit das nicht lesen. Du kannst es für Conduit in der App „Einstellungen“ erlauben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS doesn't let Conduit read this. You can allow it for Conduit in the Settings app."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS no permite que Conduit lea esto. Puedes permitirlo para Conduit en la app Ajustes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS n'autorise pas Conduit à lire ces données. Vous pouvez l'autoriser pour Conduit dans l'app Réglages."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS tidak mengizinkan Conduit membaca ini. Anda dapat mengizinkannya untuk Conduit di app Pengaturan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS non consente a Conduit di leggere questi dati. Puoi consentirlo per Conduit nell'app Impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOSがConduitによる読み取りを許可していません。「設定」アプリでConduitに許可できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS에서 Conduit이 이 항목을 읽지 못하게 하고 있어요. 설정 앱에서 Conduit에 허용할 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS nie pozwala Conduit tego czytać. Możesz zezwolić na to dla Conduit w aplikacji Ustawienia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O iOS não permite que o Conduit leia isso. Você pode permitir para o Conduit no app Ajustes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS не разрешает Conduit читать эти данные. Разрешить это можно для Conduit в приложении «Настройки»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS, Conduit'in bunu okumasına izin vermiyor. Ayarlar uygulamasında Conduit için izin verebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 不允许 Conduit 读取此内容。你可以在“设置”App 中为 Conduit 开启。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 不允許 Conduit 讀取此內容。你可以在「設定」App 中為 Conduit 開啟。"
+          }
+        }
+      }
+    },
+    "%@ wants to read your calendar" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ möchte deinen Kalender lesen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wants to read your calendar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ quiere leer tu calendario"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ souhaite lire votre calendrier"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ingin membaca kalender Anda"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vuole leggere il tuo calendario"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@がカレンダーを見ようとしています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 캘린더를 읽으려고 해요"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ chce odczytać Twój kalendarz"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ quer ler seu calendário"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ хочет прочитать ваш календарь"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ takviminizi okumak istiyor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@想读取你的日历"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@想讀取你的行事曆"
+          }
+        }
+      }
+    },
+    "%@ wants to read your reminders" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ möchte deine Erinnerungen lesen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wants to read your reminders"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ quiere leer tus recordatorios"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ souhaite lire vos rappels"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ingin membaca pengingat Anda"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vuole leggere i tuoi promemoria"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@がリマインダーを見ようとしています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 미리 알림을 읽으려고 해요"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ chce odczytać Twoje przypomnienia"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ quer ler seus lembretes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ хочет прочитать ваши напоминания"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ anımsatıcılarınızı okumak istiyor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@想读取你的提醒事项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@想讀取你的提醒事項"
+          }
+        }
+      }
+    },
+    "%@ wants to see your location" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ möchte deinen Standort sehen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wants to see your location"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ quiere ver tu ubicación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ souhaite voir votre position"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ingin melihat lokasi Anda"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vuole vedere la tua posizione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が位置情報を見ようとしています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 위치를 보려고 해요"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ chce zobaczyć Twoją lokalizację"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ quer ver sua localização"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ хочет узнать вашу геопозицию"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konumunuzu görmek istiyor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@想查看你的位置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@想查看你的位置"
+          }
+        }
+      }
+    },
+    "Your events on %@: titles, times and places" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Ereignisse am %@: Titel, Zeiten und Orte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your events on %@: titles, times and places"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus eventos del %@: títulos, horas y lugares"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos événements du %@ : titres, heures et lieux"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acara Anda pada %@: judul, waktu, dan tempat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi eventi di %@: titoli, orari e luoghi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のイベント：タイトル、時刻、場所"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 이벤트: 제목, 시간, 장소"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje wydarzenia (%@): tytuły, godziny i miejsca"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus eventos de %@: títulos, horários e locais"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши события (%@): названия, время и места"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ etkinlikleriniz: başlıklar, saatler ve yerler"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在%@的日程：标题、时间和地点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在%@的行程：標題、時間和地點"
+          }
+        }
+      }
+    },
+    "Your events from %1$@ to %2$@: titles, times and places" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Ereignisse von %1$@ bis %2$@: Titel, Zeiten und Orte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your events from %1$@ to %2$@: titles, times and places"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus eventos del %1$@ al %2$@: títulos, horas y lugares"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos événements du %1$@ au %2$@ : titres, heures et lieux"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acara Anda dari %1$@ hingga %2$@: judul, waktu, dan tempat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi eventi da %1$@ a %2$@: titoli, orari e luoghi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@から%2$@までのイベント：タイトル、時刻、場所"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@부터 %2$@까지의 이벤트: 제목, 시간, 장소"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje wydarzenia (%1$@ – %2$@): tytuły, godziny i miejsca"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus eventos de %1$@ a %2$@: títulos, horários e locais"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши события (%1$@ – %2$@): названия, время и места"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ – %2$@ arasındaki etkinlikleriniz: başlıklar, saatler ve yerler"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你从%1$@到%2$@的日程：标题、时间和地点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你從%1$@到%2$@的行程：標題、時間和地點"
+          }
+        }
+      }
+    },
+    "Your open reminders: titles and due times" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine offenen Erinnerungen: Titel und Fälligkeiten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your open reminders: titles and due times"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus recordatorios pendientes: títulos y vencimientos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos rappels en cours : titres et échéances"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengingat Anda yang belum selesai: judul dan tenggat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi promemoria aperti: titoli e scadenze"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了のリマインダー：タイトルと期限"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미완료 미리 알림: 제목과 마감 시간"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje otwarte przypomnienia: tytuły i terminy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus lembretes pendentes: títulos e prazos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши незавершённые напоминания: названия и сроки"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Açık anımsatıcılarınız: başlıklar ve bitiş zamanları"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你未完成的提醒事项：标题和到期时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你未完成的提醒事項：標題和到期時間"
+          }
+        }
+      }
+    },
+    "Your open reminders due by %@: titles and due times" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine offenen Erinnerungen, fällig bis %@: Titel und Fälligkeiten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your open reminders due by %@: titles and due times"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus recordatorios pendientes hasta el %@: títulos y vencimientos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos rappels en cours à échéance le %@ au plus tard : titres et échéances"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pengingat Anda yang jatuh tempo paling lambat %@: judul dan tenggat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi promemoria aperti in scadenza entro %@: titoli e scadenze"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@までが期限の未完了リマインダー：タイトルと期限"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@까지 마감인 미완료 미리 알림: 제목과 마감 시간"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje otwarte przypomnienia z terminem do: %@ (tytuły i terminy)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seus lembretes pendentes com prazo até %@: títulos e prazos"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши незавершённые напоминания со сроком до %@: названия и сроки"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tarihine kadar olan açık anımsatıcılarınız: başlıklar ve bitiş zamanları"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在%@之前到期的未完成提醒事项：标题和到期时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在%@之前到期的未完成提醒事項：標題和到期時間"
+          }
+        }
+      }
+    },
+    "Where you are now, to about 100 meters" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wo du gerade bist, auf etwa 100 Meter genau"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where you are now, to about 100 meters"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dónde estás ahora, con una precisión de unos 100 metros"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Où vous êtes en ce moment, à environ 100 mètres près"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokasi Anda sekarang, dengan ketelitian sekitar 100 meter"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dove ti trovi ora, con una precisione di circa 100 metri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在の居場所（約100メートルの精度）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현재 위치(약 100미터 정확도)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdzie teraz jesteś, z dokładnością do około 100 metrów"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onde você está agora, com precisão de cerca de 100 metros"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Где вы сейчас, с точностью примерно до 100 метров"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu anda nerede olduğunuz, yaklaşık 100 metre hassasiyetle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你现在的位置，精确到约 100 米"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你現在的位置，精確到約 100 公尺"
+          }
+        }
+      }
+    },
+    "It goes to %@'s computer and the AI model used there, and stays in this chat." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es geht an den Computer von %@ und an das dort genutzte KI-Modell und bleibt in diesem Chat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It goes to %@'s computer and the AI model used there, and stays in this chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Va al ordenador de %@ y al modelo de IA que se usa allí, y queda en este chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela va à l'ordinateur de %@ et au modèle d'IA utilisé là-bas, et reste dans cette discussion."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data dikirim ke komputer %@ dan model AI yang dipakai di sana, dan tetap ada di obrolan ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Va al computer di %@ e al modello IA usato lì, e resta in questa chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@のコンピュータと、そこで使われるAIモデルに送られ、このチャットに残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 컴퓨터와 그곳에서 쓰는 AI 모델로 전송되고 이 채팅에 남아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafia to na komputer użytkownika %@ i do używanego tam modelu AI oraz pozostaje w tym czacie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vai para o computador de %@ e para o modelo de IA usado lá, e fica nesta conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Данные попадают на компьютер пользователя %@ и в используемую там ИИ-модель и остаются в этом чате."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ adlı kişinin bilgisayarına ve orada kullanılan yapay zeka modeline gider ve bu sohbette kalır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内容会发送到%@的电脑以及那里使用的 AI 模型，并留在此聊天中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內容會傳送到%@的電腦以及那裡使用的 AI 模型，並留在此聊天中。"
+          }
+        }
+      }
+    },
+    "Others can see this chat and its answers: %1$@, and anyone else %2$@ is shared with." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere können diesen Chat und die Antworten sehen: %1$@ und alle, mit denen %2$@ noch geteilt wird."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Others can see this chat and its answers: %1$@, and anyone else %2$@ is shared with."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otras personas pueden ver este chat y sus respuestas: %1$@ y cualquiera con quien se comparta %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D'autres peuvent voir cette discussion et ses réponses : %1$@ et toute autre personne avec qui %2$@ est partagé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Orang lain dapat melihat obrolan ini dan jawabannya: %1$@, dan siapa pun yang juga mendapat akses ke %2$@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altri possono vedere questa chat e le risposte: %1$@ e chiunque altro con cui è condiviso %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットと返答はほかの人も見られます：%1$@と、%2$@を共有されているほかの人です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사람도 이 채팅과 답변을 볼 수 있어요: %1$@, 그리고 %2$@을(를) 공유받은 다른 사람들이에요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inni mogą zobaczyć ten czat i odpowiedzi: %1$@ oraz każdy, komu udostępniono bota %2$@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outras pessoas podem ver esta conversa e as respostas: %1$@ e qualquer pessoa com quem %2$@ seja compartilhado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот чат и ответы видят другие: %1$@ и все, кому открыт доступ к боту %2$@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbeti ve yanıtları başkaları da görebilir: %1$@ ve %2$@ botunun paylaşıldığı herkes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人可以看到此聊天及其中的回答：%1$@，以及共享了%2$@的其他人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人可以看到此聊天及其中的回答：%1$@，以及獲分享%2$@的其他人。"
+          }
+        }
+      }
+    },
+    "This chat is Private. Whoever runs that computer can still read it there." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Chat ist privat. Wer diesen Computer verwaltet, kann ihn dort trotzdem lesen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This chat is Private. Whoever runs that computer can still read it there."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este chat es privado. Quien administra ese ordenador aún puede leerlo allí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette discussion est privée. La personne qui gère cet ordinateur peut quand même la lire là-bas."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan ini Pribadi. Siapa pun yang mengelola komputer itu tetap dapat membacanya di sana."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa chat è privata. Chi gestisce quel computer può comunque leggerla lì."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットはプライベートです。そのコンピュータの管理者は、そこで読むことができます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅은 비공개예요. 그 컴퓨터를 관리하는 사람은 그곳에서 여전히 읽을 수 있어요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten czat jest prywatny. Osoba zarządzająca tym komputerem nadal może go tam przeczytać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conversa é privada. Quem administra esse computador ainda pode lê-la lá."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это приватный чат. Администратор этого компьютера всё равно может прочитать его там."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbet Özel. O bilgisayarı yöneten kişi yine de orada okuyabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天是私密的。管理那台电脑的人仍可在那里读取。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此聊天是私密的。管理那部電腦的人仍可在那裡讀取。"
+          }
+        }
+      }
+    },
+    "Allow in this chat" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesem Chat erlauben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow in this chat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir en este chat"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser dans cette discussion"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izinkan di obrolan ini"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti in questa chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャットで許可"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 채팅에서 허용"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zezwól w tym czacie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir nesta conversa"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешить в этом чате"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sohbette izin ver"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此聊天中允许"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此聊天中允許"
+          }
+        }
+      }
+    },
+    "Don't allow" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erlauben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't allow"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No permitir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne pas autoriser"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jangan izinkan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non consentire"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "許可しない"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "허용 안 함"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie zezwalaj"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não permitir"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не разрешать"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin verme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不允许"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不允許"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

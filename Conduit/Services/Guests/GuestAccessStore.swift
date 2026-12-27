@@ -169,6 +169,59 @@ struct GuestKeptTurn: Codable, Equatable, Sendable {
     }
 }
 
+/// What a guest can let a bot read on this device (stage 6).
+enum GuestPhoneKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case calendar, reminders, location
+    var id: String { rawValue }
+}
+
+/// What one bot may read on this device. All off until the guest turns one on, and kept here only:
+/// the owner's Hermes is told with each message, and asks again for every read.
+struct GuestPhoneChoices: Codable, Equatable, Sendable {
+    /// The owner's marker of the grant these were chosen under. Taken back and shared again, replaced, or
+    /// its chats made Shared or Private: another marker, and these count for nothing.
+    let grant: String
+    /// Which sharing of the bot (`GuestAccess.botShares`).
+    let share: String?
+    var kinds: [GuestPhoneKind] = []
+    /// Location without asking each time.
+    var alwaysLocation = false
+    /// Chats others can see where the guest allowed a kind for the whole chat.
+    var chats: [String: [GuestPhoneKind]] = [:]
+}
+
+/// A bot's ask to read this device (`guest.phone`).
+struct GuestPhoneAsk: Equatable, Identifiable, Sendable {
+    let id: String
+    let turn: String
+    let chat: String
+    let bot: String
+    let grant: String
+    let kind: GuestPhoneKind
+    /// Days here, both included (`2026-12-27`).
+    let from: String?
+    let to: String?
+    /// Whether others can see the chat the answer lands in. Anything but a plain "private" counts as yes.
+    let shared: Bool
+    let until: Date
+
+    init?(json body: GuestJSON) {
+        guard let id = body["ask"]?.string, !id.isEmpty, let turn = body["turn"]?.string, let chat = body["chat"]?.string,
+              let bot = body["bot"]?.string, let grant = body["grant"]?.string,
+              let kind = body["kind"]?.string.flatMap(GuestPhoneKind.init(rawValue:)), let until = body["until"]?.int else { return nil }
+        self.id = id
+        self.turn = turn
+        self.chat = chat
+        self.bot = bot
+        self.grant = grant
+        self.kind = kind
+        from = body["from"]?.string
+        to = body["to"]?.string
+        shared = body["audience"]?.string != "private"
+        self.until = Date(timeIntervalSince1970: TimeInterval(until))
+    }
+}
+
 /// Everything this device keeps for one owner who shares bots with it.
 struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     /// The owner's guest inbox: one record per owner.
@@ -193,7 +246,7 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var openTurns: [GuestOpenTurn]
     /// Closed turns kept across a relaunch until the page holds them (stage 2 leftovers).
     var keptTurns: [GuestKeptTurn]? = nil
-    /// What the owner's plugin takes beyond text ("files", "push", "reminders"), from the welcome and each bots reply.
+    /// What the owner's plugin takes beyond text ("files", "push", "reminders", "phone"), from the welcome and each bots reply.
     /// Nil on an owner whose plugin sends none (0.309 or older), or a record from before stage 3.
     var featureList: [String]? = nil
     /// Arrived `guest.reminder` cards, newest first, until dismissed (stage 5). Nil on older records.
@@ -216,11 +269,14 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     /// wasn't on the list; none on a record from before this. What waits in a chat's box belongs to
     /// one sharing.
     var botShares: [String: String]? = nil
+    /// What each bot may read on this device, by bot (stage 6). Nil until something is turned on.
+    var phoneChoices: [String: GuestPhoneChoices]? = nil
 
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }
     var takesPush: Bool { features.contains("push") }
     var takesReminders: Bool { features.contains("reminders") }
+    var takesPhone: Bool { features.contains("phone") }
 
     struct PendingJoin: Codable, Equatable, Sendable {
         let req: String
