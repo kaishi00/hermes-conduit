@@ -1040,10 +1040,7 @@ extension AppState {
         if isOtherProfileRow(session) {
             return await renameOtherProfileSession(session, to: title)
         }
-        guard let trimmedTitle = SessionRenameOperation.normalizedTitle(
-            title,
-            currentTitle: session.title
-        ),
+        guard let trimmedTitle = SessionRenameOperation.normalizedTitle(title, for: session),
               sessionBelongsToProfile(session, profile: activeProfile),
               sessionMutationCanStart(hasTransport: sessionRenameOperationsOverride != nil || dashboardTicketBridge != nil)
         else { return false }

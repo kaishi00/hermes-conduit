@@ -222,6 +222,8 @@ private struct ArtifactsList: View {
     @State private var onlyDashboard: UUID??
     @State private var query = ""
     @State private var feed: ArtifactFeed?
+    /// `ArtifactsShownFeeds.mark` from before the feed's rows were read.
+    @State private var feedMark: [Int] = []
     @State private var loadedKey: ArtifactsListKey?
     @State private var isLoading = false
     /// The cursor the next page is being read from. Apart from
@@ -456,7 +458,7 @@ private struct ArtifactsList: View {
         // would leave that store's rows out of the other list's first paint.
         .onChange(of: feed) { _, now in
             guard let now, let key = loadedKey, failure == nil, now.sources == key.sources else { return }
-            ArtifactsShownFeeds.keep(now, for: key)
+            ArtifactsShownFeeds.keep(now, for: key, mark: feedMark)
         }
         .sheet(item: $page) { page in
             HTMLPreviewSheet(name: page.name, html: page.html)
@@ -1252,6 +1254,7 @@ private struct ArtifactsList: View {
         }
         if !failed {
             withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+                feedMark = ArtifactsShownFeeds.mark(for: store.dashboard)
                 feed?.noteRemoved(Set(targets.map(\.id)), showRemoved: currentKey.showRemoved)
                 selecting = false
                 pickedIDs = []
@@ -1364,6 +1367,7 @@ private struct ArtifactsList: View {
             changeSavedRows(profile: profile) { rows in rows = rows.map { goneIDs.contains($0.id) ? $0.goneFromHost : $0 } }
         }
         withAnimation(ConduitMotion.ease(reduceMotion: reduceMotion)) {
+            feedMark = ArtifactsShownFeeds.mark(for: agreed.dashboard)
             feed?.noteDeleted(goneIDs, showMissing: showMissing)
             // What stayed stays picked, to look at or try again.
             pickedIDs = Set(left.map(\.file.item.id))
@@ -1800,6 +1804,7 @@ private struct ArtifactsList: View {
         // One store at a time: the host reads two lists at once at most.
         // A refresh keeps the list it refreshes until every store answers.
         let refreshing = loadedKey == key
+        let mark = ArtifactsShownFeeds.mark(for: key.dashboard)
         var pages: [ArtifactPage?] = []
         for (index, source) in key.sources.enumerated() {
             do {
@@ -1830,6 +1835,7 @@ private struct ArtifactsList: View {
             // Otherwise each store shows as it arrives, so a slow one
             // doesn't hold the page blank; the feed holds older rows back.
             guard !refreshing || pages.count == key.sources.count else { continue }
+            feedMark = mark
             feed = ArtifactFeed(sources: Array(key.sources.prefix(pages.count)), pages: pages)
             failure = nil
             loadedKey = key
@@ -1845,6 +1851,7 @@ private struct ArtifactsList: View {
         // What another list over the same stores showed last, this launch:
         // the page from Sessions and from Bots Home open alike.
         if let shown = ArtifactsShownFeeds.feed(for: key) {
+            feedMark = ArtifactsShownFeeds.mark(for: key.dashboard)
             feed = shown
             failure = nil
             loadedKey = key
@@ -1852,6 +1859,7 @@ private struct ArtifactsList: View {
         }
         let pages = key.sources.map { keptPage($0, for: key) }
         guard let first = pages.first, first != nil else { return }
+        feedMark = ArtifactsShownFeeds.mark(for: key.dashboard)
         feed = ArtifactFeed(sources: key.sources, pages: pages)
         failure = nil
         loadedKey = key

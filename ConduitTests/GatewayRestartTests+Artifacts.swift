@@ -407,6 +407,19 @@ extension GatewayRestartTests {
         ArtifactsShownFeeds.keep(feed, for: key)
         ArtifactsShownFeeds.forgetAll()
         XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
+
+        // A read that began before a removal may still have the row: it
+        // isn't what the next list opens on. Another dashboard's change, or
+        // a read begun after it, is no reason not to keep one (#5521).
+        let before = ArtifactsShownFeeds.mark(for: key.dashboard)
+        ArtifactsShownFeeds.forget(dashboard: elsewhere.dashboard)
+        ArtifactsShownFeeds.keep(feed, for: key, mark: before)
+        XCTAssertNotNil(ArtifactsShownFeeds.feed(for: key))
+        ArtifactsShownFeeds.forget(dashboard: key.dashboard)
+        ArtifactsShownFeeds.keep(feed, for: key, mark: before)
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
+        ArtifactsShownFeeds.keep(feed, for: key, mark: ArtifactsShownFeeds.mark(for: key.dashboard))
+        XCTAssertNotNil(ArtifactsShownFeeds.feed(for: key))
     }
 
     func testArtifactsFeedReadsAnEmptyStoreBeforeShowingOlderRows() {

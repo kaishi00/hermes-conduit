@@ -460,6 +460,25 @@ extension ChatTypographyTests {
         XCTAssertLessThanOrEqual(most, 3, "a few new characters format the whole reply again")
     }
 
+    /// A reply that settles lets go only of the text kept for itself, not of
+    /// another one streaming that opens with the same block (issue 5527).
+    @MainActor
+    func testASettledReplyKeepsAnothersStreamedText() {
+        func kept(_ source: String) -> MarkdownStreamedSegments {
+            MarkdownStreamedSegments(blocksForTesting: MarkdownParser.parseDocument(source).blocks)
+        }
+        let settled = MarkdownParser.parseDocument("## Plan\n\nRead the files first.\n\n- one\n- two\n\n> A note").blocks
+        for own in ["## Plan", "## Plan\n\nRead the fi", "## Plan\n\nRead the files first.\n\n- one\n- t",
+                    "## Plan\n\nRead the files first.\n\n- one\n- two\n\n> A note"] {
+            XCTAssertTrue(kept(own).isPart(of: settled), own)
+        }
+        for others in ["## Plan\n\nWrite the tests.", "## Plan\n\nRead the files first.\n\n- one\n- three",
+                       "## Plan\n\nRead the files first.\n\n- one\n- two\n\n> A note\n\nAnd more."] {
+            XCTAssertFalse(kept(others).isPart(of: settled), others)
+        }
+        XCTAssertFalse(kept("").isPart(of: settled))
+    }
+
     private static func streamedReply(paragraphs: Int) -> String {
         (0..<paragraphs).map { index in
             switch index % 5 {

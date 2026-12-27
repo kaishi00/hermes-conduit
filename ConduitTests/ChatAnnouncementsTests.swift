@@ -380,6 +380,36 @@ final class ChatAnnouncementsTests: XCTestCase {
         XCTAssertEqual(said.count, 2)
     }
 
+    /// Four newer cards come while the first one's answer is still being
+    /// sent: that one is said too when it then fails (#5520).
+    func testACardWhoseAnswerFailsAfterFourNewerOnesIsSaid() throws {
+        let appState = makeAppState()
+        let deck = Deck()
+        appState.applyApprovalActivity(approval("b1"), authoritative: false, commitsStreamedText: true)
+        let first = try XCTUnwrap(appState.messages.last?.id)
+        deck.card = first
+        let window = try show(deck, appState)
+        defer { window.isHidden = true }
+        pump(for: 0.3)
+        func end(_ status: ApprovalActivity.Status, _ words: String?) throws {
+            let index = try XCTUnwrap(appState.messages.firstIndex { $0.id == first })
+            appState.messages[index].approval?.status = status
+            appState.messages[index].approval?.error = words
+        }
+
+        try end(.submitting, nil)
+        for number in 2...5 {
+            appState.applyApprovalActivity(approval("b\(number)"), authoritative: false, commitsStreamedText: true)
+            deck.card = try XCTUnwrap(appState.messages.last?.id)
+            pump(for: 0.2)
+        }
+        XCTAssertNotEqual(deck.card, first)
+        XCTAssertTrue(appState.messages.contains { $0.id == first })
+        try end(.error, "It wasn't sent.")
+        pump(until: { !said.isEmpty })
+        XCTAssertEqual(said, ["It wasn't sent."])
+    }
+
     /// A question and a password that fail come back to the deck too.
     func testAFailedQuestionAndPasswordComeBackToTheDeck() {
         let appState = makeAppState()
