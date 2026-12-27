@@ -1326,6 +1326,61 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertEqual(state.messages[toolIndex].tool?.status, .complete)
     }
 
+    /// A provider's stray newline between two tool calls opened a thinking
+    /// card with a time and nothing in it (issue 5455, desktop#2583).
+    func testWhitespaceReasoningOpensNoCardBetweenSteps() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        for (step, blank) in ["\n", " \n\n", "\t", "\u{00A0}"].enumerated() {
+            feedReasoning([blank, blank], sessionId: "stored-a", state: state)
+            XCTAssertNil(state.liveReasoningSegment, "nothing to show yet")
+            XCTAssertTrue(state.turnState.isRunning, "the turn still runs")
+            state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "read_file", toolInput: "\(step)"))
+            state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "read_file", toolOutput: "ok"))
+        }
+        feedReasoning(["\n"], sessionId: "stored-a", state: state)
+        state.handleStreamEvent(.messageInterrupted(sessionId: "stored-a"))
+
+        XCTAssertEqual(reasoningCards(in: state).count, 0)
+        XCTAssertEqual(state.messages.filter { $0.role == .tool }.count, 4)
+
+        // Words after a stray newline still show.
+        state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
+        feedReasoning(["\n", "Now go"], sessionId: "stored-a", state: state)
+        forceFlushPendingReasoning(on: state)
+        XCTAssertEqual(liveReasoningContent(on: state), "Now go")
+    }
+
+    /// Spacing inside a thought is the thought's own.
+    func testWhitespaceInsideAThoughtIsKept() {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        feedReasoning(["Plan:", "\n\n", "  - look", "\n", "  - write"], sessionId: "stored-a", state: state)
+        forceFlushPendingReasoning(on: state)
+        XCTAssertEqual(liveReasoningContent(on: state), "Plan:\n\n  - look\n  - write")
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "read_file", toolInput: nil))
+        XCTAssertEqual(reasoningCards(in: state).map(\.content), ["Plan:\n\n  - look\n  - write"])
+        XCTAssertNotNil(reasoningCards(in: state).first?.stepDuration)
+    }
+
+    /// Whitespace alone isn't the turn's reasoning: the trace a completion
+    /// carries still shows, and one of only whitespace leaves no card.
+    func testWhitespaceReasoningDoesNotHideTheCompletionsTrace() {
+        let traces: [(String, [String])] = [("the real trace", ["the real trace"]), (" \n", [])]
+        for (trace, shown) in traces {
+            let state = makeAppState()
+            installActiveSession(state, id: "stored-a")
+            feedReasoning(["\n"], sessionId: "stored-a", state: state)
+            state.handleStreamEvent(.messageComplete(
+                sessionId: "stored-a", messageId: "assistant-1", content: "Final answer", reasoning: trace
+            ))
+            // Force the drained completion synchronously.
+            state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
+            XCTAssertEqual(reasoningCards(in: state).map(\.content), shown)
+            XCTAssertEqual(state.messages.last?.content, "Final answer")
+        }
+    }
+
     func testStableToolIDsKeepConcurrentIdenticalCallsDistinctOutOfOrder() {
         let state = makeAppState()
         installActiveSession(state, id: "stored-a")

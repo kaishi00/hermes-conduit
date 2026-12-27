@@ -69,6 +69,19 @@ final class MessageNormalizerTests: XCTestCase {
         XCTAssertEqual(messages.last?.tool?.output, "result")
     }
 
+    /// Reasoning stored as only whitespace opens no thinking card when the
+    /// chat is read again (issue 5455), whichever field carries it.
+    func testStoredReasoningOfOnlyWhitespaceDrawsNoCard() {
+        for (key, blank) in [("display_reasoning", "\n"), ("reasoning", " "), ("reasoning_content", " \n")] {
+            let messages = MessageNormalizer.normalizeMessages([
+                .object(["id": .string("a"), "role": .string("assistant"), "content": .string("Answer"), key: .string(blank)]),
+                .object(["id": .string("b"), "role": .string("assistant"), "content": .string("Next"), key: .string("A thought\n")])
+            ])
+            XCTAssertEqual(messages.map(\.role), [.assistant, .reasoning, .assistant], key)
+            XCTAssertEqual(messages.map(\.content), ["Answer", "A thought\n", "Next"], key)
+        }
+    }
+
     func testHistoryCarrierKeepsTurnDurationWhenItsEmptyBaseIsOmitted() throws {
         let reasoningOnly = MessageNormalizer.normalizeMessages([
             .object([
