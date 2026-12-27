@@ -30,7 +30,7 @@ struct ChatView: View {
     /// field holds words, since it keeps focus after a send).
     @State private var composerTyping = false
     /// The composer holds words.
-    @State private var composerHoldsDraft = false
+    @State private var composerWords = V2ComposerDraftKey.Words()
     @Environment(\.accessibilityReduceMotion) private var composerReduceMotion
     /// V2: the composer floats over the transcript, which scrolls on under
     /// it and fades, instead of ending at a hard edge above it.
@@ -451,8 +451,8 @@ struct ChatView: View {
                     mayCome: appState.workstreamsGuideMayCome,
                     isBusy: appState.chatOnScreenIsBusy,
                     onScreen: appState.workstreamOnScreenRef,
-                    isTyping: composerTyping,
-                    hasWords: composerHoldsDraft,
+                    isTyping: composerWords.typing,
+                    hasWords: composerWords.holds,
                     chrome: scroller.chrome
                 )
             }
@@ -660,8 +660,8 @@ struct ChatView: View {
                 composerTyping = typing
             }
         }
-        .onPreferenceChange(V2ComposerDraftKey.self) { holds in
-            withAnimation(ConduitMotion.makeRoom(reduceMotion: composerReduceMotion)) { composerHoldsDraft = holds }
+        .onPreferenceChange(V2ComposerDraftKey.self) { words in
+            withAnimation(ConduitMotion.makeRoom(reduceMotion: composerReduceMotion)) { composerWords = words }
         }
         .environment(\.chatTextSize, chatTextSize)
         .environment(\.markdownTablePlainCells, true)
