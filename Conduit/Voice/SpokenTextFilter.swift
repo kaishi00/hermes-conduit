@@ -27,6 +27,9 @@ struct SpokenTextFilter {
     /// The last character released, so a marker at the start of the next
     /// delta still knows whether it sits inside a word (snake_case).
     private var before: Character?
+    /// A report narrates no actions: a line it puts in italics is part of
+    /// what it says, so it's kept.
+    var keepsActions = false
 
     mutating func reset() {
         pending = []
@@ -49,8 +52,9 @@ struct SpokenTextFilter {
         return text
     }
 
-    static func filter(_ text: String) -> String {
+    static func filter(_ text: String, keepsActions: Bool = false) -> String {
         var filter = SpokenTextFilter()
+        filter.keepsActions = keepsActions
         return filter.feed(text) + filter.finish()
     }
 
@@ -63,7 +67,7 @@ struct SpokenTextFilter {
             let afterOpen = remaining[(open + 1)...]
             switch Self.closingMarker(marker, in: afterOpen, final: final) {
             case .close(let close):
-                if Self.isAction(afterOpen[..<close]) {
+                if !keepsActions, Self.isAction(afterOpen[..<close]) {
                     output.append(" ")
                 } else {
                     output.append(contentsOf: remaining[open...close])
