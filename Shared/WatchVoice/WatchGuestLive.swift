@@ -125,7 +125,7 @@ final class WatchGuestLiveCall: ObservableObject {
     private(set) var id = ""
 
     private var holdSession: (Bool) -> Void = { _ in }
-    private var attention: () -> Void = {}
+    private var attention: (_ needsOK: Bool) -> Void = { _ in }
     /// Prompts the guest was already told of.
     private var noticed: Set<String> = []
     /// The call's chat, watched for prompts after the call too: a request can need an OK once it's over.
@@ -189,8 +189,9 @@ final class WatchGuestLiveCall: ObservableObject {
 
     /// - holding: keeps the guest's session reading while the wrist is down, and lets it go after.
     /// - mayStart: false while the wearer's own call, or one ringing, has the sound.
-    /// - attention: something waits for the guest's tap. The voice never says so, and the wrist may be down.
-    func start(_ model: GuestChatModel, holding: @escaping (Bool) -> Void, mayStart: () -> Bool, attention: @escaping () -> Void) {
+    /// - attention: something waits for the guest: an OK, or else a question for the iPhone. The voice never
+    ///   says so, and the wrist may be down.
+    func start(_ model: GuestChatModel, holding: @escaping (Bool) -> Void, mayStart: () -> Bool, attention: @escaping (_ needsOK: Bool) -> Void) {
         guard !isOn else { return }
         holdSession = holding
         self.attention = attention
@@ -523,8 +524,8 @@ final class WatchGuestLiveCall: ObservableObject {
         guard let model = noticing, model.session.transcripts.values.contains(where: { transcript in
             transcript.openPrompt.map { !noticed.contains($0.id) } ?? false
         }) else { return }
-        let new = model.turns.compactMap { model.openPrompt($0.id)?.id }.filter { noticed.insert($0).inserted }
-        if !new.isEmpty { attention() }
+        let new = model.turns.compactMap { model.openPrompt($0.id) }.filter { noticed.insert($0.id).inserted }
+        if !new.isEmpty { attention(new.contains { $0.kind == "approval" }) }
     }
 
     /// A link that died without closing says nothing: two pings unanswered in a row, and it's gone.

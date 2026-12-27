@@ -110,9 +110,10 @@ struct WatchGuestLiveView: View {
         let bot = model.bot.name
         call.start(model, holding: { [weak guests] on in guests?.hold(owner, on) },
                    mayStart: { !WatchVoiceCall.shared.isActive && !HermesWatchCalls.shared.holdsCall },
-                   attention: {
+                   attention: { needsOK in
                        WKInterfaceDevice.current().play(.notification)
-                       AccessibilityNotification.Announcement(String(localized: "\(bot) needs your OK")).post()
+                       AccessibilityNotification.Announcement(needsOK ? String(localized: "\(bot) needs your OK")
+                           : String(localized: "Answer this in the chat on your iPhone.")).post()
                    })
     }
 

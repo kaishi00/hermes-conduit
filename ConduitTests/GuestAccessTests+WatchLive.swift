@@ -104,10 +104,14 @@ extension GuestAccessTests {
         let owner = WatchLiveOwner()
         var mayStart = true
         var attention = 0
+        var needsOK: Bool?
         /// Weak: a call says it's over in a task of its own, which can outlive the test.
         func start() {
             call.start(model, holding: { [weak self] in self?.holds.append($0) }, mayStart: { mayStart },
-                       attention: { [weak self] in self?.attention += 1 })
+                       attention: { [weak self] needsOK in
+                self?.attention += 1
+                self?.needsOK = needsOK
+            })
         }
 
         var line: FakeWatchLine { lines.last! }
@@ -269,13 +273,14 @@ extension GuestAccessTests {
         // Several more looks at the same prompt.
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(parts.attention, 1)
+        XCTAssertEqual(parts.needsOK, true)
         XCTAssertEqual(parts.call.phase, .on)
         XCTAssertFalse(parts.mailbox.kinds.contains("guest.answer"))
     }
 
-    /// The request outlives the call, and so does its need for an OK.
+    /// The request outlives the call, and so does what it asks.
     @MainActor
-    func testWatchLiveCallTellsTheWristOfAnApprovalAfterTheCall() async throws {
+    func testWatchLiveCallTellsTheWristOfAQuestionAfterTheCall() async throws {
         let parts = try watchLiveParts()
         defer { parts.session.stop() }
         try await onWatchCall(parts)
@@ -286,10 +291,12 @@ extension GuestAccessTests {
         XCTAssertEqual(parts.attention, 0)
         let turn = try XCTUnwrap(parts.mailbox.bodies("guest.live.turn").first?["turn"])
         try parts.mailbox.deliver(kind: "guest.prompt", body: .obj([
-            "turn": turn, "n": .int(0), "prompt": .string("p1"), "kind": .string("approval"),
-            "text": .string("Send the email?"), "choices": .array([.string("once"), .string("deny")]),
+            "turn": turn, "n": .int(0), "prompt": .string("p1"), "kind": .string("clarify"),
+            "text": .string("Which Mei?"), "choices": .array([]),
         ]), link: "dev_owner")
         try await waitUntil { parts.attention == 1 }
+        // A question is the iPhone's to answer: nothing to OK here.
+        XCTAssertEqual(parts.needsOK, false)
     }
 
     /// A drop comes back to the same call over a new stream: no second call is made.
