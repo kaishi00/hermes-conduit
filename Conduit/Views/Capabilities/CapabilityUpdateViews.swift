@@ -31,7 +31,7 @@ struct CapabilityUpdateSheet: View {
                     pluginSection
                     // Once nothing is on its way: a restart would cut it off.
                     if store.offersPluginRestart, store.pluginUpdateRuns.values.contains(.updated) {
-                        PluginRestartCard { store.pluginsNeedRestart = false }
+                        PluginRestartCard { store.gatewayRestartEnded() }
                     }
                     if canTryAgain {
                         Button(AppLocalization.string("Try Again")) { Task { await store.checkForUpdates(onlyUnanswered: true) } }

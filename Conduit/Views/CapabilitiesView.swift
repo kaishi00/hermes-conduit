@@ -133,7 +133,8 @@ struct CapabilitiesView: View {
             plugins: appState.pluginManager(),
             isOpen: { [weak appState] in
                 appState?.activeProfile == scope.profile && appState?.activeDashboardID == scope.dashboardID
-            }
+            },
+            gatewayRestarted: { [weak appState] in appState?.gatewayRestart.restarted(on: scope.dashboardID) }
         )
         appState.showKeptCapabilities()
         configuredScope = scope

@@ -499,6 +499,170 @@ final class SkillHubTests: XCTestCase {
         XCTAssertTrue(store.offersPluginRestart)
     }
 
+    /// hermes-conduit#5482: the card is hidden while a change is on its way,
+    /// so it can't see a restart that ends meanwhile.
+    func testARestartThatEndedWhileAChangeWasOnItsWayIsNotAskedForAgain() async throws {
+        let requester = SkillHubRequester(responses: ["plugins.manage check": Self.pluginCheck])
+        var slot = GatewayRestartSlot()
+        let dashboard = UUID()
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage,
+                        gatewayRestarted: { slot.restarted(on: dashboard) })
+        await store.checkPluginUpdates()
+        let updates = try found(store).updates
+        requester.answer = { path, _ in
+            path == "plugins.manage update" ? ["ok": true, "unchanged": false, "restart_required": true] : nil
+        }
+        _ = try await store.updatePlugin(updates[0].plugin)
+        XCTAssertTrue(store.offersPluginRestart)
+
+        // Restarted from elsewhere while the next one, which changes nothing, runs.
+        requester.answer = { path, _ in
+            guard path == "plugins.manage update" else { return nil }
+            let restart = slot.start(on: dashboard)
+            XCTAssertFalse(store.offersPluginRestart, "hidden")
+            slot.finish(.restarted(sharedProfiles: []), restart: restart, activeDashboardID: dashboard)
+            return ["ok": true, "unchanged": true]
+        }
+        _ = try await store.updatePlugin(updates[1].plugin)
+        XCTAssertFalse(store.offersPluginRestart, "that restart applied the first one")
+        XCTAssertFalse(store.pluginsNeedRestart)
+
+        // One that lands after the restart began may have missed it.
+        requester.answer = { path, _ in
+            guard path == "plugins.manage update" else { return nil }
+            let restart = slot.start(on: dashboard)
+            slot.finish(.restarted(sharedProfiles: []), restart: restart, activeDashboardID: dashboard)
+            return ["ok": true, "unchanged": false, "restart_required": true]
+        }
+        _ = try await store.updatePlugin(updates[1].plugin)
+        XCTAssertTrue(store.offersPluginRestart)
+        store.gatewayRestartEnded()
+        XCTAssertTrue(store.offersPluginRestart, "a card that saw it end keeps asking for this one")
+
+        // A restart that failed applies nothing; the next one does.
+        var restart = slot.start(on: dashboard)
+        slot.finish(.failed(detail: nil), restart: restart, activeDashboardID: dashboard)
+        XCTAssertTrue(store.offersPluginRestart)
+        restart = slot.start(on: dashboard)
+        slot.finish(.restarted(sharedProfiles: []), restart: restart, activeDashboardID: dashboard)
+        XCTAssertTrue(store.offersPluginRestart, "the card is still there to say so")
+        slot.dismiss()
+        store.gatewayRestartEnded()
+        XCTAssertFalse(store.offersPluginRestart, "its outcome cleared from the screen, it still happened")
+    }
+
+    /// A restart asked for once Hermes made the change, while Conduit still
+    /// writes what it keeps of it, has loaded that change.
+    func testARestartAskedForAfterHermesAnsweredAppliesTheChange() async throws {
+        let requester = SkillHubRequester(responses: ["plugins.manage check": Self.pluginCheck])
+        var slot = GatewayRestartSlot()
+        let dashboard = UUID()
+        let store = CapabilitiesStore()
+        let kept = KeptAnswers(kept: { _ in ["entries": [Any]()] }, keep: { _, _, read in
+            let restart = slot.start(on: dashboard)
+            slot.finish(.restarted(sharedProfiles: []), restart: restart, activeDashboardID: dashboard)
+            return try await read()
+        })
+        store.configure(requester: requester, profile: "default", dashboardAnswers: kept, plugins: requester.manage,
+                        gatewayRestarted: { slot.restarted(on: dashboard) })
+        await store.checkPluginUpdates()
+        requester.answer = { path, _ in
+            path == "plugins.manage update" ? ["ok": true, "unchanged": false, "restart_required": true] : nil
+        }
+        _ = try await store.updatePlugin(try found(store).updates[0].plugin)
+        XCTAssertFalse(store.pluginsNeedRestart)
+    }
+
+    /// The Skills tab's update fails while an earlier update's check is still
+    /// out: nothing newer overtakes that check, and the failure stands.
+    func testAnEarlierUpdatesCheckDoesNotCallALaterFailureFinished() async throws {
+        let requester = SkillHubRequester(responses: [
+            "/api/skills/hub/updates": ["updates": [["name": "mine", "identifier": "github/a/mine"]]],
+            "/api/skills/hub/update": ["ok": true, "name": "skills-update"],
+            "/api/actions/skills-update/status": ["running": false, "exit_code": 0, "lines": [String]()]
+        ])
+        let store = store(requester)
+        var held: CheckedContinuation<Void, Never>?
+        requester.beforeAnswering = { path in
+            if path == "/api/skills/hub/updates" { await withCheckedContinuation { held = $0 } }
+        }
+        let first = Task { await store.updateAllHubSkills() }
+        while held == nil { await Task.yield() }
+        requester.responses["/api/actions/skills-update/status"] = ["running": false, "exit_code": 1, "lines": ["boom"]]
+        let second = await store.updateHubSkills()
+        XCTAssertFalse(second)
+        held?.resume()
+        _ = await first.value
+        XCTAssertFalse(store.hubSkillsUpdateFinished)
+        guard case .found(let rows) = store.hubSkillUpdates else { return XCTFail("its list still counts") }
+        XCTAssertEqual(rows.map(\.name), ["mine"])
+        guard case .failed = store.skillsUpdate else { return XCTFail("and the failure stays") }
+    }
+
+    /// hermes-conduit#5482: one for a bot that's no longer open gives up its
+    /// turn at once, instead of holding the next save until the page is ready.
+    func testAHubUpdateForABotNoLongerOpenDoesNotWaitForThePage() async throws {
+        let requester = SkillHubRequester(responses: ["/api/skills/hub/update": ["ok": true, "name": "skills-update"]])
+        var open = true
+        var waited = false
+        let store = CapabilitiesStore()
+        store.configure(requester: requester, profile: "default", plugins: requester.manage, isOpen: { open })
+        requester.whilePageLoads = { waited = true }
+        var release: CheckedContinuation<Void, Never>?
+        let save = Task { @MainActor in
+            _ = try? await ProfileConfigWriteQueue.runThrowing { @MainActor in
+                await withCheckedContinuation { release = $0 }
+                return true
+            }
+        }
+        while release == nil { await Task.yield() }
+        let update = Task { await store.updateAllHubSkills() }
+        while store.skillsUpdate != .running { await Task.yield() }
+        for _ in 0..<20 { await Task.yield() }
+        open = false
+        release?.resume()
+        await save.value
+        _ = await update.value
+        XCTAssertFalse(waited, "the next save would wait with it")
+        XCTAssertTrue(requester.paths.isEmpty, "\(requester.paths)")
+        XCTAssertNil(store.skillsUpdate)
+    }
+
+    /// hermes-conduit#5482: an update's later check, overtaken by another
+    /// update's, says nothing about how that one went.
+    func testAnOvertakenCheckDoesNotCallAFailedUpdateFinished() async throws {
+        let requester = SkillHubRequester(responses: [
+            "plugins.manage check": Self.pluginCheck,
+            "/api/skills/hub/updates": ["updates": [["name": "mine", "identifier": "github/a/mine"]]],
+            "/api/skills/hub/update": ["ok": true, "name": "skills-update"],
+            "/api/actions/skills-update/status": ["running": false, "exit_code": 0, "lines": [String]()]
+        ])
+        let store = store(requester)
+        var held: CheckedContinuation<Void, Never>?
+        var checks = 0
+        requester.beforeAnswering = { path in
+            guard path == "/api/skills/hub/updates" else { return }
+            checks += 1
+            if checks == 1 { await withCheckedContinuation { held = $0 } }
+        }
+        let update = Task { await store.updateHubSkills() }
+        while store.skillsUpdate != .running { await Task.yield() }
+        await store.checkForUpdates()
+        let first = await update.value
+        XCTAssertTrue(first)
+        while held == nil { await Task.yield() }
+
+        requester.responses["/api/actions/skills-update/status"] = ["running": false, "exit_code": 1, "lines": ["boom"]]
+        let second = await store.updateAllHubSkills()
+        XCTAssertFalse(second)
+        XCTAssertFalse(store.hubSkillsUpdateFinished)
+        held?.resume()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertFalse(store.hubSkillsUpdateFinished, "the last update failed")
+        guard case .failed = store.skillsUpdate else { return XCTFail("and says so") }
+    }
+
     func testTheRestartIsOfferedOnceNoUpdateIsOnItsWay() async throws {
         let requester = SkillHubRequester(responses: ["plugins.manage check": Self.pluginCheck])
         let store = store(requester)
