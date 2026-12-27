@@ -231,27 +231,35 @@ final class SentBubbleDripTests: XCTestCase {
         assertShowsInPlace(chat)
     }
 
-    /// The same, when it grows in the layout pass that its picture runs.
-    func testABubbleThatOutgrowsHalfTheChatInItsPictureShowsInPlace() throws {
+    /// The same, when it grows in a layout pass that still waits at the
+    /// first frame.
+    func testABubbleThatOutgrowsHalfTheChatInAWaitingLayoutShowsInPlace() throws {
         let chat = try makeScene()
         XCTAssertTrue(chat.play())
         chat.cell.onLayout = { chat.mark.frame.size.height = 420 }
         chat.cell.setNeedsLayout()
         try chat.drawFrame()
-        XCTAssertNil(chat.cell.onLayout, "the picture laid it out")
+        XCTAssertNil(chat.cell.onLayout, "the frame laid it out")
         assertShowsInPlace(chat)
     }
 
     /// One that grows and stays under half leaves whole, not cut to the size
-    /// it had as it was sent.
+    /// it had as it was sent, whether it was laid out before the frame or not.
     func testABubbleThatGrowsALittleLeavesWhole() throws {
-        let chat = try makeScene()
-        XCTAssertTrue(chat.play())
-        chat.mark.frame.size.height = 120
-        try chat.drawFrame()
-        XCTAssertTrue(chat.player.isPlaying)
-        let bubble = try XCTUnwrap(chat.composer.subviews.first?.subviews.first, "its picture is on the composer")
-        XCTAssertEqual(bubble.bounds.height, 120, accuracy: 0.5)
+        for waits in [false, true] {
+            let chat = try makeScene()
+            XCTAssertTrue(chat.play())
+            if waits {
+                chat.cell.onLayout = { chat.mark.frame.size.height = 120 }
+                chat.cell.setNeedsLayout()
+            } else {
+                chat.mark.frame.size.height = 120
+            }
+            try chat.drawFrame()
+            XCTAssertTrue(chat.player.isPlaying)
+            let bubble = try XCTUnwrap(chat.composer.subviews.first?.subviews.first, "its picture is on the composer")
+            XCTAssertEqual(bubble.bounds.height, 120, accuracy: 0.5)
+        }
     }
 
     func testOnlyThisPhonesOwnRowsCarryAMark() {

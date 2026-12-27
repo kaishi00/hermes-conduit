@@ -326,12 +326,12 @@ final class SentBubbleFlight {
         guard !hasEnded, let cell, let origin, let view, cell.window != nil, origin.window != nil else { return false }
         // The first frame after the row was drawn, so there is something to
         // take a picture of. The row can have grown since the send (a photo
-        // that finished loading), or in the picture's own layout pass.
+        // that finished loading): laid out first, so it's measured and drawn
+        // at one size. That can run the transcript's pass too (`end`).
         if lastFrame == nil {
+            cell.layoutIfNeeded()
             findBubble(in: cell)
-            guard Self.canHang(bubbleInCell.height, in: view), takePicture(of: cell, onto: origin) else { return false }
-            findBubble(in: cell)
-            guard Self.canHang(bubbleInCell.height, in: view) else { return false }
+            guard !hasEnded, Self.canHang(bubbleInCell.height, in: view), takePicture(of: cell, onto: origin) else { return false }
         }
         // Sending keeps the main thread busy: a frame that comes late goes on
         // from where the last one was, rather than skip the thread.
