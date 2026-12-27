@@ -8615,7 +8615,7 @@ finished replies in full · the Needs you banner, which leaves the open chat out
 reply themselves · Conduit's own confirmation panel, which announces itself ·
 not needed: the Watch and CarPlay (they say what waits in a call)
 
-**Desktop app:** has it: one quiet line beside the transcript (`desktop/src/renderer/src/state/replyAnnouncer.ts`), cards that say themselves (`desktop/src/renderer/src/state/requestArrival.ts`) and buttons that keep the keyboard while an answer is sent (desktop#2580), a guest's failed file too (`desktop/src/renderer/src/components/guest/GuestMedia.tsx`, desktop#2593), and every named dropdown says what's picked after its name (`desktop/src/renderer/src/components/Select.tsx`, desktop#2598). Menus and everything that covers the page keep the keyboard and give it back in one place (`desktop/src/renderer/src/state/overlayKeys.ts`; files, pages, pastes, pictures and the model list since desktop#DNUM); `pnpm test:keyboard` runs on its PRs.
+**Desktop app:** has it: one quiet line beside the transcript (`desktop/src/renderer/src/state/replyAnnouncer.ts`), cards that say themselves (`desktop/src/renderer/src/state/requestArrival.ts`) and buttons that keep the keyboard while an answer is sent (desktop#2580), a guest's failed file too (`desktop/src/renderer/src/components/guest/GuestMedia.tsx`, desktop#2593), and every named dropdown says what's picked after its name (`desktop/src/renderer/src/components/Select.tsx`, desktop#2598). Menus and everything that covers the page keep the keyboard and give it back in one place (`desktop/src/renderer/src/state/overlayKeys.ts`; files, pages, pastes, pictures and the model list since desktop#2611); `pnpm test:keyboard` runs on its PRs.
 
 **Discovery:** None: what is said is simply heard. Read finished replies in full is a row in Settings > Chat whose own line says what it does.
 
@@ -8643,7 +8643,7 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 - Group rooms and a guest's chat don't announce a finished message.
 - A card's error that comes back word for word at once (a retry with no connection) isn't said again.
 
-**Checked:** 2026-12-27, #INUM with desktop#DNUM (the keyboard in what covers the window; a refusal's words forgotten wherever it's cleared; Siblings, Desktop app, Code, Rulings); 2026-12-26, #5488 with desktop#2598 (a dropdown's value and Edit Bot > Work's names on the computer; the phone's pickers are the system's or named already); 2026-12-26, #5471 with desktop#2593 (a guest's file tried again, an error said once, Copy Branch and Copy Line; Siblings, Code, Rulings); 2026-12-26, #5454 (new entry, with desktop#2580).
+**Checked:** 2026-12-27, #5510 with desktop#2611 (the keyboard in what covers the window; a refusal's words forgotten wherever it's cleared; Siblings, Desktop app, Code, Rulings); 2026-12-26, #5488 with desktop#2598 (a dropdown's value and Edit Bot > Work's names on the computer; the phone's pickers are the system's or named already); 2026-12-26, #5471 with desktop#2593 (a guest's file tried again, an error said once, Copy Branch and Copy Line; Siblings, Code, Rulings); 2026-12-26, #5454 (new entry, with desktop#2580).
 
 ## Live Activity for a running turn
 
