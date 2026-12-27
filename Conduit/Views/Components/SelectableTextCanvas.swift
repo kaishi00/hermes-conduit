@@ -170,7 +170,14 @@ final class SelectableTextCanvas: UIView {
         TranscriptPerf.note(.textKitMeasurement)
         guard text.length > 0 else { return Self.emptyHeight(for: font) }
         layOut(atWidth: width)
-        return ceil(textLayoutManager.usageBoundsForTextContainer.height)
+        return Self.wholeHeight(textLayoutManager.usageBoundsForTextContainer.height)
+    }
+
+    /// Rounded up to whole points. Lines laid out after an edit can end a few
+    /// thousandths of a point lower than laid out afresh, and rounding that
+    /// up made a streaming reply a point taller until it settled.
+    static func wholeHeight(_ height: CGFloat) -> CGFloat {
+        ceil(height - 0.05)
     }
 
     /// The size the text takes when no width bounds it, which a text view

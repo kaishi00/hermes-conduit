@@ -401,6 +401,14 @@ extension ChatTypographyTests {
         try compare(edited, fading: false, "edited")
     }
 
+    @MainActor
+    func testAHeightIgnoresOnlyASliverOfAPoint() {
+        XCTAssertEqual(SelectableTextCanvas.wholeHeight(361), 361)
+        XCTAssertEqual(SelectableTextCanvas.wholeHeight(361.006), 361)
+        XCTAssertEqual(SelectableTextCanvas.wholeHeight(361.1), 362)
+        XCTAssertEqual(SelectableTextCanvas.wholeHeight(361.9), 362)
+    }
+
     /// The part of a long reply above its newest lines isn't drawn again for
     /// every few characters (issue 1723).
     @MainActor
