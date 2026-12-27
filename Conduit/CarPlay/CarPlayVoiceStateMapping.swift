@@ -52,6 +52,8 @@ enum CarPlayVoiceState: String, CaseIterable, Equatable {
     /// also names the chat Listen talks in, so the driver knows where the
     /// next words go; the plain title stays as the short variant.
     func titleVariants(controls: CarPlayVoiceControls) -> [String] {
+        if self == .error, let words = controls.guest?.error { return [words, titleVariants.last ?? words] }
+        if self == .processing, let words = controls.guest?.processing { return [words] + titleVariants }
         guard self == .ready, let chatTitle = controls.chatTitle else {
             return titleVariants(errorIssue: controls.errorIssue)
         }

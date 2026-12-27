@@ -295,6 +295,7 @@ struct CarPlayBrowseHandlers {
     var runShortcut: (CarPlayShortcut) -> Void = { _ in }
     var selectMode: (CarPlayVoiceMode) -> Void = { _ in }
     var selectAgent: (Int) -> Void = { _ in }
+    var openSharedBots: () -> Void = {}
 }
 
 /// The home's tabs, in the order the car shows them.
@@ -399,11 +400,13 @@ enum CarPlayBrowseTemplateFactory {
         return CarPlayHome(tabBar: tabBar, talk: talk, chats: chats, jobs: jobs, voice: voice)
     }
 
-    /// The Talk tab: New voice chat and the chat Listen continues, then
-    /// the shortcuts (or where to add them).
+    /// The Talk tab: New voice chat, the chat Listen continues and the
+    /// bots others share (Guest access), then the shortcuts (or where to
+    /// add them).
     static func talkSections(
         continuing chat: CarPlayChatRow?,
         shortcuts: [CarPlayShortcut],
+        sharesBots: Bool = false,
         handlers: CarPlayBrowseHandlers
     ) -> [CPListSection] {
         var items = [newVoiceChatItem(handlers: handlers)]
@@ -420,6 +423,9 @@ enum CarPlayBrowseTemplateFactory {
                 }
             }
             items.append(item)
+        }
+        if sharesBots {
+            items.append(row(GuestCarPlayWords.sharedWithYou, symbol: "person.2.fill") { handlers.openSharedBots() })
         }
         var sections = [CPListSection(items: items)]
         let shown = Array(shortcuts.prefix(CarPlayPreferences.maximumShortcuts))
@@ -452,6 +458,36 @@ enum CarPlayBrowseTemplateFactory {
             ))
         }
         return sections
+    }
+
+    /// A guest's list: the shared bots, each with whose it is, since two
+    /// owners can share bots of one name.
+    static func guestSections(rows: [CarPlayGuestRow], tapped: @escaping @MainActor (CarPlayGuestRow) -> Void) -> [CPListSection] {
+        [CPListSection(items: rows.map { value in
+            switch value {
+            case .goOn(let bot):
+                return row(bot.botName, detail: AppLocalization.string("Continue"), symbol: "bubble.left.fill") { tapped(value) }
+            case .bot(let bot):
+                return row(bot.botName, detail: bot.ownerName, symbol: "person.crop.circle.fill") { tapped(value) }
+            case .ownHome:
+                return row(AppLocalization.string("Your own Hermes", table: .watchCarPlay), symbol: "house.fill") { tapped(value) }
+            case .nothing:
+                let item = row(AppLocalization.string("Nothing is shared with you now", table: .watchCarPlay), symbol: "person.2.fill") {}
+                item.isEnabled = false
+                return item
+            }
+        })]
+    }
+
+    private static func row(_ text: String, detail: String? = nil, symbol: String, action: @escaping @MainActor () -> Void) -> CPListItem {
+        let item = CPListItem(text: text, detailText: detail, image: symbolImage(symbol))
+        item.handler = { _, completion in
+            CarPlayMainThread.run {
+                action()
+                completion()
+            }
+        }
+        return item
     }
 
     private static func newVoiceChatItem(handlers: CarPlayBrowseHandlers) -> CPListItem {

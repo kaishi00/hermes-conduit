@@ -4,7 +4,8 @@
 //
 //  The scene delegate declared in Info.plist for
 //  `CPTemplateApplicationSceneSessionRoleApplication`. Thin by design: every
-//  decision lives in CarPlayVoiceCoordinator and AppState. The non-window
+//  decision lives in CarPlaySceneRouter (the driver's own Hermes or a
+//  guest's shared bots), CarPlayVoiceCoordinator and AppState. The non-window
 //  `didConnect` variant is used — Conduit is a voice-conversation CarPlay
 //  app, not a navigation app.
 //
@@ -23,7 +24,7 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
             CarPlayMapsHandoff.scene = templateApplicationScene
             // Nobody picks a dashboard on the phone while driving.
             AppStateRuntimeRegistry.shared.appState.releaseLaunchDashboardChoice(for: "CarPlay")
-            CarPlayVoiceCoordinator.shared.handleConnect(interfaceController)
+            CarPlaySceneRouter.shared.connect(interfaceController)
         }
     }
 
@@ -32,14 +33,14 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
     /// while another app was up (#1060).
     func sceneWillEnterForeground(_ scene: UIScene) {
         MainActor.assumeIsolated {
-            CarPlayVoiceCoordinator.shared.handleSceneWillEnterForeground()
+            CarPlaySceneRouter.shared.sceneWillEnterForeground()
         }
     }
 
     /// The voice screen coming back from the home refreshes its title.
     func templateDidAppear(_ aTemplate: CPTemplate, animated: Bool) {
         MainActor.assumeIsolated {
-            CarPlayVoiceCoordinator.shared.handleTemplateDidAppear(aTemplate)
+            CarPlaySceneRouter.shared.templateDidAppear(aTemplate)
         }
     }
 
@@ -47,7 +48,7 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
     /// voice session if CarPlay removes the voice template from the stack.
     func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
         MainActor.assumeIsolated {
-            CarPlayVoiceCoordinator.shared.handleTemplateDidDisappear(aTemplate)
+            CarPlaySceneRouter.shared.templateDidDisappear(aTemplate)
         }
     }
 
@@ -61,7 +62,7 @@ final class CarPlayVoiceSceneDelegate: NSObject, CPTemplateApplicationSceneDeleg
     ) {
         MainActor.assumeIsolated {
             CarPlayMapsHandoff.scene = nil
-            CarPlayVoiceCoordinator.shared.handleDisconnect()
+            CarPlaySceneRouter.shared.disconnect()
         }
     }
 }

@@ -1,0 +1,353 @@
+//
+//  GuestAccessTests+CarPlay.swift
+//  ConduitTests
+//
+//  Guest access on CarPlay (stage 7): picking a shared bot in the car and
+//  the Classic call with it, over the real sealed lane and a fake owner.
+//
+
+import CarPlay
+import XCTest
+@testable import Conduit
+
+@MainActor
+private final class CarVoice: OnDeviceSpeechSynthesizing {
+    private(set) var spoken: [String] = []
+    func speak(_ text: String, language: String?, onAudio: @escaping @MainActor (Data, Double) -> Void,
+               onDone: @escaping @MainActor () -> Void) {
+        spoken.append(text)
+        Task { @MainActor in
+            onAudio(Data([1, 0]), 22_050)
+            onDone()
+        }
+    }
+    func stop() {}
+}
+
+/// The guest's side of the car, with one or two owners behind it.
+@MainActor
+private final class Car {
+    let app: GuestApp
+    let mailbox: GuestFakeOwnerMailbox
+    let session: GuestSession
+    let spy = InterfacingSpy()
+    let voice = CarVoice()
+    private(set) var captures: [MockCapture] = []
+    private(set) var announced: [String] = []
+    private(set) var states: [CarPlayVoiceState] = []
+    var words = "Dinner?"
+    private(set) var guest: CarPlayGuestCoordinator!
+
+    init(app: GuestApp, mailbox: GuestFakeOwnerMailbox, session: GuestSession) {
+        self.app = app
+        self.mailbox = mailbox
+        self.session = session
+        guest = CarPlayGuestCoordinator(
+            app: app,
+            makeCall: { [unowned self] in
+                GuestClassicCall(makeCapture: {
+                    let mic = MockCapture(permissionGranted: true)
+                    self.captures.append(mic)
+                    return mic
+                }, recognition: MockDeviceTranscriber(transcript: self.words), makeSynthesizer: { self.voice }, playback: MockPlayback())
+            },
+            readout: { [unowned self] in self.announced.append($0) }, stopReadout: {}, earconPlayer: { _ in })
+        guest.stateActivator = { [unowned self] in self.states.append($1) }
+        guest.resumeAfterInterruptionDelay = .milliseconds(1)
+    }
+
+    var bots: [SharedBotListing] { CarPlayGuestCoordinator.shared(in: app) }
+
+    func pick(_ id: String = "furina") throws {
+        guest.tapped(.bot(try XCTUnwrap(bots.first { $0.guest.bot == id })))
+    }
+
+    /// Words, then the quiet that ends them.
+    func speak() {
+        guard let mic = captures.last else { return XCTFail("no microphone open") }
+        let now = Date()
+        mic.emit(level: 0.2, at: now.addingTimeInterval(1))
+        mic.emit(level: 0.001, at: now.addingTimeInterval(2))
+        mic.emit(level: 0.001, at: now.addingTimeInterval(3))
+    }
+}
+
+extension GuestAccessTests {
+    private static let marker = String(repeating: "a", count: 64)
+
+    private static func roster(_ opened: RoomEnvelope.Opened, _ bots: [String]) -> [(String, GuestJSON)] {
+        ok(opened, .obj(["bots": .array(bots.map { .obj(["id": .string($0), "name": .string($0.capitalized)]) }), "classic": .string(marker)]))
+    }
+
+    private static func host(bots: [String] = ["furina"], _ turn: @escaping (GuestJSON) -> [(String, GuestJSON)])
+        -> (RoomEnvelope.Opened) -> [(String, GuestJSON)] {
+        { opened in
+            if opened.kind == "guest.bots" { return roster(opened, bots) }
+            guard opened.kind == "guest.classic", let id = opened.body["turn"] else { return [] }
+            return ok(opened, .obj(["turn": id, "chat": .string("c_car")])) + turn(id)
+        }
+    }
+
+    private static func says(_ text: String) -> (GuestJSON) -> [(String, GuestJSON)] {
+        { [("guest.done", .obj(["turn": $0, "n": .int(0), "part": .int(0), "parts": .int(1), "text": .string(text), "usage": .obj([:])]))] }
+    }
+
+    @MainActor
+    private func car(respond: @escaping (RoomEnvelope.Opened) -> [(String, GuestJSON)] = GuestAccessTests.host(GuestAccessTests.says("Hello"))) throws -> Car {
+        let access = try Self.access()
+        let store = GuestAccessStore()
+        XCTAssertTrue(store.save(access))
+        let mailbox = GuestFakeOwnerMailbox(owner: try Self.keys("owner"), clock: .real(), guest: access.keys)
+        mailbox.respond = respond
+        let root = Self.tempRoot()
+        let app = GuestApp(store: store, mailbox: { _ in mailbox }, downloadsRoot: root.appendingPathComponent("downloads"),
+                           uploadsRoot: root.appendingPathComponent("uploads"))
+        app.refresh()
+        let car = Car(app: app, mailbox: mailbox, session: try XCTUnwrap(app.session(ownerInbox: access.ownerInbox)))
+        addTeardownBlock { @MainActor in
+            car.guest.hide()
+            for session in app.sessions.values { session.stop() }
+            try? FileManager.default.removeItem(at: root)
+        }
+        return car
+    }
+
+    /// Connecting shows who shares what, and nothing else happens until a bot is picked.
+    @MainActor
+    func testTheCarListsSharedBotsAndStartsNothingByItself() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        XCTAssertEqual(car.guest.surface, .list)
+        XCTAssertTrue(car.spy.templates.last is CPListTemplate)
+        XCTAssertFalse(car.bots.isEmpty)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(car.captures.isEmpty)
+        XCTAssertTrue(car.mailbox.bodies("guest.classic").isEmpty)
+        XCTAssertNil(car.guest.call)
+    }
+
+    /// A pick talks to that bot in a new chat, reads its answer and listens again, all from the car.
+    @MainActor
+    func testAPickInTheCarTalksAndHearsTheAnswer() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        XCTAssertEqual(car.guest.surface, .voice)
+        try await waitUntil { car.guest.call?.phase == .listening && car.guest.shownState == .listening }
+        car.speak()
+        try await waitUntil { car.voice.spoken == ["Hello"] && car.captures.count == 2 }
+        XCTAssertEqual(car.mailbox.bodies("guest.classic").count, 1)
+        XCTAssertEqual(car.guest.model?.chat, "c_car")
+        // The names of the bot and the owner are all the car's screen gets.
+        XCTAssertEqual(car.guest.picked?.botName, car.bots.first?.botName)
+
+        // End goes back to the list, where that chat can go on.
+        car.guest.end()
+        XCTAssertEqual(car.guest.surface, .list)
+        XCTAssertNil(car.guest.call)
+        let chat = car.guest.model
+        try await waitUntil { chat?.runningTurn == nil }
+        car.guest.tapped(.goOn(try XCTUnwrap(car.guest.picked)))
+        XCTAssertTrue(car.guest.model === chat)
+    }
+
+    /// CarPlay lets a voice app record only alongside its voice screen.
+    @MainActor
+    func testTheMicrophoneWaitsForTheVoiceScreen() async throws {
+        let car = try car()
+        car.spy.completesImmediately = false
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(car.captures.isEmpty)
+        car.spy.completeParkedInstall()
+        try await waitUntil { car.guest.call?.phase == .listening }
+
+        // A voice screen the car refused starts no call.
+        car.guest.end()
+        car.captures.last?.stop()
+        let opened = car.captures.count
+        try car.pick()
+        car.spy.completeParkedInstall(success: false)
+        try await waitUntil { car.guest.surface == .list }
+        XCTAssertEqual(car.captures.count, opened)
+    }
+
+    /// Taken back in the call: it ends, says so, and offers no other bot in its place.
+    @MainActor
+    func testABotTakenBackEndsTheCarsCall() async throws {
+        let car = try car(respond: Self.host(bots: ["furina", "mei"], Self.says("Hello")))
+        await car.session.refreshBots()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.call?.phase == .listening }
+        car.mailbox.respond = Self.host(bots: ["mei"], Self.says("Hello"))
+        await car.session.refreshBots()
+        try await waitUntil { car.guest.shownState == .error }
+        XCTAssertFalse(car.guest.isInCall)
+        car.guest.listen()
+        XCTAssertEqual(car.guest.surface, .list)
+        XCTAssertNil(car.guest.call)
+        XCTAssertEqual(car.bots.map(\.guest.bot), ["mei"])
+        XCTAssertTrue(car.mailbox.bodies("guest.classic").isEmpty)
+    }
+
+    /// A row from before the bot was taken back and shared again starts nothing.
+    @MainActor
+    func testAnOldRowNeverReachesALaterSharing() async throws {
+        let car = try car(respond: Self.host(bots: ["furina", "mei"], Self.says("Hello")))
+        await car.session.refreshBots()
+        car.guest.show(on: car.spy)
+        let old = try XCTUnwrap(car.bots.first { $0.guest.bot == "furina" })
+        car.mailbox.respond = Self.host(bots: ["mei"], Self.says("Hello"))
+        await car.session.refreshBots()
+        car.mailbox.respond = Self.host(bots: ["mei", "furina"], Self.says("Hello"))
+        await car.session.refreshBots()
+        XCTAssertNotEqual(car.bots.first { $0.guest.bot == "furina" }?.guest, old.guest)
+        car.guest.tapped(.bot(old))
+        XCTAssertEqual(car.guest.surface, .list)
+        XCTAssertNil(car.guest.call)
+        XCTAssertTrue(car.captures.isEmpty)
+    }
+
+    /// An approval is never answered in the car: it says once that the phone has it.
+    @MainActor
+    func testAnApprovalWaitsForThePhone() async throws {
+        let car = try car(respond: Self.host { [("guest.prompt", .obj([
+            "turn": $0, "n": .int(0), "prompt": .string("p1"), "kind": .string("approval"),
+            "text": .string("Delete the list?"), "choices": .array([.string("once"), .string("deny")])]))] })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.call?.phase == .listening }
+        car.speak()
+        try await waitUntil { !car.announced.isEmpty }
+        let name = try XCTUnwrap(car.guest.picked?.botName)
+        XCTAssertEqual(car.announced, [CarPlayGuestCoordinator.promptWords(bot: name)])
+        XCTAssertFalse(car.announced[0].contains("Delete"))
+        XCTAssertEqual(car.guest.shownState, .processing)
+        XCTAssertTrue(car.mailbox.bodies("guest.answer").isEmpty)
+        XCTAssertEqual(car.captures.count, 1, "no microphone for the answer")
+    }
+
+    /// The phone leaves the car: the microphone goes, and what was tapped or resumes late does nothing.
+    @MainActor
+    func testLeavingTheCarEndsTheCallAndDropsStaleTaps() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        let old = car.guest.handlers()
+        car.guest.audioInterrupted()
+        car.guest.audioGivenBack()
+        car.guest.hide()
+        XCTAssertNil(car.guest.call)
+        XCTAssertNil(car.guest.model)
+        let opened = car.captures.count
+
+        let next = InterfacingSpy()
+        car.guest.show(on: next)
+        old.startListening()
+        old.endConversation()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(car.guest.surface, .list)
+        XCTAssertEqual(car.captures.count, opened)
+        XCTAssertFalse(CarPlayGuestRow.rows(bots: car.bots, continuing: nil, hasOwnHome: false, limit: 12).contains { if case .goOn = $0 { true } else { false } })
+    }
+
+    /// Siri or a phone call cuts the call off; it listens again once the sound is given back.
+    @MainActor
+    func testTheCarsCallListensAgainAfterAnInterruption() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        let mic = try XCTUnwrap(car.captures.last)
+        car.guest.audioInterrupted()
+        mic.emit(.interrupted(generation: mic.captureGeneration))
+        try await waitUntil { car.guest.shownState == .ready }
+        car.guest.audioGivenBack()
+        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+
+        // Without that advice from iOS it stays quiet, and a real failure says so.
+        car.captures.last.map { $0.emit(.interrupted(generation: $0.captureGeneration)) }
+        try await waitUntil { car.guest.shownState == .error }
+        car.guest.audioGivenBack()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(car.captures.count, 2)
+    }
+
+    /// Two owners' bots of one name are told apart, and the list keeps to CarPlay's limit.
+    func testTheCarsRowsNameOwnersAndKeepToTheLimit() {
+        let bots = (0..<14).map { SharedBotListing(guest: ShareDraftGuest(owner: "o\($0)", bot: "furina", share: "s"), ownerName: "Owner \($0)", botName: "Furina") }
+        let rows = CarPlayGuestRow.rows(bots: bots, continuing: bots[3], hasOwnHome: true, limit: 12)
+        XCTAssertEqual(rows.count, 12)
+        XCTAssertEqual(rows.first, .goOn(bots[3]))
+        XCTAssertEqual(rows.last, .ownHome)
+        XCTAssertEqual(rows[1], .bot(bots[0]))
+        XCTAssertNotEqual(rows[1], rows[2])
+        XCTAssertEqual(CarPlayGuestRow.rows(bots: [], continuing: nil, hasOwnHome: false, limit: 12), [.nothing])
+    }
+
+    /// A device with only guest access opens on its shared bots; the owner's side is never connected.
+    @MainActor
+    func testTheCarOpensOnSharedBotsWithoutADashboard() async throws {
+        let car = try car()
+        let owner = CarPlayVoiceCoordinator()
+        owner.autoEstablishOnConnect = false
+        let state = AppState(defaults: makeScratchDefaults("GuestCarPlay"), loadSavedConnection: false)
+        XCTAssertTrue(state.savedDashboardRegistry.dashboards.isEmpty)
+        owner.appStateProvider = { state }
+        let router = CarPlaySceneRouter(owner: owner, guest: car.guest, app: car.app, appState: { state })
+        defer { router.disconnect() }
+        router.connect(car.spy)
+        XCTAssertEqual(router.route, .guestApp)
+        XCTAssertEqual(car.guest.surface, .list)
+        XCTAssertFalse(owner.isConnected)
+        XCTAssertEqual(car.spy.voiceRootCount, 0)
+        XCTAssertNil(car.guest.showOwnHome)
+        router.disconnect()
+        XCTAssertEqual(car.guest.surface, .hidden)
+    }
+
+    /// Beside the driver's own Hermes, which the car opens on as before. The shared bots take the
+    /// screen only when tapped, and give it up at once when the driver's own voice needs it.
+    @MainActor
+    func testSharedBotsBesideTheDriversOwnHermes() async throws {
+        let car = try car()
+        let own = CarPlayVoiceCoordinatorTests.makeSharedHarness()
+        defer { own.defaults.removePersistentDomain(forName: own.defaultsSuiteName) }
+        let home = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "https://example.com")
+        own.appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: home.id, dashboards: [home])
+        let owner = own.coordinator
+        let router = CarPlaySceneRouter(owner: owner, guest: car.guest, app: car.app, appState: { own.appState })
+        defer { router.disconnect() }
+        router.connect(car.spy)
+        XCTAssertEqual(router.route, .fullApp)
+        XCTAssertEqual(car.guest.surface, .hidden)
+        XCTAssertTrue(owner.isConnected)
+        XCTAssertTrue(car.spy.templates.last is CPVoiceControlTemplate)
+        try await waitUntil { owner.isTemplatePresented }
+
+        // Not from the voice screen, only from the tabs.
+        owner.makeBrowseHandlers().openSharedBots()
+        XCTAssertEqual(car.guest.surface, .hidden)
+        owner.showHome()
+        owner.makeBrowseHandlers().openSharedBots()
+        XCTAssertEqual(car.guest.surface, .list)
+
+        // Back to the tabs.
+        car.guest.tapped(.ownHome)
+        XCTAssertEqual(car.guest.surface, .hidden)
+        XCTAssertTrue(car.spy.templates.last === owner.home?.tabBar)
+
+        // The driver's own call starts on the phone: the guest's ends first.
+        owner.makeBrowseHandlers().openSharedBots()
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        owner.conversationStartingOnPhone(in: own.appState)
+        XCTAssertEqual(car.guest.surface, .hidden)
+        XCTAssertNil(car.guest.call)
+        XCTAssertTrue(car.spy.templates.last === owner.template)
+        XCTAssertFalse(owner.isBrowsing)
+    }
+}
