@@ -416,10 +416,10 @@ final class HermesNativeCalls: NSObject {
         return ProfileAppearanceStore().loadDefaultName(dashboardID: dashboardID)
     }
 
-    /// `mustReport`: whether iOS needs a CallKit call for this push (iOS
-    /// 26.4+ says; earlier, always). It doesn't while Conduit is in the
-    /// foreground or already has a call, or when the push came too late
-    /// to ring: then a push that wouldn't ring here shows no call at all.
+    /// `mustReport`: whether this push needs a CallKit call
+    /// (`mustReportPush`; before iOS 26.4, always). It doesn't while Conduit
+    /// is on screen, or an answered or Siri call is on: then a push that
+    /// wouldn't ring here shows no call at all.
     private func receive(_ userInfo: [AnyHashable: Any], mustReport: Bool = true, completion: @escaping () -> Void) {
         if let settled = HermesRingSettled.from(userInfo) {
             ringSettled(settled, mustReport: mustReport, completion: completion)
@@ -569,8 +569,11 @@ final class HermesNativeCalls: NSObject {
                 if traced { HermesCallTrace.shared.note("Silenced here: the Watch stops ringing too") }
                 settleRing(ring, outcome: .declined)
             }
+            if code == .callUUIDAlreadyExists { return }
             // Do Not Disturb or a blocked caller: the user asked for quiet.
-            if code == .filteredByDoNotDisturb || code == .filteredByBlockList || code == .callUUIDAlreadyExists { return }
+            // One that was never going to ring still leaves its notice, which
+            // a Focus silences itself.
+            if plan == .ring, code == .filteredByDoNotDisturb || code == .filteredByBlockList { return }
             if case .endAtOnce(let notice) = plan {
                 post(notice, for: target)
             } else {
@@ -692,8 +695,20 @@ final class HermesNativeCalls: NSObject {
         answered == false
     }
 
+    /// Whether a VoIP push needs a CallKit call. iOS 26.4+ says so itself
+    /// (`systemRequires`), but its "no" can't be trusted in the background:
+    /// it still kills Conduit seconds later when no call is reported
+    /// (0xBAADCA11), and after a few kills it stops delivering calls until
+    /// Conduit is reinstalled (issue 5499). So "no" counts only with Conduit
+    /// on the iPhone's screen (`onScreen`; CarPlay's alone keeps the app
+    /// active with the iPhone locked), or while a call of ours is under way (`onACall`), which a
+    /// call shown and ended at once would interrupt.
+    nonisolated static func mustReportPush(systemRequires: Bool, onScreen: Bool, onACall: Bool) -> Bool {
+        systemRequires || !(onScreen || onACall)
+    }
+
     /// Whether a push is reported to CallKit: every one that rings, and
-    /// every one iOS needs a call for.
+    /// every one that needs a call.
     static func showsCall(_ plan: HermesNativeCallPlan, mustReport: Bool) -> Bool {
         mustReport || plan == .ring
     }
@@ -1421,12 +1436,12 @@ final class HermesNativeCalls: NSObject {
     }
 
     /// The Apple Watch answered or declined a call that rang on both: this
-    /// one stops ringing. Reported to CallKit when iOS needs it (always
-    /// before iOS 26.4): a call still on the phone is reported again under
-    /// its own id, which CallKit already has; any other is reported and
-    /// ended at once. Where iOS needs no call for the push (`mustReport`
-    /// false: a call is still on here, or Conduit is in the foreground),
-    /// none is reported.
+    /// one stops ringing. Reported to CallKit when the push needs it
+    /// (`mustReportPush`; always before iOS 26.4): a call still on the phone
+    /// is reported again under its own id, which CallKit already has; any
+    /// other is reported and ended at once. Where the push needs no call
+    /// (`mustReport` false: an answered call is on here, or Conduit is on
+    /// screen), none is reported.
     /// `recovered`: read from the relay while ringing (HermesRingSettler.follow), not a stop push.
     private func ringSettled(_ settled: HermesRingSettled, mustReport: Bool = true, recovered: Bool = false, completion: @escaping () -> Void) {
         if mustReport, provider == nil {
@@ -2068,13 +2083,20 @@ extension HermesNativeCalls: PKPushRegistryDelegate {
     }
 
     /// iOS 26.4+ calls this one instead, saying whether the push needs a
-    /// CallKit call: one that can't ring here and needn't be reported
-    /// shows none.
+    /// CallKit call (`mustReportPush` says when that holds): one that can't
+    /// ring here and needn't be reported shows none.
     @available(iOS 26.4, *)
     nonisolated func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingVoIPPushWith payload: PKPushPayload, metadata: PKVoIPPushMetadata, withCompletionHandler completion: @escaping @Sendable () -> Void) {
         let userInfo = payload.dictionaryPayload
-        let mustReport = metadata.mustReport
+        let systemRequires = metadata.mustReport
         MainActor.assumeIsolated {
+            let mustReport = Self.mustReportPush(
+                systemRequires: systemRequires,
+                onScreen: PhoneScenePresence.isInForeground,
+                onACall: self.calls.values.contains(where: \.answered)
+                    // One iOS had the bot ring back for only rings until it's answered.
+                    || self.outgoing.values.contains { $0.answered || !$0.ringsBack }
+            )
             self.receive(userInfo, mustReport: mustReport, completion: completion)
         }
     }

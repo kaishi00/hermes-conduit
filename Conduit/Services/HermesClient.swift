@@ -4753,9 +4753,11 @@ final class HermesClient: ObservableObject {
         fileprivate(set) var stopsTurn = false
         /// Its bubble, for a start that beats this receipt.
         var rowID: String?
+        /// The start taken for this send's before anything named it. It may
+        /// have been another client's: the receipt has the last word.
+        var guessedStart: String?
 
-        /// A send Hermes made itself (VoiceMessageArrival), or a turn's
-        /// start that beat the receipt, which still has the last word.
+        /// A send Hermes made itself (VoiceMessageArrival).
         func noteAdmission(_ admission: String?) { admissionID = admission }
         /// Hermes refused it or never got it: it stops nothing.
         func noteNotSent() { stopsTurn = false }

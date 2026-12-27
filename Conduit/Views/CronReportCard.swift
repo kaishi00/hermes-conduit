@@ -62,6 +62,12 @@ struct CronBotChatReport: Equatable {
         return lines.map(\.text).joined(separator: "\n")
     }
 
+    /// What Read Aloud says: the job's name, then the whole report, folded
+    /// or not, without the lines that only deliver a picture or file.
+    var spoken: String {
+        "\(job)\n\n" + lines.filter { $0.media == nil }.map(\.text).joined(separator: "\n")
+    }
+
     /// The report for the folded card: each delivered picture or file by
     /// its name, never its path on the host. A tag in fenced code or a
     /// math block stays as written, as it does in `shown`.
@@ -128,6 +134,8 @@ struct CronReportCard: View {
     /// The row's key in `disclosure`, so a rebuilt row stays open.
     let disclosureID: String
     @Environment(\.chatRowDisclosure) private var disclosure
+    @Environment(\.chatRowState) private var rowState
+    @Environment(\.chatRowActions) private var rowActions
     /// Redraws the time when the App Language changes, past the row's gate.
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -148,6 +156,29 @@ struct CronReportCard: View {
     /// A report the bot acts on has its reply right below: folded, the
     /// card is one line naming what started the turn (notifier issue 1225).
     private var oneLine: Bool { report.acted && !expanded }
+
+    /// Folded to one line, the bot's reply right below is what to hear.
+    private var readsAloud: Bool { !oneLine && !report.report.isEmpty }
+
+    /// Beside the card's own button, not in it: VoiceOver and a keyboard
+    /// can't reach a button inside another.
+    @ViewBuilder
+    private var readAloudButton: some View {
+        if readsAloud {
+            let appState = rowActions.required
+            ReadAloudControl(
+                controller: appState.messageReadAloudController,
+                messageID: disclosureID,
+                unavailable: rowState.readAloudUnavailable || rowState.isOffline,
+                isReport: true
+            ) {
+                appState.toggleReadAloud(cronReport: report, messageID: disclosureID)
+            }
+            .padding(.trailing, 10)
+            .padding(.bottom, 3)
+            .accessibilityIdentifier("cron.report.readAloud")
+        }
+    }
 
     private var footer: some View {
         HStack(spacing: 6) {
@@ -218,6 +249,8 @@ struct CronReportCard: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         footer
+                            // Room for the speaker button over this corner.
+                            .padding(.trailing, readsAloud ? 32 : 0)
                     }
                     .id(expanded)
                     .transition(.rowFoldSwap)
@@ -236,11 +269,12 @@ struct CronReportCard: View {
         }
         .buttonStyle(.plain)
         .disabled(report.report.isEmpty)
-        .frame(maxWidth: 560, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityValue(expanded ? AppLocalization.string("Expanded") : AppLocalization.string("Collapsed"))
         .accessibilityHint(expanded ? AppLocalization.string("Shows less") : AppLocalization.string("Shows more"))
         .accessibilityIdentifier("cron.report")
+        .overlay(alignment: .bottomTrailing) { readAloudButton }
+        .frame(maxWidth: 560, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
