@@ -1429,6 +1429,7 @@ struct V2Shell: View {
                 visitedTabs.insert(.tasks)
                 selectTab(.tasks)
             }
+            .modifier(TabMarksPoll(connection: "\(appState.isConnected)|\(appState.activeDashboardID?.uuidString ?? "")", selected: selectedTab))
             .onDisappear {
                 // Sign-in replaces the shell; nothing covers the chat there.
                 appState.showSidebar = false
@@ -1541,7 +1542,7 @@ struct V2Shell: View {
                 // it, as a chat pushed over the list on a phone does.
                 if strip == nil, (split && !list.isSetAside) || (!conversationVisible && !pulseVisible) {
                     HStack(spacing: 10) {
-                        V2CapsuleTabBar(selection: $selectedTab, tabs: barTabs, dotted: dotted)
+                        V2CapsuleTabBar(selection: $selectedTab, tabs: barTabs, dotted: dotted, marks: appState.tabMarks)
                         voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
                     }
                     .padding(.horizontal, 16)
@@ -1603,6 +1604,7 @@ struct V2Shell: View {
                     V2StripTabBar(selection: $selectedTab,
                                   tabs: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable),
                                   dotted: dottedTabs(bar: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable)),
+                                  marks: appState.tabMarks,
                                   width: strip.columnWidth)
                     voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
                         .environment(\.v2MainButtonDiameter, strip.columnWidth)
@@ -2704,6 +2706,8 @@ private struct V2CapsuleTabBar: View {
     let tabs: [V2Tab]
     /// Tabs with something unseen (Pulse's new cards).
     var dotted: Set<V2Tab> = []
+    /// Bots', Sessions' and Tasks' dots.
+    @ObservedObject var marks: TabMarksStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var highlight
 
@@ -2711,6 +2715,7 @@ private struct V2CapsuleTabBar: View {
         HStack(spacing: 2) {
             ForEach(tabs) { tab in
                 let isSelected = selection == tab
+                let mark = TabMark.shown(on: tab, marks: marks.marks, dotted: dotted, bar: tabs)
                 Button {
                     withAnimation(ConduitMotion.overshoot(reduceMotion: reduceMotion)) {
                         selection = tab
@@ -2720,7 +2725,7 @@ private struct V2CapsuleTabBar: View {
                         Image(systemName: tab.symbol)
                             .font(.system(size: 17, weight: .semibold))
                             .conduitFixedGlyph()
-                            .overlay(alignment: .topTrailing) { V2TabDot(shows: dotted.contains(tab)) }
+                            .overlay(alignment: .topTrailing) { V2TabDot(mark: mark) }
                         Text(tab.title)
                             .scaledFont(.caption2.weight(.semibold))
                             .lineLimit(1)
@@ -2741,7 +2746,7 @@ private struct V2CapsuleTabBar: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel(tab.title)
-                .accessibilityValue(dotted.contains(tab) ? AppLocalization.string("New") : "")
+                .accessibilityValue(mark?.spoken ?? "")
                 .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
                 .accessibilityShowsLargeContentViewer {
                     Label(tab.title, systemImage: tab.symbol)
@@ -2754,17 +2759,43 @@ private struct V2CapsuleTabBar: View {
     }
 }
 
-/// The dot on a tab with something unseen, at its icon's corner.
+/// Reads what the tabs' dots need while Conduit is on screen; coming back
+/// to it, a new connection or another dashboard reads at once.
+private struct TabMarksPoll: ViewModifier {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.scenePhase) private var scenePhase
+    let connection: String
+    let selected: V2Tab
+
+    func body(content: Content) -> some View {
+        // A hidden tab something opened stands in the bar while it shows.
+        let restored = V2TabLayoutStore.shared.layout.shown.contains(selected) ? nil : selected
+        content.task(id: "\(connection)|\(scenePhase == .active)|\(restored?.rawValue ?? "")") {
+            guard scenePhase == .active else { return }
+            await appState.runTabMarksPoll { $0 == restored || V2TabLayoutStore.shared.layout.shown.contains($0) }
+        }
+    }
+}
+
+/// The dot on a tab, at its icon's corner: gold for something unseen, the
+/// larger amber one of a wait for what needs the user.
 private struct V2TabDot: View {
-    let shows: Bool
+    let mark: TabMark?
 
     var body: some View {
-        if shows {
+        switch mark {
+        case .unread:
             Circle()
                 .fill(Color.conduitAccent)
                 .frame(width: 7, height: 7)
                 .offset(x: 5, y: -3)
                 .accessibilityHidden(true)
+        case .needsYou:
+            NeedsYouDot()
+                .offset(x: 6, y: -4)
+                .accessibilityHidden(true)
+        case nil:
+            EmptyView()
         }
     }
 }
@@ -2838,6 +2869,8 @@ private struct V2StripTabBar: View {
     @Binding var selection: V2Tab
     let tabs: [V2Tab]
     var dotted: Set<V2Tab> = []
+    /// Bots', Sessions' and Tasks' dots.
+    @ObservedObject var marks: TabMarksStore
     let width: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var highlight
@@ -2846,6 +2879,7 @@ private struct V2StripTabBar: View {
         VStack(spacing: 2) {
             ForEach(tabs) { tab in
                 let isSelected = selection == tab
+                let mark = TabMark.shown(on: tab, marks: marks.marks, dotted: dotted, bar: tabs)
                 Button {
                     withAnimation(ConduitMotion.overshoot(reduceMotion: reduceMotion)) {
                         selection = tab
@@ -2854,7 +2888,7 @@ private struct V2StripTabBar: View {
                     Image(systemName: tab.symbol)
                         .font(.system(size: 18, weight: .semibold))
                         .conduitFixedGlyph()
-                        .overlay(alignment: .topTrailing) { V2TabDot(shows: dotted.contains(tab)) }
+                        .overlay(alignment: .topTrailing) { V2TabDot(mark: mark) }
                         .foregroundStyle(isSelected ? Color.conduitAccent : Color.secondary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background {
@@ -2868,7 +2902,7 @@ private struct V2StripTabBar: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel(tab.title)
-                .accessibilityValue(dotted.contains(tab) ? AppLocalization.string("New") : "")
+                .accessibilityValue(mark?.spoken ?? "")
                 .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
                 // The titles don't fit the controls' column: a long press
                 // shows the tab's name, as at large Text Sizes.

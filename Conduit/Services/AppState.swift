@@ -1405,6 +1405,8 @@ final class AppState: ObservableObject {
     /// Every chat Hermes waits on the user in, every profile's (issue 1705;
     /// AppState+NeedsYou). Its own observable, as `chatCards`.
     let needsYou = NeedsYouStore()
+    /// The Bots, Sessions and Tasks tabs' dots (AppState+TabMarks).
+    let tabMarks = TabMarksStore()
     var needsYouWidgetGeneration: UInt64 = 0
     /// A finished pass of this dashboard's waits, published once the other
     /// combined dashboards' reads beside it end.
