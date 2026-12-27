@@ -268,13 +268,14 @@ final class AuthorityQueueStore: ObservableObject {
 
     /// The send that stops a turn, when `admissionID` is its: by its receipt
     /// or its row, or, when neither has come, as the one whose place Hermes
-    /// hasn't said (it runs before anything waiting).
+    /// hasn't said (it runs before anything waiting). That last one is a
+    /// guess (`guessedStart`), made once: the receipt still names its own.
     func stoppingSend(starting admissionID: String) -> HermesClient.PromptReceipt? {
         let sends = stoppingSends.filter(\.stopsTurn)
         if let named = sends.first(where: { $0.admissionID == admissionID }) { return named }
         if let row = row(admissionID) { return sends.first { $0.submissionID == row.inputID } }
         return sends.first { send in
-            send.admissionID == nil && !rows.contains { $0.inputID == send.submissionID }
+            send.admissionID == nil && send.guessedStart == nil && !rows.contains { $0.inputID == send.submissionID }
         }
     }
 
@@ -297,12 +298,14 @@ final class AuthorityQueueStore: ObservableObject {
         setStarting(starting.subtracting([admissionID]))
     }
 
-    /// A row whose turn started leaves the queue. Had it been about to
-    /// start, the rest no longer start now: they wait behind its turn, and
-    /// their grace ends. True when it did.
+    /// A row whose turn started leaves the queue. The rest no longer start
+    /// now: they wait behind its turn, and their grace ends, or its lapse
+    /// would read that turn as no turn at all. So also when the row had
+    /// waited past its own grace, or was never listed; only a turn being
+    /// stopped for them, named again, ends nothing. True when it did.
     @discardableResult
     func started(_ admissionID: String) -> Bool {
-        let endsGrace = starting.contains(admissionID)
+        let endsGrace = !starting.isEmpty && (!startsBehindTurn || row(admissionID)?.status == .queued)
         drop(admissionID)
         guard endsGrace else { return false }
         waitedPastGrace.formUnion(starting)

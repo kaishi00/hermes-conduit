@@ -160,35 +160,106 @@ final class SentBubbleDripTests: XCTestCase {
         }
     }
 
+    /// A message in a chat in front, over its composer.
+    @MainActor
+    private struct SentMessage {
+        let window: UIWindow
+        let transcript = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+        let cell = PlayingCell(frame: CGRect(x: 0, y: 100, width: 390, height: 60))
+        let mark = SentBubbleMark.Mark(frame: CGRect(x: 200, y: 8, width: 170, height: 44))
+        let composer = UIView(frame: CGRect(x: 16, y: 730, width: 358, height: 52))
+        let player = SentBubbleDripPlayer()
+
+        func play() -> Bool {
+            player.play(cell: cell, origin: composer, in: transcript, reduceMotion: false)
+        }
+
+        func drawFrame() throws {
+            player.perform(NSSelectorFromString("draw:"), with: try XCTUnwrap(player.link))
+        }
+    }
+
+    private func makeScene() throws -> SentMessage {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let chat = SentMessage(window: UIWindow(windowScene: scene))
+        chat.window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        chat.cell.addSubview(chat.mark)
+        chat.transcript.addSubview(chat.cell)
+        chat.window.addSubview(chat.transcript)
+        chat.window.addSubview(chat.composer)
+        chat.window.isHidden = false
+        addTeardownBlock { @MainActor in
+            chat.player.stop()
+            chat.window.isHidden = true
+        }
+        XCTAssertTrue(
+            PerformanceFixtureWait.eventually(pumpingLayoutOf: chat.window) { scene.activationState == .foregroundActive },
+            "the app must be in front to draw frames"
+        )
+        return chat
+    }
+
     /// Laying the row out can run the transcript's pass, which plays the
     /// message waiting for it: one bubble leaves the composer, not two.
     func testAMessageItsOwnLayoutPlaysLeavesOnce() throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        let transcript = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
-        let cell = PlayingCell(frame: CGRect(x: 0, y: 300, width: 390, height: 60))
-        let mark = SentBubbleMark.Mark(frame: CGRect(x: 200, y: 8, width: 170, height: 44))
-        let composer = UIView(frame: CGRect(x: 16, y: 730, width: 358, height: 52))
-        cell.addSubview(mark)
-        transcript.addSubview(cell)
-        window.addSubview(transcript)
-        window.addSubview(composer)
-        window.isHidden = false
-        defer { window.isHidden = true }
-        XCTAssertTrue(
-            PerformanceFixtureWait.eventually(pumpingLayoutOf: window) { scene.activationState == .foregroundActive },
-            "the app must be in front to draw frames"
-        )
+        let chat = try makeScene()
+        chat.cell.onLayout = { _ = chat.play() }
+        chat.cell.setNeedsLayout()
+        XCTAssertTrue(chat.play())
+        XCTAssertNil(chat.cell.onLayout, "its layout played it")
+        try chat.drawFrame()
+        XCTAssertEqual(chat.composer.subviews.count, 1, "one picture on the composer")
+    }
 
-        let player = SentBubbleDripPlayer()
-        defer { player.stop() }
-        cell.onLayout = { player.play(cell: cell, origin: composer, in: transcript, reduceMotion: false) }
-        cell.setNeedsLayout()
-        XCTAssertTrue(player.play(cell: cell, origin: composer, in: transcript, reduceMotion: false))
-        XCTAssertNil(cell.onLayout, "its layout played it")
-        player.perform(NSSelectorFromString("draw:"), with: try XCTUnwrap(player.link))
-        XCTAssertEqual(composer.subviews.count, 1, "one picture on the composer")
+    private func assertShowsInPlace(_ chat: SentMessage, line: UInt = #line) {
+        XCTAssertFalse(chat.player.isPlaying, line: line)
+        XCTAssertNil(chat.player.link, line: line)
+        XCTAssertEqual(chat.composer.subviews.count, 0, "no picture on the composer", line: line)
+        XCTAssertNil(chat.cell.layer.animation(forKey: SentBubbleFlight.awayKey), "the message itself shows", line: line)
+    }
+
+    /// A photo that finishes loading between the send and the first frame can
+    /// make the bubble taller than half the chat: it then shows in place, as
+    /// one that tall from the start does (issue 5484).
+    func testABubbleThatOutgrowsHalfTheChatBeforeItLeavesShowsInPlace() throws {
+        let chat = try makeScene()
+        chat.mark.frame.size.height = 340
+        XCTAssertTrue(chat.play())
+        XCTAssertTrue(chat.player.isPlaying, "just under half the chat still leaves the composer")
+        chat.mark.frame.size.height = 420
+        try chat.drawFrame()
+        assertShowsInPlace(chat)
+    }
+
+    /// The same, when it grows in a layout pass that still waits at the
+    /// first frame.
+    func testABubbleThatOutgrowsHalfTheChatInAWaitingLayoutShowsInPlace() throws {
+        let chat = try makeScene()
+        XCTAssertTrue(chat.play())
+        chat.cell.onLayout = { chat.mark.frame.size.height = 420 }
+        chat.cell.setNeedsLayout()
+        try chat.drawFrame()
+        XCTAssertNil(chat.cell.onLayout, "the frame laid it out")
+        assertShowsInPlace(chat)
+    }
+
+    /// One that grows and stays under half leaves whole, not cut to the size
+    /// it had as it was sent, whether it was laid out before the frame or not.
+    func testABubbleThatGrowsALittleLeavesWhole() throws {
+        for waits in [false, true] {
+            let chat = try makeScene()
+            XCTAssertTrue(chat.play())
+            if waits {
+                chat.cell.onLayout = { chat.mark.frame.size.height = 120 }
+                chat.cell.setNeedsLayout()
+            } else {
+                chat.mark.frame.size.height = 120
+            }
+            try chat.drawFrame()
+            XCTAssertTrue(chat.player.isPlaying)
+            let bubble = try XCTUnwrap(chat.composer.subviews.first?.subviews.first, "its picture is on the composer")
+            XCTAssertEqual(bubble.bounds.height, 120, accuracy: 0.5)
+        }
     }
 
     func testOnlyThisPhonesOwnRowsCarryAMark() {

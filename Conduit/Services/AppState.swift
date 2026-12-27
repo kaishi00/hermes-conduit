@@ -3878,7 +3878,7 @@ final class AppState: ObservableObject {
     /// TTS-only: independent of the voice conversation and of STT.
     lazy var messageReadAloudController = MessageReadAloudController(
         reportError: { [weak self] message in
-            self?.errorMessage = message
+            self?.readAloudFailed(message)
         }
     )
     /// The bridge instance the read aloud gateway was built against. The
@@ -3994,6 +3994,9 @@ final class AppState: ObservableObject {
     var sayInChat: @MainActor (String) -> Bool = { ChatAnnouncement.post($0, first: true) }
     /// The card errors and refusals said and still showing, by what they're of.
     var saidErrors: [String: String] = [:]
+    /// The Inbox report on screen that says its own Read Aloud failures
+    /// (feedReadAloudID).
+    var shownFeedReadAloudID: String?
     /// The replies already told of, by row: Hermes can repeat a completion.
     var toldReplies: Set<String> = []
     var scenePhaseTask: Task<Void, Never>?

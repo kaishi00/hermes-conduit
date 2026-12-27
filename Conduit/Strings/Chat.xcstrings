@@ -67153,6 +67153,176 @@
           }
         }
       }
+    },
+    "Showing the first matches. Search for something more specific to find the rest." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ersten Treffer werden angezeigt. Suche genauer, um den Rest zu finden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se muestran las primeras coincidencias. Busca algo más concreto para encontrar el resto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seuls les premiers résultats s’affichent. Précisez la recherche pour trouver les autres."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menampilkan kecocokan pertama. Cari sesuatu yang lebih spesifik untuk menemukan sisanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vengono mostrati i primi risultati. Cerca qualcosa di più specifico per trovare il resto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最初の一致だけを表示しています。残りを見つけるには、より具体的に検索してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "처음 일치하는 항목만 표시합니다. 나머지를 찾으려면 더 구체적으로 검색하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widać pierwsze wyniki. Wyszukaj coś bardziej konkretnego, by znaleźć resztę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrando as primeiras correspondências. Busque algo mais específico para achar o resto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показаны первые совпадения. Уточните запрос, чтобы найти остальные."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlk eşleşmeler gösteriliyor. Kalanları bulmak için daha belirli bir şey arayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示前几个匹配项。搜索更具体的内容以找到其余项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅顯示前幾個符合項目。搜尋更具體的內容以找到其餘項目。"
+          }
+        }
+      }
+    },
+    "The search stopped before it reached the whole folder. There may be matches deeper inside." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche endete, bevor sie den ganzen Ordner erreicht hatte. Weiter innen kann es noch Treffer geben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The search stopped before it reached the whole folder. There may be matches deeper inside."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda se detuvo antes de recorrer toda la carpeta. Puede haber coincidencias más adentro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La recherche s’est arrêtée avant d’avoir parcouru tout le dossier. Il peut y avoir des résultats plus loin dans ses sous-dossiers."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencarian berhenti sebelum menjangkau seluruh folder. Mungkin ada kecocokan di bagian yang lebih dalam."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ricerca si è fermata prima di raggiungere tutta la cartella. Potrebbero esserci risultati più in profondità."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ全体を調べ終える前に検索が止まりました。さらに深い階層に一致するものがあるかもしれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폴더 전체를 살펴보기 전에 검색이 멈췄습니다. 더 깊은 곳에 일치하는 항목이 있을 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyszukiwanie zatrzymało się, zanim objęło cały folder. Głębiej mogą być jeszcze wyniki."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A busca parou antes de percorrer a pasta inteira. Pode haver correspondências mais ao fundo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поиск остановился, не дойдя до конца папки. Глубже могут быть совпадения."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arama, klasörün tamamına ulaşmadan durdu. Daha derinde eşleşmeler olabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索在查完整个文件夹之前就停止了。更深层可能还有匹配项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋在查完整個檔案夾之前就停止了。更深層可能還有符合項目。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

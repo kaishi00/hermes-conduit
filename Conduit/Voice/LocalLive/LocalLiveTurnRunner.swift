@@ -81,6 +81,9 @@ final class LocalLiveTurnRunner {
     private struct Reply {
         let token = UUID()
         var runtimeID: String
+        /// The turn it answers: a newer one only once that one's words went
+        /// into it, or answered what it waited on.
+        var turnID: String
         /// What its own send was admitted as, once Hermes says.
         let receipt: SubmissionReceipt
         /// Messages Hermes withdrew from the chat's queue while its send
@@ -199,6 +202,9 @@ final class LocalLiveTurnRunner {
             finish(turnID)
             return
         }
+        // The reply these words may go into. After a hang-up, a late answer
+        // to them says nothing about the next call's.
+        let token = reply?.token
         // A yes or no to the approval the reply is paused on: Hermes takes
         // it and the reply goes on to answer this turn.
         if let approval = reply?.waitingApproval {
@@ -206,6 +212,7 @@ final class LocalLiveTurnRunner {
                 : VoiceThreadRouting.heldRequestAnswer(words) == .no(change: nil) ? "deny" : nil
             if let choice, await backend.respondToApproval(approval, choice, reply?.profile) {
                 if reply?.waitingApproval == approval { reply?.waitingApproval = nil }
+                replyAnswers(turnID, token)
                 return
             }
             guard generation == self.generation else { return }
@@ -216,6 +223,7 @@ final class LocalLiveTurnRunner {
         if let clarify = reply?.waitingQuestion, let question = HermesCallWaiting(clarify: clarify)?.openQuestion {
             let value = HermesCallWaiting.answerValue(for: words, question: question)
             if let after = await backend.respondToClarify(clarify, clarify.questions.count == 1 ? nil : question.id, value, reply?.runtimeID, reply?.profile) {
+                replyAnswers(turnID, token)
                 guard reply?.waitingQuestion?.requestId == clarify.requestId else { return }
                 if let next = HermesCallWaiting(clarify: after)?.openQuestion {
                     reply?.waitingQuestion = after
@@ -231,7 +239,10 @@ final class LocalLiveTurnRunner {
         // When Hermes' reply is paused on it, the words aren't put into the
         // reply: it goes on and answers this turn. Otherwise Hermes hears
         // them as a turn, as in Classic voice.
-        if await backend.answerWaiting(words), reply != nil { return }
+        if await backend.answerWaiting(words), reply != nil {
+            replyAnswers(turnID, token)
+            return
+        }
         guard generation == self.generation else { return }
         var sentToken: UUID?
         do {
@@ -246,6 +257,7 @@ final class LocalLiveTurnRunner {
                     throw error
                 }
                 let startsTurn = settleCorrection(running.token, result: result)
+                if !startsTurn { replyAnswers(turnID, running.token) }
                 guard generation == self.generation, startsTurn else { return }
             }
             let chat = try await backend.resolveChat()
@@ -256,7 +268,7 @@ final class LocalLiveTurnRunner {
             }
             guard generation == self.generation else { return }
             // Its events are this turn's from the send on.
-            let following = Reply(runtimeID: chat.runtimeID, receipt: SubmissionReceipt(), profile: chat.profile)
+            let following = Reply(runtimeID: chat.runtimeID, turnID: turnID, receipt: SubmissionReceipt(), profile: chat.profile)
             reply = following
             sentToken = following.token
             let submission = try await SubmissionReceipts.$current.withValue(following.receipt) {
@@ -306,11 +318,19 @@ final class LocalLiveTurnRunner {
         }
     }
 
+    /// `turnID`'s words went into the reply `token`: it answers them. One
+    /// that ended meanwhile answers nothing, so the turn ends.
+    private func replyAnswers(_ turnID: String, _ token: UUID?) {
+        if reply == nil { finish(turnID) } else if reply?.token == token { reply?.turnID = turnID }
+    }
+
     /// The words waited in the chat's queue and were taken back there: no
-    /// reply to them is coming.
+    /// reply to them is coming. A newer turn whose own words haven't gone
+    /// yet isn't theirs: it goes on, as a turn of its own.
     private func endWithdrawnReply() {
+        guard let ended = reply else { return }
         reply = nil
-        finishTurn()
+        finish(ended.turnID)
     }
 
     // MARK: Hermes' events

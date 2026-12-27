@@ -15,6 +15,42 @@ import UIKit
 import WebKit
 
 extension AppState {
+    // MARK: - /new and Hermes' plugins
+
+    /// The plugin's route for it, and the capability that lists it.
+    static let sessionReplacedPath = "/api/plugins/conduit_push/sessions/replaced"
+    static let sessionReplacedCapability = "new-chat-reset"
+
+    /// `/new` left `old` for `created`: the notifier plugin runs Hermes'
+    /// `on_session_reset` hook for the two, which other plugins act on (one
+    /// carries a hand-off note into the new chat, issue 5498). The chat left
+    /// stays open. Best effort: the new chat is there either way, and a
+    /// plugin known not to have the route is asked nothing.
+    func tellHermesChatWasReplaced(_ old: String, by created: String) {
+        guard old != created else { return }
+        if let sessionReplaced = chatResumeLifecycleOperations.sessionReplaced {
+            sessionReplaced(old, created)
+            return
+        }
+        switch notifierPlugin.state {
+        case .predatesCapabilities: return
+        case .reported(_, let capabilities) where !capabilities.contains(Self.sessionReplacedCapability): return
+        case .reported, .unknown: break // Not heard from yet, as right after connecting: ask anyway.
+        }
+        guard let bridge = dashboardTicketBridge else { return }
+        let path = DashboardPath.withProfile(
+            Self.sessionReplacedPath, profile: activeProfile,
+            parameter: notifierPlugin.dashboardProfileParameter)
+        Task {
+            do {
+                _ = try await bridge.requestJSON(
+                    path: path, method: "POST", body: ["old_session_id": old, "new_session_id": created])
+            } catch {
+                sessionCatalogLog.debug("Hermes' plugins weren't told of /new: \(LogRedaction.describing(error), privacy: .public)")
+            }
+        }
+    }
+
     // MARK: - Slash Commands
 
     /// Keep the common Hermes commands discoverable even when an older gateway
@@ -352,7 +388,9 @@ extension AppState {
                 return
             }
             cancelChatResumeRestoration()
-            await createNewSession()
+            if let created = await createNewSession() {
+                tellHermesChatWasReplaced(sessionId, by: created)
+            }
             return
         case "branch", "fork":
             guard !isBusy else {

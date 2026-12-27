@@ -582,6 +582,12 @@ extension AppState {
     /// A started row leaves the chat in scope's queue. Had it been about
     /// to start, the rest now wait behind its turn (`AuthorityQueueStore.started`):
     /// the user's own sends among them go to the dock now, not at the next push.
+    /// A turn in a chat this device doesn't follow ends nothing here.
+    private func dropStartedQueueRow(_ admissionID: String, sessionID: String) {
+        guard eventBelongsToActiveSession(sessionID) || authorityQueue.row(admissionID) != nil else { return }
+        dropStartedQueueRow(admissionID)
+    }
+
     private func dropStartedQueueRow(_ admissionID: String) {
         if authorityQueue.started(admissionID) { adoptOwnQueuedSends(authorityQueue.rows) }
     }
@@ -591,12 +597,25 @@ extension AppState {
     /// Its start can beat both its receipt and its place in the queue, but
     /// another send's known bubble is never taken for it.
     private func stoppingSendRowID(starting admissionID: String) -> String? {
-        guard !shownChat.startedAdmissionIDs.contains(admissionID),
-              let send = authorityQueue.stoppingSend(starting: admissionID), let rowID = send.rowID,
-              (shownChat.ownSendRowIDs[admissionID] ?? shownChat.queuedSendRows[admissionID]?.id ?? rowID) == rowID
-        else { return nil }
-        if send.admissionID == nil { send.noteAdmission(admissionID) }
+        guard let send = stoppingSend(starting: admissionID, in: shownChat), let rowID = send.rowID else { return nil }
+        // An earlier start was taken for it, and was another's: that turn
+        // has no bubble of the user's here.
+        if let guess = send.guessedStart, shownChat.startedAdmissionRowIDs[guess] == rowID {
+            shownChat.startedAdmissionRowIDs[guess] = nil
+        }
+        if send.admissionID == nil { send.guessedStart = admissionID }
         return rowID
+    }
+
+    /// One whose bubble is gone (its words went back to the composer) has
+    /// nothing to move, and takes no other message's start.
+    private func stoppingSend(starting admissionID: String, in chat: ChatState) -> HermesClient.PromptReceipt? {
+        guard !chat.startedAdmissionIDs.contains(admissionID),
+              let send = chat.authorityQueue.stoppingSend(starting: admissionID), let rowID = send.rowID,
+              (chat.ownSendRowIDs[admissionID] ?? chat.queuedSendRows[admissionID]?.id ?? rowID) == rowID,
+              chat.queuedSendRows[admissionID] != nil || chat.messages.contains(where: { $0.id == rowID })
+        else { return nil }
+        return send
     }
 
     /// The user's send that stopped a turn stayed in the chat while Hermes
@@ -663,7 +682,7 @@ extension AppState {
         let holds: (BackgroundChat) -> Bool = {
             $0.dashboardID == self.activeDashboardID
                 && ($0.state.queuedSendRows[admissionID] != nil || $0.state.ownSendRowIDs[admissionID] != nil
-                    || $0.state.authorityQueue.stoppingSend(starting: admissionID) != nil)
+                    || self.stoppingSend(starting: admissionID, in: $0.state) != nil)
         }
         if !eventBelongsToActiveSession(sessionID),
            let kept = backgroundChats.first(where: { holds($0) && $0.answers(to: sessionID) })
@@ -695,6 +714,7 @@ extension AppState {
                     rowID = started.id
                 }
                 noteTurnAdmission(admissionID, rowID: rowID)
+                dropStartedQueueRow(admissionID)
             }
             besideChatLive.moved(kept)
             return
@@ -715,7 +735,7 @@ extension AppState {
             moveStoppingSendBelowStoppedTurn(rowID: stoppingRowID)
             // A send that started as it was admitted stayed in the chat,
             // its row listed waiting until the next push.
-            dropStartedQueueRow(admissionID)
+            dropStartedQueueRow(admissionID, sessionID: sessionID)
             if eventBelongsToActiveSession(sessionID) {
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
                 // A stored queued row (another client's Queue send, or one
@@ -735,7 +755,7 @@ extension AppState {
             }
             return
         }
-        dropStartedQueueRow(admissionID)
+        dropStartedQueueRow(admissionID, sessionID: sessionID)
         guard eventBelongsToActiveSession(sessionID) else { return }
         settleReasoningSegmentIntoTranscript()
         var started = row

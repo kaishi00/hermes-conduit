@@ -90,6 +90,10 @@ struct ChatResumeLifecycleOperations {
     /// request ID, choice, and explicit presentation profile passed to the
     /// decision RPC.
     var respondToApproval: (@MainActor (HermesClient, String, String?, String, String?) async throws -> Bool)?
+    /// Test seam for telling Hermes' plugins that /new left one chat for
+    /// another (old id, new id). Not an init parameter: tests set it on the
+    /// value.
+    var sessionReplaced: (@MainActor (String, String) -> Void)?
     /// Test seam for a gateway clarify answer: request id, answer, question
     /// id, the card's session and its profile. Not an init parameter: tests
     /// set it on the value.

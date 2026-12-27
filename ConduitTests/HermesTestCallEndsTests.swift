@@ -88,4 +88,15 @@ final class HermesTestCallEndsTests: XCTestCase {
         XCTAssertTrue(result.test == (0, 0), "test call left \(result.test)")
         XCTAssertTrue(result.ordinary == (1, 1), "ordinary call left \(result.ordinary)")
     }
+
+    /// Issue 5499: a push that wasn't going to ring is reported in the
+    /// background too, so a Focus can filter it: its notice stays.
+    func testAFocusSilencesARingButKeepsTheNoticeOfOneThatWasNeverToRing() {
+        let silenced = CXErrorCodeIncomingCallError(.filteredByDoNotDisturb)
+        let ring = ends { calls, target in calls.refusedForTesting(.ring, target: target, error: silenced) }
+        XCTAssertTrue(ring.ordinary == (0, 1), "ring left \(ring.ordinary)")
+        let late = ends { calls, target in calls.refusedForTesting(.endAtOnce(.missed), target: target, error: silenced) }
+        XCTAssertTrue(late.ordinary == (1, 1), "late call left \(late.ordinary)")
+        XCTAssertTrue(late.test == (0, 0), "test call left \(late.test)")
+    }
 }

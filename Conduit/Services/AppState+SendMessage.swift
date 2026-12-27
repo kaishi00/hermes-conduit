@@ -734,6 +734,7 @@ extension AppState {
                 case .notAccepted:
                     // Authoritative evidence shows Hermes did not accept the
                     // prompt: restore the unsent state exactly once below.
+                    receipt.noteNotSent()
                     lifecycleLog.notice(
                         "prompt.submit not accepted (authoritative); restoring unsent state session=\(sessionId, privacy: .private(mask: .hash))"
                     )

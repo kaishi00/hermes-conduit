@@ -1007,7 +1007,24 @@ struct V2FeedReportView: View {
         }
         .navigationTitle(Text(verbatim: report.feedName))
         .navigationBarTitleDisplayMode(.inline)
+        // The Read Aloud player (and a minimised call), as under the list
+        // this page was pushed from; a sheet covers the screen's own.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                FeedReportReadAloudError(appState: appState,
+                                         controller: appState.messageReadAloudController,
+                                         messageID: AppState.feedReadAloudID(row))
+                if inSheet {
+                    ReadAloudPlayerBar(controller: appState.messageReadAloudController)
+                } else {
+                    V2ListCallBar()
+                }
+            }
+        }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FeedReportReadAloudButton(appState: appState, row: row)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
@@ -1061,6 +1078,66 @@ struct V2FeedReportView: View {
     private func show(_ read: Bool) {
         row.report.read = read
         NotificationCenter.default.post(name: .conduitFeedReportRead, object: row, userInfo: ["read": read])
+    }
+}
+
+/// Reads the report aloud, as the button under a reply does. A view of its
+/// own, so a call or a dropped connection redraws it and not the report.
+private struct FeedReportReadAloudButton: View {
+    @ObservedObject var appState: AppState
+    let row: FeedReportRow
+
+    var body: some View {
+        ReadAloudControl(
+            controller: appState.messageReadAloudController,
+            messageID: AppState.feedReadAloudID(row),
+            unavailable: appState.readAloudUnavailableReason != nil,
+            isReport: true,
+            font: .body,
+            idleColor: .primary
+        ) {
+            appState.toggleReadAloud(feedReport: row)
+        }
+        .accessibilityIdentifier("feed.report.readAloud")
+    }
+}
+
+/// Why the report couldn't be read, where its player was, until the next
+/// try. Only a failure that comes while the page is open.
+private struct FeedReportReadAloudError: View {
+    let appState: AppState
+    @ObservedObject var controller: MessageReadAloudController
+    let messageID: String
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let failure {
+                Label {
+                    Text(verbatim: failure)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .scaledFont(.footnote)
+                .foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.bar)
+            }
+        }
+        .onChange(of: controller.state) { _, state in
+            guard case .failed(let id, let message) = state, id == messageID else {
+                failure = nil
+                return
+            }
+            failure = message
+            AccessibilityNotification.Announcement(message).post()
+        }
+        .onAppear { appState.shownFeedReadAloudID = messageID }
+        .onDisappear {
+            if appState.shownFeedReadAloudID == messageID { appState.shownFeedReadAloudID = nil }
+        }
     }
 }
 
