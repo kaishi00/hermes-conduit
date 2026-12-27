@@ -129,12 +129,11 @@ struct V2TasksView: View {
             VStack(spacing: 2) {
                 V2TopBar()
                     .showingFarTasksInPlace()
-                V2SegmentedControl(
+                TasksSegments(
                     selection: segment,
-                    options: [
-                        (value: Segment.board, title: AppLocalization.string("Board", table: .tasks)),
-                        (value: Segment.scheduled, title: AppLocalization.string("Scheduled"))
-                    ]
+                    marks: appState.tabMarks,
+                    // Another dashboard's board in place isn't the one counted.
+                    showsWait: appState.tasksScope == nil
                 )
                 .padding(.horizontal, 16)
                 .padding(.trailing, bookTrailingInset)
@@ -185,6 +184,25 @@ struct V2TasksView: View {
             .opacity(isShown || slides ? 1 : 0)
             .allowsHitTesting(isShown)
             .accessibilityHidden(!isShown)
+    }
+}
+
+/// Board and Scheduled, Board wearing the tab's own dot while Scheduled
+/// shows, so the dot leads to what waits (issue 5543).
+private struct TasksSegments: View {
+    @Binding var selection: V2TasksView.Segment
+    @ObservedObject var marks: TabMarksStore
+    let showsWait: Bool
+
+    var body: some View {
+        V2SegmentedControl(
+            selection: $selection,
+            options: [
+                (value: V2TasksView.Segment.board, title: AppLocalization.string("Board", table: .tasks)),
+                (value: V2TasksView.Segment.scheduled, title: AppLocalization.string("Scheduled"))
+            ],
+            waiting: showsWait && marks.marks[.tasks] == .needsYou ? .board : nil
+        )
     }
 }
 

@@ -103,10 +103,10 @@ extension GuestAccessTests {
     }
 
     /// What the owner's host does with a call's turn.
-    enum ClassicOutcome { case reply(String), stopped, failed, refused }
+    enum ClassicOutcome { case reply(String), stopped, failed, refused, silent }
 
     @MainActor
-    private func classicCall(_ outcome: ClassicOutcome, words: String = "Dinner?", cut: Bool = false,
+    private func classicCall(_ outcome: ClassicOutcome, words: String = "Dinner?", cut: Bool = false, audio: VoiceAudioSessionCoordinator? = nil,
                              while body: (GuestClassicCall, ClassicCallParts, GuestFakeOwnerMailbox) async throws -> Void) async throws {
         let marker = String(repeating: "a", count: 64)
         let (session, mailbox, _, _) = try sessionFixture(respond: { opened in
@@ -123,6 +123,7 @@ extension GuestAccessTests {
             case .stopped, .failed:
                 let code = if case .stopped = outcome { "stopped" } else { "bot_failed" }
                 return taken + [("guest.failed", .obj(["turn": turn, "n": .int(0), "code": .string(code)]))]
+            case .silent: return taken
             case .refused:
                 return [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("busy")]))]
             }
@@ -131,8 +132,10 @@ extension GuestAccessTests {
         defer { session.stop() }
         let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: nil)
         let parts = ClassicCallParts(words: words, cut: cut)
+        parts.session = session
         let call = GuestClassicCall(makeCapture: { parts.capture() }, recognition: parts.recognition,
-                                    makeSynthesizer: { parts.voice }, playback: parts.playback)
+                                    makeSynthesizer: { parts.voice }, playback: parts.playback,
+                                    audio: audio ?? VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession()))
         defer { call.end() }
         call.start(model)
         try await waitUntil { call.phase == .listening }
@@ -190,6 +193,77 @@ extension GuestAccessTests {
         }
     }
 
+    /// Listening or waiting for the reply, with no microphone then, a call makes way for the owner's own and ends
+    /// with its access, by itself; opening its own microphone again isn't another call.
+    @MainActor
+    func testClassicCallMakesWayAndEndsWithItsAccessInEachPhase() async throws {
+        for waits in [false, true] {
+            for (ending, reason) in [("own", "replaced"), ("revoke", "revoked"), ("back", "access_changed")] {
+                let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+                try await classicCall(.silent, audio: audio) { call, parts, mailbox in
+                    XCTAssertTrue(audio.hasGuestCall)
+                    if waits {
+                        parts.speak()
+                        try await self.waitUntil { mailbox.kinds.contains("guest.classic") }
+                        XCTAssertEqual(call.phase, .waiting)
+                    }
+                    switch ending {
+                    case "own": audio.release(try audio.acquire(.conversationCapture))
+                    case "revoke": try mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
+                    default: XCTAssertTrue(parts.session?.update { $0.bots = [] } == true)
+                    }
+                    try await self.waitUntil { call.phase == .failed }
+                    XCTAssertEqual(call.reason, reason, "waits: \(waits)")
+                    XCTAssertFalse(audio.hasGuestCall)
+                    XCTAssertGreaterThan(parts.captures.last?.stopCount ?? 0, 0)
+                    XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.classic" }.count, waits ? 1 : 0)
+                }
+            }
+        }
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+        var ended = false
+        let claim = try XCTUnwrap(audio.claimGuestCall { ended = true })
+        XCTAssertNil(audio.claimGuestCall {}, "one at a time")
+        var lease: VoiceAudioLease?
+        try audio.keepingGuestCall { lease = try audio.acquire(.conversationCapture) }
+        XCTAssertFalse(ended)
+        if let lease { audio.release(lease) }
+        audio.releaseGuestCall(VoiceAudioLease())
+        XCTAssertTrue(audio.hasGuestCall, "another call's end")
+        audio.configureForIncomingCall()
+        XCTAssertTrue(ended, "a call from Hermes was answered")
+        // The owner's Classic call in push-to-talk is on before it takes the microphone.
+        let shared = VoiceAudioSessionCoordinator.shared, ownCall = shared.isOwnCallOn
+        shared.isOwnCallOn = { false }
+        defer { shared.isOwnCallOn = ownCall }
+        var gaveWay = false
+        let sharedClaim = try XCTUnwrap(shared.claimGuestCall { gaveWay = true })
+        defer { shared.releaseGuestCall(sharedClaim) }
+        let own = VoiceConversationController(capture: MockCapture(permissionGranted: true), playback: MockPlayback(),
+                                              submit: { _ in true }, interrupt: { true })
+        own.beginVoiceTurn(sessionID: "own")
+        XCTAssertTrue(gaveWay)
+        own.endVoiceSession()
+        audio.releaseGuestCall(claim)
+        XCTAssertFalse(audio.hasGuestCall)
+    }
+
+    /// Siri or a phone call taking the microphone isn't a fault of the setup, and the same call can start again.
+    @MainActor
+    func testAnInterruptedClassicCallSaysOnlyThatItEndedAndCanStartAgain() async throws {
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+        try await classicCall(.silent, audio: audio) { call, parts, mailbox in
+            let mic = try XCTUnwrap(parts.captures.last)
+            mic.emit(.interrupted(generation: mic.captureGeneration))
+            try await self.waitUntil { call.phase == .failed }
+            XCTAssertEqual(call.reason, "interrupted")
+            XCTAssertEqual(GuestClassicCall.overText(call.reason), GuestLiveCall.overText("hung_up", sent: false))
+            XCTAssertNotEqual(GuestClassicCall.overText(call.reason), GuestClassicCall.overText("failed"))
+            XCTAssertFalse(audio.hasGuestCall)
+            XCTAssertFalse(mailbox.kinds.contains("guest.classic"))
+        }
+    }
+
     /// The host's refusal or a failed reply points to the chat, which says why; losing the
     /// microphone points to the setup (issue 5204).
     @MainActor
@@ -215,6 +289,7 @@ extension GuestAccessTests {
 @MainActor
 private final class ClassicCallParts {
     private(set) var captures: [MockCapture] = []
+    var session: GuestSession?
     let recognition: MockDeviceTranscriber
     let voice = ClassicCallVoice()
     let playback = MockPlayback()

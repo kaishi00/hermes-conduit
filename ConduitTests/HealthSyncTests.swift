@@ -725,6 +725,39 @@ extension HermesVoiceGatewayTimeoutTests {
         }
     }
 
+    /// The first upload's device ID has to reach the disk, or a relaunch
+    /// couldn't delete what the host has: a write that failed doesn't wait
+    /// out the time between two.
+    func testAFailedStateWriteIsTriedAgainAtOnce() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("health-sync-\(UUID().uuidString)", isDirectory: true)
+        let stateFile = HealthSyncStateStore(url: folder.appendingPathComponent("state.json"))
+        let host = FakeHealthHost()
+        // The clock stands still, so no write is due by time.
+        let engine = makeHealthEngine(source: FakeHealthSource(), folder: folder)
+        // A pass whose writes land, so the last one is recent.
+        var preferences = healthPreferences(history: .days30)
+        _ = await engine.sync(preferences: preferences, deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(stateFile.loadIfReadable(), engine.state)
+        // Then a folder in the file's place, with something in it: none does.
+        try FileManager.default.removeItem(at: stateFile.url)
+        try FileManager.default.createDirectory(at: stateFile.url.appendingPathComponent("full", isDirectory: true), withIntermediateDirectories: true)
+        var onDisk: [String?] = []
+        host.onIngest = {
+            onDisk.append(stateFile.loadIfReadable()?.deviceID)
+            if onDisk.count == 1 { try? FileManager.default.removeItem(at: stateFile.url) }
+        }
+        // A changed choice is written before its upload, and 60 more days
+        // take more than one.
+        preferences.otherProfiles = true
+        preferences.history = .days90
+        let outcome = await engine.sync(preferences: preferences, deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(outcome, .synced)
+        XCTAssertGreaterThan(onDisk.count, 1)
+        XCTAssertNil(onDisk.first ?? nil, "The write before the first upload failed")
+        XCTAssertEqual(onDisk.dropFirst().first ?? nil, engine.state.deviceID, "Written by the next change")
+        XCTAssertEqual(stateFile.loadIfReadable(), engine.state)
+    }
+
     func testUnreadableHealthStateKeepsTheDeviceID() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("health-state-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }

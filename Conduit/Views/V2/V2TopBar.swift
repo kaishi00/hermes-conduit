@@ -1344,6 +1344,8 @@ struct V2Backdrop: View {
 struct V2SegmentedControl<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, title: String)]
+    /// An option with something waiting on the user, while it isn't the one shown.
+    var waiting: Value?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
 
@@ -1358,6 +1360,7 @@ struct V2SegmentedControl<Value: Hashable>: View {
             ForEach(options.indices, id: \.self) { index in
                 let option = options[index]
                 let isSelected = index == selectedIndex
+                let waits = !isSelected && option.value == waiting
                 Button {
                     selection = option.value
                 } label: {
@@ -1365,10 +1368,14 @@ struct V2SegmentedControl<Value: Hashable>: View {
                         .scaledFont(.subheadline.weight(.semibold))
                         .foregroundStyle(isSelected ? Color.primary : Color.secondary)
                         .lineLimit(1)
+                        .overlay(alignment: .topTrailing) {
+                            if waits { NeedsYouDot(size: 7).offset(x: 10).accessibilityHidden(true) }
+                        }
                         .frame(maxWidth: .infinity, minHeight: 36)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(PressableButtonStyle())
+                .accessibilityValue(waits ? AppLocalization.string("Needs you") : "")
                 .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
             }
         }

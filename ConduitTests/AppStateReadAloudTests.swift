@@ -74,6 +74,18 @@ final class AppStateReadAloudTests: XCTestCase {
         XCTAssertTrue(app.messageTurnSurface(spoken: false).heard)
     }
 
+    func testReadAloudIsRefusedDuringAGuestsCall() throws {
+        let harness = makeHarness(snapshot: ttsOnlySnapshot)
+        let audio = VoiceAudioSessionCoordinator.shared, ownCall = audio.isOwnCallOn
+        audio.isOwnCallOn = { false }
+        defer { audio.isOwnCallOn = ownCall }
+        XCTAssertNil(harness.appState.readAloudUnavailableReason)
+        let call = try XCTUnwrap(audio.claimGuestCall {})
+        XCTAssertEqual(harness.appState.readAloudUnavailableReason, "Read aloud can't play during a call.")
+        audio.releaseGuestCall(call)
+        XCTAssertNil(harness.appState.readAloudUnavailableReason)
+    }
+
     func testReadAloudIsRefusedDuringACallFromHermes() {
         let harness = makeHarness(snapshot: ttsOnlySnapshot)
         let messageA = ChatMessage(id: "msg-a", role: .assistant, content: "Response A", timestamp: "1")
