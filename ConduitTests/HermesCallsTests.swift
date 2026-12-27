@@ -1033,8 +1033,8 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(plan(target, sentAgo: 91).startsTrace)
         XCTAssertFalse(plan(target, replayed: true).startsTrace, "A replay leaves the last call's trace alone")
         XCTAssertFalse(plan(nil).startsTrace)
-        // iOS 26.4+ says whether a push needs a CallKit call: one that
-        // rings always shows, one that wouldn't only when iOS needs it.
+        // One that rings always shows, one that wouldn't only when the
+        // push needs a CallKit call (mustReportPush).
         XCTAssertTrue(HermesNativeCalls.showsCall(.ring, mustReport: false))
         XCTAssertTrue(HermesNativeCalls.showsCall(.endAtOnce(.missed), mustReport: true))
         XCTAssertFalse(HermesNativeCalls.showsCall(.endAtOnce(.busy), mustReport: false))
@@ -1048,6 +1048,15 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(HermesNativeCallStorefront.allowsCalls("CHN"))
         XCTAssertEqual(HermesCallCopy.callerName(profile: nil, mainName: nil, title: nil), "Hermes")
         XCTAssertEqual(HermesCallCopy.callerName(profile: nil, mainName: "Ada", title: "Check \"it\""), "Hermes · Check 'it'")
+    }
+
+    /// Issue 5499: iOS says a stop push in the background needs no call, then
+    /// kills Conduit for not reporting one.
+    func testAPushInTheBackgroundIsReportedEvenWhenIOSSaysItNeedNotBe() {
+        XCTAssertTrue(HermesNativeCalls.mustReportPush(systemRequires: false, onScreen: false, onACall: false))
+        XCTAssertFalse(HermesNativeCalls.mustReportPush(systemRequires: false, onScreen: true, onACall: false), "On the iPhone's screen, iOS's word holds")
+        XCTAssertFalse(HermesNativeCalls.mustReportPush(systemRequires: false, onScreen: false, onACall: true), "Never over a call that's on")
+        XCTAssertTrue(HermesNativeCalls.mustReportPush(systemRequires: true, onScreen: true, onACall: true), "iOS asks: always")
     }
 
     func testPushKitRegistryPolicyAndLateVoIPPushWhenRingingDisabled() {
@@ -1074,7 +1083,7 @@ extension VoiceConversationControllerTests {
         )
         XCTAssertFalse(
             HermesNativeCalls.showsCall(.endAtOnce(.talk), mustReport: false),
-            "skips CallKit when iOS says no report is required"
+            "skips CallKit when no report is required"
         )
     }
 

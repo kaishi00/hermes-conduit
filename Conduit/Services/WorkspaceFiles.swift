@@ -311,8 +311,8 @@ struct WorkspaceSearchResult: Equatable {
     var partialNote: String? {
         guard truncated else { return nil }
         return max(names.count, matches.count) >= Self.mostListed
-            ? AppLocalization.string("Showing the first matches. Search for something more specific to find the rest.")
-            : AppLocalization.string("This folder is too large to search in full. There may be matches deeper inside.")
+            ? AppLocalization.string("Showing the first matches. Search for something more specific to find the rest.", table: .chat)
+            : AppLocalization.string("The search stopped before it reached the whole folder. There may be matches deeper inside.", table: .chat)
     }
 }
 
