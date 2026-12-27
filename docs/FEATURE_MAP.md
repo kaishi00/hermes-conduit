@@ -12505,7 +12505,8 @@ it names.
 **Siblings:** Conduit's one-tap pairing (the plugin's pair route) · the CLI's
 `pair` · every request that carries the relay credential (events, unpair,
 Live Activity reports, Watch tools, maps tokens) · the error text Conduit
-shows when a pairing is refused · the notifier README's pairing, proxy and
+shows when a pairing is refused · the name a pairing
+gives when nobody named it, on both paths · the notifier README's pairing, proxy and
 allowlist sections
 
 **Desktop app:** not applicable: the desktop doesn't pair a host with the push relay; its notifications come over the dashboard.
@@ -12513,18 +12514,19 @@ allowlist sections
 **Code**
 - Rules: `notifier/relay_urls.py` (check_claim_base, check_request_url, paired_relay_url, allowed_origins), tests in `notifier/tests/test_relay_urls.py`
 - Route: `notifier/dashboard/api/pairing.py` (pair_profile, _pair_relay_url), tests in `notifier/tests/test_pairing.py`
-- CLI: `notifier/client.py` (claim_pairing, request_json)
+- CLI: `notifier/client.py` (claim_pairing, request_json, default_gateway_name, which the route uses too)
 - App: `Conduit/Services/PushNotificationService.swift` (pairProfile, which sends the relay's URL)
 - Text: `notifier/README.md` (Pinning the relays a host uses)
 
 **Rulings**
 - A credential only goes over HTTPS, or plain HTTP to this machine; a claim may also use plain HTTP to a private address, and the relay's HTTPS PUBLIC_URL is what gets saved then. No URL with credentials, a query or a fragment is used, and errors never echo the URL (written down 2026-11-26 with notifier #1098; the rules are older).
 - `CONDUIT_RELAY_ALLOWLIST` is the operator's opt-in: set, both pairing paths and every credentialed request go only to its origins (scheme, host, port), a relay answer off it isn't saved, and a value with no valid origin allows none. Unset, any relay works, so the self-hosted LAN-then-HTTPS pairing keeps working by default (2026-11-26, notifier issue 156, notifier #1098).
+- A pairing nobody named takes the bot's name, else the host's, with the profile when it isn't the main one (issue 2540, notifier #852). A bot's name that is exactly the profile id counts as none; one that only capitalizes it ("Homie" for homie) is a name someone gave, as pushes and calls already read it (`shown_name`). A pairing already made keeps its name until it's paired again (2026-12-27, notifier issue 2063, notifier #2065).
 
 **Open gaps**
 - None.
 
-**Checked:** 2026-11-26, #3338 (added with notifier #1098: the relay allowlist, issue 156)
+**Checked:** 2026-12-27, #5530 with notifier #2065 (notifier issue 2063: a bot's name that only capitalizes its profile id is kept, on both pairing paths; Desktop: not needed, it pairs no host); 2026-11-26, #3338 (added with notifier #1098: the relay allowlist, issue 156)
 
 ## This iPhone's relay registration
 
