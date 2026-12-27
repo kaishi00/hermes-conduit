@@ -211,6 +211,11 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 return
             }
         }
+        // Decline on one that can't be read any more has nothing to decline, and is no dashboard's either.
+        if response.actionIdentifier == GuestRingNotifications.declineActionIdentifier {
+            completionHandler()
+            return
+        }
         // A guest's notification (guest access stage 3) opens the guest chat it's for, never a
         // dashboard: no launch dashboard pick, and no dashboard routing.
         if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier {

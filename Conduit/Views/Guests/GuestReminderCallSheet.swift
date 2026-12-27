@@ -9,10 +9,17 @@ struct GuestReminderCallSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.dismiss) private var dismiss
+
     /// The one on screen as it stands: its words can change with the owner's answer.
     private var current: GuestRing { calls.ring?.id == ring.id ? calls.ring ?? ring : ring }
 
+    /// It ended under another sheet (a bot's ask to read this device, say), which SheetAboveAll never takes
+    /// down with it. This one is then still there after that: nothing left to answer, only to close.
+    private var isOver: Bool { calls.ring?.id != ring.id }
+
     private var isFinished: Bool {
+        guard !isOver else { return true }
         switch calls.phase {
         case .said, .notSaid: return true
         default: return false
@@ -23,10 +30,10 @@ struct GuestReminderCallSheet: View {
         VStack(spacing: 18) {
             ScrollView {
                 VStack(spacing: 14) {
-                    Image(systemName: calls.phase == .speaking ? "speaker.wave.2.fill" : "bell.fill")
+                    Image(systemName: calls.phase == .speaking && !isOver ? "speaker.wave.2.fill" : "bell.fill")
                         .scaledFont(.largeTitle)
                         .foregroundStyle(Color.conduitAccent)
-                        .symbolEffect(.pulse, isActive: calls.phase == .ringing && !reduceMotion)
+                        .symbolEffect(.pulse, isActive: calls.phase == .ringing && !isOver && !reduceMotion)
                         .accessibilityHidden(true)
                     Text(verbatim: String(format: AppLocalization.string("Reminder from %@", table: .rooms), current.botName))
                         .scaledFont(.title3.weight(.semibold))
@@ -34,7 +41,7 @@ struct GuestReminderCallSheet: View {
                     Text(verbatim: current.ownerName)
                         .scaledFont(.footnote)
                         .foregroundStyle(.secondary)
-                    if !current.text.isEmpty {
+                    if !current.text.isEmpty, !isOver {
                         Text(verbatim: current.text)
                             .scaledFont(.title2.weight(.medium))
                             .textSelection(.enabled)
@@ -64,7 +71,7 @@ struct GuestReminderCallSheet: View {
         .presentationDetents([.medium, .large])
         // Swiping it away would leave it ringing for nobody: Decline or Answer says which.
         .interactiveDismissDisabled(!isFinished)
-        .onAppear { calls.shown() }
+        .onAppear { if !isOver { calls.shown() } }
         .onChange(of: scenePhase) { _, phase in if phase == .background { calls.left() } }
         .onChange(of: calls.phase) { _, _ in
             if let status { UIAccessibility.post(notification: .announcement, argument: status) }
@@ -72,6 +79,7 @@ struct GuestReminderCallSheet: View {
     }
 
     private var status: String? {
+        guard !isOver else { return nil }
         switch calls.phase {
         case .ringing, .said(cut: false): return nil
         case .answering: return AppLocalization.string("Connecting…")
@@ -82,6 +90,16 @@ struct GuestReminderCallSheet: View {
     }
 
     @ViewBuilder private var controls: some View {
+        if isOver {
+            Button { dismiss() } label: { Text(verbatim: AppLocalization.string("Done")).frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("guest.ring.done")
+        } else {
+            answers
+        }
+    }
+
+    @ViewBuilder private var answers: some View {
         switch calls.phase {
         case .ringing:
             Button(role: .destructive) { calls.decline() } label: {
