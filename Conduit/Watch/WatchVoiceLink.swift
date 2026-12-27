@@ -153,16 +153,8 @@ final class WatchVoiceLink: ObservableObject {
         resendGuests()
     }
 
-    /// Conduit here only has guest access: the Watch shows no dashboard's bots or calls. The
-    /// next context a dashboard shares ends it.
-    func shareGuestOnly(accent: String) {
-        var only = WatchPhoneContext(accent: accent)
-        only.guests = guests ?? lastSent?.guests
-        only.guestOnly = true
-        context = only
-        contextSync.setContext(only)
-        sendContext()
-    }
+    /// What the Watch was last told of this iPhone having guest access only.
+    var saidGuestOnly: Bool? { (context ?? lastSent)?.guestOnly }
 
     private func resendGuests() {
         // What an earlier launch sent can't be read before the session is up, and an empty one in its
@@ -246,10 +238,10 @@ final class WatchVoiceLink: ObservableObject {
         case .guestInvite(let owner, let epoch):
             // Only its answer carries the invite, so one nobody waits for makes none.
             guard let reply else { return }
-            let task = UIApplication.shared.beginBackgroundTask(withName: "guest-watch-invite")
+            let end = BackgroundTaskHold.begin("conduit.guestWatch.invite")
             Task {
                 reply(WatchVoiceWire.encode(await GuestApp.shared.answerWatch(owner: owner, epoch: epoch)))
-                if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+                end()
             }
         default:
             reply?([:])

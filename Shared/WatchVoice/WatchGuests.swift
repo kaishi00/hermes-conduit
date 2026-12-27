@@ -89,6 +89,21 @@ final class WatchGuests: ObservableObject {
 
     // MARK: - What the iPhone says
 
+    /// The iPhone has guest access only: no Hermes of the wearer's to call. As last heard, in an
+    /// earlier launch too: the app can open, and call on open, before the iPhone's word is read.
+    var guestOnly: Bool { defaults.bool(forKey: Self.guestOnlyKey) }
+    static let guestOnlyKey = "watch.guest.only"
+
+    /// The iPhone's context, as it's read at launch and each time it changes.
+    func phoneSaid(_ context: WatchPhoneContext?) {
+        guard let context else { return }
+        if guestOnly != (context.guestOnly == true) {
+            objectWillChange.send()
+            defaults.set(context.guestOnly == true, forKey: Self.guestOnlyKey)
+        }
+        offered(context.guests)
+    }
+
     /// The iPhone's list. Nil (an iPhone app without this, or one that can't
     /// read its own records) says nothing: what's here stays.
     func offered(_ list: [WatchGuestOffer]?) {

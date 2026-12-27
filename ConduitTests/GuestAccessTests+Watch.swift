@@ -382,6 +382,51 @@ extension GuestAccessTests {
         XCTAssertEqual(told.last, [try Self.watchOffer()])
     }
 
+    /// With guest access only, each of the iPhone's routine updates to the Watch says so, not just the first.
+    @MainActor
+    func testRoutineWatchUpdatesKeepGuestOnly() throws {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+        let app = GuestApp(store: GuestAccessStore(defaults: defaults), downloadsRoot: Self.tempRoot(), uploadsRoot: Self.tempRoot())
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertTrue(appState.savedDashboardRegistry.dashboards.isEmpty)
+        appState.shareWatchCallVoices(guests: app)
+        XCTAssertNil(WatchVoiceLink.shared.context?.guestOnly, "neither guest access nor a dashboard")
+        XCTAssertTrue(app.store.save(try Self.access()))
+        for _ in 0..<2 {
+            appState.shareWatchCallVoices(guests: app)
+            XCTAssertEqual(WatchVoiceLink.shared.context?.guestOnly, true)
+        }
+        XCTAssertNil(AppState.watchGuestOnly(hasDashboard: true, guests: app, said: true), "a dashboard ends it")
+    }
+
+    /// Guest records behind a locked Keychain say nothing new.
+    @MainActor
+    func testLockedGuestRecordsKeepWhatTheWatchWasTold() throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        let app = GuestApp(store: GuestAccessStore(), downloadsRoot: Self.tempRoot(), uploadsRoot: Self.tempRoot())
+        XCTAssertTrue(app.store.unreadable)
+        XCTAssertEqual(AppState.watchGuestOnly(hasDashboard: false, guests: app, said: true), true)
+        XCTAssertNil(AppState.watchGuestOnly(hasDashboard: false, guests: app, said: nil))
+    }
+
+    /// The Watch opens before it has read the iPhone's word: what it last heard decides whether it may call.
+    @MainActor
+    func testTheWatchRemembersGuestOnlyAcrossLaunches() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+        let first = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+        XCTAssertFalse(first.guestOnly)
+        first.phoneSaid(WatchPhoneContext(guestOnly: true))
+        let next = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+        XCTAssertTrue(next.guestOnly)
+        next.phoneSaid(nil)
+        XCTAssertTrue(next.guestOnly)
+        next.phoneSaid(WatchPhoneContext(activeDashboardID: "A"))
+        XCTAssertFalse(WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults).guestOnly)
+    }
+
     /// The Watch and iPhone apps update apart: a context from before guest access says nothing about it.
     func testAContextWithoutGuestsSaysNothingAboutThem() throws {
         let older = try JSONDecoder().decode(WatchPhoneContext.self, from: Data(#"{"voices":{},"callsRing":true}"#.utf8))
