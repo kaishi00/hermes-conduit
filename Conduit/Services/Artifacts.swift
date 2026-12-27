@@ -464,7 +464,9 @@ final class ArtifactsClient {
     static func keptPage(_ source: ArtifactSource, filter: ArtifactFilter, query: String, showMissing: Bool,
                          in answers: KeptAnswers) -> ArtifactPage? {
         guard let route = keptRoute(source, filter: filter, query: query, showMissing: showMissing) else { return nil }
-        return answers.kept(route).flatMap { try? parse($0, showMissing: showMissing) }
+        return answers.kept(route).flatMap { try? parse($0, showMissing: showMissing) }.map { page in
+            ArtifactPage(items: page.items.filter { !$0.isRemoved }, nextBefore: page.nextBefore)
+        }
     }
 
     /// A kept answer without the rows of the chats `sessionIDs` name, as
@@ -478,41 +480,63 @@ final class ArtifactsClient {
         return answer
     }
 
+    /// What a profile's kept lists follow, by the host's ids.
     enum KeptChange {
-        case removed, deleted
+        case removed(Set<String>)
+        /// `was`: when each that was out before that removal had been taken
+        /// out; it's listed again only by a mention after that.
+        case restored(Set<String>, was: [String: Double])
+        case deleted(Set<String>)
+
+        var hostIDs: Set<String> {
+            switch self {
+            case .removed(let ids), .restored(let ids, _), .deleted(let ids): return ids
+            }
+        }
     }
 
-    /// The answer kept for a list's `route` once a removal or a delete took
-    /// `hostIDs`, or nil when it changes nothing there. A list that shows
-    /// missing files keeps a deleted one, marked missing.
-    static func answer(_ answer: [String: Any], keptFor route: String, after change: KeptChange,
-                       of hostIDs: Set<String>) -> [String: Any]? {
+    private static func hostID(_ row: [String: Any]) -> String {
+        row["path"] as? String ?? row["url"] as? String ?? ""
+    }
+
+    /// Where the answer kept for `route` has its rows, or nil when it's not
+    /// a list of artifacts: the page's or a chat's own, or Saved.
+    private static func keptRows(_ route: String) -> String? {
         let prefix = OfflineChatCacheStore.lastOpenedRoutePrefix
         let asked = route.hasPrefix(prefix) ? String(route.dropFirst(prefix.count)) : route
-        guard asked.hasPrefix("\(path)?"), let rows = answer["items"] as? [[String: Any]] else { return nil }
-        let isIts = { (row: [String: Any]) in hostIDs.contains(row["path"] as? String ?? row["url"] as? String ?? "") }
-        guard rows.contains(where: isIts) else { return nil }
-        var answer = answer
-        if change == .deleted, !asked.contains("missing=hide") {
-            answer["items"] = rows.map { isIts($0) ? $0.merging(["exists": false]) { _, new in new } : $0 }
-        } else {
-            answer["items"] = rows.filter { !isIts($0) }
-        }
-        return answer
+        if asked.hasPrefix("\(path)?") { return "items" }
+        return asked.hasPrefix("\(ArtifactPinsClient.path)?") ? "pins" : nil
     }
 
-    /// Changes what a store's list opens on next time, or a row that's gone
-    /// would show until Hermes answers. A read asked before this isn't kept
-    /// over it.
-    @MainActor
-    static func changeKept(_ change: KeptChange, of hostIDs: Set<String>, from source: ArtifactSource,
-                           in answers: KeptAnswers) async {
-        for showMissing in [true, false] {
-            guard let route = keptRoute(source, filter: .all, query: "", showMissing: showMissing),
-                  let answer = answers.kept(route),
-                  let changed = Self.answer(answer, keptFor: route, after: change, of: hostIDs) else { continue }
-            _ = try? await answers.keep(route, true) { changed }
+    static func keeps(_ answer: [String: Any], for route: String, anyOf hostIDs: Set<String>) -> Bool {
+        guard let key = keptRows(route), let rows = answer[key] as? [[String: Any]] else { return false }
+        return rows.contains { hostIDs.contains(hostID($0)) }
+    }
+
+    /// The answer kept for `route` after `change`, or nil when it changes
+    /// nothing there. A row that goes stays in the answer, marked, and the
+    /// list leaves it out as it opens (`keptPage`): putting it back finds it
+    /// there. Saved only follows a delete, and opens its copy from then on.
+    static func answer(_ answer: [String: Any], keptFor route: String, after change: KeptChange) -> [String: Any]? {
+        guard let key = keptRows(route), var rows = answer[key] as? [[String: Any]],
+              keeps(answer, for: route, anyOf: change.hostIDs) else { return nil }
+        for index in rows.indices where change.hostIDs.contains(hostID(rows[index])) {
+            switch change {
+            case .deleted:
+                rows[index]["exists"] = false
+            case .removed:
+                guard key == "items" else { return nil }
+                rows[index]["removed"] = true
+            case .restored(_, let was):
+                guard key == "items" else { return nil }
+                let sent = (rows[index]["timestamp"] as? NSNumber)?.doubleValue ?? 0
+                if let before = was[hostID(rows[index])], sent <= before { continue }
+                rows[index]["removed"] = nil
+            }
         }
+        var answer = answer
+        answer[key] = rows
+        return answer
     }
 
     @MainActor

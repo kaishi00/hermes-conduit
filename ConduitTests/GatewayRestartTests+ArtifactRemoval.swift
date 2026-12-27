@@ -47,6 +47,7 @@ extension GatewayRestartTests {
         let change = await client.change(.remove, [try removalItem("/w/a")], profiles: ["default", "atlas"])
         XCTAssertNotNil(change.failure, "the failure is told")
         XCTAssertEqual(change.taken, [.init(profile: "atlas", ids: ["/w/a"])], "with who took it, which is what Undo puts back")
+        XCTAssertEqual(change.rest, [.init(profile: "default", ids: ["/w/a"])])
         XCTAssertEqual(asked.count, 2)
     }
 
@@ -66,6 +67,58 @@ extension GatewayRestartTests {
         XCTAssertEqual(asked.map(\.body.count), [1, 2])
         XCTAssertEqual(asked.map { $0.body["restore"] as? [String] }, [["/w/a"], ["/w/a"]])
         XCTAssertEqual(asked[1].body["was"] as? [String: Double], ["/w/a": 100.5])
+        XCTAssertEqual(undone.taken, taken, "what the kept lists follow")
+    }
+
+    /// An Undo that failed can be asked again, for what failed alone, and
+    /// still as its removal found it.
+    func testAnUndoThatFailedAsksAgainForTheRest() async throws {
+        var asked: [String: [String: Any]] = [:]
+        var busy = true
+        let client = ArtifactRemovalClient { path, body, _ in
+            asked[path] = body
+            if busy, path.hasSuffix("=atlas") { throw URLError(.timedOut) }
+            return ["ok": true, "changed": 1]
+        }
+        let taken: [ArtifactRemovalClient.Taken] = [.init(profile: "default", ids: ["/w/a"]),
+                                                    .init(profile: "atlas", ids: ["/w/a"], was: ["/w/a": 100])]
+        let first = await client.undo(taken)
+        XCTAssertEqual(first.taken, [taken[0]])
+        XCTAssertEqual(first.rest, [taken[1]])
+        asked = [:]
+        busy = false
+        let second = await client.undo(first.rest)
+        XCTAssertTrue(second.rest.isEmpty)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertEqual(asked.first?.value["was"] as? [String: Double], ["/w/a": 100])
+    }
+
+    /// A dashboard that took a removal as another opened counts as having
+    /// taken it, and the rest isn't sent to the one on screen.
+    func testARemovalAnsweredAfterASwitchCountsForItsDashboard() async throws {
+        var switched = false
+        let client = ArtifactRemovalClient { _, _, _ in
+            if switched { throw ArtifactRemovalClient.Failure.movedOn }
+            switched = true
+            throw DashboardTicketBridgeError.answeredAfterSwitch
+        }
+        let change = await client.change(.remove, [try removalItem("/w/a")], profiles: ["default", "atlas"])
+        XCTAssertEqual(change.taken.map(\.profile), ["default"])
+        XCTAssertEqual(change.rest.map(\.profile), ["atlas"])
+    }
+
+    /// Only what the host says is gone counts, in the profile it's asked in.
+    func testAPathIsGoneElsewhereOnlyWhenItsHostSaysSo() async throws {
+        var asked: [(path: String, body: [String: Any], readsOnly: Bool)] = []
+        let client = ArtifactRemovalClient { path, body, readsOnly in
+            asked.append((path, body, readsOnly))
+            return ["ok": true, "files": [["id": "/w/a", "refused": "gone"], ["id": "/w/b", "path": "/w/b", "version": "1"],
+                                          ["id": "/w/c", "refused": "no_access"]]]
+        }
+        let gone = try await client.gone(["/w/a", "/w/b", "/w/c", "/w/d"], profile: "atlas")
+        XCTAssertEqual(gone, ["/w/a"])
+        XCTAssertEqual(asked.map(\.readsOnly), [true])
+        XCTAssertTrue(asked[0].path.contains("/files/check?profile=atlas"))
     }
 
     /// After a delete the sheet names all that stayed: what didn't go, and
@@ -233,11 +286,26 @@ extension GatewayRestartTests {
         XCTAssertFalse(asked[1].contains("removed"))
 
         _ = try await client.page(source, showMissing: true, keptIn: answers)
-        await ArtifactsClient.changeKept(.removed, of: ["/w/a"], from: source, in: answers)
-        let kept = ArtifactsClient.keptPage(source, filter: .all, query: "", showMissing: false, in: answers)
-        XCTAssertEqual(kept?.items.map(\.path), ["/w/b"])
+        func change(_ change: ArtifactsClient.KeptChange) {
+            for (route, answer) in saved {
+                saved[route] = ArtifactsClient.answer(answer, keptFor: route, after: change) ?? answer
+            }
+        }
+        func kept() -> [String?]? {
+            ArtifactsClient.keptPage(source, filter: .all, query: "", showMissing: false, in: answers)?.items.map(\.path)
+        }
+        change(.removed(["/w/a", "/w/b"]))
+        XCTAssertEqual(kept(), [])
+        // Put back where it was, but for one that was out before and hasn't
+        // come up since.
+        change(.restored(["/w/a", "/w/b"], was: ["/w/a": 1_760_000_000, "/w/b": 1_759_999_999]))
+        XCTAssertEqual(kept(), ["/w/b"])
+        change(.restored(["/w/a"], was: [:]))
+        XCTAssertEqual(kept(), ["/w/a", "/w/b"])
+        change(.removed(["/w/a"]))
+        XCTAssertEqual(kept(), ["/w/b"])
         // A deleted file stays in the list that shows missing ones, as one.
-        await ArtifactsClient.changeKept(.deleted, of: ["/w/b"], from: source, in: answers)
+        change(.deleted(["/w/b"]))
         let missing = ArtifactsClient.keptPage(source, filter: .all, query: "", showMissing: true, in: answers)
         XCTAssertEqual(missing?.items.map(\.path), ["/w/b"])
         XCTAssertEqual(missing?.items.map(\.exists), [false])
@@ -271,18 +339,91 @@ extension GatewayRestartTests {
             // From memory, and from the files alone after a relaunch.
             if restarted { store = OfflineChatCacheStore(directory: directory) }
             await store.changeAnswers(dashboardID: mac, profile: "default") { route, answer in
-                ArtifactsClient.answer(answer, keptFor: route, after: .deleted, of: ["/w/a"])
+                ArtifactsClient.answer(answer, keptFor: route, after: .deleted(["/w/a"]))
             }
             for reader in [store, OfflineChatCacheStore(directory: directory)] {
                 func kept(_ route: String, _ dashboard: UUID, _ profile: String) -> [[String: Any]] {
                     reader.keptAnswer(route, dashboardID: dashboard, profile: profile)?["items"] as? [[String: Any]] ?? []
                 }
-                XCTAssertEqual(kept(chat, mac, "default").map { $0["path"] as? String }, ["/w/b"])
+                XCTAssertEqual(kept(chat, mac, "default").map { $0["exists"] as? Bool }, [false, nil])
                 XCTAssertEqual(kept(whole, mac, "default").map { $0["exists"] as? Bool }, [false, nil])
                 XCTAssertEqual(kept("/api/else", mac, "default").count, 2)
                 XCTAssertEqual(kept(chat, mac, "atlas").count, 2)
                 XCTAssertEqual(kept(chat, other, "default").count, 2)
             }
+        }
+    }
+
+    /// Saved opens its copy once the original is deleted, from its kept
+    /// answer too; a removal leaves it alone.
+    func testSavedsKeptAnswerFollowsADeleteOnly() throws {
+        let route = ArtifactPinsClient.listPath(profile: "default")
+        let pins: [String: Any] = ["ok": true, "pins": [[
+            "kind": "file", "source": "written", "path": "/w/a", "kept_path": "/kept/a", "session_id": "s1", "message_id": 1,
+            "timestamp": 1_760_000_000.0,
+        ]]]
+        XCTAssertNil(ArtifactsClient.answer(pins, keptFor: route, after: .removed(["/w/a"])))
+        XCTAssertNil(ArtifactsClient.answer(pins, keptFor: route, after: .deleted(["/w/b"])))
+        let changed = try XCTUnwrap(ArtifactsClient.answer(pins, keptFor: route, after: .deleted(["/w/a"])))
+        XCTAssertEqual(try ArtifactPinsClient.parse(pins).map(\.openPath), ["/w/a"])
+        XCTAssertEqual(try ArtifactPinsClient.parse(changed).map(\.openPath), ["/kept/a"])
+    }
+
+    /// An answer asked before a change says what it changed: it's changed
+    /// too, for that dashboard and profile alone.
+    func testAnAnswerAskedBeforeAChangeIsKeptWithIt() {
+        let mac = UUID(), other = UUID()
+        var changes = KeptAnswerChanges()
+        func add(_ turn: Int, _ dashboard: UUID, _ profile: String, _ step: Int) {
+            changes.add(turn: turn, dashboardID: dashboard, profile: profile) { route, answer in
+                route == "/a" ? ["n": (answer["n"] as? Int ?? 0) * 10 + step] : nil
+            }
+        }
+        add(2, mac, "default", 1)
+        add(4, other, "default", 2)
+        add(5, mac, "atlas", 3)
+        add(6, mac, "default", 4)
+        func answer(_ route: String, asked: Int) -> Int? {
+            changes.answer(["n": 7], for: route, dashboardID: mac, profile: "default", asked: asked)?["n"] as? Int
+        }
+        XCTAssertEqual(answer("/a", asked: 1), 714, "in the order they were made")
+        XCTAssertEqual(answer("/a", asked: 3), 74)
+        XCTAssertEqual(answer("/a", asked: 7), 7)
+        XCTAssertEqual(answer("/b", asked: 1), 7)
+        for turn in 10..<(10 + KeptAnswerChanges.remembered) { add(turn, other, "default", 0) }
+        XCTAssertNil(answer("/a", asked: 3), "what changed since isn't known any more")
+        XCTAssertEqual(answer("/a", asked: 7), 7)
+    }
+
+    /// A changed answer stays as old as it was, and pushes no newer chat's
+    /// out of a full space.
+    func testChangingAnOldKeptListKeepsTheNewerOnes() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let mac = UUID(), store = OfflineChatCacheStore(directory: directory)
+        func route(_ index: Int) throws -> String {
+            try XCTUnwrap(ArtifactsClient.keptRoute(ArtifactSource(profile: "default", sessionIDs: ["s\(index)"]),
+                                                    filter: .all, query: "", showMissing: true))
+        }
+        // Eight answers that just fit; the mark on the first goes over.
+        let count = 8
+        for index in 0..<count {
+            func answer(_ padding: Int) -> [String: Any] {
+                ["ok": true, "items": [["path": "/w/a", "note": String(repeating: "x", count: padding)]]]
+            }
+            let whole = try JSONSerialization.data(withJSONObject: ["route": try route(index), "answer": answer(0)]).count
+            store.recordAnswer(answer(OfflineChatCacheStore.maxLastOpenedAnswerBytes / count - whole), route: try route(index),
+                               dashboardID: mac, profile: "default")
+            let url = store.keptAnswerFileURL(try route(index), dashboardID: mac, profile: "default")
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: Double(index - 100))],
+                                                  ofItemAtPath: url.path)
+        }
+        await store.changeAnswers(dashboardID: mac, profile: "default") { asked, answer in
+            asked.contains("s0") ? ArtifactsClient.answer(answer, keptFor: asked, after: .removed(["/w/a"])) : nil
+        }
+        let reader = OfflineChatCacheStore(directory: directory)
+        for index in 0..<count {
+            XCTAssertNotNil(reader.keptAnswer(try route(index), dashboardID: mac, profile: "default"), "chat \(index)")
         }
     }
 

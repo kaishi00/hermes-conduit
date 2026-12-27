@@ -66978,90 +66978,178 @@
         }
       }
     },
-    "Only some profiles took this out, so it may still be listed." : {
+    "Not everything was taken out, so some may still be listed." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur einige Profile haben das entfernt, daher wird es eventuell noch aufgelistet."
+            "value" : "Nicht alles wurde entfernt, daher wird manches eventuell noch aufgelistet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only some profiles took this out, so it may still be listed."
+            "value" : "Not everything was taken out, so some may still be listed."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo algunos perfiles lo quitaron, así que puede que siga en la lista."
+            "value" : "No se quitó todo, así que puede que algo siga en la lista."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seuls certains profils l’ont retiré, il peut donc encore apparaître dans la liste."
+            "value" : "Tout n’a pas été retiré, certains éléments peuvent donc encore apparaître dans la liste."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hanya sebagian profil yang mengeluarkannya, jadi mungkin masih ada di daftar."
+            "value" : "Tidak semuanya dikeluarkan, jadi sebagian mungkin masih ada di daftar."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo alcuni profili l’hanno rimosso, quindi potrebbe essere ancora in elenco."
+            "value" : "Non tutto è stato rimosso, quindi qualcosa potrebbe essere ancora in elenco."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一部のプロファイルでしか外せなかったため、まだ一覧に表示されることがあります。"
+            "value" : "一部を外せなかったため、まだ一覧に表示されるものがあります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "일부 프로필에서만 제거되어 아직 목록에 보일 수 있습니다."
+            "value" : "일부가 제거되지 않아 아직 목록에 보일 수 있습니다."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usunięto to tylko z części profili, więc nadal może być na liście."
+            "value" : "Nie wszystko usunięto, więc część może nadal być na liście."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Só alguns perfis removeram isto, então ainda pode aparecer na lista."
+            "value" : "Nem tudo foi removido, então parte ainda pode aparecer na lista."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Это убрали только некоторые профили, поэтому оно может оставаться в списке."
+            "value" : "Убрано не всё, поэтому часть может оставаться в списке."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bunu yalnızca bazı profiller kaldırdı, bu yüzden hâlâ listede görünebilir."
+            "value" : "Her şey kaldırılmadı, bu yüzden bazıları hâlâ listede görünebilir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有部分配置移除了它，因此它可能仍在列表中。"
+            "value" : "并未全部移除，因此部分内容可能仍在列表中。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有部分設定檔移除了它，因此它可能仍在清單中。"
+            "value" : "並未全部移除，因此部分內容可能仍在清單中。"
+          }
+        }
+      }
+    },
+    "Not everything was put back in Artifacts." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht alles wurde in die Artefakte zurückgelegt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not everything was put back in Artifacts."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se devolvió todo a Artefactos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout n’a pas été remis dans Artefacts."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak semuanya dikembalikan ke Artefak."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non tutto è stato rimesso in Artefatti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一部をアーティファクトに戻せませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일부를 아티팩트로 되돌리지 못했습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie wszystko przywrócono do Artefaktów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nem tudo foi devolvido aos Artefatos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В «Артефакты» возвращено не всё."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her şey Yapıtlar’a geri konmadı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能全部放回“产物”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能全部放回「產物」。"
           }
         }
       }

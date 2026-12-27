@@ -242,6 +242,15 @@ extension AppState {
         [dashboardID.uuidString, profile, route].joined(separator: "\u{1F}")
     }
 
+    /// Changes every answer kept for the profile on that dashboard, the one
+    /// open or not, and those still on their way as they land (a list asked
+    /// before a removal still has the row). `change` answers nil for one it
+    /// leaves. For what shows in many screens' answers at once.
+    func changeKeptAnswers(dashboardID: UUID, profile: String, _ change: @escaping KeptAnswerChanges.Change) async {
+        keptAnswerChanges.add(turn: nextKeptAnswerTurn(), dashboardID: dashboardID, profile: profile, change)
+        await offlineChatCache.changeAnswers(dashboardID: dashboardID, profile: profile, change)
+    }
+
     /// Kept with nothing newer kept since, and nothing wiped since it was
     /// asked (a sign-out, Delete Saved Chats, a deleted bot): a read's
     /// answer only while its dashboard is still the one open, and a
@@ -264,7 +273,9 @@ extension AppState {
         guard keeps || writes else { return }
         keptAnswerTurnsKept[scope] = turn
         // The same as what's kept (keepingRead's `unchanged`): the turn alone.
-        guard keeps, !turnOnly else { return }
+        guard keeps, !turnOnly,
+              let answer = keptAnswerChanges.answer(answer, for: route, dashboardID: dashboardID, profile: profile, asked: turn)
+        else { return }
         // A schema's fields are keyed by config path, not by what they hold.
         let names: Set<String> = route == KeptRoute.configSchema ? ["fields"] : []
         let answer = route == KeptRoute.modelAuxiliary ? HelperModelSlot.keptAnswer(answer) : answer

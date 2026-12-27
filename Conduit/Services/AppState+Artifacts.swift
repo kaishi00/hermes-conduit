@@ -193,22 +193,35 @@ extension AppState {
         })
     }
 
-    /// Changes every Artifacts list the `profiles` keep on this dashboard
-    /// after a removal or a delete: the page's, and each chat's own, which
-    /// would otherwise open on a row that's gone, offline for good.
-    func changeKeptArtifacts(_ change: ArtifactsClient.KeptChange, of hostIDs: Set<String>, profiles: Set<String>,
-                             shownIn sources: [ArtifactSource]) async {
-        guard !hostIDs.isEmpty, let dashboardID = activeDashboardID else { return }
-        // The lists on screen and the profiles' whole ones first: a read of
-        // theirs asked before this is on its way more often than not.
-        let whole = profiles.map { ArtifactSource(profile: $0, sessionIDs: []) }
-        for source in sources.filter({ profiles.contains($0.profile) }) + whole {
-            await ArtifactsClient.changeKept(change, of: hostIDs, from: source, in: screenAnswers(profile: source.profile))
+    /// Changes every Artifacts list the profile keeps on that dashboard, the
+    /// one open or not, as its Hermes took a removal, an Undo or a delete:
+    /// the page's, each chat's own, and Saved. One left as it was would open
+    /// on a row that's gone, offline for good.
+    func changeKeptArtifacts(_ change: ArtifactsClient.KeptChange, profile: String, on dashboardID: UUID?) async {
+        guard let dashboardID, !change.hostIDs.isEmpty else { return }
+        await changeKeptAnswers(dashboardID: dashboardID, profile: profile) { route, answer in
+            ArtifactsClient.answer(answer, keptFor: route, after: change)
         }
+    }
+
+    /// The same for the other `profiles` whose kept lists have a deleted
+    /// path. On this host it's the file just deleted; on a machine of the
+    /// profile's own it isn't, so its host is asked, and one it still has
+    /// stays as it is. `deleted`: by the profile each was deleted in.
+    func changeArtifactsKeptElsewhere(deleted: [String: Set<String>], among profiles: Set<String>, on dashboardID: UUID?) async {
+        guard let dashboardID else { return }
+        let client = artifactRemovalClient(on: dashboardID)
+        let paths = deleted.values.reduce(into: Set<String>()) { $0.formUnion($1) }
         for profile in profiles {
+            let others = paths.subtracting(deleted[profile] ?? [])
+            guard !others.isEmpty else { continue }
+            let found = ArtifactsFound()
             await offlineChatCache.changeAnswers(dashboardID: dashboardID, profile: profile) { route, answer in
-                ArtifactsClient.answer(answer, keptFor: route, after: change, of: hostIDs)
+                if ArtifactsClient.keeps(answer, for: route, anyOf: others) { found.any = true }
+                return nil
             }
+            guard found.any, let gone = try? await client.gone(others.sorted(), profile: profile) else { continue }
+            await changeKeptArtifacts(.deleted(gone), profile: profile, on: dashboardID)
         }
     }
 
@@ -423,4 +436,10 @@ extension AppState {
 @MainActor
 private final class ArtifactRequestSending {
     var began = false
+}
+
+/// Whether a look through the kept answers found one; written on the
+/// store's queue, read once the look is over.
+private final class ArtifactsFound: @unchecked Sendable {
+    var any = false
 }
