@@ -2510,7 +2510,7 @@ struct ComposerBar: View {
     /// Hermes pauses the chat's goal for it (GoalPauseNotice). Only the chat
     /// on screen has its goal here, as only it has the dock.
     private var messagePausesGoal: Bool {
-        guard writesToChatOnScreen, attachments.isEmpty, pendingScreenshot == nil, !isStagingDrop else { return false }
+        guard writesToChatOnScreen, attachments.isEmpty, !isStagingDrop else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return GoalPauseNotice.applies(
             to: action,
