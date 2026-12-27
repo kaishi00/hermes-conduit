@@ -74,11 +74,19 @@ class SettingsScopeTests(unittest.TestCase):
     def test_every_page_says_its_scope(self):
         """The pages through ProfileConfigSettingsPage (Models, Chat, Memory,
         Approvals, Advanced) say it there."""
-        says = "\n".join(source for source in self.sources.values())
-        roots = len(re.findall(r"SettingsDetailContainer\((?:compact: true, )?saysScope: true\)", says))
+        says = set()
+        for source in self.sources.values():
+            for marker in re.finditer(r"SettingsDetailContainer\((?:compact: true, )?saysScope: true\)", source):
+                says.add(re.findall(r"^(?:\w+ )*struct (\w+)[^\n]*: View\b", source[:marker.start()], re.M)[-1])
+        opens = self.sources[VIEWS / "AuxiliaryViews.swift"]
         shared, own = {"model", "chat", "memory", "workspace", "advanced"}, {"voice", "capabilities"}
-        with_scope = {page for page, scope in self.pages.items() if scope}
-        self.assertEqual(roots, len(with_scope - shared - own) + 1)
+        # CarPlay & Watch is drawn by SettingsView itself.
+        expected = {"ProfileConfigSettingsPage", "SettingsView"}
+        for page in {page for page, scope in self.pages.items() if scope} - shared - own - {"carPlayWatch"}:
+            view = re.search(rf"case \.{page}:\n(?:\s*//[^\n]*\n)*\s*(\w+)\(", opens)
+            self.assertIsNotNone(view, f"no view is opened for .{page}")
+            expected.add(view.group(1))
+        self.assertEqual(says, expected)
         for name in ("VoiceSettingsView.swift", "CapabilitiesView.swift"):
             self.assertIn("SettingsPageScopeLine()", self.sources[VIEWS / name])
 

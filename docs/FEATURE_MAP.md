@@ -1620,14 +1620,16 @@ CarPlay has none) · a page opened from outside Settings, which says nothing
 - The scope is where a choice is kept, not everything it reaches: the iPhone's calls on the Watch, or a live voice permission the desktop's calls follow, is said by the setting's own caption (2026-12-27, #5556).
 - A page whose settings differ gives no scope on its own row in search results; each setting's result does (2026-12-27, #5556).
 - A new page, or a setting kept somewhere other than its page's, gets its scope in the same PR; the source tests fail on a page with none (2026-12-27, #5556).
+- Before location sharing is set up, History on the host says no scope of its own: the choice is on this iPhone, as the page says (2026-12-27, #5558).
 
 **Open gaps**
 - On the phone, a search result says no scope where what's picked or the host moves it (Classic's Listens with and Speaks with, Read Aloud's Speaking voice, the dictation words, Update notices, location history and place rules, Saved Dashboards); the row or card itself does (#5556).
+- Voice's own page says none on its home search result, but the card it shows with no connection, also called Voice, says the page's (#5556).
 - The pages Voice's Listens with and Speaks with open don't repeat the scope the row that opens them says (#5556).
 - Where a setting's value is inherited from (a profile left on Hermes' default) isn't said, only where it's kept (issue 5553).
 - Not yet seen on a device or simulator (#5556).
 
-**Checked:** 2026-12-27, #5556 with desktop#2633 (added, issue 5553).
+**Checked:** 2026-12-27, #5558 (History on the host before sharing is set up; the source test ties each page to the view that says its scope; desktop: not needed, it has no location page); 2026-12-27, #5556 with desktop#2633 (added, issue 5553).
 
 ## Voice settings page
 

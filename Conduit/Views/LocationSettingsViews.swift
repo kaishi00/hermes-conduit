@@ -474,9 +474,11 @@ struct LocationSettingsPage: View {
     }
 
     /// History and place rules are kept with the profile this iPhone shares
-    /// its location with, which may not be the one in use.
+    /// its location with, which may not be the one in use. Before there is
+    /// one the choice is only on this iPhone, as the page says, so the card
+    /// says nothing.
     private var sharingScopes: SettingsScopes? {
-        guard let binding = controller.binding else { return scopes }
+        guard let binding = controller.binding else { return nil }
         return scopes?.naming(appState.sessionsBotName(binding.profile, on: binding.dashboardID))
     }
 
