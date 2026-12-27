@@ -317,8 +317,8 @@ final class GuestSession: ObservableObject {
             }
             // Kept first, so it's there to read whether or not anyone answers. A redelivery never rings again.
             if isNew, let id = body["id"]?.string, GuestReminders.isRingID(id), let bot = body["bot"]?.string,
-               let text = body["text"]?.string, let ring = body["ring"], ring["over"] == nil, let until = ring["until"]?.int {
-                onRing?(id, bot, text, Date(timeIntervalSince1970: TimeInterval(until)))
+               let text = body["text"]?.string, let ring = body["ring"], ring["over"] == nil {
+                onRing?(id, bot, text, Self.date(ring["until"]))
             }
         case "guest.ring_over":
             guard isLive, !leaving, let id = body["id"]?.string, let outcome = body["outcome"]?.string else { return }

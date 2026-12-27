@@ -115,6 +115,8 @@ final class GuestReminderCalls: ObservableObject {
         clearNotification(id)
         if outcome == "withdrawn" { session.dismissArrivedReminder(id: id) }
         guard let ring, ring.id == id, ring.guest.owner == session.access.ownerInbox, phase == .ringing else { return }
+        // Taken back: its words aren't shown any more either.
+        if outcome == "withdrawn" { self.ring?.text = "" }
         finish(.notSaid(GuestRingNotifications.overText(outcome) ?? missed))
     }
 
@@ -179,6 +181,7 @@ final class GuestReminderCalls: ObservableObject {
     /// Done, or Stop while it's being read.
     func close() {
         quiet()
+        ending = nil
         ring = nil
         phase = .ringing
     }
@@ -254,8 +257,9 @@ final class GuestReminderCalls: ObservableObject {
         case "taken": finish(.notSaid(AppLocalization.string("Answered on another device")))
         case "over": finish(.notSaid(missed))
         case "gone", "revoked", "not_yours":
-            // Taken back: its words aren't shown any more either.
+            // The same, and its card goes too.
             self.ring?.text = ""
+            app.session(ownerInbox: ring.guest.owner)?.dismissArrivedReminder(id: ring.id)
             finish(.notSaid(AppLocalization.string("This reminder was taken back.")))
         default:
             finish(.notSaid(String(format: AppLocalization.string("Couldn't reach %@'s Hermes, so it wasn't read aloud.", table: .rooms), ring.ownerName)))

@@ -65,6 +65,8 @@ private struct RingRig {
 
 extension GuestAccessTests {
     static let ringID = "0123456789abcdef.1798322400"
+    private static let arrivedRing = GuestArrivedReminder(id: ringID, bot: "furina", text: "Pick up the kids",
+                                                          due: Date(timeIntervalSince1970: 1_798_322_400), chat: nil)
 
     @MainActor
     private func ringRig(active: Bool = true, onPhone: Bool = false,
@@ -138,9 +140,11 @@ extension GuestAccessTests {
             let rig = try ringRig { opened in
                 [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string(code)]))]
             }
+            XCTAssertTrue(rig.session.update { $0.arrivedReminders = [Self.arrivedRing] })
             offer(rig)
             rig.calls.answer()
             await settles(rig, .notSaid(words))
+            XCTAssertEqual(rig.session.access.arrivedReminders?.isEmpty ?? true, code == "gone", "its card goes only once it's taken back")
             XCTAssertTrue(rig.voice.spoken.isEmpty, code)
             XCTAssertEqual(rig.calls.ring?.text.isEmpty, code == "gone", "words taken back aren't shown")
             XCTAssertFalse(rig.audio.hasGuestCall)
@@ -182,6 +186,18 @@ extension GuestAccessTests {
         rig.calls.over(id: Self.ringID, outcome: "answered", from: rig.session)
         XCTAssertEqual(rig.calls.phase, .notSaid("Answered on another device"))
         XCTAssertFalse(rig.sound.on)
+        XCTAssertEqual(rig.calls.ring?.text, "Pick up the kids")
+    }
+
+    @MainActor
+    func testOneTakenBackWhileItRingsTakesItsWordsAndCardAlong() async throws {
+        let rig = try ringRig()
+        XCTAssertTrue(rig.session.update { $0.arrivedReminders = [Self.arrivedRing] })
+        offer(rig)
+        rig.calls.over(id: Self.ringID, outcome: "withdrawn", from: rig.session)
+        XCTAssertEqual(rig.calls.phase, .notSaid("This reminder was taken back."))
+        XCTAssertEqual(rig.calls.ring?.text, "")
+        XCTAssertTrue(rig.session.access.arrivedReminders?.isEmpty ?? true)
     }
 
     // MARK: - Other calls
