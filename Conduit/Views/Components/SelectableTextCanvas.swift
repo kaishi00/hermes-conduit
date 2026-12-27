@@ -81,7 +81,9 @@ final class SelectableTextCanvas: UIView {
         // Only the text's end changed, as while a reply streams in.
         var onlyEndChanged = true
         if !self.text.isEqual(to: text) {
-            let kept = Self.unchangedLength(from: self.text, to: text)
+            // Shortened in place, TextKit goes on reporting the old height,
+            // so a text that lost characters is handed over whole.
+            let kept = text.length < self.text.length ? 0 : Self.unchangedLength(from: self.text, to: text)
             if kept > 0 {
                 // The lines above stay laid out: a reply streaming in laid
                 // out all of its text again for every few characters. Given
