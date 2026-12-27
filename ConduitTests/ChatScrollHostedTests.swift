@@ -1030,28 +1030,47 @@ final class ChatScrollHostedTests: XCTestCase {
         typing.becomeFirstResponder()
         typing.insertText("Yeah, let's do that")
         settle(mounted.host.view, seconds: 1)
-        typing.commandReturnKeyCommandPressed()
-
         let origin = try XCTUnwrap(controller.sentDrip?.origin)
         var rode = false
         var rowID: String?
         // Noted, and asserted at the end: a failure in here holds the main
         // thread for seconds, and the bubble with it.
         var seenTwice: String?
-        let start = Date()
-        while Date().timeIntervalSince(start) < 10, rowID == nil || controller.dripPlayer.isPlaying || !rode {
-            settle(mounted.host.view, seconds: 0.016)
-            rowID = mounted.appState.messages.last { $0.role == .user && SentBubbleMark.isLocal($0.id) }?.id
-            guard let rowID, controller.dripPlayer.isPlaying else { continue }
-            rode = true
-            if seenTwice == nil, let cell = collectionCell(rowID, in: mounted) {
-                seenTwice = Self.seenTwice(cell, pictureOn: origin, in: mounted.host.view)
+        Self.withoutConsoleLog {
+            typing.commandReturnKeyCommandPressed()
+            let start = Date()
+            while Date().timeIntervalSince(start) < 10, rowID == nil || controller.dripPlayer.isPlaying || !rode {
+                settle(mounted.host.view, seconds: 0.016)
+                rowID = mounted.appState.messages.last { $0.role == .user && SentBubbleMark.isLocal($0.id) }?.id
+                guard let rowID, controller.dripPlayer.isPlaying else { continue }
+                rode = true
+                if seenTwice == nil, let cell = collectionCell(rowID, in: mounted) {
+                    seenTwice = Self.seenTwice(cell, pictureOn: origin, in: mounted.host.view)
+                }
             }
         }
         XCTAssertNil(seenTwice, "the row isn't seen twice")
         XCTAssertTrue(rode, "the sent message comes out of the composer")
         XCTAssertNotNil(collectionCell(try XCTUnwrap(rowID), in: mounted), "the message itself shows")
         try assertNothingIsLeftOfTheDrip(in: mounted)
+    }
+
+    /// Runs `body` with the system's log not copied to the console. Under a
+    /// test runner each line is written there by the thread that logs it, and
+    /// the keyboard, made anew after a send, writes hundreds: with the console
+    /// behind, that held the main thread for up to 11 seconds. An app that's
+    /// installed has no such console. A hold of the app's own still counts.
+    private static func withoutConsoleLog(_ body: () -> Void) {
+        fflush(nil)
+        let console = dup(STDERR_FILENO)
+        let nowhere = open("/dev/null", O_WRONLY)
+        if console >= 0, nowhere >= 0 { dup2(nowhere, STDERR_FILENO) }
+        defer {
+            fflush(nil)
+            if console >= 0 { dup2(console, STDERR_FILENO); close(console) }
+            if nowhere >= 0 { close(nowhere) }
+        }
+        body()
     }
 
     /// Where a sent message shows both in its row and as the picture on its
