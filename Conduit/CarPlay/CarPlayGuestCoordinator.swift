@@ -54,7 +54,9 @@ final class CarPlayGuestCoordinator {
     /// The call has listened once: opening the microphone for the next turn isn't "Thinking" again.
     private var hasListened = false
     /// Another app (Siri, a phone call) has the sound: the call it ended listens again after.
+    /// The call says so itself only when that took its microphone.
     private var interrupted = false
+    private var isInterrupted: Bool { interrupted || call?.reason == "interrupted" }
     private var announced: String?
     private var announcement: Task<Void, Never>?
     private var interruptionObserver: NSObjectProtocol?
@@ -305,11 +307,10 @@ final class CarPlayGuestCoordinator {
         guard surface == .voice, let call, !startsWhenPresented else { return }
         switch call.phase {
         case .ready:
-            // Hung up by asking to. A call another one ended says so.
-            guard call.reason != nil else { return showList() }
-            activate(.error)
+            // Hung up by asking to.
+            return showList()
         case .failed:
-            activate(interrupted ? .ready : .error)
+            activate(isInterrupted ? .ready : .error)
         case .connecting:
             if !hasListened { activate(.processing) }
         case .listening, .muted:
@@ -345,11 +346,17 @@ final class CarPlayGuestCoordinator {
         String(format: AppLocalization.string("%@ needs your answer. When you're parked, open the chat in Conduit on your iPhone.", table: .watchCarPlay), bot)
     }
 
+    /// Why the call stopped, as the phone says it; what needs the phone waits until the car is parked.
+    static func errorWords(_ reason: String?) -> String {
+        guard reason == "no_permission" else { return GuestClassicCall.overText(reason) }
+        return AppLocalization.string("When you're parked, allow the microphone and speech recognition for Conduit on your iPhone.", table: .watchCarPlay)
+    }
+
     private var controls: CarPlayVoiceControls {
         var controls = CarPlayVoiceControls(isClassic: true, isMicrophoneMuted: call?.phase == .muted)
         controls.chatTitle = picked?.botName
         controls.guest = CarPlayGuestTexts(
-            error: shownState == .error ? call.map(GuestCarPlayWords.stopped) : nil,
+            error: shownState == .error ? call.map { Self.errorWords($0.reason) } : nil,
             processing: model?.waitingPrompt == nil ? nil : picked.map { Self.promptWords(bot: $0.botName) })
         return controls
     }
@@ -417,29 +424,33 @@ final class CarPlayGuestCoordinator {
             MainActor.assumeIsolated {
                 switch what {
                 case .began: self?.audioInterrupted()
-                case .ended(shouldResume: true): self?.audioGivenBack()
-                default: break
+                case .ended(let shouldResume): self?.audioGivenBack(shouldResume: shouldResume)
+                case nil: break
                 }
             }
         }
     }
 
     func audioInterrupted() {
-        // The call may have failed on it already; the car still shows what it was doing.
-        guard surface == .voice, shownState == .listening || shownState == .responding,
-              isInCall || call?.phase == .failed else { return }
+        // One that failed before this isn't the interruption's to bring back.
+        guard surface == .voice, isInCall else { return }
         interrupted = true
         scheduleRender()
     }
 
     /// Siri or a phone call is over: the call it cut off listens again, unless the driver moved on.
-    func audioGivenBack() {
-        guard interrupted, surface == .voice else { return }
+    func audioGivenBack(shouldResume: Bool = true) {
+        guard isInterrupted, surface == .voice else { return }
+        // Without iOS's advice to go on, a call it ended waits for Listen.
+        guard shouldResume else {
+            if isInCall { interrupted = false }
+            return
+        }
         let attempt = attempt
         let delay = resumeAfterInterruptionDelay
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, self.attempt == attempt, self.interrupted, self.surface == .voice else { return }
+            guard let self, self.attempt == attempt, self.isInterrupted, self.surface == .voice else { return }
             self.interrupted = false
             if self.call?.phase == .failed { self.listen() }
         }

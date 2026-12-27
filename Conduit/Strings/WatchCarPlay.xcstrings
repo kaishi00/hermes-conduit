@@ -4428,6 +4428,88 @@
           }
         }
       }
+    },
+    "When you're parked, allow the microphone and speech recognition for Conduit on your iPhone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube Conduit auf deinem iPhone das Mikrofon und die Spracherkennung, wenn du geparkt hast."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando hayas aparcado, permite a Conduit el micrófono y el reconocimiento de voz en tu iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une fois garé, autorisez le micro et la reconnaissance vocale pour Conduit sur votre iPhone."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setelah parkir, izinkan mikrofon dan pengenalan ucapan untuk Conduit di iPhone Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dopo aver parcheggiato, consenti a Conduit il microfono e il riconoscimento vocale sul tuo iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停車してから、iPhoneでConduitにマイクと音声認識を許可してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주차한 후 iPhone에서 Conduit의 마이크와 음성 인식을 허용하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po zaparkowaniu zezwól Conduit na iPhonie na dostęp do mikrofonu i rozpoznawania mowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Depois de estacionar, permita o microfone e o reconhecimento de fala para o Conduit no seu iPhone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Когда припаркуетесь, разрешите Conduit доступ к микрофону и распознаванию речи на iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Park ettikten sonra iPhone'unuzda Conduit için mikrofona ve konuşma tanımaya izin verin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停车后，请在 iPhone 上允许 Conduit 使用麦克风和语音识别。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停車後，請在 iPhone 上允許 Conduit 使用麥克風和語音辨識。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

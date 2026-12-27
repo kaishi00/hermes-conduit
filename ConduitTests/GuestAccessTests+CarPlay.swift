@@ -36,6 +36,7 @@ private final class Car {
     private(set) var announced: [String] = []
     private(set) var states: [CarPlayVoiceState] = []
     var words = "Dinner?"
+    var allowed = true
     private(set) var guest: CarPlayGuestCoordinator!
 
     init(app: GuestApp, mailbox: GuestFakeOwnerMailbox, session: GuestSession) {
@@ -49,7 +50,8 @@ private final class Car {
                     let mic = MockCapture(permissionGranted: true)
                     self.captures.append(mic)
                     return mic
-                }, recognition: MockDeviceTranscriber(transcript: self.words), makeSynthesizer: { self.voice }, playback: MockPlayback())
+                }, recognition: MockDeviceTranscriber(transcript: self.words), makeSynthesizer: { self.voice }, playback: MockPlayback(),
+                   allowed: { self.allowed })
             },
             readout: { [unowned self] in self.announced.append($0) }, stopReadout: {}, earconPlayer: { _ in })
         guest.stateActivator = { [unowned self] in self.states.append($1) }
@@ -261,19 +263,59 @@ extension GuestAccessTests {
         car.guest.show(on: car.spy)
         try car.pick()
         try await waitUntil { car.guest.shownState == .listening }
-        let mic = try XCTUnwrap(car.captures.last)
-        car.guest.audioInterrupted()
-        mic.emit(.interrupted(generation: mic.captureGeneration))
+        car.captures.last?.emitInterrupted()
         try await waitUntil { car.guest.shownState == .ready }
         car.guest.audioGivenBack()
         try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
 
-        // Without that advice from iOS it stays quiet, and a real failure says so.
-        car.captures.last.map { $0.emit(.interrupted(generation: $0.captureGeneration)) }
-        try await waitUntil { car.guest.shownState == .error }
-        car.guest.audioGivenBack()
+        // Without that advice from iOS it waits for Listen.
+        car.captures.last?.emitInterrupted()
+        try await waitUntil { car.guest.shownState == .ready }
+        car.guest.audioGivenBack(shouldResume: false)
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(car.captures.count, 2)
+        car.guest.listen()
+        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 3 }
+
+        // A failure of its own says so, and an interruption after it brings nothing back.
+        car.mailbox.respond = Self.host { [("guest.failed", .obj(["turn": $0, "n": .int(0), "code": .string("bot_failed")]))] }
+        car.speak()
+        try await waitUntil { car.guest.shownState == .error }
+        car.guest.audioInterrupted()
+        car.guest.audioGivenBack()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(car.captures.count, 3)
+    }
+
+    /// Siri while the bot works, then a failure on the sound it took: that listens again too.
+    @MainActor
+    func testAnInterruptionWhileTheBotWorksListensAgain() async throws {
+        let car = try car(respond: Self.host { _ in [] })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.speak()
+        try await waitUntil { car.guest.call?.phase == .waiting && car.guest.model?.runningTurn != nil }
+        car.guest.audioInterrupted()
+        let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
+        try car.mailbox.deliver(kind: "guest.failed", body: .obj(["turn": turn, "n": .int(0), "code": .string("bot_failed")]), link: "dev_owner")
+        try await waitUntil { car.guest.shownState == .ready }
+        car.guest.audioGivenBack()
+        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+    }
+
+    /// Nobody can answer iOS's question on a phone put away: the car says what to do once parked.
+    @MainActor
+    func testACallNeedingPermissionWaitsUntilParked() async throws {
+        let car = try car()
+        car.allowed = false
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .error }
+        XCTAssertEqual(car.guest.call?.reason, "no_permission")
+        XCTAssertTrue(car.captures.isEmpty)
+        XCTAssertNotEqual(CarPlayGuestCoordinator.errorWords("no_permission"), GuestClassicCall.overText("no_permission"))
+        XCTAssertEqual(CarPlayGuestCoordinator.errorWords("revoked"), GuestClassicCall.overText("revoked"))
     }
 
     /// Two owners' bots of one name are told apart, and the list keeps to CarPlay's limit.
@@ -339,6 +381,14 @@ extension GuestAccessTests {
         car.guest.tapped(.ownHome)
         XCTAssertEqual(car.guest.surface, .hidden)
         XCTAssertTrue(car.spy.templates.last === owner.home?.tabBar)
+
+        // A voice of the driver's own left open at Ready or Error doesn't block the row or the call.
+        own.openVoice(session: "own")
+        XCTAssertTrue(own.appState.isCallHoldingAudio)
+        owner.makeBrowseHandlers().openSharedBots()
+        XCTAssertFalse(own.appState.isCallHoldingAudio)
+        XCTAssertEqual(car.guest.surface, .list)
+        car.guest.tapped(.ownHome)
 
         // The driver's own call starts on the phone: the guest's ends first.
         owner.makeBrowseHandlers().openSharedBots()

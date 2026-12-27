@@ -1364,7 +1364,13 @@ final class CarPlayVoiceCoordinator {
 
     /// Talk's Shared with you. Only from the tabs, and never over a conversation.
     private func openSharedBots() {
-        guard isConnected, isBrowsing, !Self.hasRunningConversation(in: lastBoundAppState ?? appStateProvider()) else { return }
+        guard isConnected, isBrowsing else { return }
+        let appState = lastBoundAppState ?? appStateProvider()
+        if Self.hasRunningConversation(in: appState) || appState.isCallHoldingAudio {
+            // One that failed or rests at Ready is over for the driver, but would still hold a guest's call off.
+            if let shown = shownState, shown != .ready, shown != .error { return }
+            endConversation()
+        }
         // A pick still opening its chat doesn't start a call over the shared bots.
         voiceStartRequest &+= 1
         chatOpenRequest &+= 1
