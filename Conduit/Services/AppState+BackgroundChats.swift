@@ -365,7 +365,7 @@ extension AppState {
         // profile's chat (or a Bot Chat, with no durable id) goes by its
         // ids alone, as followedChat(_:isConversation:) does.
         guard let own = chat.durableSessionID, chat.profile == activeProfile else { return false }
-        if isSharedAlias(id), own != id { return true }
+        if own != id, isSharedAlias(id) { return true }
         guard let row = owningSessionRow(for: id) else { return false }
         if row.id == id || row.storedSessionId == id { return !followedChat(chat, isConversation: id) }
         // An alias only another listed chat's row carries now (Hermes moved
@@ -830,8 +830,16 @@ extension AppState {
             return self.followedChat(chat, isConversation: durableID)
         }
         // The dashboard in scope's first: one id can name chats on two Hermes.
-        return backgroundChats.firstIndex { $0.dashboardID == activeDashboardID && matches($0) }
-            ?? backgroundChats.firstIndex(where: matches)
+        // One pass: each match can search the catalog, and most events of the
+        // chat on screen match no followed chat.
+        var elsewhere: Int?
+        for (position, chat) in backgroundChats.enumerated() {
+            let isInScope = chat.dashboardID == activeDashboardID
+            guard isInScope || elsewhere == nil, matches(chat) else { continue }
+            if isInScope { return position }
+            elsewhere = position
+        }
+        return elsewhere
     }
 
     /// A finished reply's rows become the chat's saved copy, so it shows
