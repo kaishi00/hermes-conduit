@@ -466,7 +466,7 @@ enum CarPlayBrowseTemplateFactory {
         [CPListSection(items: rows.map { value in
             switch value {
             case .goOn(let bot):
-                return row(bot.botName, detail: AppLocalization.string("Continue"), symbol: "bubble.left.fill") { tapped(value) }
+                return row(bot.botName, detail: AppLocalization.string("Continue") + " · " + bot.ownerName, symbol: "bubble.left.fill") { tapped(value) }
             case .bot(let bot):
                 return row(bot.botName, detail: bot.ownerName, symbol: "person.crop.circle.fill") { tapped(value) }
             case .ownHome:

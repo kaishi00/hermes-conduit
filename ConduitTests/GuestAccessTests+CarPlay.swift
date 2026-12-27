@@ -107,7 +107,7 @@ extension GuestAccessTests {
         app.refresh()
         let car = Car(app: app, mailbox: mailbox, session: try XCTUnwrap(app.session(ownerInbox: access.ownerInbox)))
         addTeardownBlock { @MainActor in
-            car.guest.hide()
+            car.guest.hide(endsDrive: true)
             for session in app.sessions.values { session.stop() }
             try? FileManager.default.removeItem(at: root)
         }
@@ -241,7 +241,7 @@ extension GuestAccessTests {
         let old = car.guest.handlers()
         car.guest.audioInterrupted()
         car.guest.audioGivenBack()
-        car.guest.hide()
+        car.guest.hide(endsDrive: true)
         XCTAssertNil(car.guest.call)
         XCTAssertNil(car.guest.model)
         let opened = car.captures.count
@@ -265,13 +265,18 @@ extension GuestAccessTests {
         try await waitUntil { car.guest.shownState == .listening }
         car.captures.last?.emitInterrupted()
         try await waitUntil { car.guest.shownState == .ready }
+        XCTAssertTrue(car.guest.isInCall, "a sign-in meanwhile doesn't take the screen")
         car.guest.audioGivenBack()
         try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
 
         // Without that advice from iOS it waits for Listen.
-        car.captures.last?.emitInterrupted()
+        car.guest.audioInterrupted()
         try await waitUntil { car.guest.shownState == .ready }
         car.guest.audioGivenBack(shouldResume: false)
+        XCTAssertFalse(car.guest.isInCall)
+        // Nor does a later interruption bring that one back.
+        car.guest.audioInterrupted()
+        car.guest.audioGivenBack()
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(car.captures.count, 2)
         car.guest.listen()
@@ -287,9 +292,40 @@ extension GuestAccessTests {
         XCTAssertEqual(car.captures.count, 3)
     }
 
-    /// Siri while the bot works, then a failure on the sound it took: that listens again too.
+    /// The answer comes while Siri has the sound: it isn't read over it and no microphone opens
+    /// until the sound is back. A failure of the bot's own is still a failure.
     @MainActor
-    func testAnInterruptionWhileTheBotWorksListensAgain() async throws {
+    func testNothingOpensWhileAnotherAppHasTheSound() async throws {
+        for fails in [false, true] {
+            let car = try car(respond: Self.host { _ in [] })
+            car.guest.show(on: car.spy)
+            try car.pick()
+            try await waitUntil { car.guest.shownState == .listening }
+            car.speak()
+            try await waitUntil { car.guest.call?.phase == .waiting && car.guest.model?.runningTurn != nil }
+            car.guest.audioInterrupted()
+            XCTAssertEqual(car.guest.call?.phase, .waiting)
+            let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
+            let failed: GuestJSON = .obj(["turn": turn, "n": .int(0), "code": .string("bot_failed")])
+            let end: [(String, GuestJSON)] = fails ? [("guest.failed", failed)] : Self.says("Hello")(turn)
+            try car.mailbox.deliver(kind: end[0].0, body: end[0].1, link: "dev_owner")
+            try await waitUntil { car.guest.shownState == (fails ? .error : .ready) }
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(car.captures.count, 1)
+            car.guest.audioGivenBack()
+            if fails {
+                try await Task.sleep(for: .milliseconds(50))
+                XCTAssertEqual(car.captures.count, 1)
+            } else {
+                try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+            }
+            car.guest.hide(endsDrive: true)
+        }
+    }
+
+    /// iOS says not to go on while the bot still works: its answer opens nothing, now or after a later interruption.
+    @MainActor
+    func testADeclinedResumeHoldsTheAnswerBack() async throws {
         let car = try car(respond: Self.host { _ in [] })
         car.guest.show(on: car.spy)
         try car.pick()
@@ -297,11 +333,84 @@ extension GuestAccessTests {
         car.speak()
         try await waitUntil { car.guest.call?.phase == .waiting && car.guest.model?.runningTurn != nil }
         car.guest.audioInterrupted()
+        car.guest.audioGivenBack(shouldResume: false)
         let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
-        try car.mailbox.deliver(kind: "guest.failed", body: .obj(["turn": turn, "n": .int(0), "code": .string("bot_failed")]), link: "dev_owner")
+        let done = Self.says("Hello")(turn)
+        try car.mailbox.deliver(kind: done[0].0, body: done[0].1, link: "dev_owner")
         try await waitUntil { car.guest.shownState == .ready }
+        car.guest.audioInterrupted()
         car.guest.audioGivenBack()
-        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(car.captures.count, 1)
+        XCTAssertEqual(car.guest.shownState, .ready)
+    }
+
+    /// End while the bot still works: Continue comes once its answer is in, with whose bot it is,
+    /// and lasts the drive, also past a look at the driver's own tabs.
+    @MainActor
+    func testContinueComesWithTheAnswerAndLastsTheDrive() async throws {
+        let car = try car(respond: Self.host { _ in [] })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.speak()
+        try await waitUntil { car.guest.model?.runningTurn != nil }
+        car.guest.end()
+        func continues() -> CPListItem? {
+            car.guest.list?.sections.flatMap(\.items).compactMap { $0 as? CPListItem }
+                .first { $0.detailText?.hasPrefix(AppLocalization.string("Continue")) == true }
+        }
+        XCTAssertNil(continues())
+        let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
+        let done = try XCTUnwrap(Self.says("Hello")(turn).first)
+        try car.mailbox.deliver(kind: done.0, body: done.1, link: "dev_owner")
+        try await waitUntil { continues() != nil }
+        let owner = try XCTUnwrap(car.guest.picked?.ownerName)
+        XCTAssertTrue(continues()?.detailText?.contains(owner) == true)
+
+        car.guest.hide()
+        car.guest.show(on: car.spy)
+        XCTAssertNotNil(continues())
+        car.guest.hide(endsDrive: true)
+        car.guest.show(on: car.spy)
+        XCTAssertNil(continues())
+    }
+
+    /// The car asks for the bots itself: no phone screen does it during a drive.
+    @MainActor
+    func testTheCarReadsWhatIsSharedNow() async throws {
+        let car = try car(respond: Self.host(bots: ["mei"], Self.says("Hello")))
+        XCTAssertNotEqual(car.bots.map(\.guest.bot), ["mei"])
+        car.guest.show(on: car.spy)
+        try await waitUntil { car.bots.map(\.guest.bot) == ["mei"] }
+    }
+
+    /// A new voice screen the car refuses (Mute's) leaves the call on the one it had.
+    @MainActor
+    func testARefusedNewScreenKeepsTheCall() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening && car.guest.isTemplatePresented }
+        let had = car.guest.template
+        car.spy.completesImmediately = false
+        car.guest.toggleMicrophone()
+        try await waitUntil { car.spy.parkedInstallCount > 0 }
+        car.spy.completeParkedInstall(success: false)
+        try await waitUntil { car.guest.template === had }
+        XCTAssertEqual(car.guest.surface, .voice)
+        XCTAssertEqual(car.guest.call?.phase, .muted)
+        XCTAssertTrue(car.spy.templates.last === had)
+    }
+
+    /// Stop is offered only once there's a turn to stop.
+    func testStopWaitsForATurn() {
+        var controls = CarPlayVoiceControls.initial
+        controls.guest = CarPlayGuestTexts()
+        XCTAssertEqual(CarPlayVoiceButton.buttons(for: .processing, controls: controls), [.end])
+        controls.guest?.canStop = true
+        XCTAssertEqual(CarPlayVoiceButton.buttons(for: .processing, controls: controls), [.stop, .end])
+        XCTAssertEqual(CarPlayVoiceButton.buttons(for: .processing, controls: .initial), [.mute, .end])
     }
 
     /// Nobody can answer iOS's question on a phone put away: the car says what to do once parked.
@@ -314,6 +423,7 @@ extension GuestAccessTests {
         try await waitUntil { car.guest.shownState == .error }
         XCTAssertEqual(car.guest.call?.reason, "no_permission")
         XCTAssertTrue(car.captures.isEmpty)
+        try await waitUntil { car.announced == [CarPlayGuestCoordinator.errorWords("no_permission")] }
         XCTAssertNotEqual(CarPlayGuestCoordinator.errorWords("no_permission"), GuestClassicCall.overText("no_permission"))
         XCTAssertEqual(CarPlayGuestCoordinator.errorWords("revoked"), GuestClassicCall.overText("revoked"))
     }
@@ -343,6 +453,7 @@ extension GuestAccessTests {
         defer { router.disconnect() }
         router.connect(car.spy)
         XCTAssertEqual(router.route, .guestApp)
+        XCTAssertTrue(router.isConnected)
         XCTAssertEqual(car.guest.surface, .list)
         XCTAssertFalse(owner.isConnected)
         XCTAssertEqual(car.spy.voiceRootCount, 0)

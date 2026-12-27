@@ -16,6 +16,10 @@
 import CarPlay
 import Combine
 import Foundation
+import OSLog
+import UIKit
+
+private let carPlayGuestLogger = Logger(subsystem: "com.milim.relay", category: "CarPlayGuest")
 
 @MainActor
 final class CarPlayGuestCoordinator {
@@ -50,13 +54,18 @@ final class CarPlayGuestCoordinator {
     private(set) var call: GuestClassicCall?
     private var watching: Set<AnyCancellable> = []
     private var listWatching: AnyCancellable?
+    private var chatWatching: AnyCancellable?
     private var isRenderScheduled = false
     /// The call has listened once: opening the microphone for the next turn isn't "Thinking" again.
     private var hasListened = false
-    /// Another app (Siri, a phone call) has the sound: the call it ended listens again after.
-    /// The call says so itself only when that took its microphone.
+    /// Another app (Siri, a phone call) has the sound now.
     private var interrupted = false
-    private var isInterrupted: Bool { interrupted || call?.reason == "interrupted" }
+    /// The call stopped for it: it listens again once iOS says so, and otherwise waits for Listen.
+    private var isHeld = false
+    /// iOS said not to go on while the bot still worked: its answer stops the call for good.
+    private var isDeclined = false
+    /// Mute tapped while the microphone was still opening.
+    private var mutesOnceListening = false
     private var announced: String?
     private var announcement: Task<Void, Never>?
     private var interruptionObserver: NSObjectProtocol?
@@ -65,6 +74,8 @@ final class CarPlayGuestCoordinator {
     private var shownRows: [CarPlayGuestRow]?
     private(set) var template: CPVoiceControlTemplate?
     private var templateControls: CarPlayVoiceControls?
+    /// The voice screen on the car while its replacement is on the way.
+    private var replaced: (template: CPVoiceControlTemplate, controls: CarPlayVoiceControls?)?
     private(set) var isTemplatePresented = false
     private(set) var shownState: CarPlayVoiceState = .processing
     /// The call to start once the voice screen is on the car: CarPlay lets a
@@ -85,8 +96,10 @@ final class CarPlayGuestCoordinator {
         self.earconPlayer = earconPlayer ?? { if CarPlayPreferences.shared.playsSounds { sounds.play($0) } }
     }
 
-    /// A call is starting or on, so the screen isn't taken from under it.
-    var isInCall: Bool {
+    /// A call is starting, on, or about to go on after an interruption, so the screen isn't taken from under it.
+    var isInCall: Bool { isCallOn || (isHeld && interrupted) }
+
+    private var isCallOn: Bool {
         guard let call else { return false }
         switch call.phase {
         case .ready, .failed: return startsWhenPresented
@@ -110,27 +123,24 @@ final class CarPlayGuestCoordinator {
         showList()
     }
 
-    /// The owner's side takes the screen, or the car is gone: the call ends
-    /// and nothing of it is kept for the next drive.
-    func hide() {
+    /// The owner's side takes the screen, or the car is gone: the call ends.
+    /// Its chat can go on later in the same drive, never in the next one.
+    func hide(endsDrive: Bool = false) {
+        if endsDrive {
+            picked = nil
+            model = nil
+        }
         guard surface != .hidden else { return }
         generation &+= 1
         surface = .hidden
         endCall()
-        picked = nil
-        model = nil
+        chatWatching = nil
         interfacing = nil
         listWatching = nil
         list = nil
         shownRows = nil
         if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
         interruptionObserver = nil
-    }
-
-    func sceneWillEnterForeground() {
-        guard surface != .hidden else { return }
-        readGuests()
-        refreshList()
     }
 
     /// CarPlay took the voice screen off its stack, as opposed to showing Maps over it.
@@ -141,9 +151,14 @@ final class CarPlayGuestCoordinator {
     }
 
     /// The car can launch Conduit before the phone was unlocked, or with no phone screen to start the sessions.
-    private func readGuests() {
+    private func readGuests() { Self.read(app) }
+
+    /// Starts the sessions, and asks each owner what they share now: with no
+    /// phone screen up nothing else does. What changed reaches the list through `app`.
+    static func read(_ app: GuestApp) {
         if app.store.unreadable { app.store.reload() }
         app.refresh()
+        for session in app.sessions.values { Task { await session.refreshBots() } }
     }
 
     // MARK: - List
@@ -177,6 +192,10 @@ final class CarPlayGuestCoordinator {
         self.list = list
         shownRows = nil
         refreshList()
+        // An answer still on its way when the call ended: Continue comes once it's in.
+        chatWatching = model?.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.refreshList() }
+        }
         interfacing?.setRootTemplate(list, animated: false, completion: nil)
         onIdle?()
     }
@@ -212,11 +231,15 @@ final class CarPlayGuestCoordinator {
     private func start(_ bot: SharedBotListing, goesOn: Bool) {
         guard interfacing != nil else { return }
         if !(goesOn && canGoOn && picked?.guest == bot.guest) {
-            guard let chat = app.callChat(bot.guest) else { return refreshList() }
+            guard let chat = app.callChat(bot.guest) else {
+                readGuests()
+                return refreshList()
+            }
             model = chat
         }
         picked = bot
         prepareCall()
+        chatWatching = nil
         surface = .voice
         shownState = .processing
         startsWhenPresented = true
@@ -227,7 +250,7 @@ final class CarPlayGuestCoordinator {
         endCall()
         attempt &+= 1
         hasListened = false
-        interrupted = false
+        mutesOnceListening = false
         announced = nil
         let call = makeCall()
         self.call = call
@@ -244,12 +267,16 @@ final class CarPlayGuestCoordinator {
         call = nil
         template = nil
         templateControls = nil
+        replaced = nil
         isTemplatePresented = false
+        interrupted = false
+        isHeld = false
+        isDeclined = false
     }
 
     /// Listen, after an error or an interruption.
     func listen() {
-        guard surface == .voice, !isInCall, let picked else { return }
+        guard surface == .voice, !isCallOn, let picked else { return }
         // An answer still on its way belongs to the chat it was asked in.
         if !canGoOn {
             guard let chat = app.callChat(picked.guest) else { return showList() }
@@ -271,7 +298,11 @@ final class CarPlayGuestCoordinator {
 
     func toggleMicrophone() {
         guard let call, let model else { return }
-        if call.phase == .muted { call.resume(model) } else { call.mute() }
+        switch call.phase {
+        case .muted: call.resume(model)
+        case .connecting: mutesOnceListening = true
+        default: call.mute()
+        }
     }
 
     /// Stops the reply being read, or the turn still running; the car listens next.
@@ -305,12 +336,22 @@ final class CarPlayGuestCoordinator {
 
     private func render() {
         guard surface == .voice, let call, !startsWhenPresented else { return }
+        // While another app has the sound, no microphone opens and nothing is read over it.
+        // The microphone can say so before the notice does.
+        if !isHeld, call.phase == .failed, call.reason == "interrupted" { interrupted = true }
+        if interrupted, !isHeld { holdIfNeeded(call) }
+        if isHeld { return activate(.ready) }
+        if mutesOnceListening, call.phase == .listening {
+            mutesOnceListening = false
+            call.mute()
+        }
         switch call.phase {
         case .ready:
             // Hung up by asking to.
             return showList()
         case .failed:
-            activate(isInterrupted ? .ready : .error)
+            activate(.error)
+            if call.reason == "no_permission" { say(Self.errorWords(call.reason), once: "no_permission") }
         case .connecting:
             if !hasListened { activate(.processing) }
         case .listening, .muted:
@@ -322,15 +363,19 @@ final class CarPlayGuestCoordinator {
         case .speaking:
             activate(.responding)
         }
-        if call.phase != .waiting { silence() }
+        if call.phase != .waiting, call.phase != .failed { silence() }
         if call.phase == .failed { onIdle?() }
     }
 
     /// An approval or a question is for the phone, by hand: the car only says that it waits.
     private func sayPromptWaits() {
-        guard let prompt = model?.waitingPrompt, announced != prompt.id, let picked else { return }
-        announced = prompt.id
-        let words = Self.promptWords(bot: picked.botName)
+        guard !interrupted, let prompt = model?.waitingPrompt, let picked else { return }
+        say(Self.promptWords(bot: picked.botName), once: prompt.id)
+    }
+
+    private func say(_ words: String, once key: String) {
+        guard announced != key else { return }
+        announced = key
         announcement?.cancel()
         announcement = Task { [readout] in await readout(words) }
     }
@@ -357,7 +402,8 @@ final class CarPlayGuestCoordinator {
         controls.chatTitle = picked?.botName
         controls.guest = CarPlayGuestTexts(
             error: shownState == .error ? call.map { Self.errorWords($0.reason) } : nil,
-            processing: model?.waitingPrompt == nil ? nil : picked.map { Self.promptWords(bot: $0.botName) })
+            processing: model?.waitingPrompt == nil ? nil : picked.map { Self.promptWords(bot: $0.botName) },
+            canStop: call?.phase == .waiting && model?.runningTurn != nil)
         return controls
     }
 
@@ -375,6 +421,7 @@ final class CarPlayGuestCoordinator {
         guard let interfacing else { return }
         let controls = controls
         let opening = shownState
+        if isTemplatePresented, let template { replaced = (template, templateControls) }
         let template = CarPlayVoiceTemplateFactory.makeTemplate(
             controls: controls, presenting: opening, scale: interfacing.carDisplayScale, handlers: handlers())
         self.template = template
@@ -388,9 +435,22 @@ final class CarPlayGuestCoordinator {
     }
 
     private func voicePresented(_ template: CPVoiceControlTemplate, opening: CarPlayVoiceState, success: Bool) {
-        guard surface == .voice, self.template === template else { return }
-        // No voice screen, no microphone.
-        guard success else { return showList() }
+        guard surface == .voice, self.template === template else {
+            carPlayGuestLogger.notice("stale guest voice screen presentation ignored")
+            return
+        }
+        guard success else {
+            carPlayGuestLogger.error("guest voice screen presentation failed")
+            // The call goes on with the screen it had. Without one there's no microphone.
+            guard !startsWhenPresented, let previous = replaced else { return showList() }
+            replaced = nil
+            self.template = previous.template
+            templateControls = previous.controls
+            isTemplatePresented = true
+            interfacing?.setRootTemplate(previous.template, animated: false, completion: nil)
+            return stateActivator(previous.template, shownState)
+        }
+        replaced = nil
         isTemplatePresented = true
         if shownState != opening { stateActivator(template, shownState) }
         guard startsWhenPresented, let model else { return }
@@ -432,27 +492,52 @@ final class CarPlayGuestCoordinator {
     }
 
     func audioInterrupted() {
-        // One that failed before this isn't the interruption's to bring back.
-        guard surface == .voice, isInCall else { return }
+        // One that failed before this isn't the interruption's to bring back, nor one Mute holds.
+        guard surface == .voice, isCallOn, let call, call.phase != .muted else { return }
         interrupted = true
+        silence()
+        holdIfNeeded(call)
         scheduleRender()
+    }
+
+    /// Stops a call that would listen or speak now. One waiting for its answer goes on
+    /// waiting, and stops here if the answer comes before the sound is back: it's in the chat.
+    private func holdIfNeeded(_ call: GuestClassicCall) {
+        guard !startsWhenPresented else { return }
+        switch call.phase {
+        case .connecting, .listening, .speaking:
+            isHeld = true
+            call.end()
+        case .failed where call.reason == "interrupted":
+            isHeld = true
+        default: return
+        }
+        if isDeclined { stopWaiting() }
+    }
+
+    /// The call it stopped stays stopped until Listen, also after a later interruption.
+    private func stopWaiting() {
+        interrupted = false
+        isDeclined = false
+        onIdle?()
     }
 
     /// Siri or a phone call is over: the call it cut off listens again, unless the driver moved on.
     func audioGivenBack(shouldResume: Bool = true) {
-        guard isInterrupted, surface == .voice else { return }
-        // Without iOS's advice to go on, a call it ended waits for Listen.
-        guard shouldResume else {
-            if isInCall { interrupted = false }
-            return
+        guard interrupted, surface == .voice else { return }
+        guard isHeld else {
+            // Still waiting for its answer.
+            if shouldResume { interrupted = false }
+            isDeclined = !shouldResume
+            return scheduleRender()
         }
+        guard shouldResume else { return stopWaiting() }
         let attempt = attempt
         let delay = resumeAfterInterruptionDelay
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, self.attempt == attempt, self.isInterrupted, self.surface == .voice else { return }
-            self.interrupted = false
-            if self.call?.phase == .failed { self.listen() }
+            guard let self, self.attempt == attempt, self.interrupted, self.isHeld, self.surface == .voice else { return }
+            self.listen()
         }
     }
 }
@@ -480,6 +565,8 @@ struct CarPlayGuestTexts: Equatable {
     var error: String?
     /// While the bot works: that it waits for an answer on the phone.
     var processing: String?
+    /// A turn is running that Stop can stop.
+    var canStop = false
 }
 
 /// Decides whose side the car shows: the driver's own Hermes when this
@@ -495,6 +582,8 @@ final class CarPlaySceneRouter {
     private let appState: @MainActor () -> AppState
     private weak var interfacing: (any CarPlayInterfacing)?
     private(set) var route: GuestRootRoute?
+    /// A car shows Conduit, whichever side.
+    var isConnected: Bool { route != nil }
     private var watching: Set<AnyCancellable> = []
 
     init(owner: CarPlayVoiceCoordinator? = nil, guest: CarPlayGuestCoordinator? = nil, app: GuestApp? = nil,
@@ -514,7 +603,8 @@ final class CarPlaySceneRouter {
     func connect(_ interfacing: any CarPlayInterfacing) {
         disconnect()
         self.interfacing = interfacing
-        if app.store.unreadable { app.store.reload() }
+        // Before anything is shown: a car can launch Conduit with no phone screen to start the guest's sessions.
+        CarPlayGuestCoordinator.read(app)
         guest.onIdle = { [weak self] in Task { @MainActor [weak self] in self?.follow() } }
         owner.showSharedBots = { [weak self] in self?.showSharedBots() }
         owner.hasSharedBots = { [app] in !CarPlayGuestCoordinator.shared(in: app).isEmpty }
@@ -525,23 +615,29 @@ final class CarPlaySceneRouter {
             .merge(with: appState().$savedDashboardRegistry.map { _ in () }.dropFirst())
             .sink { [weak self] _ in Task { @MainActor [weak self] in self?.follow() } }
             .store(in: &watching)
+        // Connected before the phone's first unlock: the guest records can be read from then on.
+        NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+            .sink { [weak self] _ in Task { @MainActor [weak self] in self?.readAgain() } }
+            .store(in: &watching)
     }
 
     func disconnect() {
         watching = []
         guest.onIdle = nil
-        guest.hide()
+        guest.hide(endsDrive: true)
         if route != nil, route != .guestApp { owner.handleDisconnect() }
         route = nil
         interfacing = nil
     }
 
     func sceneWillEnterForeground() {
-        // Connected before the phone's first unlock: the guest records can be read by now.
-        if app.store.unreadable { app.store.reload() }
-        follow()
+        readAgain()
         if route != .guestApp { owner.handleSceneWillEnterForeground() }
-        guest.sceneWillEnterForeground()
+    }
+
+    private func readAgain() {
+        CarPlayGuestCoordinator.read(app)
+        follow()
     }
 
     func templateDidAppear(_ template: CPTemplate) {
@@ -566,7 +662,7 @@ final class CarPlaySceneRouter {
     private func present(_ next: GuestRootRoute, establishes: Bool) {
         guard let interfacing else { return }
         if let route, route != .guestApp, next == .guestApp { owner.handleDisconnect() }
-        guest.hide()
+        guest.hide(endsDrive: true)
         route = next
         if next == .guestApp {
             guest.showOwnHome = nil

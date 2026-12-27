@@ -118,9 +118,10 @@ enum CarPlayVoiceButton: Equatable {
             // The microphone is closed while Hermes speaks in the car, so
             // the useful button is the one that stops it.
             return [.stop, .end]
-        // A guest's call has no microphone open while the bot works.
+        // A guest's call has no microphone open while the bot works, and
+        // nothing to stop until its turn runs.
         case .processing where controls.guest != nil:
-            return [.stop, .end]
+            return controls.guest?.canStop == true ? [.stop, .end] : [.end]
         case .listening, .processing, .responding:
             guard controls.isMicrophoneMuted else { return [.mute, .end] }
             // The classic microphone also pauses itself after a long

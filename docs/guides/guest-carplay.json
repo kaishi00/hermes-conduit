@@ -1,0 +1,30 @@
+{
+  "title": "A shared bot in the car",
+  "level": "hint",
+  "feature": "Guest access",
+  "benefit": "Talk with a bot someone shared with you while you drive, and hear it answer.",
+  "discover": "With only guest access, Conduit on CarPlay opens on the shared bots. With a Hermes of your own, Shared with you is on CarPlay's Talk tab.",
+  "needs": [
+    "A bot shared with this iPhone",
+    "The microphone and speech recognition allowed for Conduit, given before driving",
+    "A car with CarPlay"
+  ],
+  "success": "The driver picks a bot, asks something aloud, and hears the answer.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "code": [
+        "Conduit/CarPlay/CarPlayGuestCoordinator.swift#final class CarPlayGuestCoordinator",
+        "Conduit/CarPlay/CarPlayBrowseTemplates.swift#openSharedBots",
+        "ConduitTests/GuestAccessTests+CarPlay.swift"
+      ],
+      "strings": [
+        "Shared with you"
+      ]
+    },
+    "desktop": {
+      "status": "not applicable",
+      "note": "CarPlay is phone-only."
+    }
+  }
+}
