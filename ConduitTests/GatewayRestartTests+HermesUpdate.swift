@@ -323,6 +323,35 @@ extension GatewayRestartTests {
         XCTAssertNil(SessionControlSnapshot(.object(["error": .string("nope")])))
     }
 
+    func testAGoalPausedByAMessageSaysSo() {
+        var goal = SessionControlSnapshot.Goal(title: "Ship it", status: "active", turnsUsed: 0, maxTurns: 0, subgoals: [])
+        XCTAssertTrue(goal.isActive)
+        XCTAssertFalse(goal.isPausedByUser)
+        goal.status = "paused"
+        goal.pausedReason = "Interrupted by user. Use /goal resume to continue."
+        XCTAssertFalse(goal.isActive)
+        XCTAssertTrue(goal.isPausedByUser)
+        XCTAssertNotEqual(
+            SessionControlDock.goalCaption(goal), AppLocalization.string("Goal · paused", table: .chat),
+            "a goal a message paused says why without being opened"
+        )
+        goal.pausedReason = "turn budget exhausted"
+        XCTAssertFalse(goal.isPausedByUser)
+        XCTAssertEqual(SessionControlDock.goalCaption(goal), AppLocalization.string("Goal · paused", table: .chat))
+    }
+
+    func testOnlyWordsTheRunningTurnTakesInCanPauseTheGoal() {
+        func applies(_ action: ComposerAction, hasText: Bool = true, slash: Bool = false, authority: Bool = true) -> Bool {
+            GoalPauseNotice.applies(to: action, hasText: hasText, isSlashCommand: slash, speaksSessionAuthority: authority)
+        }
+        XCTAssertTrue(applies(.steer))
+        XCTAssertTrue(applies(.interrupt))
+        for action in [ComposerAction.queue, .send, .stop, .unavailable] { XCTAssertFalse(applies(action)) }
+        XCTAssertFalse(applies(.interrupt, hasText: false))
+        XCTAssertFalse(applies(.interrupt, slash: true), "a command runs as typed")
+        XCTAssertFalse(applies(.steer, authority: false), "hermes dashboard never pauses it")
+    }
+
     func testDockActionsUseHermesNames() {
         XCTAssertEqual(SessionControlAction.loopStop.name, "loop.stop")
         XCTAssertEqual(SessionControlAction.heartbeatResume.name, "heartbeat.resume")
