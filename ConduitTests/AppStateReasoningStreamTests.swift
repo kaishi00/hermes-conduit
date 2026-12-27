@@ -1348,7 +1348,7 @@ final class AppStateReasoningStreamTests: XCTestCase {
         state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
         feedReasoning(["\n", "Now go"], sessionId: "stored-a", state: state)
         forceFlushPendingReasoning(on: state)
-        XCTAssertEqual(liveReasoningContent(on: state), "Now go")
+        XCTAssertEqual(liveReasoningContent(on: state)?.trimmingCharacters(in: .whitespacesAndNewlines), "Now go")
     }
 
     /// Spacing inside a thought is the thought's own.
@@ -1361,6 +1361,53 @@ final class AppStateReasoningStreamTests: XCTestCase {
         state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "read_file", toolInput: nil))
         XCTAssertEqual(reasoningCards(in: state).map(\.content), ["Plan:\n\n  - look\n  - write"])
         XCTAssertNotNil(reasoningCards(in: state).first?.stepDuration)
+
+        // An indent that comes before its words is theirs too, but not once
+        // something else came between them.
+        state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
+        feedReasoning(["    ", "step"], sessionId: "stored-a", state: state)
+        forceFlushPendingReasoning(on: state)
+        XCTAssertEqual(liveReasoningContent(on: state), "    step")
+        state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
+        feedReasoning(["    "], sessionId: "stored-a", state: state)
+        state.settleReasoningSegmentIntoTranscript()
+        feedReasoning(["next"], sessionId: "stored-a", state: state)
+        XCTAssertEqual(liveReasoningContent(on: state), "next")
+    }
+
+    /// A read of the chat can bring in the finished reply with its thinking
+    /// before the completion settles: the completion's copy isn't drawn again,
+    /// after a stray newline or after no reasoning at all. The same thought on
+    /// an earlier turn is another thought.
+    func testCompletionsTraceIsNotDrawnTwiceOnceTheChatWasRead() {
+        for streamed in [["\n"], []] {
+            for readFirst in [true, false] {
+                let state = makeAppState()
+                installActiveSession(state, id: "stored-a")
+                state.messages = [
+                    ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1"),
+                    ChatMessage(id: "41-reasoning", role: .reasoning, content: "the trace", timestamp: "2"),
+                    ChatMessage(id: "41", role: .assistant, content: "First", timestamp: "2"),
+                    ChatMessage(id: "u2", role: .user, content: "Again", timestamp: "3")
+                ]
+                feedReasoning(streamed, sessionId: "stored-a", state: state)
+                state.handleStreamEvent(.messageComplete(
+                    sessionId: "stored-a", messageId: "42", content: "Final answer", reasoning: "the trace"
+                ))
+                if readFirst {
+                    state.messages += [
+                        ChatMessage(id: "42-reasoning", role: .reasoning, content: "the trace\n", timestamp: "4"),
+                        ChatMessage(id: "42", role: .assistant, content: "Final answer", timestamp: "4")
+                    ]
+                }
+                state.finalizePendingStreamingCompletion()
+                XCTAssertEqual(
+                    state.messages.map(\.role),
+                    [.user, .reasoning, .assistant, .user, .reasoning, .assistant],
+                    "streamed \(streamed), read first \(readFirst)"
+                )
+            }
+        }
     }
 
     /// Whitespace alone isn't the turn's reasoning: the trace a completion

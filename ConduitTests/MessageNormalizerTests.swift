@@ -80,6 +80,16 @@ final class MessageNormalizerTests: XCTestCase {
             XCTAssertEqual(messages.map(\.role), [.assistant, .reasoning, .assistant], key)
             XCTAssertEqual(messages.map(\.content), ["Answer", "A thought\n", "Next"], key)
         }
+        // A row that is itself the thinking.
+        for role in ["reasoning", "thinking"] {
+            let messages = MessageNormalizer.normalizeMessages([
+                .object(["id": .string("a"), "role": .string(role), "content": .string(" \n")]),
+                .object(["id": .string("b"), "role": .string(role), "content": .string("A thought\n")]),
+                .object(["id": .string("c"), "role": .string("assistant"), "content": .string("Answer")])
+            ])
+            XCTAssertEqual(messages.map(\.content), ["A thought\n", "Answer"], role)
+            XCTAssertEqual(messages.map(\.role), [.reasoning, .assistant], role)
+        }
     }
 
     func testHistoryCarrierKeepsTurnDurationWhenItsEmptyBaseIsOmitted() throws {
