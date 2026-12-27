@@ -25,16 +25,19 @@ extension AppState {
     /// `on_session_reset` hook for the two, which other plugins act on (one
     /// carries a hand-off note into the new chat, issue 5498). The chat left
     /// stays open. Best effort: the new chat is there either way, and a
-    /// plugin without the route is asked nothing.
+    /// plugin known not to have the route is asked nothing.
     func tellHermesChatWasReplaced(_ old: String, by created: String) {
         guard old != created else { return }
         if let sessionReplaced = chatResumeLifecycleOperations.sessionReplaced {
             sessionReplaced(old, created)
             return
         }
-        guard case .reported(_, let capabilities) = notifierPlugin.state,
-              capabilities.contains(Self.sessionReplacedCapability),
-              let bridge = dashboardTicketBridge else { return }
+        switch notifierPlugin.state {
+        case .predatesCapabilities: return
+        case .reported(_, let capabilities) where !capabilities.contains(Self.sessionReplacedCapability): return
+        case .reported, .unknown: break // Not heard from yet, as right after connecting: ask anyway.
+        }
+        guard let bridge = dashboardTicketBridge else { return }
         let path = DashboardPath.withProfile(
             Self.sessionReplacedPath, profile: activeProfile,
             parameter: notifierPlugin.dashboardProfileParameter)
