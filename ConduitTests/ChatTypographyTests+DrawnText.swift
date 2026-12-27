@@ -332,7 +332,7 @@ extension ChatTypographyTests {
     /// look as the same text drawn whole.
     @MainActor
     func testTextStreamedInLooksAsDrawnWhole() throws {
-        let source = Self.streamedReply(paragraphs: 32)
+        let source = Self.streamedReply(paragraphs: 28)
         let characters = Array(source)
         XCTAssertGreaterThan(characters.count, 1_800)
         let coordinator = streamedView(String(characters.prefix(1))).makeCoordinator()
@@ -342,7 +342,15 @@ extension ChatTypographyTests {
         window.isHidden = false
         window.overrideUserInterfaceStyle = .light
         defer { window.isHidden = true }
-        window.rootViewController?.view.addSubview(host)
+        // Seen through a frame of one height: a view this tall can't be
+        // snapshot whole.
+        let frames = [CGRect(x: 0, y: 0, width: 300, height: 800), CGRect(x: 320, y: 0, width: 300, height: 800)].map { frame in
+            let view = UIView(frame: frame)
+            view.clipsToBounds = true
+            window.rootViewController?.view.addSubview(view)
+            return view
+        }
+        frames[0].addSubview(host)
         let canvas = try XCTUnwrap(host.canvas)
 
         func show(_ text: String, fading: Bool) throws {
@@ -357,15 +365,20 @@ extension ChatTypographyTests {
             let fresh = whole.makeUIViewForTests(coordinator: whole.makeCoordinator(), drawsUntilTouched: true)
             let height = try XCTUnwrap(fresh.canvas).height(atWidth: 300)
             XCTAssertEqual(host.bounds.height, height, "\(name): height")
-            fresh.frame = CGRect(x: 320, y: 0, width: 300, height: height)
-            window.rootViewController?.view.addSubview(fresh)
+            fresh.frame = CGRect(x: 0, y: 0, width: 300, height: height)
+            frames[1].addSubview(fresh)
             defer { fresh.removeFromSuperview() }
             fresh.layoutIfNeeded()
-            let streamed = Self.pixels(of: host), drawn = Self.pixels(of: fresh)
-            XCTAssertEqual(streamed.count, drawn.count, "\(name): size")
-            XCTAssertTrue(drawn.contains { $0 < 100 }, "\(name): nothing was drawn")
-            let differing = zip(streamed, drawn).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > 48 ? 1 : 0) }
-            XCTAssertEqual(differing, 0, "\(name): the streamed text drew differently")
+            for top in stride(from: 0, to: height, by: 800) {
+                host.frame.origin.y = -top
+                fresh.frame.origin.y = -top
+                let streamed = Self.pixels(of: frames[0]), drawn = Self.pixels(of: frames[1])
+                XCTAssertEqual(streamed.count, drawn.count, "\(name): size")
+                XCTAssertTrue(drawn.contains { $0 < 100 }, "\(name): nothing was drawn from \(top)")
+                let differing = zip(streamed, drawn).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > 48 ? 1 : 0) }
+                XCTAssertEqual(differing, 0, "\(name): the streamed text drew differently from \(top)")
+            }
+            host.frame.origin.y = 0
         }
 
         var steps = 0

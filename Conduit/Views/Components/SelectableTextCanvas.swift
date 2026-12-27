@@ -34,7 +34,7 @@ final class SelectableTextCanvas: UIView {
     private var linkColor: UIColor?
     /// Where the first paragraph changed since the tiles were drawn starts,
     /// when only the text from there on changed: a reply streaming in. The
-    /// next layout redraws from the paragraph above it down.
+    /// next layout redraws from the line above it down.
     private var firstChange: Int?
     /// The pictures drawn in the text's lines still loading: each redraws
     /// the text as it arrives (InlineTextPicture).
@@ -82,9 +82,16 @@ final class SelectableTextCanvas: UIView {
         var onlyEndChanged = true
         if !self.text.isEqual(to: text) {
             let kept = Self.unchangedLength(from: self.text, to: text)
-            if kept > 0, let storage = contentStorage.textStorage, storage.length == self.text.length {
+            if kept > 0 {
                 // The lines above stay laid out: a reply streaming in laid
-                // out all of its text again for every few characters.
+                // out all of its text again for every few characters. Given
+                // a whole text, the content storage has no text storage to
+                // edit, so a text that starts to grow gets one.
+                let storage = contentStorage.textStorage ?? {
+                    let storage = NSTextStorage(attributedString: self.text)
+                    contentStorage.textStorage = storage
+                    return storage
+                }()
                 contentStorage.performEditingTransaction {
                     storage.replaceCharacters(
                         in: NSRange(location: kept, length: storage.length - kept),
@@ -238,14 +245,15 @@ final class SelectableTextCanvas: UIView {
         }
     }
 
-    /// Redraws from the paragraph above the one holding `index`, whose last
-    /// line can reach into it, to the end.
+    /// Redraws from the last line of the paragraph above the one holding
+    /// `index`, which can reach into it, to the end.
     private func redrawTiles(fromCharacter index: Int) {
         guard index > 0,
               let location = textLayoutManager.location(textLayoutManager.documentRange.location, offsetBy: index - 1),
               let above = textLayoutManager.textLayoutFragment(for: location)
         else { return redrawTiles() }
-        let top = floor(above.layoutFragmentFrame.minY)
+        let lastLine = above.textLineFragments.last?.typographicBounds.minY ?? 0
+        let top = floor(above.layoutFragmentFrame.minY + lastLine)
         for tile in tiles where tile.frame.maxY > top {
             let from = max(0, top - tile.frame.minY)
             tile.setNeedsDisplay(CGRect(x: 0, y: from, width: tile.bounds.width, height: tile.bounds.height - from))
