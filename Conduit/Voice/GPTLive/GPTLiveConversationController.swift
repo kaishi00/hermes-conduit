@@ -1975,7 +1975,7 @@ final class GPTLiveConversationController: ObservableObject {
             // starts may be reported (the bridge lets it), earlier calls'
             // notices keep waiting (#4096).
             // Delegating is not evidence that the answer was spoken.
-            leaving.handedOver(at: now().timeIntervalSinceReferenceDate)
+            leaving.handedOver(id, at: now().timeIntervalSinceReferenceDate)
             takeDelegation(id: id, text: text)
         case .sessionStarted, .error, .sessionClosed:
             break
@@ -2694,8 +2694,8 @@ final class GPTLiveConversationController: ObservableObject {
             preUserAppendCounts[Self.wireChannelName(for: channel, dialect: target.dialect), default: 0] += receipt.pieces
         }
         // The quiet ones only say where the work is; the answer is spoken.
-        if receipt.delivered, delegationID != nil, channel == .speakable {
-            leaving.told(at: now().timeIntervalSinceReferenceDate)
+        if receipt.delivered, let delegationID, channel == .speakable {
+            leaving.told(delegationID, at: now().timeIntervalSinceReferenceDate)
         }
         return receipt
     }

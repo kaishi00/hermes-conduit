@@ -258,12 +258,14 @@ struct LiveLeaveTaking {
     static let quiet: TimeInterval = 3
     static let answer: TimeInterval = 15
     private var dueAt: TimeInterval?
-    private var owed = false
+    /// The handoffs whose answer is still to come: one answered, or
+    /// cancelled, says nothing of the others.
+    private var owed: Set<String> = []
 
     var isLeaving: Bool { dueAt != nil }
 
     mutating func start(at time: TimeInterval) {
-        owed = false
+        owed = []
         dueAt = time + Self.answer
     }
 
@@ -274,18 +276,18 @@ struct LiveLeaveTaking {
 
     /// The model handed work over: what it says before the answer doesn't
     /// end the call.
-    mutating func handedOver(at time: TimeInterval) {
-        owed = true
+    mutating func handedOver(_ id: String, at time: TimeInterval) {
+        owed.insert(id)
         wait(Self.answer, from: time)
     }
 
-    /// The model was given that answer.
-    mutating func told(at time: TimeInterval) {
-        owed = false
+    /// The model was given that one's answer.
+    mutating func told(_ id: String, at time: TimeInterval) {
+        owed.remove(id)
         wait(Self.answer, from: time)
     }
 
-    mutating func modelFinished(at time: TimeInterval) { wait(owed ? Self.answer : Self.quiet, from: time) }
+    mutating func modelFinished(at time: TimeInterval) { wait(owed.isEmpty ? Self.quiet : Self.answer, from: time) }
 
     func isDue(at time: TimeInterval) -> Bool { dueAt.map { time >= $0 } ?? false }
 

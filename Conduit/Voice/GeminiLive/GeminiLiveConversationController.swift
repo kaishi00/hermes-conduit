@@ -1413,7 +1413,7 @@ final class GeminiLiveConversationController: ObservableObject {
             let epoch = callEpoch
             for call in calls {
                 workClaim.acted(tool: call.name, at: now().timeIntervalSinceReferenceDate)
-                leaving.handedOver(at: now().timeIntervalSinceReferenceDate)
+                leaving.handedOver(call.id, at: now().timeIntervalSinceReferenceDate)
                 inFlightCallIDs.insert(call.id)
                 Task { [weak self] in
                     guard let self else { return }
@@ -1791,7 +1791,7 @@ final class GeminiLiveConversationController: ObservableObject {
                 } else {
                     tools.outcomeSent(jobID: Self.jobID(of: result))
                 }
-                leaving.told(at: now().timeIntervalSinceReferenceDate)
+                leaving.told(id, at: now().timeIntervalSinceReferenceDate)
                 session?.send(.toolResponse(
                     id: id,
                     name: name,
