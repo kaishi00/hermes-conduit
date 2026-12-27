@@ -101,6 +101,7 @@ final class GuestSession: ObservableObject {
     let liveOver = PassthroughSubject<(call: String, reason: String), Never>()
 
     /// A reminder that calls came round (its id, bot, words and until when it rings), and how one ended.
+    /// Only a device with something to ring says it does: the Watch, which runs this session too, never sets it.
     var onRing: ((_ id: String, _ bot: String, _ text: String, _ until: Date) -> Void)?
     var onRingOver: ((_ id: String, _ outcome: String) -> Void)?
 
@@ -315,7 +316,7 @@ final class GuestSession: ObservableObject {
                 return
             }
             // Kept first, so it's there to read whether or not anyone answers. A redelivery never rings again.
-            if isNew, let id = body["id"]?.string, GuestRingNotifications.isRingID(id), let bot = body["bot"]?.string,
+            if isNew, let id = body["id"]?.string, GuestReminders.isRingID(id), let bot = body["bot"]?.string,
                let text = body["text"]?.string, let ring = body["ring"], ring["over"] == nil, let until = ring["until"]?.int {
                 onRing?(id, bot, text, Date(timeIntervalSince1970: TimeInterval(until)))
             }
@@ -802,7 +803,7 @@ final class GuestSession: ObservableObject {
         }
         members.append(.init("text", .string(sent.text)))
         members.append(.init("zone", .string(zone())))
-        members.append(.init("rings", .bool(true)))
+        if onRing != nil { members.append(.init("rings", .bool(true))) }
         if !sent.bot.isEmpty { members.append(.init("bot", .string(sent.bot))) }
         if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
         if let marker = sent.classic {

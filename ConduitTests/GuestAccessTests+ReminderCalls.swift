@@ -361,6 +361,10 @@ extension GuestAccessTests {
         let (_, session, mailbox, _, _) = try remindersFixture(respond: { Self.remindersOK($0, []) })
         session.start()
         defer { session.stop() }
+        // Nothing here rings for it (the Watch's session): it never says so.
+        _ = try await session.reminders()
+        XCTAssertNil(mailbox.sent.last?.opened.body["rings"])
+        session.onRing = { _, _, _, _ in }
         _ = try await session.reminders()
         XCTAssertEqual(mailbox.sent.last?.opened.body["rings"]?.bool, true)
         let row = try XCTUnwrap(GuestReminderRow(json: Self.reminderRow(how: "call")))

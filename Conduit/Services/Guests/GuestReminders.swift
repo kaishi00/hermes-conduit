@@ -233,6 +233,11 @@ enum GuestReminders {
     static let maxArrived = 20
     static let maxSeen = 50
 
+    /// One time a reminder came round, `<reminder>.<due>`.
+    static func isRingID(_ id: String) -> Bool {
+        id.range(of: "^[0-9a-f]{16}\\.[0-9]{1,12}$", options: .regularExpression) != nil
+    }
+
     static func isReminderID(_ id: String) -> Bool {
         id.count == 16 && id.allSatisfy { "0123456789abcdef".contains($0) }
     }
@@ -445,7 +450,8 @@ extension GuestSession {
         if action != .list {
             guard let id, GuestReminders.isReminderID(id) else { throw GuestRequestError(code: "unavailable") }
         }
-        var fields: [GuestJSON.Member] = [.init("zone", .string(zone())), .init("rings", .bool(true))]
+        var fields: [GuestJSON.Member] = [.init("zone", .string(zone()))]
+        if onRing != nil { fields.append(.init("rings", .bool(true))) }
         if action != .list { fields.append(.init("do", .string(action.rawValue))) }
         if let id { fields.append(.init("id", .string(id))) }
         let data: GuestJSON
