@@ -223,6 +223,10 @@ final class HealthSyncEngine: ObservableObject {
     private var turnOffs = 0
     /// The state file couldn't be read at launch; nothing runs until it can.
     private var stateUnread = false
+    /// What the file holds, as far as this engine wrote it; and when
+    /// it last did; nil after a write that failed.
+    private var written: HealthSyncState?
+    private var lastWrite: Date?
 
     init(
         source: HealthDataSource,
@@ -306,14 +310,14 @@ final class HealthSyncEngine: ObservableObject {
         guard state.backfilledMetrics != [] || anchors.count != state.anchors.count else { return }
         state.backfilledMetrics = []
         state.anchors = anchors
-        store.save(state)
+        write()
     }
 
     /// Records a pause found outside a pass (another dashboard in use).
     func note(_ pause: HealthSyncPause?) {
         guard readStateIfNeeded(), state.pause != pause else { return }
         state.pause = pause
-        store.save(state)
+        write()
     }
 
     /// Reads the state file again if it couldn't be read before. False while
@@ -371,7 +375,7 @@ final class HealthSyncEngine: ObservableObject {
             }
         }
         state.startOver()
-        store.save(state)
+        write()
         return deleted
     }
 
@@ -392,7 +396,7 @@ final class HealthSyncEngine: ObservableObject {
         // Each outcome below sets its own pause; an old one would hide a new error.
         state.pause = nil
         lastError = nil
-        defer { store.save(state) }
+        defer { write() }
         let postedBefore = state.lastIngest
         do {
             let key = try await ensureKey(request: request)
@@ -548,7 +552,25 @@ final class HealthSyncEngine: ObservableObject {
 
     fileprivate func acknowledged(_ update: (inout HealthSyncState) -> Void) {
         update(&state)
-        store.save(state)
+        // Every page and window answered used to rewrite the whole file, up
+        // to 1.3 GB on one iPhone (App Store Connect's disk-write report on
+        // build 308). The pass writes it when it ends, so what this skips is
+        // only sent again if Conduit is stopped first; the host keeps one.
+        if let lastWrite, abs(now().timeIntervalSince(lastWrite)) < HealthSyncLimits.progressWriteInterval { return }
+        write()
+    }
+
+    /// Writes the state unless the file already holds it.
+    private func write() {
+        guard state != written else { return }
+        guard store.save(state) else {
+            // Not on disk (locked, or full): the next change tries again.
+            written = nil
+            lastWrite = nil
+            return
+        }
+        written = state
+        lastWrite = now()
     }
 
     /// An upload that would change what the host has for the choice is
@@ -568,7 +590,7 @@ final class HealthSyncEngine: ObservableObject {
         }
         // Saved before the upload goes, so an app closed while it waits
         // still finds the choice unknown on its next launch.
-        store.save(state)
+        write()
     }
 
     fileprivate func notePosted(otherProfiles: Bool) {

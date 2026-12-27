@@ -384,6 +384,21 @@ extension WidgetLaunchLinkTests {
         XCTAssertEqual(LiveTurnActivities.relevanceScore(startedAt: older), 1_800_000_000)
     }
 
+    /// ActivityKit can hold up whoever subscribes for good, which on the
+    /// main thread had iOS stop Conduit (builds 308 and 313).
+    @MainActor
+    func testLiveTurnUpdatesAreSubscribedOffTheMainThreadAndHandedOverOnIt() async {
+        let subscribed = SubscribedThread()
+        var taken: [Int] = []
+        await LiveTurnActivities.follow({ ThreadNotingUpdates(noted: subscribed) }) { value in
+            MainActor.assertIsolated()
+            taken.append(value)
+            return value < 2
+        }.value
+        XCTAssertEqual(subscribed.wasMain, false)
+        XCTAssertEqual(taken, [1, 2], "In order, until told to stop")
+    }
+
     func testLiveTurnPushTokenHexAndRegistrationDeduplication() {
         XCTAssertEqual(LiveTurnActivities.hexToken(Data([0x0a, 0xbc, 0x01, 0xff])), "0abc01ff")
 
@@ -407,5 +422,30 @@ extension WidgetLaunchLinkTests {
         XCTAssertEqual(parsed, link)
         XCTAssertEqual(parsed.action, .open)
         XCTAssertEqual(parsed.workspace, workspace)
+    }
+}
+
+private final class SubscribedThread: @unchecked Sendable {
+    /// Written once, before the updates it is read after.
+    var wasMain: Bool?
+}
+
+/// 1, 2, 3, noting which thread asked for them.
+private struct ThreadNotingUpdates: AsyncSequence, Sendable {
+    typealias Element = Int
+    let noted: SubscribedThread
+
+    struct AsyncIterator: AsyncIteratorProtocol {
+        var last = 0
+        mutating func next() async -> Int? {
+            guard last < 3 else { return nil }
+            last += 1
+            return last
+        }
+    }
+
+    func makeAsyncIterator() -> AsyncIterator {
+        noted.wasMain = Thread.isMainThread
+        return AsyncIterator()
     }
 }

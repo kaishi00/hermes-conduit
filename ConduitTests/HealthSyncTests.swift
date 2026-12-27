@@ -697,6 +697,34 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(engine.state.historyStart, date("2010-01-01T00:00:00Z"), "Events still reach back as far as Health")
     }
 
+    /// Each answered page and window used to rewrite the state file: up to
+    /// 1.3 GB of writes on one iPhone (App Store Connect, build 308).
+    func testALongPassWritesItsProgressNowAndThenAndAllOfItAtTheEnd() async throws {
+        for (step, writesOnTheWay) in [(TimeInterval(0), false), (HealthSyncLimits.progressWriteInterval + 1, true)] {
+            var clock = date("2026-10-13T12:00:00Z")
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("health-sync-\(UUID().uuidString)", isDirectory: true)
+            let stateFile = HealthSyncStateStore(url: folder.appendingPathComponent("state.json"))
+            let host = FakeHealthHost()
+            let engine = makeHealthEngine(source: FakeHealthSource(), folder: folder, now: { clock })
+            // A write replaces the file, so each one is another file number.
+            var files: Set<Int> = []
+            host.onIngest = {
+                let attributes = try? FileManager.default.attributesOfItem(atPath: stateFile.url.path)
+                if let file = attributes?[.systemFileNumber] as? Int { files.insert(file) }
+                clock += step
+            }
+            let outcome = await engine.sync(preferences: healthPreferences(history: .all), deadline: .distantFuture, request: host.handle)
+            XCTAssertEqual(outcome, .synced)
+            XCTAssertGreaterThan(host.batches.count, 5)
+            if writesOnTheWay {
+                XCTAssertGreaterThan(files.count, 1, "A long pass keeps some of its progress as it goes")
+            } else {
+                XCTAssertEqual(files.count, 1, "Only what must be on disk before the first upload")
+            }
+            XCTAssertEqual(stateFile.loadIfReadable(), engine.state, "The end of the pass writes all of it")
+        }
+    }
+
     func testUnreadableHealthStateKeepsTheDeviceID() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("health-state-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
