@@ -133,7 +133,7 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         XCTAssertTrue(AppState.offersLastChat(botName: nil, hiddenBots: ["atlas"]))
     }
 
-    func testAnotherCombinedDashboardDropsTheLastBotChatOfABotHiddenThere() {
+    func testAnotherCombinedDashboardDropsTheLastBotChatOfABotHiddenThere() throws {
         let nova = WidgetConversationReference(kind: .bot, scopeProfile: "default", botName: "nova", botLabel: "Nova",
                                                sessionID: "nova-chat", isUnverified: false)
         let plain = WidgetConversationReference(kind: .dashboard, scopeProfile: "default", botName: nil, botLabel: nil,
@@ -226,6 +226,29 @@ final class WidgetSnapshotPublisherTests: XCTestCase {
         ).first
         XCTAssertNil(left?.lastConversation)
         XCTAssertEqual(left?.choices.map(\.reference.sessionID), ["plain"])
+
+        // An untitled chat whose first message reads the same is a chat like
+        // any other, and stays, also while its profile can't be read (#5524).
+        var untitled = SessionSummary(id: "mira-chat", alternateIds: [], title: "Bot Chat", model: "model", updatedLabel: "",
+                                      lastActivityAt: 5, profile: "Mira", source: .chat, isActive: false, isArchived: false)
+        untitled.isUntitled = true
+        let read = AppState.combinedWidgetWorkspaces(
+            dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["Mira"], sessions: [untitled],
+            bots: [], hiddenBots: [mira], botsProfile: "default", previous: [:]
+        ).first
+        XCTAssertEqual(read?.choices.map(\.reference.sessionID), ["mira-chat"])
+        let readBefore = try XCTUnwrap(read)
+        let saved = try JSONDecoder().decode(WidgetWorkspaceSnapshot.self, from: JSONEncoder().encode(WidgetWorkspaceSnapshot(
+            id: readBefore.id, dashboardLabel: "Studio", profileLabel: "Mira",
+            lastConversation: readBefore.choices.first?.reference, choices: readBefore.choices, recency: 5
+        )))
+        let whileUnread = AppState.combinedWidgetWorkspaces(
+            dashboardID: dashboardB, dashboardLabel: "Studio", profiles: ["Mira"], sessions: [],
+            bots: [], hiddenBots: [mira], botsProfile: "default",
+            unreadProfiles: ["Mira"], previous: [saved.id: saved]
+        ).first
+        XCTAssertEqual(whileUnread?.choices.map(\.reference.sessionID), ["mira-chat"])
+        XCTAssertNotNil(whileUnread?.lastConversation)
     }
 
     /// Guest access stage 2 (#5002 review): a Private guest's chat is neither

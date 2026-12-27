@@ -407,6 +407,28 @@ extension GatewayRestartTests {
         ArtifactsShownFeeds.keep(feed, for: key)
         ArtifactsShownFeeds.forgetAll()
         XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
+
+        // A read that began before a removal may still have the row: it
+        // isn't what the next list opens on. Another dashboard's change, or
+        // a read begun after it, is no reason not to keep one (#5521).
+        let before = ArtifactsShownFeeds.mark(for: key.dashboard)
+        ArtifactsShownFeeds.forget(dashboard: elsewhere.dashboard)
+        ArtifactsShownFeeds.keep(feed, for: key, mark: before)
+        XCTAssertNotNil(ArtifactsShownFeeds.feed(for: key))
+        ArtifactsShownFeeds.forget(dashboard: key.dashboard)
+        ArtifactsShownFeeds.keep(feed, for: key, mark: before)
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
+        ArtifactsShownFeeds.keep(feed, for: key, mark: ArtifactsShownFeeds.mark(for: key.dashboard))
+        XCTAssertNotNil(ArtifactsShownFeeds.feed(for: key))
+
+        // The list a removal was made in follows it, unless another list's
+        // came before: its rows still have what that one took.
+        let current = ArtifactsShownFeeds.mark(for: key.dashboard)
+        let own = ArtifactsShownFeeds.forget(dashboard: key.dashboard, mark: current)
+        XCTAssertEqual(own, ArtifactsShownFeeds.mark(for: key.dashboard))
+        XCTAssertEqual(ArtifactsShownFeeds.forget(dashboard: key.dashboard, mark: current), current)
+        ArtifactsShownFeeds.keep(feed, for: key, mark: current)
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
     }
 
     func testArtifactsFeedReadsAnEmptyStoreBeforeShowingOlderRows() {

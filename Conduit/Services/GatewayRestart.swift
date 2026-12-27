@@ -65,6 +65,12 @@ struct GatewayRestartSlot: Equatable {
         ended.flatMap { $0.dashboardID == activeDashboardID ? $0.startedAt : nil }
     }
 
+    /// Something else restarted the dashboard's gateway (Update Hermes), asked
+    /// for at `askedAt`. Nothing to show: that has a row of its own.
+    mutating func restartedElsewhere(on dashboardID: UUID?, askedAt: ContinuousClock.Instant) {
+        ended = Ended(dashboardID: dashboardID, startedAt: askedAt)
+    }
+
     func state(on activeDashboardID: UUID?) -> GatewayRestartState {
         dashboardID == activeDashboardID ? state : .idle
     }
@@ -271,6 +277,42 @@ struct GatewayRestartMonitor {
         guard let oldPID = before?.pid, let newPID = gateway.pid else { return false }
         return oldPID != newPID
     }
+}
+
+/// Whether the gateway restarted while something else ran (Update Hermes),
+/// from `/api/status` read before it, during it and after. Only what was seen
+/// counts: an update that found nothing new restarts nothing.
+struct GatewayRestartEvidence: Equatable {
+    private let oldPID: Int?
+    private var sawDown: Bool
+    /// Seen going down or starting since: one that was stopped all along
+    /// isn't on its way up.
+    private var isMoving = false
+    private var last: GatewayRestartGatewayStatus?
+
+    init(before: GatewayRestartGatewayStatus?) {
+        oldPID = before?.pid
+        sawDown = before?.running == false
+    }
+
+    /// `gateway` is nil when the dashboard didn't answer, which says nothing
+    /// about the gateway: an update restarts the dashboard too.
+    mutating func observe(_ gateway: GatewayRestartGatewayStatus?) {
+        guard let gateway else { return }
+        last = gateway
+        let isStarting = gateway.state?.lowercased() == "starting"
+        if isStarting || (!gateway.running && !sawDown) { isMoving = true }
+        if !gateway.running || isStarting { sawDown = true }
+    }
+
+    private var hasNewProcess: Bool {
+        guard let oldPID, let newPID = last?.pid else { return false }
+        return oldPID != newPID
+    }
+
+    /// The old gateway is gone and no new one serves yet.
+    var isComingBack: Bool { isMoving && last?.isServing != true }
+    var restarted: Bool { last?.isServing == true && (sawDown || hasNewProcess) }
 }
 
 /// Runs one Restart Gateway: the request, then polls until the gateway is

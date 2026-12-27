@@ -931,7 +931,7 @@ final class AuthorityQueueAppStateTests: XCTestCase {
     /// Sends a photo into a running turn: `resume` answers the read of the
     /// turn (nil when none may be made), and the first `prompt.submit` comes back.
     private func sendPhotoMidTurn(
-        setting: BusyInputMode, choice: BusyInputMode? = nil, resume: [String: Any]?
+        setting: BusyInputMode, choice: BusyInputMode? = nil, resume: [String: Any]?, holdsSends: Bool = false
     ) async throws -> (app: AppState, client: HermesClient, socket: ClarifyFakeSocket, submit: [String: Any], send: Task<Bool, Never>) {
         var operations = ChatResumeLifecycleOperations()
         operations.uploadAttachment = { _, _, _ in nil }
@@ -944,6 +944,7 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         app.busyInputMode = setting
         var sent = ClarifyGate()
         socket.onSend = { sent.signal() }
+        socket.holdSendCompletion = holdsSends
         let send = Task { @MainActor in
             await app.submitComposer(text: "see this", attachments: [Self.photo], busyMode: choice)
         }
@@ -1212,6 +1213,53 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         let went = await send.value
         XCTAssertFalse(went)
         XCTAssertNil(kept.state.authorityQueue.stoppingSend(starting: "adm-9"))
+
+        // Hermes had it after all: its queue lists it waiting (#5516).
+        let submit = try requestFrame(socket, at: before + 1)
+        let params = try XCTUnwrap(submit["params"] as? [String: Any])
+        let photo = QueuedPrompt(admissionID: "adm-2", inputID: try XCTUnwrap(params["submission_id"] as? String),
+                                 text: "see this", status: .queued, sequence: 2)
+        kept.state.authorityQueue.apply([Self.stoppedTurn, photo], for: "a")
+        XCTAssertNil(kept.state.authorityQueue.stoppingSend(starting: "adm-2"))
+        XCTAssertEqual(kept.state.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+        let rows = kept.state.messages.map(\.id)
+        app.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-9")
+        XCTAssertEqual(kept.state.messages.map(\.id), rows, "a later start moves nothing")
+    }
+
+    /// The photo's receipt is lost, and the queue read then finds it
+    /// waiting: it shows once, in the dock, and no later start is taken for
+    /// it but its own (#5516).
+    func testAPhotoFoundWaitingAfterALostReceiptWaitsInTheDock() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]), holdsSends: true)
+        defer { client.disconnect() }
+        XCTAssertNotNil(app.authorityQueue.stoppingSend(starting: "adm-9"))
+        let params = try XCTUnwrap(submit["params"] as? [String: Any])
+        let reads = ClarifyGate()
+        socket.onSend = { reads.signal() }
+        socket.holdSendCompletion = false
+        socket.releaseSends(error: URLError(.networkConnectionLost))
+        try await reads.wait("the queue read")
+        let read = try requestFrame(socket, at: 2)
+        XCTAssertEqual(read["method"] as? String, "session.resume")
+        try deliverResult(on: socket, to: read, result: Self.running([Self.runningRow, [
+            "admission_id": "adm-2", "input_id": try XCTUnwrap(params["submission_id"] as? String),
+            "text": "see this", "status": "queued", "sequence": 2
+        ]]))
+        let went = await send.value
+        XCTAssertTrue(went, "Hermes has it")
+        XCTAssertNil(app.authorityQueue.stoppingSend(starting: "adm-2"))
+        XCTAssertNil(app.authorityQueue.stoppingSend(starting: "adm-9"))
+        XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-2"])
+        XCTAssertTrue(app.messages.isEmpty, "shown once: in the dock")
+
+        app.messages.append(ChatMessage(id: "cut", role: .assistant, content: "Partial", timestamp: "2"))
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-9")
+        XCTAssertEqual(app.messages.map(\.content), ["Partial"], "another's start")
+        app.messages.append(ChatMessage(id: "other", role: .assistant, content: "Another's answer", timestamp: "3"))
+        app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-2")
+        XCTAssertEqual(app.messages.map(\.content), ["Partial", "Another's answer", "see this"])
     }
 
     /// A photo Hermes refused stops nothing, and one refused for another

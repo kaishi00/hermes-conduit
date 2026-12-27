@@ -29,6 +29,23 @@ final class SessionRenameTests: XCTestCase {
         XCTAssertEqual(requestCount, 0)
     }
 
+    /// An untitled chat shows its first message, and can be named just that
+    /// (#5524). Once it is, the same name is no change.
+    func testAnUntitledChatCanBeNamedItsFirstMessage() async throws {
+        var session = makeSession(title: "Plan the trip")
+        session.isUntitled = true
+        var sent: [String] = []
+        let operations = SessionRenameOperation.Operations(renameRuntime: nil, renameStored: { sent.append($1) })
+        let result = try await SessionRenameOperation.perform(
+            session: session, activeSessionID: nil, title: "Plan the trip", operations: operations
+        )
+        XCTAssertEqual(sent, ["Plan the trip"])
+        let renamed = try XCTUnwrap(result).updating(session)
+        XCTAssertEqual(renamed.title, "Plan the trip")
+        XCTAssertNil(SessionRenameOperation.normalizedTitle("Plan the trip", for: renamed))
+        XCTAssertNil(SessionRenameOperation.normalizedTitle("  ", for: session))
+    }
+
     func testActiveSessionUsesRuntimeRPC() async throws {
         let session = makeSession()
         var runtimeRequest: (String, String)?

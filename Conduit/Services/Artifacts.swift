@@ -255,7 +255,18 @@ enum ArtifactsShownFeeds {
         entries.last { $0.key == key }?.feed
     }
 
-    static func keep(_ feed: ArtifactFeed, for key: ArtifactsListKey) {
+    /// How many times a dashboard's rows changed, or were forgotten with
+    /// every other's: a list read before the last of them may still have
+    /// what went, so it isn't kept.
+    private static var changes: [UUID?: Int] = [:]
+    private static var wipes = 0
+
+    static func mark(for dashboard: UUID?) -> [Int] { [wipes, changes[dashboard, default: 0]] }
+
+    /// `mark`: from before the rows were asked for, nil when they're known
+    /// to follow every change.
+    static func keep(_ feed: ArtifactFeed, for key: ArtifactsListKey, mark: [Int]? = nil) {
+        guard mark.map({ $0 == self.mark(for: key.dashboard) }) ?? true else { return }
         entries.removeAll { $0.key == key }
         entries.append((key, feed))
         if entries.count > limit { entries.removeFirst(entries.count - limit) }
@@ -263,11 +274,24 @@ enum ArtifactsShownFeeds {
 
     /// At Sign Out, Remove Dashboard and a chat's delete: the rows go with
     /// the kept lists they were read beside.
-    static func forgetAll() { entries.removeAll() }
+    static func forgetAll() {
+        entries.removeAll()
+        wipes += 1
+    }
 
     /// After a removal, an Undo or a delete there: another dashboard's rows
     /// are as they were, and may be all it has to show offline.
-    static func forget(dashboard: UUID?) { entries.removeAll { $0.key.dashboard == dashboard } }
+    ///
+    /// `mark`: the one of the list that asked for it, which takes the change
+    /// out of its own rows. Returns that list's mark after it: still an old
+    /// one when another list's change came before, which it hasn't read.
+    @discardableResult
+    static func forget(dashboard: UUID?, mark: [Int] = []) -> [Int] {
+        let followed = mark == self.mark(for: dashboard)
+        entries.removeAll { $0.key.dashboard == dashboard }
+        changes[dashboard, default: 0] += 1
+        return followed ? self.mark(for: dashboard) : mark
+    }
 }
 
 struct ArtifactFeed: Equatable {
@@ -511,6 +535,9 @@ final class ArtifactsClient {
         if asked.hasPrefix("\(path)?") { return "items" }
         return asked.hasPrefix("\(ArtifactPinsClient.path)?") ? "pins" : nil
     }
+
+    /// Whether what's kept for `route` is a list of artifacts, or Saved.
+    static func isKeptList(_ route: String) -> Bool { keptRows(route) != nil }
 
     /// Which of `hostIDs` the answer kept for `route` lists.
     static func kept(_ hostIDs: Set<String>, in answer: [String: Any], for route: String) -> Set<String> {

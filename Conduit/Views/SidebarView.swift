@@ -3389,7 +3389,7 @@ struct RenameSheet: View {
             title: AppLocalization.string("Rename"),
             placeholder: AppLocalization.string("Conversation title", table: .chat),
             initialText: session.title,
-            normalize: { SessionRenameOperation.normalizedTitle($0, currentTitle: session.title) },
+            normalize: { SessionRenameOperation.normalizedTitle($0, for: session) },
             onRename: onRename
         )
     }

@@ -5843,6 +5843,8 @@ final class AppState: ObservableObject {
     var keptAnswerTurnsKept: [String: Int] = [:]
     /// What changed the kept answers since a read still out was asked.
     var keptAnswerChanges = KeptAnswerChanges()
+    /// The screens' reads on their way, by where their answers will be kept.
+    var screenReadsOut: [ScreenReadOut] = []
 
     /// Bumped by each busy mode picked, so a read that was already out
     /// doesn't put the old one back.
