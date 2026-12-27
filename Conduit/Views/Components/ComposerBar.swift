@@ -659,13 +659,8 @@ struct ComposerBar: View {
         .padding(.bottom, 10)
         .animation(restsWhenIdle ? ConduitMotion.ease(reduceMotion: reduceMotion) : nil, value: inUseOrHeld)
         .preference(key: V2ComposerExpandedKey.self, value: restsWhenIdle && !keepsVoiceButtonBeside && !rests)
-        .preference(key: V2ComposerTypingKey.self, value: Self.hidesMinimisedCallBar(
-            restsWhenIdle: restsWhenIdle,
-            isTyping: isTyping,
-            hasText: hasText,
-            keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend()
-        ))
-        .preference(key: V2ComposerDraftKey.self, value: hasText)
+        .preference(key: V2ComposerTypingKey.self, value: typesInPlace)
+        .preference(key: V2ComposerDraftKey.self, value: .init(holds: hasText, typing: typesInPlace))
         .onChange(of: composerInUse, initial: true) { _, inUse in
             guard restsWhenIdle else { return }
             composerUseChanged(inUse)
@@ -1354,6 +1349,15 @@ struct ComposerBar: View {
         case .stop: return !restsWhenIdle
         case .send, .unavailable: return false
         }
+    }
+
+    private var typesInPlace: Bool {
+        Self.hidesMinimisedCallBar(
+            restsWhenIdle: restsWhenIdle,
+            isTyping: isTyping,
+            hasText: hasText,
+            keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend()
+        )
     }
 
     /// The minimised call bar above a V2 composer hides only while someone

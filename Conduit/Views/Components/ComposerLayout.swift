@@ -37,10 +37,14 @@ enum ComposerLayout {
     /// screen.
     static func keepsFocusAfterSend(
         onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac,
-        hardwareKeyboard: Bool = GCKeyboard.coalesced != nil
+        hardwareKeyboard: Bool = hasHardwareKeyboard
     ) -> Bool {
         onMac || hardwareKeyboard
     }
+
+    /// A simulator always has the Mac's, so a test says which it's about.
+    static var hardwareKeyboardForTesting: Bool?
+    static var hasHardwareKeyboard: Bool { hardwareKeyboardForTesting ?? (GCKeyboard.coalesced != nil) }
 
     /// Whether a chat or room opens with its composer focused, ready to
     /// type, as in a desktop client: on a Mac (issue 1692), as New Chat

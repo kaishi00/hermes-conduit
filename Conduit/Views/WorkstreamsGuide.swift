@@ -33,7 +33,10 @@ extension AppState {
               !chatScreenAwaitsAnotherChat, activeWorkstream == nil, let session = activeSessionId, !session.isEmpty else { return nil }
         let botChat = activeBotChatProfile
         let profile = botChat ?? activeChatSessionSummary?.profile ?? activeProfile
-        guard botRoster.contains(where: { $0.name.caseInsensitiveCompare(profile) == .orderedSame }) else { return nil }
+        // Nor in a resolved one's chat, opened from a link: its card may not be
+        // read. By this bot's list, since two can hold a chat of the same id.
+        guard botRoster.contains(where: { $0.name.caseInsensitiveCompare(profile) == .orderedSame }),
+              botWork.workstreamProfile(forSession: chatOwnSessionIDs(for: session).union([session]), of: profile) == nil else { return nil }
         return WorkstreamsGuidePlace(
             profile: profile, botName: workBotDisplayName(profile: profile, work: botWork, farDashboardID: nil),
             picture: profileAvatarURL(for: profile), dashboardID: activeDashboardID, session: botChat == nil ? session : nil
@@ -46,14 +49,23 @@ extension AppState {
             && minimisedLiveVoice == nil && !messages.isEmpty
     }
 
-    /// The bot's workstream on screen, in the chat's place or beside it.
+    /// The bot's workstream on screen, in the chat's place or beside it. One
+    /// beside it counts once its chat has opened: it may yet fail to.
     var workstreamOnScreenRef: WorkstreamOnScreen? {
-        if let open = activeWorkstream { return WorkstreamOnScreen(profile: open.profile, ref: open.item.ref) }
-        return workBeside.map { WorkstreamOnScreen(profile: $0.botProfile, ref: $0.item.ref) }
+        if let open = activeWorkstream {
+            return WorkstreamOnScreen(dashboardID: farChatDashboardID ?? activeDashboardID, profile: open.profile, ref: open.item.ref)
+        }
+        guard let workBeside, !workBeside.isOpening else { return nil }
+        return WorkstreamOnScreen(
+            dashboardID: workBeside.owner?.dashboardID ?? activeDashboardID, profile: workBeside.botProfile, ref: workBeside.item.ref
+        )
     }
 }
 
 struct WorkstreamOnScreen: Equatable {
+    /// Another combined dashboard can have a bot and a workstream of the
+    /// same names.
+    let dashboardID: UUID?
     let profile: String
     let ref: String
 }
@@ -71,8 +83,8 @@ struct WorkstreamsGuideDock: View {
     let onScreen: WorkstreamOnScreen?
     let isTyping: Bool
     let hasWords: Bool
-    /// The reader is at the chat's end.
-    let isAtEnd: () -> Bool
+    /// Whether the reader is at the chat's end.
+    let chrome: TranscriptScrollChrome
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboard = WorkstreamsGuideRules.Keyboard()
@@ -89,14 +101,18 @@ struct WorkstreamsGuideDock: View {
             if let place {
                 WorkstreamsGuideView(
                     appState: appState, work: work, place: place, mayCome: mayCome, isBusy: isBusy,
-                    workIsBeside: onScreen != nil, room: room, hasWords: hasWords, isAtEnd: isAtEnd
+                    workIsBeside: onScreen != nil, room: room, hasWords: hasWords, chrome: chrome
                 )
                 .id(place.id)
             }
         }
         .onChange(of: onScreen, initial: true) { _, open in
             guard let open else { return }
-            DiscoveryGuides.shared.noteOpened(open.ref, of: open.profile, on: appState.activeDashboardID)
+            // Another dashboard's goes by what its try had: this list isn't its.
+            let read = open.dashboardID == appState.activeDashboardID ? work.snapshot(open.profile) : nil
+            DiscoveryGuides.shared.noteOpened(
+                open.ref, of: open.profile, on: open.dashboardID, items: read.flatMap { $0.isKept ? nil : $0.items } ?? []
+            )
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             withKeyboard { $0.comes(typing: isTyping, keepsFocusAfterSend: ComposerLayout.keepsFocusAfterSend()) }
@@ -143,7 +159,7 @@ private struct WorkstreamsGuideView: View {
     let workIsBeside: Bool
     let room: WorkstreamsGuideRules.Room
     let hasWords: Bool
-    let isAtEnd: () -> Bool
+    @ObservedObject var chrome: TranscriptScrollChrome
 
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.v2Shell) private var shell
@@ -169,19 +185,39 @@ private struct WorkstreamsGuideView: View {
     @State private var offers = false
     /// What this place told the tips' queue: ready or not.
     @State private var toldQueue = false
-    /// The try's own work, kept as last seen should one be resolved meanwhile.
-    @State private var tried: [BotWorkItem] = []
+    /// The place's button says Set It Up: settled as the place opens, so it
+    /// doesn't change under a finger. The tap asks again either way.
+    @State private var needsSetup = false
+    @State private var visit = Visit()
     /// A try kept from before comes up once this chat can show it.
     @State private var resumes = false
     @State private var example: Example?
 
     private struct Example: Identifiable { let id: Int }
 
+    /// What an answer from Hermes is checked against as it comes back: the
+    /// guide may have been put away meanwhile, or have moved on.
+    private final class Visit {
+        var moves = 0
+        var reads = 0
+    }
+
     /// How long a chat has been at rest before the guide offers itself in it.
     private static let offersAfter: Duration = .milliseconds(1500)
     private static let checksPluginEvery: Duration = .seconds(5)
+    /// Words typed over the guide are gone and no turn started: they weren't
+    /// sent.
+    private static let unsentAfter: Duration = .milliseconds(1500)
 
     private var snapshot: BotWorkSnapshot? { work.snapshot(place.profile) }
+    /// Nil until the bot's Hermes has answered: the phone's own copy can be
+    /// from before the work there is now.
+    private var items: [BotWorkItem]? { snapshot.flatMap { $0.isKept ? nil : $0.items } }
+    /// The try's own work that's still there, as it is now.
+    private var tried: [BotWorkItem] {
+        guard let kept = guides.progress(with: place.profile, on: place.dashboardID) else { return [] }
+        return WorkstreamsGuideRules.started(items ?? [], since: kept.known)
+    }
     /// Set where the state changes, not on this view: the chat makes its
     /// room in the same animation, instead of jumping there.
     private var animation: Animation { ConduitMotion.makeRoom(reduceMotion: reduceMotion) }
@@ -192,15 +228,16 @@ private struct WorkstreamsGuideView: View {
     }
 
     /// A visited tab stays made behind the one shown: a guide there holds
-    /// no tip and hides no bar.
-    private var isOnScreen: Bool { isVisible && shell.isTabActive }
+    /// no tip and hides no bar. Nor does one behind Settings in its column.
+    private var isChatShown: Bool { shell.isTabActive && !shell.isChatCovered }
+    private var isOnScreen: Bool { isVisible && isChatShown }
 
     /// Its room stays under someone's words where nothing else takes it.
     private var keepsRoom: Bool { step != nil && room == .held || isTypedOver }
 
     private var mayOffer: Bool {
         mayCome && room == .shown && step == nil && says == nil && !guides.isDone && !BotsHomeGesturesTip.hiddenForTesting
-            && shell.isTabActive && !screenCovered && WorkstreamsGuideRules.neverUsed(snapshot)
+            && isChatShown && !screenCovered && !chrome.inputs.showsJumpToLatest && WorkstreamsGuideRules.neverUsed(snapshot)
     }
 
     var body: some View {
@@ -223,12 +260,12 @@ private struct WorkstreamsGuideView: View {
         }
         .onAppear(perform: takeUp)
         .onDisappear(perform: leave)
-        .onChange(of: guides.asked) { _, asked in if asked != nil, shell.isTabActive { openFromMenu() } }
-        .onChange(of: shell.isTabActive) { _, active in if active, step == nil { takeUp() } }
+        .onChange(of: guides.asked) { _, asked in if asked != nil, isChatShown { openFromMenu() } }
+        .onChange(of: isChatShown) { _, shown in if shown, step == nil { takeUp() } }
         .onChange(of: room) { _, now in roomChanged(now) }
-        .onChange(of: hasWords) { _, has in if has { roomChanged(room) } }
+        .onChange(of: hasWords) { _, has in if has { wordsCame() } }
         .onChange(of: isBusy) { _, busy in if busy { sent() } }
-        .onChange(of: snapshot?.items) { _, _ in moveOn() }
+        .onChange(of: items) { _, _ in moveOn() }
         .onChange(of: isBusy || room != .shown) { _, waits in if !waits { moveOn() } }
         .onChange(of: workIsBeside) { _, beside in if beside { close() } else { takeUp() } }
         .onChange(of: isOnScreen && (step == .teaser || step == .place) && !typeSize.isAccessibilitySize, initial: true) { _, shows in
@@ -244,6 +281,7 @@ private struct WorkstreamsGuideView: View {
         }
         .task(id: step == .setup) { await watchSetup() }
         .task(id: says) { await letGoOfFarewell() }
+        .task(id: isTypedOver && !hasWords && !isBusy) { await letGoOfRoom() }
         .sheet(item: $example) { WorkstreamsExampleSheet(job: $0.id) }
     }
 
@@ -253,7 +291,7 @@ private struct WorkstreamsGuideView: View {
         offers = false
         guard mayOffer else { return }
         try? await Task.sleep(for: Self.offersAfter)
-        guard !Task.isCancelled, isAtEnd() else { return }
+        guard !Task.isCancelled else { return }
         let answer = await read()
         guard !Task.isCancelled, answer == .ready else { return }
         offers = true
@@ -267,9 +305,10 @@ private struct WorkstreamsGuideView: View {
 
     /// Led here from a session, or a try under way in this bot's chat.
     private func takeUp() {
-        guard place.isBotChat, shell.isTabActive else { return }
-        if guides.leadsTo == place.profile {
+        guard place.isBotChat, isChatShown else { return }
+        if let leads = guides.leadsTo, leads.profile == place.profile {
             guides.leadsTo = nil
+            readiness = leads.readiness
             Task { await read() }
             open(.place)
             return
@@ -289,6 +328,7 @@ private struct WorkstreamsGuideView: View {
     }
 
     private func leave() {
+        visit.moves += 1
         tellQueue(false)
         TipQueue.shared.setGuideOpen(false)
         guides.showsDrawing = false
@@ -301,9 +341,9 @@ private struct WorkstreamsGuideView: View {
             open(.teaser)
             return readTitle()
         }
-        let next = WorkstreamsGuideRules.resumed(kept, items: snapshot?.items ?? [])
+        let next = WorkstreamsGuideRules.resumed(kept, items: items)
         if next == .teaser { guides.keep(nil) }
-        open(next)
+        open(next, resuming: kept.isActive && next == kept.step)
         readTitle()
     }
 
@@ -318,24 +358,42 @@ private struct WorkstreamsGuideView: View {
 
     /// The first try goes on by the work the bot really started.
     private func moveOn() {
-        guard place.isBotChat, !isBusy, room == .shown, !workIsBeside, let items = snapshot?.items,
+        guard place.isBotChat, let items,
               let kept = guides.progress(with: place.profile, on: place.dashboardID), kept.isActive else { return }
-        let next = WorkstreamsGuideRules.step(after: kept, items: items)
-        if next != kept.step || (resumes && step == nil) { open(next, resuming: next == kept.step) }
+        let known = WorkstreamsGuideRules.withWork(kept, items: items)
+        if known != kept { guides.keep(known) }
+        guard !isBusy, room == .shown, !workIsBeside else { return }
+        let comesBack = resumes && step == nil
         resumes = false
+        let next = WorkstreamsGuideRules.step(after: known, items: items)
+        // Every one it started was put away: there's none to open. It's back
+        // with the next.
+        if next == .open, WorkstreamsGuideRules.started(items, since: known.known).isEmpty {
+            resumes = true
+            if step == .open { close() }
+        } else if next != known.step || comesBack {
+            open(next, resuming: next == known.step)
+        }
+    }
+
+    /// New words, not a draft that already waited in the composer: asked for
+    /// over one of those, the guide outlives a tap into the box.
+    private func wordsCame() {
+        if room != .draft { isAskedFor = false }
+        roomChanged(room)
     }
 
     private func roomChanged(_ now: WorkstreamsGuideRules.Room) {
-        if now == .given || now == .held { isAskedFor = false }
+        if now == .given || now == .held, !hasWords { isAskedFor = false }
         // A keyboard that came late has the room after all.
         if now == .given { isTypedOver = false }
         // Words typed over it put it away for good; in a try they're part of it.
         guard let step, !step.isTry else { return }
         switch now {
-        case .held where hasWords:
+        case .held where hasWords && !isAskedFor:
             guides.finish()
             isTypedOver = true
-        case .given where hasWords:
+        case .given where hasWords && !isAskedFor:
             guides.finish()
             close()
         case .draft where !isAskedFor && !isTypedOver:
@@ -349,12 +407,13 @@ private struct WorkstreamsGuideView: View {
 
     /// `resuming`: the try goes on as it was kept, not a new one.
     private func open(_ next: Step, resuming: Bool = false) {
-        let items = snapshot?.items ?? []
+        visit.moves += 1
         withAnimation(animation) {
             says = nil
             saveFailed = false
             isTypedOver = false
             hasPlayed = false
+            needsSetup = readiness != .ready && readiness != .checking
             step = next
         }
         guard next != .teaser, next != .place else { return }
@@ -363,16 +422,16 @@ private struct WorkstreamsGuideView: View {
         kept.step = next
         kept.isActive = true
         if next == .ask, !resuming {
-            kept.known = items.map(\.ref)
+            kept.known = (items ?? []).map(\.ref)
+            kept.tried = []
+            kept.unread = items == nil ? true : nil
             kept.startedAt = Date()
         }
         guides.keep(kept)
-        let started = WorkstreamsGuideRules.started(items, since: kept.known)
-        if next == .ask || started.count >= tried.count { tried = started }
     }
 
-    /// A message went over it, typed on a keyboard that had its room: that
-    /// puts it away for good, as words do. In a try the message is part of it.
+    /// A turn started, from here or elsewhere: the guide goes for good, as it
+    /// does for words, and the chat has its room. In a try it's part of it.
     private func sent() {
         if let step, !step.isTry { guides.finish() }
         close()
@@ -380,6 +439,7 @@ private struct WorkstreamsGuideView: View {
 
     /// Out of the chat, its room too.
     private func close() {
+        visit.moves += 1
         withAnimation(animation) {
             step = nil
             says = nil
@@ -390,8 +450,10 @@ private struct WorkstreamsGuideView: View {
 
     private func putAway() {
         Haptics.light()
+        visit.moves += 1
         guides.finish()
-        if var kept = guides.progress {
+        // Another bot's try goes on in its own chat.
+        if var kept = guides.progress(with: place.profile, on: place.dashboardID) {
             // Back at the same step from the chat's menu.
             kept.isActive = false
             guides.keep(kept)
@@ -411,15 +473,29 @@ private struct WorkstreamsGuideView: View {
         withAnimation(animation) { says = nil }
     }
 
+    /// No empty room stays for words that were deleted.
+    private func letGoOfRoom() async {
+        guard isTypedOver, !hasWords, !isBusy else { return }
+        try? await Task.sleep(for: Self.unsentAfter)
+        if !Task.isCancelled { close() }
+    }
+
+    /// Only the newest answer is shown: a slow one says what was so before
+    /// the switch was pressed.
     @discardableResult
     private func read() async -> WorkstreamsGuideRules.Readiness {
         guard appState.servesBotWorkSettings else {
             readiness = appState.isConnected ? .plugin : .unknown
             return readiness
         }
-        settings = await appState.loadBotWorkSettings(profile: place.profile)
-        readiness = WorkstreamsGuideRules.readiness(settings)
-        return readiness
+        visit.reads += 1
+        let turn = visit.reads
+        let answer = await appState.loadBotWorkSettings(profile: place.profile)
+        let answered = WorkstreamsGuideRules.readiness(answer)
+        guard turn == visit.reads else { return answered }
+        settings = answer
+        readiness = answered
+        return answered
     }
 
     /// The plugin's page was open over the chat, or its install goes on.
@@ -436,8 +512,10 @@ private struct WorkstreamsGuideView: View {
     private func go() {
         Haptics.light()
         guides.finish()
+        let asked = visit.moves
         Task {
             let now = readiness == .ready ? .ready : await read()
+            guard asked == visit.moves else { return }
             open(now == .ready ? .ask : .setup)
             readTitle()
         }
@@ -449,15 +527,19 @@ private struct WorkstreamsGuideView: View {
         new.policy = .lookups
         isSaving = true
         saveFailed = false
+        let asked = visit.moves
+        visit.reads += 1
         Task {
             let saved = await appState.saveBotWorkSettings(new, from: old, profile: place.profile)
             isSaving = false
+            visit.reads += 1
             guard let saved else {
                 saveFailed = true
                 return
             }
             settings = saved
             readiness = WorkstreamsGuideRules.readiness(saved)
+            guard asked == visit.moves else { return }
             if readiness == .ready {
                 open(.ask)
                 readTitle()
@@ -570,7 +652,7 @@ private struct WorkstreamsGuideView: View {
             actions(AppLocalization.string("Open \(place.botName)’s Chat", table: .bots)) {
                 Haptics.light()
                 guides.finish()
-                guides.leadsTo = place.profile
+                guides.leadsTo = (place.profile, readiness)
                 appState.openAppLink(.bot(profile: place.profile))
             }
         }
@@ -580,8 +662,7 @@ private struct WorkstreamsGuideView: View {
     private var whereItIs: some View {
         title(AppLocalization.string("Each one gets a name here", table: .bots))
         line(AppLocalization.string("Tap one to go back into it. These two are an example.", table: .bots))
-        let next = readiness == .ready || readiness == .checking
-            ? AppLocalization.string("Try it", table: .bots) : AppLocalization.string("Set It Up", table: .bots)
+        let next = needsSetup ? AppLocalization.string("Set It Up", table: .bots) : AppLocalization.string("Try it", table: .bots)
         actions(next, act: go)
     }
 
@@ -598,7 +679,10 @@ private struct WorkstreamsGuideView: View {
             actions()
         case .unknown:
             title(AppLocalization.string("Couldn’t load the work settings.", table: .bots))
-            actions(AppLocalization.string("Try Again")) { Task { if await read() == .ready { open(.ask) } } }
+            actions(AppLocalization.string("Try Again")) {
+                let asked = visit.moves
+                Task { if await read() == .ready, asked == visit.moves { open(.ask) } }
+            }
         case .checking, .ready, .off:
             title(AppLocalization.string("Let \(place.botName) start workstreams", table: .bots))
             Toggle(isOn: Binding(get: { readiness == .ready }, set: { if $0 { turnOn() } })) {
@@ -626,8 +710,8 @@ private struct WorkstreamsGuideView: View {
                AppLocalization.string("Plan a weekend at a lake for under $300.", table: .bots)]
         if again {
             title(AppLocalization.string("Now ask for something else", table: .bots))
-            if let first = tried.first, first.isWorking {
-                line(AppLocalization.string("\(name(first)) keeps going. This is still the same chat.", table: .bots))
+            if let goesOn = tried.first(where: \.isWorking) {
+                line(AppLocalization.string("\(name(goesOn)) keeps going. This is still the same chat.", table: .bots))
             } else {
                 line(AppLocalization.string("This is still the same chat.", table: .bots))
             }
@@ -654,14 +738,16 @@ private struct WorkstreamsGuideView: View {
 
     @ViewBuilder
     private var openOne: some View {
-        let second = tried.last.map { name($0) } ?? ""
-        title(AppLocalization.string("Open \(second) to change it", table: .bots))
-        if let first = tried.first, first.isWorking {
-            line(AppLocalization.string("\(name(first)) keeps going meanwhile. Each one tells you here when it’s done.", table: .bots))
-        } else {
-            line(AppLocalization.string("Each one tells you here when it’s done.", table: .bots))
+        let tried = tried
+        if let newest = tried.last {
+            title(AppLocalization.string("Open \(name(newest)) to change it", table: .bots))
+            if let goesOn = tried.dropLast().first(where: \.isWorking) {
+                line(AppLocalization.string("\(name(goesOn)) keeps going meanwhile. Each one tells you here when it’s done.", table: .bots))
+            } else {
+                line(AppLocalization.string("Each one tells you here when it’s done.", table: .bots))
+            }
+            actions()
         }
-        actions()
     }
 
     @ViewBuilder
