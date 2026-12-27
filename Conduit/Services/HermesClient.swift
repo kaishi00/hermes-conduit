@@ -7755,7 +7755,8 @@ enum MessageNormalizer {
             }
 
             let retainedBefore = messages.count
-            if let reasoning, !reasoning.isEmpty, !isDuplicateReasoning(reasoning, content) {
+            // Only whitespace says nothing: no empty thinking card (issue 5455).
+            if let reasoning, hasWords(reasoning), !isDuplicateReasoning(reasoning, content) {
                 messages.append(ChatMessage(
                     id: "\(id)-reasoning",
                     role: .reasoning,
@@ -7837,7 +7838,10 @@ enum MessageNormalizer {
             // Keep intentionally empty user rows (they can carry a locally
             // cached image attachment) and tool-only assistant rows, but omit
             // an assistant row that has no visible content of its own.
-            let keptBase = !content.isEmpty || (role != .assistant && tools.isEmpty)
+            // Nor does a thinking row of only whitespace draw a card.
+            let keptBase = role == .reasoning
+                ? hasWords(content)
+                : !content.isEmpty || (role != .assistant && tools.isEmpty)
             if keptBase {
                 if role == .assistant, base.displayKind == nil {
                     if !tools.isEmpty {
@@ -9203,6 +9207,12 @@ enum MessageNormalizer {
             if let seconds = (source["duration"] ?? source["elapsed"])?.doubleValue, seconds >= 0 { return seconds }
         }
         return nil
+    }
+
+    /// Whether a thought says anything: a provider can send only whitespace
+    /// as one (issue 5455).
+    static func hasWords(_ thought: String) -> Bool {
+        thought.contains { !$0.isWhitespace }
     }
 
     private static func isDuplicateReasoning(_ reasoning: String, _ content: String) -> Bool {

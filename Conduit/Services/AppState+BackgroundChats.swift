@@ -77,7 +77,6 @@ extension AppState {
             setRunning(true)
         case .reasoningDelta(_, let text):
             finalizePendingStreamingCompletion()
-            shownChat.receivedReasoningForCurrentTurn = true
             appendReasoning(text)
             setRunning(true)
         case .messageComplete(_, let messageId, let content, let reasoning, let alreadyShown):
