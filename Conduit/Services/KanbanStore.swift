@@ -43,6 +43,8 @@ final class KanbanStore {
     /// Hermes listed the boards since the store was pointed at this
     /// dashboard: its answers, not the kept ones, are on screen.
     private var boardsAnswered = false
+    /// Told each time Hermes lists the boards, never for the kept ones.
+    @ObservationIgnored var onBoardsRead: (([KanbanBoardMetadata]) -> Void)?
     private(set) var isLoading = false
     private(set) var isMutating = false
     private(set) var errorMessage: String?
@@ -304,6 +306,7 @@ final class KanbanStore {
         setIfChanged(\.boards, boardResponse.boards)
         setIfChanged(\.currentServerBoardSlug, boardResponse.current)
         boardsAnswered = true
+        onBoardsRead?(boardResponse.boards)
 
         if !selectedBoardSlug.isEmpty && !boards.contains(where: { $0.slug == selectedBoardSlug }) {
             selectedBoardSlug = ""

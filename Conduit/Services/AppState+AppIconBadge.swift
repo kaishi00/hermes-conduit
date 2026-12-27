@@ -69,6 +69,8 @@ extension AppState {
         appIconBadgeRefresh = Task.detached { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
+            // The tabs' dots come from the same chats and waits (issue 5543).
+            self?.refreshTabMarks()
             await self?.refreshAppIconBadge()
         }
     }

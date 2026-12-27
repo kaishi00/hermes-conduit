@@ -735,7 +735,12 @@ struct KanbanView: View {
     /// too.
     private func configureStore() {
         let bridge = boardBridge
-        let dashboardURL = boardDashboardID.flatMap { appState.savedDashboardRegistry.dashboard(with: $0)?.normalizedURL }
+        let dashboardID = boardDashboardID
+        let dashboardURL = dashboardID.flatMap { appState.savedDashboardRegistry.dashboard(with: $0)?.normalizedURL }
+        // The Tasks tab's dot follows the board at once.
+        store.onBoardsRead = { [weak appState = self.appState] boards in
+            appState?.noteKanbanBoards(boards, dashboardID: dashboardID)
+        }
         store.configure(
             requester: bridge,
             serverIdentity: bridge?.baseURL ?? dashboardURL ?? "",
@@ -2247,6 +2252,18 @@ struct KanbanView: View {
         }
     }
 
+    /// A board's name in the picker, with how many of its tasks are blocked.
+    private func boardTitle(_ board: KanbanBoardMetadata) -> String {
+        let name = board.name ?? board.slug
+        guard board.blockedCount > 0 else { return name }
+        let blocked = AppLocalization.string("\(board.blockedCount) blocked")
+        return "\(name) · \(blocked)"
+    }
+
+    private var anotherBoardIsBlocked: Bool {
+        store.boards.contains { $0.blockedCount > 0 && $0.slug != store.resolvedSelectedBoardSlug }
+    }
+
     /// The ordinary interactive header (normal mode). Visually unchanged by
     /// the issue #98 fix.
     private var standardBoardHeader: some View {
@@ -2273,7 +2290,7 @@ struct KanbanView: View {
                         Task { await store.selectBoard(slug: metadata.slug, includeArchived: includeArchived) }
                     } label: {
                         HStack {
-                            Text(metadata.name ?? metadata.slug)
+                            Text(boardTitle(metadata))
                             if metadata.slug == store.selectedBoardMetadata?.slug && !store.selectedBoardSlug.isEmpty {
                                 Image(systemName: "checkmark")
                             }
@@ -2283,9 +2300,15 @@ struct KanbanView: View {
             } label: {
                 Image(systemName: "square.grid.2x2")
                     .frame(width: 36, height: 36)
+                    // The Tasks tab's dot counts every board: this says
+                    // the blocked task is on another one.
+                    .overlay(alignment: .topTrailing) {
+                        if anotherBoardIsBlocked { NeedsYouDot().accessibilityHidden(true) }
+                    }
             }
             .conduitGlassControl(cornerRadius: 14)
             .accessibilityLabel("Choose Kanban board")
+            .accessibilityValue(anotherBoardIsBlocked ? AppLocalization.string("Needs you") : "")
             .disabled(isSelectionActive || bulkBusy)
 
             // V3A board-level administration stays behind ONE extra menu so

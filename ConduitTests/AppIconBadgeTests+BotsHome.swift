@@ -133,4 +133,68 @@ extension NotificationCopyTests {
         XCTAssertEqual(AppState.botChatActivity(unreadBot(lastActive: 1_700_000_000)), 1_700_000_000)
         XCTAssertNil(AppState.botChatActivity(unreadBot(lastActive: nil)))
     }
+
+    // MARK: - The tabs' dots (issue 5543)
+
+    @MainActor
+    func testTheTabsShareOutWhatIsUnreadAndWhatWaits() {
+        let (appState, defaults) = unreadAppState("TabMarks")
+        appState.chatReadStateNow = { Date(timeIntervalSince1970: 1_000) }
+        appState.botRoster = [unreadBot(lastActive: 1_000)]
+        appState.seedBotsHomeReadBaselines(bots: appState.botRoster)
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [:])
+
+        appState.botRoster = [unreadBot(lastActive: 1_100)]
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.bots: .unread])
+
+        // An ordinary chat's wait is Sessions'; the Bot Chat's outranks its unread reply.
+        let chat = NeedsYouItem(waitID: "w1", profile: "atlas", kind: .question, sessionIDs: ["chat"])
+        let botChat = NeedsYouItem(waitID: "w2", profile: "atlas", kind: .approval, sessionIDs: ["bot-tip"])
+        func wait(_ items: [NeedsYouItem]) {
+            appState.needsYou.apply(items, profile: "atlas", dashboardID: appState.activeDashboardID) { _ in false }
+        }
+        wait([chat])
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.bots: .unread, .chats: .needsYou])
+        wait([botChat])
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.bots: .needsYou])
+
+        // A workstream's and a group chat's are Bots' whatever their chat.
+        var work = NeedsYouItem(waitID: "w3", profile: "atlas", kind: .workstream, sessionIDs: ["hidden"])
+        work.work = "W3"
+        wait([work])
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.bots: .needsYou])
+        wait([NeedsYouItem(waitID: "w4", profile: "atlas", kind: .approval, sessionIDs: ["x"], roomID: "room-1")])
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.bots: .needsYou])
+
+        // Answered: back to the unread reply.
+        wait([])
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.bots: .unread])
+    }
+
+    @MainActor
+    func testTasksWearsTheDotWhileATaskIsBlockedOnAnyBoard() throws {
+        let (appState, defaults) = unreadAppState("TabMarksTasks")
+        func boards(_ blocked: Int) throws -> [KanbanBoardMetadata] {
+            let json = #"{"boards":[{"slug":"default","counts":{"review":2,"done":4}},{"slug":"home","counts":{"blocked":\#(blocked)}},{"slug":"old"}],"current":"default"}"#
+            return try JSONDecoder().decode(KanbanBoardsResponse.self, from: Data(json.utf8)).boards
+        }
+        appState.noteKanbanBoards(try boards(1), dashboardID: appState.activeDashboardID)
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.tasks: .needsYou])
+        // Another combined dashboard's board, shown in place, changes nothing.
+        appState.noteKanbanBoards(try boards(0), dashboardID: UUID())
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.tasks: .needsYou])
+        // Hermes' review lane has its own reviewer: no dot.
+        appState.noteKanbanBoards(try boards(0), dashboardID: appState.activeDashboardID)
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [:])
+    }
+
+    func testAWaitInBotsShowsOnSessionsWhileBotsIsHidden() {
+        let marks: [V2Tab: TabMark] = [.bots: .needsYou, .chats: .unread]
+        let all: [V2Tab] = [.bots, .chats, .tasks, .places, .settings]
+        XCTAssertEqual(TabMark.shown(on: .chats, marks: marks, dotted: [], bar: all), .unread)
+        XCTAssertEqual(TabMark.shown(on: .bots, marks: marks, dotted: [], bar: all), .needsYou)
+        XCTAssertEqual(TabMark.shown(on: .places, marks: marks, dotted: [.places], bar: all), .unread)
+        XCTAssertNil(TabMark.shown(on: .tasks, marks: marks, dotted: [.places], bar: all))
+        XCTAssertEqual(TabMark.shown(on: .chats, marks: marks, dotted: [], bar: [.chats, .tasks]), .needsYou)
+    }
 }
