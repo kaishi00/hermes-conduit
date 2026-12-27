@@ -6,8 +6,7 @@
 //  Home, each bot's chats, a chat to ask in and hear the reply, and the
 //  guest's own reminders. Words are dictated or typed with the system's own
 //  input. An approval takes a tap on its button, never a voice or a gesture.
-//  No calls: watchOS has no WebRTC for the guest's Live call, and nothing
-//  here uses the owner's.
+//  A Live call is WatchGuestLiveView's; nothing here uses the owner's.
 //
 
 import AVFAudio
@@ -73,7 +72,7 @@ private struct WatchGuestOwner: View {
         }
         ForEach(bots) { bot in
             NavigationLink {
-                WatchGuestBotView(session: session, bot: bot)
+                WatchGuestBotView(guests: guests, session: session, bot: bot)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(accent).frame(width: 22)
@@ -199,6 +198,7 @@ private struct WatchGuestOwnerView: View {
 
 /// A shared bot: a new chat, or one of its chats this guest may read.
 private struct WatchGuestBotView: View {
+    let guests: WatchGuests
     @ObservedObject var session: GuestSession
     let bot: GuestBot
     @Environment(\.dismiss) private var dismiss
@@ -211,6 +211,14 @@ private struct WatchGuestBotView: View {
                 WatchGuestChatView(session: session, bot: bot, chat: nil, isShared: false)
             } label: {
                 Label("New chat", systemImage: "plus.bubble")
+            }
+            // As it stands now, not as it was when this opened. Calls get no network on watchOS 10.
+            if WatchVoiceCall.callsWork, session.access.takesWatchLive, session.access.bots.first(where: { $0.id == bot.id })?.live == true {
+                NavigationLink {
+                    WatchGuestLiveView(guests: guests, session: session, bot: bot)
+                } label: {
+                    Label(String(localized: "Live call with \(bot.name)"), systemImage: "waveform")
+                }
             }
             if let chats {
                 ForEach(chats.prefix(20)) { chat in
@@ -400,7 +408,7 @@ private struct WatchGuestChatView: View {
 }
 
 /// What the bot asks before it goes on. One answer goes, from a tap.
-private struct WatchGuestPrompt: View {
+struct WatchGuestPrompt: View {
     @ObservedObject var model: GuestChatModel
     let prompt: GuestTranscript.Prompt
     @State private var answering = false
@@ -449,7 +457,7 @@ final class WatchGuestReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
     func toggle(_ text: String, id: String) {
         let again = reading == id
         stop()
-        guard !again, !WatchVoiceCall.shared.isActive, !HermesWatchCalls.shared.holdsCall else { return }
+        guard !again, !WatchGuestLiveCall.isAnyOn, !WatchVoiceCall.shared.isActive, !HermesWatchCalls.shared.holdsCall else { return }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
@@ -471,7 +479,7 @@ final class WatchGuestReader: NSObject, ObservableObject, AVSpeechSynthesizerDel
 
     private func release() {
         // A call that started meanwhile has the session now.
-        guard !WatchVoiceCall.shared.isActive, !HermesWatchCalls.shared.holdsCall else { return }
+        guard !WatchGuestLiveCall.isAnyOn, !WatchVoiceCall.shared.isActive, !HermesWatchCalls.shared.holdsCall else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 

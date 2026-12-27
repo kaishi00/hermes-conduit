@@ -189,6 +189,7 @@ targets:
       - path: Conduit/Services/Guests/GuestAccessStore.swift
       - path: Conduit/Services/Guests/GuestDownloads.swift
       - path: Conduit/Services/Guests/GuestFilesProtocol.swift
+      - path: Conduit/Services/Guests/GuestHeardWords.swift
       - path: Conduit/Services/Guests/GuestJSON.swift
       - path: Conduit/Services/Guests/GuestJoin.swift
       - path: Conduit/Services/Guests/GuestMailbox.swift
