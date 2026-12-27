@@ -2030,9 +2030,14 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 return await abandonStart(job, sessionID: runtimeID, generation: generation)
             }
             notePromptSent(prompt, for: job.id)
+            // Its admission, as a continued job's: the request can be taken
+            // back from its chat's queue too.
+            let receipt = beginAdmission(job.id)
             do {
-                try await backend.submit(runtimeID, prompt)
+                try await SubmissionReceipts.$current.withValue(receipt) { try await backend.submit(runtimeID, prompt) }
+                if generation == self.generation { learnAdmission(job.id, receipt: receipt) }
             } catch {
+                if generation == self.generation { learnAdmission(job.id, receipt: nil) }
                 dropTurnSurface(error)
                 if generation == self.generation { putBackSideChatContext(homeContext, from: contextHome) }
                 throw error
@@ -2047,7 +2052,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 // request. Not after a reset: a later call on the same home
                 // never gets a retired call's turns.
                 if generation == self.generation { putBackSideChatContext(homeContext, from: contextHome) }
-                return await abandonStart(job, sessionID: runtimeID, generation: generation)
+                // Taken back before it ran: nothing of it is there to stop.
+                let nothingRuns = self.job(job.id)?.requestWithdrawn == true
+                return await abandonStart(job, sessionID: nothingRuns ? nil : runtimeID, generation: generation)
             }
             if case .failed = self.job(job.id)?.status {
                 // Its turn failed while the request went (a scheduled run's
@@ -3948,6 +3955,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         jobs[index].heldCompletion = nil
         jobs[index].waitingApproval = nil
         jobs[index].waitingQuestion = nil
+        // A new job still being started: that start's own reply says it was
+        // cancelled, so no notice says it again.
+        if job.status == .starting, !job.continuesChat, !job.isThreadTurn {
+            jobs[index].outcomeDelivered = true
+            return true
+        }
         noticeMayBePending()
         if runsInCallChat(job) { pumpThreadTurns() }
         return true
