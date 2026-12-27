@@ -2074,6 +2074,8 @@ final class CarPlayVoiceCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(fake.submissions.count, 1)
         XCTAssertNotEqual(harness.activations.last, .error)
+        // End took the voice screen away, so a late error would wait here.
+        XCTAssertNotEqual(harness.coordinator.pendingPresentationState, .error)
         XCTAssertFalse(harness.controller.hasLiveVoiceSession)
     }
 

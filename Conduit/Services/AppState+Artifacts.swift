@@ -230,6 +230,8 @@ extension AppState {
             guard !found.ids.isEmpty else { continue }
             let gone = await client.gone(found.ids.sorted(), profile: profile)
             await changeKeptArtifacts(.deleted(gone), profile: profile, on: dashboardID)
+            // A list opened meanwhile may show what was kept before.
+            if !gone.isEmpty { ArtifactsShownFeeds.forget(dashboard: dashboardID) }
         }
     }
 
