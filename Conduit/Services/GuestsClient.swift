@@ -76,6 +76,16 @@ struct GuestsList: Equatable, Sendable {
     let privateSessions: Set<String>?
     /// Every row's id, the unreadable ones' too.
     let rowIDs: [String]
+    /// Who started each Shared chat a guest did, by chat id.
+    var starters: [String: GuestChatStarter] = [:]
+}
+
+/// The guest who started a Shared chat, from the plugin's record of it (`shared_sessions`).
+struct GuestChatStarter: Equatable, Sendable {
+    /// The bot whose chat it is, so an id two bots share labels only the right one.
+    let bot: String
+    /// Nil once the guest was removed: still a guest's chat, and nobody's name.
+    let name: String?
 }
 
 /// A guests route's refusal, by the plugin's code (dashboard/api/guests.py).
@@ -196,7 +206,18 @@ struct GuestsClient {
         guard !requireCompleteGuests || guests.count == rows.count else { throw HermesError.invalidResponse }
         return GuestsList(guests: guests, complete: guests.count == rows.count,
                           privateSessions: (response["private_sessions"] as? [String]).map { Set($0) },
-                          rowIDs: rows.compactMap { $0["id"] as? String })
+                          rowIDs: rows.compactMap { $0["id"] as? String },
+                          starters: Self.starters(response))
+    }
+
+    /// Who started each Shared chat a guest did, by chat id. None from a plugin that doesn't say.
+    static func starters(_ response: [String: Any]) -> [String: GuestChatStarter] {
+        var starters: [String: GuestChatStarter] = [:]
+        for row in response["shared_sessions"] as? [[String: Any]] ?? [] {
+            guard let id = row["id"] as? String, !id.isEmpty, let bot = row["bot"] as? String else { continue }
+            starters[id] = GuestChatStarter(bot: bot, name: (row["name"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+        }
+        return starters
     }
 
     /// `{chat id: guest's name}` for the Shared chats among `ids` a guest started.
@@ -348,16 +369,41 @@ extension AppState {
         return (dashboard, generation)
     }
 
-    func acceptGuestPrivateSessions(_ ids: Set<String>, for read: (dashboard: UUID, generation: Int)) {
+    func acceptGuestPrivateSessions(_ ids: Set<String>, starters: [String: GuestChatStarter] = [:],
+                                    for read: (dashboard: UUID, generation: Int)) {
         guard activeDashboardID == read.dashboard else { return }
-        applyGuestPrivateSessions(ids, dashboard: read.dashboard, generation: read.generation)
+        applyGuestPrivateSessions(ids, starters: starters, dashboard: read.dashboard, generation: read.generation)
     }
 
     /// The caller checks the active dashboard or kept bridge before publishing.
-    func applyGuestPrivateSessions(_ ids: Set<String>, dashboard: UUID, generation: Int) {
+    func applyGuestPrivateSessions(_ ids: Set<String>, starters: [String: GuestChatStarter] = [:], dashboard: UUID, generation: Int) {
         guard generation > (guestPrivateAppliedGeneration[dashboard] ?? 0) else { return }
         guestPrivateAppliedGeneration[dashboard] = generation
         guestPrivateSessions[dashboard] = ids
+        guestChatStarters[dashboard] = starters
+    }
+
+    /// "Mei started this" for a Shared chat a guest started, "A guest started this" once that guest was removed.
+    /// Nil for every other chat, one Conduit hasn't heard about included: nothing else says who started it.
+    func guestStarterLine(for session: SessionSummary) -> String? {
+        guestStarterLine(ids: [session.id, session.storedSessionId].compactMap { $0 } + session.alternateIds,
+                         bot: session.profile ?? (session.combinedDashboardID == nil ? activeProfile : nil),
+                         dashboard: session.combinedDashboardID)
+    }
+
+    /// The same for a chat only the search found.
+    func guestStarterLine(for hit: SessionContentSearchHit) -> String? {
+        guestStarterLine(ids: [hit.sessionID] + hit.identities.filter { $0 != hit.sessionID },
+                         bot: hit.profile ?? (hit.dashboardID == nil ? activeProfile : nil), dashboard: hit.dashboardID)
+    }
+
+    private func guestStarterLine(ids: [String], bot: String?, dashboard: UUID?) -> String? {
+        guard let dashboard = dashboard ?? activeDashboardID, let starters = guestChatStarters[dashboard], !starters.isEmpty,
+              guestPrivateSessions[dashboard]?.isDisjoint(with: ids) ?? true,
+              let starter = ids.lazy.compactMap({ starters[$0] }).first,
+              let bot, Self.profilesMatch(bot, starter.bot) else { return nil }
+        guard let name = starter.name else { return AppLocalization.string("A guest started this", table: .rooms) }
+        return String(format: AppLocalization.string("%@ started this", table: .rooms), name)
     }
 
     func refreshGuestPrivateSessions() async {
@@ -370,7 +416,7 @@ extension AppState {
     func readGuestExclusions(using client: GuestsClient) async -> Bool {
         guard let read = beginGuestPrivateRead(on: client.dashboardID) else { return false }
         if let list = try? await client.list(requireCompleteGuests: false), let ids = list.privateSessions {
-            acceptGuestPrivateSessions(ids, for: read)
+            acceptGuestPrivateSessions(ids, starters: list.starters, for: read)
         }
         return activeDashboardID == read.dashboard && (guestPrivateAppliedGeneration[read.dashboard] ?? 0) >= read.generation
     }

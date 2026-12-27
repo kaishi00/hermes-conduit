@@ -60,7 +60,7 @@ final class OwnerGuestsModel: ObservableObject {
         do {
             let list = try await client.list(requireCompleteGuests: false)
             if let privacyRead, let ids = list.privateSessions {
-                privacyState?.acceptGuestPrivateSessions(ids, for: privacyRead)
+                privacyState?.acceptGuestPrivateSessions(ids, starters: list.starters, for: privacyRead)
             }
             guard read > latestApplied else { return }
             latestApplied = read

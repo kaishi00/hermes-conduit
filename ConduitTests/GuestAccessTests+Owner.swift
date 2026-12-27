@@ -86,7 +86,8 @@ extension GuestAccessTests {
                 return ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_1", "name": "Mei", "bots": ["furina"], "mode": "shared",
                                                                    "expires_at": 1_797_686_400]]
             case ("GET", GuestsClient.path):
-                return ["guests": [Self.guestRow], "private_sessions": ["20261219_private"]]
+                return ["guests": [Self.guestRow], "private_sessions": ["20261219_private"],
+                        "shared_sessions": [["id": "20261219_shared", "bot": "furina", "guest": "g_mei", "name": "Mei"]]]
             case ("GET", _) where path.hasPrefix("\(GuestsClient.path)/chat-authors?ids="):
                 return ["c_1": ["guest": "g_mei", "name": "Mei"]]
             case ("PATCH", "\(GuestsClient.path)/g_mei"), ("DELETE", "\(GuestsClient.path)/g_mei/allowed?bot=furina&pattern=web_search"):
@@ -105,6 +106,7 @@ extension GuestAccessTests {
         XCTAssertEqual(stub.calls.last?.body, ["name": "Mei", "mode": "shared", "bots": ["furina"], "owner": "Eric"] as NSDictionary)
         let list = try await client.list()
         XCTAssertEqual(list.privateSessions, ["20261219_private"])
+        XCTAssertEqual(list.starters, ["20261219_shared": GuestChatStarter(bot: "furina", name: "Mei")])
         let mei = try XCTUnwrap(list.guests.first)
         XCTAssertEqual(mei.name, "Mei")
         XCTAssertEqual(mei.bots, ["furina", "zhongli"])
@@ -601,6 +603,60 @@ extension GuestAccessTests {
         let kept = try XCTUnwrap(appState.withoutGuestPrivateLanes(detail))
         XCTAssertEqual(kept.lanes.map(\.id), ["l1"])
         XCTAssertEqual(kept.lanes.first?.sessions.map(\.id), ["plain"])
+    }
+
+    /// "Mei started this" comes from the plugin's record alone: matched on dashboard, bot and chat, never a Private
+    /// chat's, and never guessed for one it doesn't know.
+    @MainActor
+    func testChatRowsSayWhichGuestStartedASharedChat() throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        state.setActiveProfileForTesting("default")
+        let far = UUID()
+        func row(_ id: String, _ profile: String?, alternates: [String] = [], on dashboard: UUID? = nil) -> SessionSummary {
+            var row = SessionSummary(id: id, alternateIds: alternates, title: "Mei started this", model: "Hermes", updatedLabel: "now",
+                                     profile: profile, source: .chat, isActive: false, isArchived: false, lineageRootId: nil)
+            row.preview = "Plans"
+            row.combinedDashboardID = dashboard
+            return row
+        }
+        let shared: [[String: Any]] = [
+            ["id": "shared", "bot": "atlas", "guest": "g_mei", "name": "Mei"],
+            ["id": "own", "bot": "default", "guest": "g_mei", "name": "Mei"],
+            ["id": "gone", "bot": "atlas", "guest": "g_x", "name": NSNull()],
+            ["id": "private", "bot": "atlas", "guest": "g_ben", "name": "Ben"],
+            ["id": 7]
+        ]
+        let answer: [String: Any] = ["shared_sessions": shared]
+        state.acceptGuestPrivateSessions(["private"], starters: GuestsClient.starters(answer), for: try XCTUnwrap(state.beginGuestPrivateRead(on: id)))
+
+        XCTAssertEqual(state.guestStarterLine(for: row("shared", "atlas")), "Mei started this")
+        XCTAssertEqual(state.v2RowPreview(for: row("shared", "atlas")), "Mei started this · Plans")
+        XCTAssertEqual(state.guestStarterLine(for: row("tip", "atlas", alternates: ["shared"])), "Mei started this")
+        XCTAssertEqual(state.guestStarterLine(for: row("own", nil)), "Mei started this", "a row naming no bot is the active one's")
+        XCTAssertEqual(state.guestStarterLine(for: row("gone", "atlas")), "A guest started this")
+        XCTAssertNil(state.guestStarterLine(for: row("shared", "default")), "another bot's chat with the same id")
+        XCTAssertNil(state.guestStarterLine(for: row("private", "atlas")))
+        XCTAssertNil(state.guestStarterLine(for: row("unknown", "atlas")))
+        XCTAssertEqual(state.v2RowPreview(for: row("unknown", "atlas")), "Plans")
+        XCTAssertNil(state.guestStarterLine(for: row("shared", "atlas", on: far)), "a second dashboard's same-named bot")
+        state.applyGuestPrivateSessions([], starters: ["shared": GuestChatStarter(bot: "atlas", name: "Ben")], dashboard: far, generation: 1)
+        XCTAssertEqual(state.guestStarterLine(for: row("shared", "atlas", on: far)), "Ben started this")
+        XCTAssertNil(state.guestStarterLine(for: row("shared", nil, on: far)), "no bot named there: not guessed")
+        let hit = SessionContentSearchHit(sessionID: "tip", lineageRootID: "shared", title: "", snippet: SessionSearchSnippet(runs: []),
+                                          lastActive: nil, isArchived: false, profile: "atlas")
+        XCTAssertEqual(state.guestStarterLine(for: hit), "Mei started this")
+
+        // An older plugin says nothing, so nothing stays labelled.
+        state.acceptGuestPrivateSessions([], starters: GuestsClient.starters(["guests": [], "private_sessions": [String]()]),
+                                         for: try XCTUnwrap(state.beginGuestPrivateRead(on: id)))
+        XCTAssertNil(state.guestStarterLine(for: row("shared", "atlas")))
     }
 
     /// A content search hit in a Private guest's chat stays out of the owner's results.

@@ -984,7 +984,7 @@ struct SessionList: View {
                 liveStatus: nest?.liveStatus ?? appState.sessionLiveStatus(session),
                 isVoiceJob: appState.isVoiceJobSession(session),
                 category: appState.sessionCategory(for: session),
-                detail: appState.voiceSessionDetail(for: session),
+                detail: appState.guestStarterLine(for: session) ?? appState.voiceSessionDetail(for: session),
                 showsDisclosureIndicator: nest?.showsDisclosureIndicator ?? true
             )
             .contentShape(Rectangle())
@@ -1276,7 +1276,7 @@ struct ArchivedSessionsSheet: View {
                                     session: session,
                                     isVoiceJob: appState.isVoiceJobSession(session),
                                     category: appState.sessionCategory(for: session),
-                                    detail: appState.voiceSessionDetail(for: session),
+                                    detail: appState.guestStarterLine(for: session) ?? appState.voiceSessionDetail(for: session),
                                     showsDisclosureIndicator: false
                                 )
 
@@ -1342,8 +1342,10 @@ struct ArchivedSessionsSheet: View {
 
     private var displayedSessions: [SessionSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return appState.archivedSessions }
-        return appState.archivedSessions.filter { session in
+        // A Private guest's chat is theirs, archived or not.
+        let archived = appState.archivedSessions.filter { !appState.isGuestPrivateRow($0) }
+        guard !query.isEmpty else { return archived }
+        return archived.filter { session in
             [session.title, session.model, session.id, appState.sessionCategory(for: session).label]
                 .contains { $0.matchesChatSearch(query) }
         }
@@ -2084,7 +2086,7 @@ private struct ProjectSessionsSheet: View {
                                             liveStatus: appState.sessionLiveStatus(session),
                                             isVoiceJob: appState.isVoiceJobSession(session),
                                             category: appState.sessionCategory(for: session),
-                                            detail: appState.voiceSessionDetail(for: session)
+                                            detail: appState.guestStarterLine(for: session) ?? appState.voiceSessionDetail(for: session)
                                         )
                                             .contentShape(Rectangle())
                                     }
