@@ -106,19 +106,22 @@ extension AppState {
     /// counts, one small request. The shell runs it; `shows` says whether a
     /// tab is in the bar, and one that isn't is not read for.
     func runTabMarksPoll(shows: @MainActor (V2Tab) -> Bool) async {
+        var boardsAgainAt = Date.distantPast
         while !Task.isCancelled {
-            var wait = Self.tabMarksEvery
             if isConnected {
+                // The boards first: one small read, not behind the bots' and rooms'.
+                // A Hermes without Kanban refuses each one: asked less often.
+                if shows(.tasks), Date() >= boardsAgainAt, !(await readBlockedTasks()) {
+                    boardsAgainAt = Date().addingTimeInterval(PollCadence.longestPoll - 1)
+                }
                 if shows(.bots) {
                     // Bots Home asks for group support as it opens; until then no room is listed.
                     if groupChatPhase == .idle { await refreshGroupChatSupport() }
                     await refreshBotsHomeUnreadIfDue()
                 }
-                // A Hermes without Kanban refuses each read: asked less often.
-                if shows(.tasks), !(await readBlockedTasks()) { wait = PollCadence.longestPoll }
             }
             guard !Task.isCancelled else { return }
-            try? await Task.sleep(for: .seconds(PollCadence.stretched(wait, by: deviceConditions())))
+            try? await Task.sleep(for: .seconds(PollCadence.stretched(Self.tabMarksEvery, by: deviceConditions())))
         }
     }
 
