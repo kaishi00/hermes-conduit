@@ -381,4 +381,26 @@ extension AppState {
         guard let bridge = dashboardTicketBridge else { return }
         await provisionNotificationEncryption(bridge: bridge)
     }
+
+    /// Provisioning now on every connected dashboard: the one on screen,
+    /// then each other combined one through its kept connection. For a call
+    /// this iPhone couldn't open, which can't say whose it was (issue 5499).
+    func provisionNotificationEncryptionOnEveryDashboard() async {
+        await provisionNotificationEncryptionNow()
+        for (id, kept) in keptDashboardRuntimes where isInCombinedGroup(id) && id != activeDashboardID {
+            _ = await askKeptPluginReport(id)
+            guard case .reported(_, let capabilities) = kept.runtime.notifierPlugin.state,
+                  capabilities.contains("e2e-notifications"),
+                  PushNotificationService.shared.isEnabled,
+                  let names = await keptDashboardProfileNames(id, kept) else { continue }
+            await PushNotificationService.shared.provisionEncryption(dashboardID: id, profiles: names) { [weak self] path, method, body in
+                // Let go, reconnected or brought on screen mid-run: its own
+                // connect sets its keys up.
+                guard let self, self.keptDashboardRuntimes[id]?.bridge === kept.bridge else {
+                    throw DashboardTicketBridgeError.notReady
+                }
+                return try await kept.bridge.requestJSON(path: path, method: method, body: body)
+            }
+        }
+    }
 }
