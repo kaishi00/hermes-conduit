@@ -158,6 +158,13 @@ extension NotificationCopyTests {
         wait([botChat])
         XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.bots: .needsYou])
 
+        // A copied profile's chat can share the Bot Chat's id: it isn't this bot's.
+        appState.needsYou.apply([NeedsYouItem(waitID: "w5", profile: "copy", kind: .question, sessionIDs: ["bot-tip"])],
+                                profile: "copy", dashboardID: appState.activeDashboardID) { _ in false }
+        wait([])
+        XCTAssertEqual(appState.currentTabMarks(defaults: defaults), [.bots: .unread, .chats: .needsYou])
+        appState.needsYou.apply([], profile: "copy", dashboardID: appState.activeDashboardID) { _ in false }
+
         // A workstream's and a group chat's are Bots' whatever their chat.
         var work = NeedsYouItem(waitID: "w3", profile: "atlas", kind: .workstream, sessionIDs: ["hidden"])
         work.work = "W3"

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// What a tab's dot says (issue 5543): something new to see, or something
@@ -81,7 +82,8 @@ extension AppState {
         if item.work != nil || item.roomID != nil || item.asked != nil { return true }
         let far = item.dashboardID.flatMap { $0 == activeDashboardID ? nil : $0 }
         let bots = far.map { farBotRoster(in: $0) } ?? shownBotRoster
-        return bots.contains { !botChatReadIDs($0, dashboardID: far).isDisjoint(with: item.sessionIDs) }
+        // By owner too: a copied profile's chats can share the original's ids.
+        return bots.contains { Self.profilesMatch($0.name, item.profile) && !botChatReadIDs($0, dashboardID: far).isDisjoint(with: item.sessionIDs) }
     }
 
     func refreshTabMarks() {
@@ -106,8 +108,12 @@ extension AppState {
     func runTabMarksPoll(shows: @MainActor (V2Tab) -> Bool) async {
         while !Task.isCancelled {
             var wait = Self.tabMarksEvery
-            if isSceneActive, isConnected {
-                if shows(.bots), botModePhase != .gatewayUnsupported { await refreshBotsHomeUnreadIfDue() }
+            if isConnected {
+                if shows(.bots) {
+                    // Bots Home asks for group support as it opens; until then no room is listed.
+                    if groupChatPhase == .idle { await refreshGroupChatSupport() }
+                    await refreshBotsHomeUnreadIfDue()
+                }
                 // A Hermes without Kanban refuses each read: asked less often.
                 if shows(.tasks), !(await readBlockedTasks()) { wait = PollCadence.longestPoll }
             }

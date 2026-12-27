@@ -157,7 +157,9 @@ extension AppState {
         botsHomeUnreadReadFor = dashboardIDOnScreen
         // The own roster too: a change while Bots Home was hidden, one that
         // joined an older read, or a Hermes that sends no sessions.changed.
-        await refreshBotRoster()
+        // One that lists no bots isn't asked again for the tab's dot alone; its rooms
+        // and the other dashboards' bots still are.
+        if botsHomeShowing || botModePhase != .gatewayUnsupported { await refreshBotRoster() }
         if groupRoomsListed, !botsHomeShowing || groupRooms.count > Self.talkingRoomsRead { await refreshGroupRooms() }
         if !combinedDashboardRooms.isEmpty { await readOtherCombinedDashboardsRooms() }
         if !combinedDashboardBots.isEmpty || keptDashboardRuntimes.keys.contains(where: { isInCombinedGroup($0) && $0 != activeDashboardID }) {

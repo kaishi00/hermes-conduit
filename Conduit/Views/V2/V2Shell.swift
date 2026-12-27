@@ -1429,7 +1429,7 @@ struct V2Shell: View {
                 visitedTabs.insert(.tasks)
                 selectTab(.tasks)
             }
-            .modifier(TabMarksPoll(connection: "\(appState.isConnected)|\(appState.activeDashboardID?.uuidString ?? "")"))
+            .modifier(TabMarksPoll(connection: "\(appState.isConnected)|\(appState.activeDashboardID?.uuidString ?? "")", selected: selectedTab))
             .onDisappear {
                 // Sign-in replaces the shell; nothing covers the chat there.
                 appState.showSidebar = false
@@ -2765,11 +2765,14 @@ private struct TabMarksPoll: ViewModifier {
     @EnvironmentObject private var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
     let connection: String
+    let selected: V2Tab
 
     func body(content: Content) -> some View {
-        content.task(id: "\(connection)|\(scenePhase == .background)") {
-            guard scenePhase != .background else { return }
-            await appState.runTabMarksPoll { V2TabLayoutStore.shared.layout.shown.contains($0) }
+        // A hidden tab something opened stands in the bar while it shows.
+        let restored = V2TabLayoutStore.shared.layout.shown.contains(selected) ? nil : selected
+        content.task(id: "\(connection)|\(scenePhase == .active)|\(restored?.rawValue ?? "")") {
+            guard scenePhase == .active else { return }
+            await appState.runTabMarksPoll { $0 == restored || V2TabLayoutStore.shared.layout.shown.contains($0) }
         }
     }
 }

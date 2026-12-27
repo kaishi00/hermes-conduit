@@ -980,6 +980,7 @@ final class KanbanStore {
             let response = try await service.fetchBoards()
             guard configurationGeneration == generation else { return nil }
             boards = response.boards
+            onBoardsRead?(response.boards)
             currentServerBoardSlug = response.current
             if !selectedBoardSlug.isEmpty,
                !boards.contains(where: { $0.slug == selectedBoardSlug }) {
