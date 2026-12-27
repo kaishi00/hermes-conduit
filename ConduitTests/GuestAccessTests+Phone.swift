@@ -91,11 +91,15 @@ extension GuestAccessTests {
 
     @MainActor
     private func ask(_ rig: PhoneRig, id: String = "ask-1", kind: GuestPhoneKind = .calendar, audience: String = "private",
-                     grant: String? = nil, turn: String? = nil, bot: String = "furina", chat: String = "c_1", ends: TimeInterval = 60) throws {
-        let ask = try XCTUnwrap(GuestPhoneAsk(json: .obj([
+                     grant: String? = nil, turn: String? = nil, bot: String = "furina", chat: String = "c_1", ends: TimeInterval = 60,
+                     from: String? = "2026-12-27", to: String? = "2026-12-27") throws {
+        var body: [String: GuestJSON] = [
             "ask": .string(id), "turn": .string(turn ?? Self.phoneTurn), "chat": .string(chat), "bot": .string(bot),
-            "grant": .string(grant ?? Self.phoneMarker), "kind": .string(kind.rawValue), "from": .string("2026-12-27"), "to": .string("2026-12-27"),
-            "audience": .string(audience), "until": .int(Int(rig.clock.now.addingTimeInterval(ends).timeIntervalSince1970))])))
+            "grant": .string(grant ?? Self.phoneMarker), "kind": .string(kind.rawValue),
+            "audience": .string(audience), "until": .int(Int(rig.clock.now.addingTimeInterval(ends).timeIntervalSince1970))]
+        body["from"] = from.map(GuestJSON.string)
+        body["to"] = to.map(GuestJSON.string)
+        let ask = try XCTUnwrap(GuestPhoneAsk(json: .object(body.map { GuestJSON.Member($0.key, $0.value) })))
         rig.session.onPhoneAsk?(ask)
     }
 
@@ -127,6 +131,19 @@ extension GuestAccessTests {
         try ask(rig, id: "late", ends: -1)
         await settle()
         XCTAssertEqual(rig.answers.count, 0)
+        XCTAssertEqual(rig.reader.reads.count, 0)
+    }
+
+    /// Days it can't read are never put to the guest, even in a chat that asks first.
+    @MainActor
+    func testAnAskWithDaysItCantReadIsRefused() async throws {
+        let rig = try phone()
+        try ask(rig, id: "ask-1", audience: "shared", from: "tomorrow")
+        try ask(rig, id: "ask-2", audience: "shared", from: nil, to: nil)
+        try ask(rig, id: "ask-3", kind: .reminders, audience: "shared", from: nil, to: "soon")
+        try await waitUntil { rig.answers.count == 3 }
+        XCTAssertEqual(rig.codes, ["failed", "failed", "failed"])
+        XCTAssertNil(rig.desk.question)
         XCTAssertEqual(rig.reader.reads.count, 0)
     }
 

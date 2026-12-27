@@ -186,7 +186,8 @@ final class GuestPhoneDesk: ObservableObject {
 
     private func answer(_ ask: GuestPhoneAsk, from session: GuestSession) async {
         // Days it can't say or read are never put to the guest.
-        if ask.kind == .calendar, ask.from.flatMap(GuestPhoneDays.start) == nil || ask.to.flatMap(GuestPhoneDays.start) == nil {
+        let days = [ask.from, ask.to].compactMap { $0 }
+        if days.contains(where: { GuestPhoneDays.start($0) == nil }) || (ask.kind == .calendar && days.count < 2) {
             return await refuse(ask, refusal(ask, in: session) ?? .failed, from: session)
         }
         if refusal(ask, in: session) == nil, needsOK(ask, in: session) {

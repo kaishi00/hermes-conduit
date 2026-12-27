@@ -271,6 +271,8 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var botShares: [String: String]? = nil
     /// What each bot may read on this device, by bot (stage 6). Nil until something is turned on.
     var phoneChoices: [String: GuestPhoneChoices]? = nil
+    /// On this guest's iPhone, while their Apple Watch is on for this owner (GuestWatch): made anew each time.
+    var watchEpoch: String? = nil
 
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }

@@ -148,12 +148,6 @@ struct GuestCards: Equatable, Sendable, Codable {
         raw = value
     }
 
-    var richCards: [RichCard] {
-        guard let cards = raw["cards"],
-              let any = try? JSONSerialization.jsonObject(with: cards.encoded(), options: [.fragmentsAllowed]) else { return [] }
-        return RichCard.cards(raw: any)
-    }
-
     var markdown: String? { raw["markdown"]?.string.flatMap { $0.isEmpty ? nil : $0 } }
 
     /// Follow-ups the reply offered, sent as the guest's own messages.

@@ -65,9 +65,10 @@ private struct GuestPhoneOwnerSections: View {
                         set: { on in
                             if on { asking = Asking(bot: bot, kind: .location, always: true) } else { desk.setAlwaysLocation(false, bot: bot.id, in: session) }
                         }))
+                        .accessibilityLabel(Text(verbatim: AppLocalization.string("Always allow location", table: .rooms) + ", " + whose(bot)))
                 }
             } header: {
-                Text(verbatim: namesOwner ? "\(bot.name) · \(session.access.ownerName)" : bot.name)
+                Text(verbatim: whose(bot))
             } footer: {
                 if let failed = failure[bot.id] { failedText(failed) }
             }
@@ -82,6 +83,8 @@ private struct GuestPhoneOwnerSections: View {
         }
     }
 
+    private func whose(_ bot: GuestBot) -> String { namesOwner ? "\(bot.name) · \(session.access.ownerName)" : bot.name }
+
     private func toggle(_ kind: GuestPhoneKind, _ bot: GuestBot) -> some View {
         Toggle(GuestPhoneWords.name(kind), isOn: Binding(
             get: { desk.isOn(kind, bot: bot.id, in: session) },
@@ -89,6 +92,8 @@ private struct GuestPhoneOwnerSections: View {
                 failure[bot.id] = nil
                 if on { asking = Asking(bot: bot, kind: kind) } else { desk.turnOff(kind, bot: bot.id, in: session) }
             }))
+            // The header names the bot for the eye only: each switch says its own to VoiceOver.
+            .accessibilityLabel(Text(verbatim: GuestPhoneWords.name(kind) + ", " + whose(bot)))
             .disabled(working.contains(bot.id + kind.rawValue))
             .accessibilityIdentifier("guest.phone.\(kind.rawValue).\(bot.id)")
     }
