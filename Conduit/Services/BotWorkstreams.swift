@@ -621,10 +621,14 @@ struct BotWorkCapacity: Equatable {
 
     /// A whole number from none up, as JSON says one: never a boolean, a
     /// fraction or text.
+    /// Nor one no bot could have: the counts are added up as the user taps,
+    /// and a sum past `Int` ends the app.
     static func count(_ value: Any?) -> Int? {
-        guard let count = BotWorkSettings.WatchBudget.integer(value), count >= 0 else { return nil }
+        guard let count = BotWorkSettings.WatchBudget.integer(value), (0...mostCounted).contains(count) else { return nil }
         return count
     }
+
+    static let mostCounted = 1_000_000
 
     /// "5 free", with any the plugin couldn't read. The limit itself stays
     /// in Edit Bot (Eric, 2026-11-01).
@@ -694,8 +698,9 @@ struct BotWorkSnapshot: Equatable {
         botName = response["bot"] as? String ?? profile
         items = rows.compactMap(BotWorkItem.init(row:))
         let counts = response["counts"] as? [String: Any] ?? [:]
-        tellsWaits = counts["at_work"] is NSNumber
-        workingCount = ((counts["at_work"] ?? counts["working"]) as? NSNumber)?.intValue ?? 0
+        let atWork = BotWorkCapacity.count(counts["at_work"])
+        tellsWaits = atWork != nil
+        workingCount = atWork ?? BotWorkCapacity.count(counts["working"]) ?? 0
         capacity = BotWorkCapacity(response["capacity"] as? [String: Any])
         // Apart from the free count, which may not add up: a wait is still one.
         // The plugin's number unless it says more wait than hold a place; then the rows that say so.
@@ -708,16 +713,16 @@ struct BotWorkSnapshot: Equatable {
         } else {
             waitingCount = items.filter { !$0.isClosed && $0.isHeldUp }.count
         }
-        questionCount = max(0, (counts["questions"] as? NSNumber)?.intValue ?? 0)
-        needsYouCount = ((counts["needs_you"] as? NSNumber)?.intValue ?? 0) + questionCount
-        readyCount = (counts["ready"] as? NSNumber)?.intValue ?? 0
-        backgroundCount = max(0, (counts["background"] as? NSNumber)?.intValue ?? 0)
-        resolvedCount = (response["resolved_count"] as? NSNumber)?.intValue ?? 0
+        questionCount = BotWorkCapacity.count(counts["questions"]) ?? 0
+        needsYouCount = (BotWorkCapacity.count(counts["needs_you"]) ?? 0) + questionCount
+        readyCount = BotWorkCapacity.count(counts["ready"]) ?? 0
+        backgroundCount = BotWorkCapacity.count(counts["background"]) ?? 0
+        resolvedCount = BotWorkCapacity.count(response["resolved_count"]) ?? 0
         knownSessionIDs = Set((response["workstream_sessions"] as? [String] ?? []).filter { !$0.isEmpty })
         sessionsRevision = (response["workstream_sessions_rev"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         screen = BotScreenUse(response["screen"] as? [String: Any])
         coordination = BotWorkCoordination(response["coordination"] as? [String: Any])
-        botChatAgentCount = max(0, (response["bot_chat_agents"] as? NSNumber)?.intValue ?? 0)
+        botChatAgentCount = BotWorkCapacity.count(response["bot_chat_agents"]) ?? 0
     }
 
     var isOn: Bool { policy != "off" }

@@ -119,6 +119,15 @@ final class BotWorkStore: ObservableObject {
         if snapshots[profile]?.capacity != nil { snapshots[profile]?.forgetFree() }
     }
 
+    /// Saves on their way that change how many are free, by bot: a list read
+    /// meanwhile may still count by the old limit, so it doesn't say.
+    private var limitSaves: [String: Int] = [:]
+    func beginLimitSave(_ profile: String) {
+        limitSaves[profile, default: 0] += 1
+        noteAction(profile)
+    }
+    func endLimitSave(_ profile: String) { limitSaves[profile] = max(0, limitSaves[profile, default: 0] - 1) }
+
     /// How many lists Hermes has answered for the bot: one asked since a
     /// count was taken is newer than it, where a read that failed keeps the
     /// last list up.
@@ -128,6 +137,8 @@ final class BotWorkStore: ObservableObject {
     func snapshot(_ profile: String) -> BotWorkSnapshot? { snapshots[profile] }
 
     func set(_ snapshot: BotWorkSnapshot) {
+        var snapshot = snapshot
+        if limitSaves[snapshot.profile, default: 0] > 0 { snapshot.forgetFree() }
         if unread.contains(snapshot.profile) { unread.remove(snapshot.profile) }
         guard snapshots[snapshot.profile] != snapshot else { return }
         snapshots[snapshot.profile] = snapshot
@@ -174,6 +185,7 @@ final class BotWorkStore: ObservableObject {
         acting = []
         reading = []
         rereads = []
+        limitSaves = [:]
         callPreReads = [:]  // another server's bots: read again there
         epoch += 1
     }
@@ -615,12 +627,24 @@ extension AppState {
                              profile: String) async -> BotWorkSettings? {
         let change = settings.change(from: old)
         guard !change.isEmpty else { return settings }
-        guard servesBotWorkSettings, isConnected,
-              let saved = try? await botWorkSettingsClient(profile: profile).save(change),
-              settings.confirmsWatchBudget(saved, from: old) else { return nil }
-        if saved.policy != old.policy {
-            Task { await refreshBotWork(profile: profile) }
+        guard servesBotWorkSettings, isConnected else { return nil }
+        // How many are free follows from both: the old number goes as the
+        // change is sent, and the bot's work is read again whatever comes of
+        // it, since one with no answer may have been saved.
+        func movesFree(_ new: BotWorkSettings) -> Bool { new.policy != old.policy || new.maxRunning != old.maxRunning }
+        if movesFree(settings) { botWork.beginLimitSave(profile) }
+        let epoch = botWork.mark(profile).epoch
+        let saved = try? await botWorkSettingsClient(profile: profile).save(change)
+        // The answer may carry another device's change too. After a server
+        // change it's that server's list, which this says nothing about.
+        if botWork.mark(profile).epoch == epoch {
+            if movesFree(settings) { botWork.endLimitSave(profile) }
+            if movesFree(settings) || saved.map(movesFree) == true {
+                botWork.noteAction(profile)
+                Task { await refreshBotWork(profile: profile, afterAction: true) }
+            }
         }
+        guard let saved, settings.confirmsWatchBudget(saved, from: old) else { return nil }
         return saved
     }
 
