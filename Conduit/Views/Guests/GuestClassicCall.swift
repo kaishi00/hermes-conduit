@@ -7,7 +7,7 @@ import SwiftUI
 /// Only a final transcription leaves the device; only a reconciled reply is spoken.
 @MainActor
 final class GuestClassicCall: ObservableObject {
-    private enum CallError: Error { case speechPermissionDenied }
+    private enum CallError: Error { case speechPermissionDenied, interrupted }
     enum Phase { case ready, connecting, listening, muted, waiting, speaking, failed }
     @Published private(set) var phase: Phase = .ready
     /// Why the call isn't on, when nobody here hung up: `overText` says it.
@@ -104,6 +104,8 @@ final class GuestClassicCall: ObservableObject {
 
     private func fail(_ error: Error) {
         if error is GuestChatModel.ClassicTurnFailed { return fail("in_chat") }
+        // Siri or a phone call took the microphone: nothing is wrong, and the same chat can be called again.
+        if case CallError.interrupted = error { return fail("interrupted") }
         let code = (error as? GuestRequestError)?.code ?? ""
         fail(["not_yours", "revoked", "stale_bot", "access_changed"].contains(code) ? code : "failed")
     }
@@ -202,7 +204,7 @@ final class GuestClassicCall: ObservableObject {
                 continue
             }
             if case .interrupted(let generation) = event, generation == mic.captureGeneration {
-                throw CancellationError()
+                throw CallError.interrupted
             }
             guard case let .level(level, date, generation) = event else { continue }
             guard generation == mic.captureGeneration else { continue }

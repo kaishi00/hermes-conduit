@@ -236,6 +236,22 @@ extension GuestAccessTests {
         XCTAssertFalse(audio.hasGuestCall)
     }
 
+    /// Siri or a phone call taking the microphone isn't a fault of the setup, and the same call can start again.
+    @MainActor
+    func testAnInterruptedClassicCallSaysOnlyThatItEndedAndCanStartAgain() async throws {
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+        try await classicCall(.silent, audio: audio) { call, parts, mailbox in
+            let mic = try XCTUnwrap(parts.captures.last)
+            mic.emit(.interrupted(generation: mic.captureGeneration))
+            try await self.waitUntil { call.phase == .failed }
+            XCTAssertEqual(call.reason, "interrupted")
+            XCTAssertEqual(GuestClassicCall.overText(call.reason), GuestLiveCall.overText("hung_up", sent: false))
+            XCTAssertNotEqual(GuestClassicCall.overText(call.reason), GuestClassicCall.overText("failed"))
+            XCTAssertFalse(audio.hasGuestCall)
+            XCTAssertFalse(mailbox.kinds.contains("guest.classic"))
+        }
+    }
+
     /// The host's refusal or a failed reply points to the chat, which says why; losing the
     /// microphone points to the setup (issue 5204).
     @MainActor
