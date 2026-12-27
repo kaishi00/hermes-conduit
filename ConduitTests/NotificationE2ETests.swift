@@ -783,6 +783,15 @@ extension NotificationE2ETests {
         ]
     }
 
+    /// Fails, rather than hangs, when what the test waits for never comes.
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(10)
+        while !condition() {
+            guard Date() < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
     /// A profile paired while keys are being set up gets its key when that
     /// run ends: without one its calls end at once here.
     func testAPairingMadeWhileKeysAreSetUpGetsItsKey() async throws {
@@ -805,13 +814,13 @@ extension NotificationE2ETests {
         }
 
         let first = Task { await service.provisionEncryption(dashboardID: dashboardID, profiles: ["coder"], request: host) }
-        while held == nil { await Task.yield() }
+        try await waitUntil { held != nil }
         // Paired again: the relay names a new gateway, which has no key yet.
         gateway = "gateway-paired-again"
         hostKid = nil
         let second = Task { await service.provisionEncryption(dashboardID: dashboardID, profiles: ["coder"], request: host) }
         let third = Task { await service.provisionEncryption(dashboardID: dashboardID, profiles: ["coder"], request: host) }
-        for _ in 0..<20 { await Task.yield() }
+        try await waitUntil { service.encryptionRunWaiters.count == 2 }
         XCTAssertEqual(asked, 1, "One run at a time")
         held?.resume()
         await first.value
@@ -822,6 +831,44 @@ extension NotificationE2ETests {
         let kid = try XCTUnwrap(hostKid, "The new pairing was handed a key")
         XCTAssertTrue(keys.records().contains { $0.kid == kid && $0.gatewayID == "gateway-paired-again" })
         XCTAssertFalse(service.isProvisioningEncryption)
+    }
+
+    /// Two calls waited and the first couldn't reach the host: the other
+    /// still runs, and the new pairing gets its key.
+    func testAWaitingCallRunsWhenTheOneBeforeItCouldNotReachTheHost() async throws {
+        let (service, keys) = try registeredService(holding: [record])
+        let dashboardID = try XCTUnwrap(UUID(uuidString: Self.dashboardID))
+        var gateway = Self.gatewayID
+        var hostKid: String? = Self.kid
+        var held: CheckedContinuation<Void, Never>?
+        var asked = 0
+        let host: (String, String, [String: Any]?) async throws -> [String: Any] = { _, method, body in
+            if method == "GET" {
+                asked += 1
+                let status = self.hostStatus(gatewayID: gateway, kid: hostKid)
+                if asked == 1 { await withCheckedContinuation { held = $0 } }
+                if asked == 2 { throw URLError(.timedOut) }
+                return status
+            }
+            hostKid = body?["kid"] as? String
+            return ["ok": true, "kid": hostKid ?? ""]
+        }
+
+        let first = Task { await service.provisionEncryption(dashboardID: dashboardID, profiles: ["coder"], request: host) }
+        try await waitUntil { held != nil }
+        gateway = "gateway-paired-again"
+        hostKid = nil
+        let second = Task { await service.provisionEncryption(dashboardID: dashboardID, profiles: ["coder"], request: host) }
+        let third = Task { await service.provisionEncryption(dashboardID: dashboardID, profiles: ["coder"], request: host) }
+        try await waitUntil { service.encryptionRunWaiters.count == 2 }
+        held?.resume()
+        await first.value
+        await second.value
+        await third.value
+
+        XCTAssertEqual(asked, 3, "The run that got no answer covers nobody")
+        let kid = try XCTUnwrap(hostKid, "The new pairing was handed a key")
+        XCTAssertTrue(keys.records().contains { $0.kid == kid && $0.gatewayID == "gateway-paired-again" })
     }
 
     /// The host rotated but its answer was lost: asked again at once, so the
