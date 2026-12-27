@@ -317,6 +317,46 @@ extension GuestAccessTests {
         leases.forEach { audio.release($0) }
     }
 
+    /// The owner's push-to-talk call takes no microphone as it starts, so it can begin unnoticed during the offer.
+    @MainActor
+    func testLiveCallNeverComesOnBesideAnOwnersCallThatBeganDuringItsOffer() async throws {
+        let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession())
+        let parts = try liveParts(audio: audio)
+        defer { parts.session.stop() }
+        audio.isOwnCallOn = { false }
+        parts.peer.beforeOfferReturns = {
+            audio.isOwnCallOn = { true }
+            audio.guestCallMustYield()
+        }
+        parts.call.start(parts.model)
+        await waitUntil("the owner's call goes first") { parts.call.phase == .over("replaced") }
+        XCTAssertTrue(parts.peer.closed)
+        XCTAssertFalse(audio.hasGuestCall)
+        XCTAssertFalse(parts.kinds.contains("guest.live"), "no call was asked for")
+    }
+
+    /// Started with no screen, nothing but the call holds its chat: what's asked still goes, and the end lets go of it.
+    @MainActor
+    func testLiveCallKeepsItsChatWhenItsCallerDoesNot() async throws {
+        let parts = try liveParts()
+        defer { parts.session.stop() }
+        weak var chat: GuestChatModel?
+        do {
+            let model = GuestChatModel(session: parts.session, bot: parts.model.bot, chat: nil, classic: true)
+            chat = model
+            parts.call.start(model)
+        }
+        await waitUntil("the answer is applied") { !parts.peer.acceptedAnswers.isEmpty }
+        parts.peer.onConnected?()
+        parts.peer.deliver(["type": "session.started", "session": ["id": "s"]])
+        XCTAssertEqual(parts.call.phase, .on)
+        parts.heard("What's for dinner?")
+        parts.delegate("item_1")
+        await waitUntil("the request goes") { parts.kinds.contains("guest.live.turn") }
+        parts.call.end()
+        await waitUntil("the chat is let go") { chat == nil }
+    }
+
     /// The first request's answer comes late, after a second one was refused: it still names the chat.
     @MainActor
     func testLiveCallsLateAnswerNamesTheChatAfterARefusedRequest() async throws {
