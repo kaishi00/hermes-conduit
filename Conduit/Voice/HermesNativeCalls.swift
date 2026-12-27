@@ -507,15 +507,15 @@ final class HermesNativeCalls: NSObject {
     }
 
     /// A call this iPhone couldn't open: its host seals with a key Conduit
-    /// doesn't hold, or has none yet (a pairing made on the host). The keys
-    /// are checked now if the dashboard is connected, so the next call
-    /// rings, rather than on the next connect (issue 5499).
+    /// doesn't hold, or has none yet (a pairing made on the host). Every
+    /// connected dashboard's keys are checked now, since the call can't say
+    /// whose it was, so the next call rings (issue 5499).
     private func setUpKeysAgain(_ appState: AppState?) {
         nativeCallsLogger.notice("Hermes call couldn't be opened with this iPhone's keys: ended at once")
         guard let appState else { return }
         let end = BackgroundTaskHold.begin("conduit.hermesCall.keys")
         Task { @MainActor in
-            await appState.provisionNotificationEncryptionNow()
+            await appState.provisionNotificationEncryptionOnEveryDashboard()
             end()
         }
     }
