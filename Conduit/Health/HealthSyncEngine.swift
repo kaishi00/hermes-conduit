@@ -223,8 +223,8 @@ final class HealthSyncEngine: ObservableObject {
     private var turnOffs = 0
     /// The state file couldn't be read at launch; nothing runs until it can.
     private var stateUnread = false
-    /// What the file holds, as far as this engine wrote it; nil after a
-    /// write that failed. When it last tried.
+    /// What the file holds, as far as this engine wrote it; and when
+    /// it last did; nil after a write that failed.
     private var written: HealthSyncState?
     private var lastWrite: Date?
 
@@ -563,8 +563,14 @@ final class HealthSyncEngine: ObservableObject {
     /// Writes the state unless the file already holds it.
     private func write() {
         guard state != written else { return }
+        guard store.save(state) else {
+            // Not on disk (locked, or full): the next change tries again.
+            written = nil
+            lastWrite = nil
+            return
+        }
+        written = state
         lastWrite = now()
-        written = store.save(state) ? state : nil
     }
 
     /// An upload that would change what the host has for the choice is

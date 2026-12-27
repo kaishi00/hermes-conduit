@@ -338,6 +338,13 @@ final class LiveTurnActivities {
         }
     }
 
+    private nonisolated static let subscribing = DispatchQueue(label: "com.milim.relay.live-activity.subscribing", qos: .userInitiated)
+
+    /// Handed once, from the queue that subscribed to the task that reads it.
+    private struct Subscription<Iterator: AsyncIteratorProtocol>: @unchecked Sendable {
+        let iterator: Iterator
+    }
+
     /// Hands each of ActivityKit's updates to `each` on the main actor, in
     /// order, until it returns false. Subscribing itself happens off the
     /// main thread: ActivityKit waits there for its own queue, which can be
@@ -350,8 +357,14 @@ final class LiveTurnActivities {
         _ each: @escaping @MainActor (Updates.Element) async -> Bool
     ) -> Task<Void, Never> {
         Task.detached(priority: .userInitiated) {
+            // On a queue of their own, one at a time: a wait that never ends
+            // holds that one thread, none of those Swift's tasks share.
+            let subscription = await withCheckedContinuation { (continuation: CheckedContinuation<Subscription<Updates.AsyncIterator>, Never>) in
+                subscribing.async { continuation.resume(returning: Subscription(iterator: updates().makeAsyncIterator())) }
+            }
+            var iterator = subscription.iterator
             do {
-                for try await update in updates() {
+                while let update = try await iterator.next() {
                     guard !Task.isCancelled, await each(update) else { return }
                 }
             } catch {
