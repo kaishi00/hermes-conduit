@@ -109,5 +109,7 @@ struct ComposerPlaceholderText: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
         }
+        // The size of the words that will take its place.
+        .typedTextFont()
     }
 }

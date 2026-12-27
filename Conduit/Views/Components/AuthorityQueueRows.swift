@@ -99,7 +99,7 @@ struct AuthorityQueueRows: View {
                     }
                 }
                 Text(verbatim: row.text)
-                    .scaledFont(.subheadline)
+                    .typedTextFont(.subheadline, default: .subheadline)
                     .foregroundStyle(row.automated ? .secondary : .primary)
                     .lineLimit(2)
             }

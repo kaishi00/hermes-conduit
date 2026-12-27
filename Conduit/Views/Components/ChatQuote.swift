@@ -717,6 +717,7 @@ struct ComposerQuoteCommentSheet: View {
                 }
                 Section {
                     TextField(AppLocalization.string("Add a comment (optional)"), text: $comment, axis: .vertical)
+                        .typedTextFont()
                         .lineLimit(2...6)
                         .focused($commentFocused)
                 }

@@ -14,10 +14,11 @@ import UIKit
 import UniformTypeIdentifiers
 
 class ReturnKeyTextView: UITextView {
-    /// The text size and column `font` was last set for
+    /// The text size, column and chat text size `font` was last set for
     /// (ReturnKeyTextEditor).
     var fontSizeCategory: ContentSizeCategory?
     var fontColumnText: ColumnText?
+    var fontChatTextSize: ChatTextSize?
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
@@ -882,6 +883,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     @AppStorage(ComposerReturnKey.preferenceKey) private var returnKeySends = ComposerReturnKey.sendsByDefault
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
+    @Environment(\.chatTextSize) private var chatTextSize
     /// Whether the composer's Send (or dictation's Stop in its place) can
     /// act now; Return falls back to a newline when it can't.
     var canSubmitFromReturn: Bool
@@ -934,13 +936,15 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
 
     private func configure(_ view: ReturnKeyTextView, context: Context) {
         // Body text at the environment's size, which a wide window's chat
-        // column steps up (`readableChatColumn`), set on each change rather
-        // than adjusted by UIKit, which would undo a Mac's point-size growth
-        // (`UIFont.preferredFont(forTextStyle:in:)`).
-        if view.fontSizeCategory != sizeCategory || view.fontColumnText != columnText {
+        // column steps up (`readableChatColumn`), and at Chat text size, set
+        // on each change rather than adjusted by UIKit, which would undo
+        // both (`ChatTypography.typedFont`).
+        if view.fontSizeCategory != sizeCategory || view.fontColumnText != columnText
+            || view.fontChatTextSize != chatTextSize.size {
             view.fontSizeCategory = sizeCategory
             view.fontColumnText = columnText
-            view.font = .preferredFont(forTextStyle: .body, in: sizeCategory, from: columnText)
+            view.fontChatTextSize = chatTextSize.size
+            view.font = ChatTypography.typedFont(.body, in: sizeCategory, from: columnText, chatSize: chatTextSize.size)
         }
         view.setTyping(enabled)
         view.accessibilityLabel = accessibilityLabel
@@ -968,7 +972,9 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         // which says nothing of the field on screen: it used to stop
         // scrolling there, the cursor out of sight (issue 5402).
         guard width > 0, width.isFinite else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
-        let cap = ceil(font.lineHeight * CGFloat(maxLines) + insets)
+        // Chat text size makes the words larger, not the field's share of
+        // the screen: past the default it holds fewer lines.
+        let cap = ceil(font.lineHeight * CGFloat(maxLines) / max(1, chatTextSize.size.scale) + insets)
         // Asked on every key: a long text's height is only measured whole
         // when its start leaves room (issue 5402).
         let fitting = Self.startOverfills(cap, uiView, width: width, font: font)

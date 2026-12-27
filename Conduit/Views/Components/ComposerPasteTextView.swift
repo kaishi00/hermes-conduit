@@ -59,13 +59,14 @@ struct ComposerPasteTextView: UIViewRepresentable {
     /// Body text at the view's environment size, which a wide window's
     /// chat column steps up (`readableChatColumn`), grown by point size
     /// where the system draws it no larger, as an iPad app on a Mac does
-    /// (`UIFont.preferredFont(forTextStyle:in:from:)`).
-    static func bodyFont(in sizeCategory: ContentSizeCategory, from column: ColumnText?) -> UIFont {
-        UIFont.preferredFont(forTextStyle: .body, in: sizeCategory, from: column)
+    /// (`UIFont.preferredFont(forTextStyle:in:from:)`), at Chat text size.
+    static func bodyFont(in sizeCategory: ContentSizeCategory, from column: ColumnText?, chatSize: ChatTextSize = .default) -> UIFont {
+        ChatTypography.typedFont(.body, in: sizeCategory, from: column, chatSize: chatSize)
     }
 
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
+    @Environment(\.chatTextSize) private var chatTextSize
 
     @Binding var text: String
     @Binding var isFocused: Bool
@@ -126,7 +127,7 @@ struct ComposerPasteTextView: UIViewRepresentable {
         view.delegate = context.coordinator
         // Set here and on each text size change below rather than
         // adjusted by UIKit, which would undo the Mac's point-size growth.
-        view.font = Self.bodyFont(in: sizeCategory, from: columnText)
+        view.font = Self.bodyFont(in: sizeCategory, from: columnText, chatSize: chatTextSize.size)
         view.backgroundColor = .clear
         view.textColor = .label
         view.tintColor = .systemOrange
@@ -161,15 +162,17 @@ struct ComposerPasteTextView: UIViewRepresentable {
 
     func updateUIView(_ uiView: ImagePasteTextView, context: Context) {
         TranscriptPerf.note(.composerUpdateUIView)
-        // Text Size changed while the app was open, or a wide column
-        // stepped or scaled it: the font and the height bounds follow.
-        // Checked by category and column so the hot update path doesn't
-        // look up fonts.
+        // Text Size or Chat text size changed while the app was open, or a
+        // wide column stepped or scaled it: the font and the height bounds
+        // follow. Checked by category, column and size so the hot update
+        // path doesn't look up fonts.
         let category = UIContentSizeCategory(sizeCategory)
-        if uiView.boundsContentSizeCategory != category || uiView.boundsColumnText != columnText {
+        if uiView.boundsContentSizeCategory != category || uiView.boundsColumnText != columnText
+            || uiView.boundsChatTextSize != chatTextSize.size {
             uiView.boundsContentSizeCategory = category
             uiView.boundsColumnText = columnText
-            let font = Self.bodyFont(in: sizeCategory, from: columnText)
+            uiView.boundsChatTextSize = chatTextSize.size
+            let font = Self.bodyFont(in: sizeCategory, from: columnText, chatSize: chatTextSize.size)
             uiView.font = font
             uiView.minimumReportedHeight = Self.minimumHeight(for: font)
             uiView.maximumReportedHeight = Self.maximumHeight(for: font)
@@ -462,6 +465,7 @@ final class ImagePasteTextView: ReturnKeyTextView {
     /// The Text Size and column the height bounds were last read at.
     var boundsContentSizeCategory: UIContentSizeCategory?
     var boundsColumnText: ColumnText?
+    var boundsChatTextSize: ChatTextSize?
     var maximumReportedHeight: CGFloat = 160
     private var lastReportedHeight: CGFloat = 0
 

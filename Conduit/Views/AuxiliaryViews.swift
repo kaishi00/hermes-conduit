@@ -1912,7 +1912,7 @@ private struct ChatTextSizeSettings: View {
             symbol: "textformat.size",
             tint: .conduitAura
         ) {
-            Text("Readable conversation content only — messages, lists, tables, and code. Buttons, timestamps, and the rest of the interface keep their size, and iOS Dynamic Type still applies on top.")
+            Text(AppLocalization.string("Conversation text only: messages, lists, tables and code, and the words you type or have waiting. Buttons, timestamps and the rest of the interface keep their size, and iOS Dynamic Type still applies on top.", table: .settings))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {

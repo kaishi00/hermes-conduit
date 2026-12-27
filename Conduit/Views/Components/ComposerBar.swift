@@ -65,6 +65,7 @@ struct ComposerBar: View {
     /// (`ComposerPasteTextView.bodyFont`).
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
+    @Environment(\.chatTextSize) private var chatTextSize
     /// A chat window's voice button opens the main window when it's closed.
     @Environment(\.openWindow) private var openWindow
     @State private var text = ""
@@ -225,7 +226,7 @@ struct ComposerBar: View {
     /// One line of the text view's own font: what the composer goes back
     /// to after a send.
     private var restingTextHeight: CGFloat {
-        ComposerPasteTextView.minimumHeight(for: ComposerPasteTextView.bodyFont(in: sizeCategory, from: columnText))
+        ComposerPasteTextView.minimumHeight(for: ComposerPasteTextView.bodyFont(in: sizeCategory, from: columnText, chatSize: chatTextSize.size))
     }
 
     static func composerDraftKey(for sessionID: String?, profile: String, dashboard: UUID?) -> ComposerDraftKey {

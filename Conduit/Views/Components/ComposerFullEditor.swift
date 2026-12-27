@@ -64,6 +64,7 @@ struct ComposerFullEditor<Attachments: View, DictateButton: View, ActionButton: 
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
+                        .typedTextFont()
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 8)
