@@ -8,6 +8,7 @@ struct GuestRoute: Equatable, Sendable {
     let chat: String?
     /// The sign-in and the sharing of the bot this device had when it was tapped (`GuestApp.open`):
     /// one that waits never opens under a later one.
+    /// `share` is empty for a listed bot whose sharing has no id, nil for a bot not listed then.
     var device: String? = nil
     var share: String? = nil
 }
@@ -246,7 +247,8 @@ enum GuestNotifications {
         // A guest push whose key was removed, or is current but the push expired: a known guest key
         // (retired or current) opens the guest home, never a dashboard.
         if isRetiredGuestKid(kid) { return .guest(guestHome) }
-        guard keys != nil, let guests else { return .unreadable(isGuests: false) }
-        return guests.contains(where: { $0.pushKid == kid }) ? .guest(guestHome) : .other
+        let isGuests = guests?.contains { $0.pushKid == kid } ?? false
+        guard keys != nil, guests != nil else { return .unreadable(isGuests: isGuests) }
+        return isGuests ? .guest(guestHome) : .other
     }
 }

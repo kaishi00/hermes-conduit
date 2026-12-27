@@ -18,6 +18,8 @@ struct GuestHomeView: View {
     @State private var picked: [String: GuestBot] = [:]
     /// Each owner's chats as last read, for who started the one a notification opens.
     @State private var listed: [String: [GuestChatRow]] = [:]
+    /// This home has looked for the chat a tap's last one was on.
+    @State private var looked = false
     /// The owner's reminders screen the home asked to open.
     @State private var remindersOpen: GuestRemindersOpen?
 
@@ -34,10 +36,15 @@ struct GuestHomeView: View {
         .scrollContentBackground(.hidden)
         .navigationTitle(Text(AppLocalization.string("Shared bots", table: .rooms)))
         // Not in the sections: the List builds only those near the screen, so another owner's would never hear it.
-        .onChange(of: app.openRoute, initial: true) { _, wanted in openTapped(wanted) }
+        .onChange(of: app.openRoute, initial: true) { _, wanted in
+            // The tap's home shown again (unlocked, or what was under it closed): back on its chat.
+            let again = isTapScreen && !looked ? app.tapScreenChat : nil
+            looked = true
+            openTapped(wanted ?? again)
+        }
         .onChange(of: opened) { _, open in
             guard isTapScreen else { return }
-            app.tapScreenChat = open.map { GuestRoute(owner: $0.ownerInbox, bot: $0.bot.id, chat: $0.chat) }
+            app.tapScreenChat = open.map { app.bound(GuestRoute(owner: $0.ownerInbox, bot: $0.bot.id, chat: $0.chat)) }
         }
         // Here, outside the List: a destination inside its lazy rows breaks the section's layout
         // (SwiftUI's "navigation destination inside a lazy container").
@@ -67,14 +74,16 @@ struct GuestHomeView: View {
     private func openTapped(_ wanted: GuestRoute?) {
         guard let wanted, app.takesTaps(tapScreen: isTapScreen) else { return }
         app.openRoute = nil
-        let tap = app.taps, before = opened
+        if isTapScreen { app.tapScreenChat = wanted }
+        let tap = app.tapOrder, before = opened, reminders = remindersOpen
         Task {
             let place = await app.destination(for: wanted)
             // A newer tap, or the guest opened something else while the owner was asked.
-            guard app.taps == tap, opened == before else { return }
+            guard app.tapOrder == tap, opened == before, remindersOpen == reminders else { return }
             remindersOpen = nil
             guard let place else {
                 opened = nil
+                if isTapScreen { app.tapScreenChat = nil }
                 return
             }
             picked[wanted.owner] = place.bot

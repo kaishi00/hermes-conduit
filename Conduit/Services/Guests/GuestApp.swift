@@ -60,12 +60,14 @@ final class GuestApp: ObservableObject {
     @Published var taps = 0
     /// The guest home over whatever is on screen, for a tap with no guest home there to take it.
     @Published var tapScreen: GuestTapScreen?
-    /// The chat open in it, so one put away behind Face ID comes back on that chat.
+    /// The chat open in it, or being opened, so one put away and shown again comes back on that chat.
     var tapScreenChat: GuestRoute?
     /// A tapped notification from an owner this device has nothing left of.
     @Published var tapRefused = false
-    /// Guest homes on screen, the tap's own too (GuestRootView).
+    /// Guest homes on screen, but not the tap's own (GuestRootView): one of those on its way out takes nothing.
     var homesOnScreen = 0
+    /// Goes up whenever something newer is tapped, a dashboard's too, before anything about it is known.
+    var tapOrder = 0
     /// The last tap that was given its place.
     var placedTap = 0
     /// A tap whose keys or records couldn't be read yet.

@@ -62,13 +62,18 @@ struct GuestRootView: View {
         .sheet(isPresented: $joining) {
             GuestJoinView(app: app)
         }
-        // A tapped notification's chat opens under Settings: it goes, so the chat is seen.
-        .onChange(of: app.taps) { _, _ in showsSettings = false }
+        // A tapped notification's chat opens under Settings or Join another invite: they go, so the chat is seen.
+        .onChange(of: app.taps) { _, _ in
+            showsSettings = false
+            joining = false
+        }
         .onAppear {
-            app.homesOnScreen += 1
+            if !isTapScreen { app.homesOnScreen += 1 }
             app.refresh()
         }
-        .onDisappear { app.homesOnScreen = max(0, app.homesOnScreen - 1) }
+        .onDisappear {
+            if !isTapScreen { app.homesOnScreen = max(0, app.homesOnScreen - 1) }
+        }
     }
 
     static func joinFailure(_ access: GuestAccess) -> String {

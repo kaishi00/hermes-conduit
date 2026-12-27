@@ -197,24 +197,28 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             let tap = GuestNotifications.tap(userInfo: userInfo, guests: GuestNotifications.guestRecords())
             // Only a plain tap waits for the Keychain: a guest's push has no buttons, and a
             // dashboard's Approve or Quiet for today has little time.
-            let waits: Bool
-            if case .unreadable = tap { waits = response.actionIdentifier == UNNotificationDefaultActionIdentifier } else { waits = false }
-            if case .guest(let route) = tap {
-                Task { @MainActor in
-                    // An older tap on a call no longer starts one behind the guest chat.
-                    PushNotificationService.shared.standDownWaitingCallTap { HermesNativeCalls.shared.isAnswered($0) }
-                    GuestApp.shared.openTapped(read: { .guest(route) }, other: {})
-                    completionHandler()
-                }
-                return
+            let opensHere: Bool
+            switch tap {
+            case .guest: opensHere = true
+            case .unreadable: opensHere = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            case .other: opensHere = false
             }
-            if waits {
+            if opensHere {
                 Task { @MainActor in
                     GuestApp.shared.openTapped(
+                        first: tap,
                         read: { GuestNotifications.tap(userInfo: userInfo, guests: GuestNotifications.guestRecords()) },
+                        guest: { PushNotificationService.shared.standDownWaitingTap { HermesNativeCalls.shared.isAnswered($0) } },
                         other: {
-                            AppStateRuntimeRegistry.shared.appState.releaseLaunchDashboardChoice(for: "a notification")
-                            PushNotificationService.shared.receiveNotificationPayload(userInfo)
+                            // A dashboard's after all: as its tap below.
+                            let appState = AppStateRuntimeRegistry.shared.appState
+                            appState.releaseLaunchDashboardChoice(for: "a notification")
+                            guard AppState.isPhoneChangesPush(userInfo) else {
+                                PushNotificationService.shared.receiveNotificationPayload(userInfo)
+                                return
+                            }
+                            PushNotificationService.shared.standDownWaitingCallTap { HermesNativeCalls.shared.isAnswered($0) }
+                            Task { await appState.handlePhoneChangesPush(userInfo) }
                         })
                     completionHandler()
                 }

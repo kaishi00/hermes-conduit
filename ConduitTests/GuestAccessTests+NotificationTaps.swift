@@ -99,7 +99,9 @@ extension GuestAccessTests {
         keys.save(key)
         XCTAssertEqual(GuestNotifications.tap(userInfo: push, store: keys, guests: nil, seen: seen), .unreadable(isGuests: true))
         keys.readable = false
-        XCTAssertEqual(GuestNotifications.tap(userInfo: push, store: keys, guests: [ana], seen: seen), .unreadable(isGuests: false))
+        XCTAssertEqual(GuestNotifications.tap(userInfo: push, store: keys, guests: nil, seen: seen), .unreadable(isGuests: false))
+        XCTAssertEqual(GuestNotifications.tap(userInfo: push, store: keys, guests: [ana], seen: seen), .unreadable(isGuests: true),
+                       "The records already say whose key it is")
         // Reading it early used nothing up.
         keys.readable = true
         XCTAssertEqual(GuestNotifications.tap(userInfo: push, store: keys, guests: [ana], seen: seen),
@@ -159,12 +161,28 @@ extension GuestAccessTests {
         XCTAssertNotNil(t.app.tapScreen)
         XCTAssertFalse(t.app.tapRefused)
         t.app.closeTapScreen()
+        t.app.standDownTap()
         t.store.remove(ownerInbox: t.eric)
         t.store.remove(ownerInbox: t.ana)
         t.app.open(GuestNotifications.guestHome)
         t.app.placeTap(rootIsHome: false)
         XCTAssertNil(t.app.tapScreen)
         XCTAssertTrue(t.app.tapRefused)
+        // Not over what was tapped since.
+        t.app.standDownTap()
+        XCTAssertFalse(t.app.tapRefused)
+    }
+
+    /// A tapped invite's Join card is over the home: the chat goes over it, not under.
+    @MainActor
+    func testATapOpensOverATappedInvitesCard() throws {
+        let t = try tapped()
+        t.app.linkedInvite = GuestLinkedInvite(text: "an invite")
+        t.app.open(GuestRoute(owner: t.eric, bot: "furina", chat: "c1"))
+        XCTAssertFalse(t.app.takesTaps(tapScreen: false))
+        t.app.placeTap(rootIsHome: true)
+        XCTAssertNotNil(t.app.tapScreen)
+        XCTAssertNotNil(t.app.linkedInvite)
     }
 
     // MARK: - Whose chat, under which sharing
@@ -219,7 +237,65 @@ extension GuestAccessTests {
         XCTAssertNil(left)
     }
 
+    /// A record from before sharings had ids: one the bot gets later is another sharing.
+    @MainActor
+    func testATapOnABotWithNoSharingIDIsStillThatSharing() async throws {
+        let t = try tapped()
+        t.app.refresh()
+        let session = try XCTUnwrap(t.app.session(ownerInbox: t.eric))
+        XCTAssertTrue(session.update { $0.botShares = nil })
+        t.app.open(GuestRoute(owner: t.eric, bot: "furina", chat: "c1"))
+        let route = try XCTUnwrap(t.app.openRoute)
+        let now = await t.app.destination(for: route)
+        XCTAssertEqual(now?.chat, "c1")
+        XCTAssertTrue(session.update { $0.botShares = ["furina": "share-later"] })
+        let later = await t.app.destination(for: route)
+        XCTAssertNil(later)
+    }
+
     // MARK: - Waiting taps
+
+    /// Known to be a guest's when it was tapped, then no longer readable, or read as nothing known.
+    @MainActor
+    func testAGuestsTapStaysAGuests() async throws {
+        let t = try tapped()
+        var others = 0, guests = 0
+        t.app.openTapped(first: .unreadable(isGuests: true), delay: 0.01, tries: 3, read: { .unreadable(isGuests: false) },
+                         guest: { guests += 1 }, other: { others += 1 })
+        try await waitUntil(timeout: 10) { t.app.homeGeneration == 1 }
+        t.app.openTapped(first: .unreadable(isGuests: true), read: { .other }, guest: { guests += 1 }, other: { others += 1 })
+        XCTAssertEqual(t.app.homeGeneration, 2)
+        XCTAssertEqual(guests, 2)
+        XCTAssertEqual(others, 0)
+    }
+
+    /// Records that never became readable can't say it's shared now: the home, not the chat.
+    @MainActor
+    func testATapWhoseRecordsStayUnreadableOpensTheHome() async throws {
+        let t = try tapped()
+        t.backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        t.store.reload()
+        t.app.openTapped(first: .guest(GuestRoute(owner: t.ana, bot: "furina", chat: "c1")), delay: 0.01, tries: 3,
+                         read: { .other }, other: { XCTFail("never a dashboard's") })
+        try await waitUntil(timeout: 10) { t.app.taps == 1 }
+        XCTAssertNil(t.app.openRoute)
+        XCTAssertEqual(t.app.homeGeneration, 1)
+    }
+
+    /// A dashboard's chat or call still waiting for Hermes doesn't open behind the guest's; a Reply's words still go.
+    @MainActor
+    func testAGuestsTapReplacesADashboardsStillWaiting() {
+        let service = PushNotificationService(retryDelay: .zero)
+        service.routeChatLink(ConduitNotificationTarget(profile: "code", sessionId: "st-2", type: "response.ready"))
+        XCTAssertNotNil(service.pendingTarget)
+        service.standDownWaitingTap { _ in false }
+        XCTAssertNil(service.pendingTarget)
+        var reply = ConduitNotificationTarget(profile: "code", sessionId: "st-2", type: "response.ready")
+        reply.reply = "On my way"
+        service.routeChatLink(reply)
+        service.standDownWaitingTap { _ in false }
+        XCTAssertEqual(service.pendingTarget, reply)
+    }
 
     @MainActor
     func testATapWaitsForRecordsThatCannotBeReadYet() async throws {
@@ -337,18 +413,24 @@ extension GuestAccessTests {
         t.app.open(route)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(t.app.openRoute?.chat, "c1", "Without the host it only waits")
-        XCTAssertEqual(t.app.homesOnScreen, 0)
+        XCTAssertNil(bare.rootViewController?.presentedViewController)
         bare.isHidden = true
         bare.rootViewController = nil
 
-        _ = show(TapRoot(appState: state, app: t.app, words: Words(), covered: false))
-        try await waitUntil(timeout: 20) { t.app.tapScreenChat == route }
+        let window = show(TapRoot(appState: state, app: t.app, words: Words(), covered: false))
+        try await waitUntil(timeout: 20) { Self.box(over: window) != nil }
         XCTAssertNil(t.app.openRoute)
-        XCTAssertEqual(t.app.homesOnScreen, 1)
-        // The other owner's chat of the same id, tapped with this one open.
-        t.app.open(GuestRoute(owner: t.eric, bot: "furina", chat: "c1"))
-        try await waitUntil(timeout: 20) { t.app.tapScreenChat == GuestRoute(owner: t.eric, bot: "furina", chat: "c1") }
-        XCTAssertEqual(t.app.homesOnScreen, 1)
+        XCTAssertEqual(t.app.tapScreenChat, t.app.bound(route))
+        // The other owner's chat of the same id, tapped as iOS hands it over, with this one open.
+        let screen = t.app.tapScreen, first = Self.box(over: window)
+        t.app.openTapped(first: .guest(GuestRoute(owner: t.eric, bot: "furina", chat: "c1")), read: { .other }, other: {})
+        try await waitUntil(timeout: 20) { t.app.tapScreenChat?.owner == t.eric && Self.box(over: window).map { $0 !== first } == true }
+        XCTAssertEqual(t.app.tapScreen, screen)
+        // A dashboard's, then a guest's again while the sheet is still on its way out.
+        t.app.standDownTap()
+        t.app.openTapped(first: .guest(route), read: { .other }, other: {})
+        try await waitUntil(timeout: 20) { t.app.tapScreen != nil && t.app.tapScreen != screen && t.app.openRoute == nil && Self.box(over: window) != nil }
+        XCTAssertEqual(t.app.tapScreenChat?.owner, t.ana)
     }
 
     /// Something already up (Settings, a new chat with words in it) stays as it was under the chat.
@@ -364,8 +446,9 @@ extension GuestAccessTests {
         t.app.open(GuestRoute(owner: t.ana, bot: "furina", chat: "c1"))
         try await waitUntil(timeout: 20) { t.app.tapScreenChat?.owner == t.ana }
         XCTAssertTrue(window.rootViewController?.presentedViewController === under)
+        try await waitUntil(timeout: 20) { under?.presentedViewController != nil }
         t.app.standDownTap()
-        try await waitUntil(timeout: 20) { t.app.homesOnScreen == 0 }
+        try await waitUntil(timeout: 20) { under?.presentedViewController == nil }
         XCTAssertTrue(window.rootViewController?.presentedViewController === under)
         XCTAssertEqual(words.text, "half typed")
     }
@@ -377,21 +460,34 @@ extension GuestAccessTests {
         let state = dashboardState(faceID: true)
         state.showLogin = true
         XCTAssertTrue(state.guestTapsWait)
-        _ = show(TapRoot(appState: state, app: t.app, words: Words(), covered: false))
-        let route = GuestRoute(owner: t.ana, bot: "furina", chat: "c1")
-        t.app.open(route)
+        let window = show(TapRoot(appState: state, app: t.app, words: Words(), covered: false))
+        t.app.open(GuestRoute(owner: t.ana, bot: "furina", chat: "c1"))
         try await waitUntil(timeout: 20) { t.app.tapScreen != nil }
         try await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(t.app.homesOnScreen, 0)
+        XCTAssertNil(window.rootViewController?.presentedViewController)
         XCTAssertEqual(t.app.openRoute?.chat, "c1")
         state.showLogin = false
-        try await waitUntil(timeout: 20) { t.app.tapScreenChat == route }
+        try await waitUntil(timeout: 20) { Self.box(over: window) != nil }
         state.showLogin = true
-        try await waitUntil(timeout: 20) { t.app.homesOnScreen == 0 }
+        try await waitUntil(timeout: 20) { window.rootViewController?.presentedViewController == nil }
         XCTAssertNotNil(t.app.tapScreen)
         state.showLogin = false
-        try await waitUntil(timeout: 20) { t.app.homesOnScreen == 1 && t.app.openRoute == nil }
-        XCTAssertEqual(t.app.tapScreenChat, route)
+        try await waitUntil(timeout: 20) { Self.box(over: window) != nil }
+        XCTAssertEqual(t.app.tapScreenChat?.owner, t.ana)
+    }
+
+    /// The message box of a guest chat shown over the window's root: the chat is really open, not just asked for.
+    @MainActor
+    private static func box(over window: UIWindow) -> UITextView? {
+        func find(in view: UIView) -> UITextView? {
+            (view as? UITextView) ?? view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+        var top = window.rootViewController?.presentedViewController, found: UITextView?
+        while let shown = top {
+            found = find(in: shown.view) ?? found
+            top = shown.presentedViewController
+        }
+        return found
     }
 
     /// A sign-in screen with no Face ID doesn't hold back another person's chat.

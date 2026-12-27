@@ -14,29 +14,43 @@ extension GuestApp {
     static let tapReadTries = 20
 
     /// A tapped push. Usually read at once; one that can't be yet (the Keychain, just after a launch)
-    /// is tried again for a few seconds. `other` runs when it isn't a guest's, or nothing says it is.
-    func openTapped(delay: TimeInterval = GuestApp.tapReadDelay, tries: Int = GuestApp.tapReadTries,
-                    read: @escaping @MainActor () -> GuestNotifications.Tap, other: @escaping @MainActor () -> Void) {
-        standDownTap()
-        /// True once it's settled. `known` is kept: a sealed push reads as its chat only once.
+    /// is tried again for a few seconds. `first`: what it read as when tapped. `guest` runs as a guest's
+    /// opens, `other` when it isn't a guest's, or nothing ever said it is.
+    func openTapped(first: GuestNotifications.Tap = .unreadable(isGuests: false),
+                    delay: TimeInterval = GuestApp.tapReadDelay, tries: Int = GuestApp.tapReadTries,
+                    read: @escaping @MainActor () -> GuestNotifications.Tap,
+                    guest: @escaping @MainActor () -> Void = {}, other: @escaping @MainActor () -> Void) {
+        dropWaitingTap()
+        /// True once it's settled. `known` is kept: a sealed push reads as its chat only once, and one
+        /// known to be a guest's stays one, whatever a later read can't say.
         func settle(_ known: inout GuestNotifications.Tap, last: Bool) -> Bool {
-            if case .unreadable = known { known = read() }
+            if case .unreadable(let isGuests) = known {
+                known = read()
+                if isGuests, known == .other { known = .guest(GuestNotifications.guestHome) }
+                if isGuests, case .unreadable = known { known = .unreadable(isGuests: true) }
+            }
             switch known {
-            case .other:
-                other()
-                return true
             case .guest(let route):
                 if store.unreadable { store.reload() }
                 guard !store.unreadable || last else { return false }
-                open(route)
+                guest()
+                // Records still unreadable can't say whether it's shared now.
+                open(store.unreadable ? GuestNotifications.guestHome : route)
                 return true
-            case .unreadable(let isGuests):
+            case .unreadable(isGuests: true):
                 guard last else { return false }
-                if isGuests { open(GuestNotifications.guestHome) } else { other() }
+                guest()
+                open(GuestNotifications.guestHome)
+                return true
+            case .unreadable where !last:
+                return false
+            case .unreadable, .other:
+                standDownTap()
+                other()
                 return true
             }
         }
-        var known = GuestNotifications.Tap.unreadable(isGuests: false)
+        var known = first
         guard !settle(&known, last: tries <= 1) else { return }
         waitingTap = Task { [known] in
             var known = known
@@ -51,13 +65,12 @@ extension GuestApp {
 
     /// A tapped notification: the chat it names, or the guest home for an owner this device no longer has.
     func open(_ route: GuestRoute) {
-        waitingTap?.cancel()
-        waitingTap = nil
+        dropWaitingTap()
         if store.unreadable { store.reload() }
         taps += 1
-        guard let access = store.joined.first(where: { $0.ownerInbox == route.owner }) else {
+        guard store.joined.contains(where: { $0.ownerInbox == route.owner }) else {
             // An owner left or gone: the guest home, with whatever chat was open closed.
-            openRoute = nil
+            tapScreenChat = nil
             homeGeneration += 1
             // With nobody sharing there's no home to show: it says so.
             if !hasAccess, !store.unreadable {
@@ -68,18 +81,32 @@ extension GuestApp {
         }
         // A cold launch can be tapped before anything else asked for the sessions.
         refresh()
+        openRoute = bound(route)
+    }
+
+    /// The route with this device's sign-in and the bot's sharing as they are now. A bot on the list with
+    /// no sharing id of its own (an older record) is that sharing too, not any later one.
+    func bound(_ route: GuestRoute) -> GuestRoute {
+        guard let access = store.joined.first(where: { $0.ownerInbox == route.owner }) else { return route }
         var bound = route
         bound.device = access.deviceID
-        bound.share = route.bot.flatMap { access.botShares?[$0] }
-        openRoute = bound
+        bound.share = access.bots.first { $0.id == route.bot }.map { access.botShares?[$0.id] ?? "" }
+        return bound
+    }
+
+    /// A newer tap: whatever an older guest's was still waiting for is dropped.
+    private func dropWaitingTap() {
+        waitingTap?.cancel()
+        waitingTap = nil
+        openRoute = nil
+        tapRefused = false
+        tapOrder += 1
     }
 
     /// Something newer was tapped: a guest's tap still waiting is dropped, and its screen closes, so
     /// neither shows over what was asked for since. Unsent words stay with their chats.
     func standDownTap() {
-        waitingTap?.cancel()
-        waitingTap = nil
-        openRoute = nil
+        dropWaitingTap()
         placedTap = taps
         closeTapScreen()
     }
@@ -90,10 +117,13 @@ extension GuestApp {
         if tapScreen != nil { tapScreen = nil }
     }
 
-    /// Whether a guest home opens tapped chats: the tap's own when it's up, else the one on screen. Under
-    /// something shared from another app the tap gets its own, over it.
+    /// Something of the guest's own is over the home on screen: a chat shared from another app, or a
+    /// tapped invite's Join card. A tap gets its own home over it, and it stays as it was.
+    private var homeIsCovered: Bool { sharedChat != nil || linkedInvite != nil }
+
+    /// Whether a guest home opens tapped chats: the tap's own when it's up, else the one on screen.
     func takesTaps(tapScreen isTapScreen: Bool) -> Bool {
-        isTapScreen || (tapScreen == nil && sharedChat == nil)
+        isTapScreen || (tapScreen == nil && !homeIsCovered)
     }
 
     /// Gives the newest tap a guest home if there's none on screen to take it. `rootIsHome`: the guest
@@ -101,14 +131,8 @@ extension GuestApp {
     func placeTap(rootIsHome: Bool) {
         guard placedTap != taps else { return }
         placedTap = taps
-        guard tapScreen == nil, sharedChat != nil || !(rootIsHome || homesOnScreen > 0) else { return }
+        guard tapScreen == nil, homeIsCovered || !(rootIsHome || homesOnScreen > 0) else { return }
         tapScreen = GuestTapScreen()
-    }
-
-    /// The tap's home was put away behind Face ID: its chat opens again with it. Asked once unlocked, since
-    /// the home on its way out would take it.
-    func keepTapScreenChat() {
-        if tapScreen != nil, openRoute == nil { openRoute = tapScreenChat }
     }
 
     /// The bot a tapped chat is with, by the owner's current list and nothing else: never another bot in
@@ -127,7 +151,7 @@ extension GuestApp {
         guard sessions[route.owner] === session, session.isLive,
               route.device == nil || route.device == session.access.deviceID,
               let bot = Self.tappedBot(route, bots: session.access.bots),
-              route.share == nil || route.share == session.share(of: bot.id) else { return nil }
+              route.share == nil || route.share == (session.share(of: bot.id) ?? "") else { return nil }
         return (session, bot, chat)
     }
 }

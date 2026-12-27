@@ -320,7 +320,7 @@ extension AppState {
     /// dashboard can be out of reach for hours.
     var guestTapsWait: Bool {
         guard showLogin, let id = savedDashboardRegistry.activeDashboardID,
-              let credentials = KeychainHelper.loadCredentials(dashboardID: id), credentials.requiresFaceID else { return false }
+              let credentials = savedSignInCredentials(dashboardID: id), credentials.requiresFaceID else { return false }
         return !faceIDUnlockHolds(for: id, credentials)
     }
 

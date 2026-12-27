@@ -25,15 +25,12 @@ struct GuestTapHost: ViewModifier {
         content
             .sheetAboveAll(item: Binding(get: { shows ? guestApp.tapScreen : nil },
                                          set: { if $0 == nil, shows { guestApp.closeTapScreen() } }),
-                           preferredColorScheme: appState.themePreference.colorScheme) { _ in
-                GuestTapSheet(appState: appState, guestApp: guestApp)
+                           preferredColorScheme: appState.themePreference.colorScheme) { screen in
+                GuestTapSheet(appState: appState, guestApp: guestApp, screen: screen)
                     .environmentObject(appState)
             }
             .onChange(of: guestApp.taps, initial: true) { _, _ in place() }
             .onChange(of: isPrimaryWindow) { _, _ in place() }
-            .onChange(of: waits) { _, waits in
-                if !waits, isPrimaryWindow { guestApp.keepTapScreenChat() }
-            }
             .alert(Text(verbatim: GuestChatModel.refusal("revoked", bot: "") ?? ""),
                    isPresented: Binding(get: { isPrimaryWindow && guestApp.tapRefused },
                                         set: { if !$0 { guestApp.tapRefused = false } })) {
@@ -49,11 +46,13 @@ struct GuestTapHost: ViewModifier {
 private struct GuestTapSheet: View {
     @ObservedObject var appState: AppState
     @ObservedObject var guestApp: GuestApp
+    let screen: GuestTapScreen
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        if appState.guestTapsWait {
-            // Locked with something open over this: it goes first, then the sheet (GuestSharedChatSheet).
+        if appState.guestTapsWait || guestApp.tapScreen != screen {
+            // Locked, or a dashboard's tapped since, with something open over this (a file picker): that
+            // goes first, then the sheet (GuestSharedChatSheet).
             Color.clear.task {
                 while !Task.isCancelled {
                     dismiss()
