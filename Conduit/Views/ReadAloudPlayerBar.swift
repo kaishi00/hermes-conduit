@@ -134,3 +134,62 @@ struct ReadAloudControls: View {
         .foregroundStyle(Color.conduitAccent)
     }
 }
+
+/// The speaker button of a text that isn't the chat's own reply (a room
+/// message, an Inbox report, a scheduled job's report): Read, then Stop, or
+/// Resume while a pause holds it. The only part of its row that observes
+/// the read aloud controller.
+struct ReadAloudControl: View {
+    @ObservedObject var controller: MessageReadAloudController
+    let messageID: String
+    let unavailable: Bool
+    /// A report isn't a response, so VoiceOver doesn't call it one.
+    var isReport = false
+    var font: ScaledFont = .footnote.weight(.semibold)
+    var idleColor: Color = .secondary
+    let toggle: () -> Void
+
+    private var isActive: Bool { controller.isActiveMessage(messageID) }
+    private var isPaused: Bool { isActive && controller.isPaused }
+
+    var body: some View {
+        Button {
+            if isPaused {
+                Haptics.light()
+                controller.resume()
+                return
+            }
+            if isActive { Haptics.medium() } else { Haptics.light() }
+            toggle()
+        } label: {
+            Group {
+                if case .preparing(let id) = controller.state, id == messageID {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: isPaused ? "play.fill" : isActive ? "stop.fill" : "speaker.wave.2")
+                }
+            }
+            .scaledFont(font)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .padding(-6)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(isActive ? Color.conduitAccent : idleColor)
+        .disabled(unavailable && !isActive)
+        .opacity(unavailable && !isActive ? 0.45 : 1)
+        .accessibilityLabel(label)
+    }
+
+    private var label: String {
+        if isReport {
+            return isPaused ? AppLocalization.string("Resume reading aloud", table: .voice)
+                : isActive ? AppLocalization.string("Stop reading aloud", table: .voice)
+                : AppLocalization.string("Read Aloud")
+        }
+        return isPaused ? AppLocalization.string("Resume reading response")
+            : isActive ? AppLocalization.string("Stop reading response")
+            : AppLocalization.string("Read response aloud")
+    }
+}

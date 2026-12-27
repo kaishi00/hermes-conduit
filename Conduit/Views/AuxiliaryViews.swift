@@ -4822,8 +4822,7 @@ private struct NotificationsSettingsDetail: View {
                                     Label(AppLocalization.string("Rotate encryption keys", table: .settings), systemImage: "arrow.triangle.2.circlepath")
                                 }
                                 .scaledFont(.footnote)
-                                // A tap while keys are being set up would only
-                                // wait for the next connect.
+                                // Keys being set up may be new ones already.
                                 .disabled(notifications.isProvisioningEncryption)
                                 Text("Conduit gives this dashboard's hosts new keys by itself every 7 days. The old keys still open notifications already on their way for 7 days.")
                                     .scaledFont(.footnote)

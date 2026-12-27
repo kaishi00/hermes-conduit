@@ -483,7 +483,41 @@ extension AppState {
         return true
     }
 
-    func toggleReadAloud(messageID: String, content: String, speakingAs: String? = nil) {
+    /// A scheduled job's report in the open chat, from its card's button:
+    /// the job's name, then the report, in the voice the chat's replies are
+    /// read in.
+    func toggleReadAloud(cronReport report: CronBotChatReport, messageID: String) {
+        guard offlineChatPresentation == nil else { return }
+        toggleReadAloud(messageID: messageID, content: report.spoken, speakingAs: openChatReadAloudSpeaker, isReport: true)
+    }
+
+    /// An Inbox report, from its page: its title, then its text, never its
+    /// list of links. Its sender is a script, not a bot, so it's read in the
+    /// active profile's voice, whichever store or dashboard keeps it.
+    func toggleReadAloud(feedReport row: FeedReportRow) {
+        toggleReadAloud(messageID: Self.feedReadAloudID(row), content: row.report.spoken, isReport: true)
+    }
+
+    private static let feedReadAloudPrefix = "feed:"
+
+    static func feedReadAloudID(_ row: FeedReportRow) -> String {
+        feedReadAloudPrefix + row.id
+    }
+
+    /// A reading that failed says why on the chat's error line; an Inbox
+    /// report's on its own page (FeedReportReadAloudError), since a notice
+    /// would be behind the report's sheet, or in a notice once it's left.
+    func readAloudFailed(_ message: String) {
+        if case .failed(let messageID, _) = messageReadAloudController.state, messageID.hasPrefix(Self.feedReadAloudPrefix) {
+            if messageID != shownFeedReadAloudID {
+                showNotice(message, systemImage: "exclamationmark.triangle.fill")
+            }
+        } else {
+            errorMessage = message
+        }
+    }
+
+    func toggleReadAloud(messageID: String, content: String, speakingAs: String? = nil, isReport: Bool = false) {
         if messageReadAloudController.isActiveMessage(messageID) {
             messageReadAloudController.stop()
             return
@@ -508,7 +542,7 @@ extension AppState {
         // stream opens — otherwise both engines play at once. A call is
         // never ended here: readAloudUnavailableReason refuses the tap.
         voiceConversationController.stop()
-        messageReadAloudController.toggle(messageID: messageID, content: content)
+        messageReadAloudController.toggle(messageID: messageID, content: content, isReport: isReport)
     }
 
     func refreshVoiceCapabilities() async {
