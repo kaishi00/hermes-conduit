@@ -2166,6 +2166,36 @@ extension VoiceConversationControllerTests {
         }
     }
 
+    /// A job in a chat of its own, too: its request taken back there ends
+    /// it, before or after its receipt, and one that never ran isn't kept
+    /// in Work or said to have started. Another message's notice ends
+    /// nothing, and the job starts and is kept as ever.
+    func testANewJobEndsWhenItsOwnWaitingRequestIsWithdrawn() async {
+        for (withdrawn, ends) in [("adm-job", true), ("adm-update", false)] {
+            for beforeReceipt in [false, true] {
+                let (supervisor, fake) = makeSupervisor()
+                fake.admitsOnSubmit = "adm-job"
+                let notice: @MainActor () -> Void = { [weak supervisor] in
+                    supervisor?.observe(.queuedMessageWithdrawn(sessionId: "rt-1", admissionID: withdrawn))
+                }
+                if beforeReceipt { fake.duringSubmit = { notice() } }
+                let said = await supervisor.startJob(instructions: "check the build")
+                if !beforeReceipt { notice() }
+                XCTAssertEqual(supervisor.jobs.first?.status, ends ? .cancelled : .running)
+                let title = supervisor.jobs.first?.title ?? ""
+                XCTAssertEqual(fake.kept.count, ends && beforeReceipt ? 0 : 1)
+                XCTAssertEqual(fake.cancelled, [], "nothing of it runs there")
+                // The start's own reply says it; once started, a notice does.
+                XCTAssertEqual(supervisor.listedJobs.count, ends && beforeReceipt ? 0 : 1)
+                XCTAssertEqual(supervisor.takePendingNotice() != nil, ends && !beforeReceipt, "said once")
+                XCTAssertNil(supervisor.takePendingNotice())
+                if ends, beforeReceipt {
+                    XCTAssertEqual(said, AppLocalization.string("\(title) was cancelled."))
+                }
+            }
+        }
+    }
+
     /// Issue 4338: a completion held for the receipt that turns out the
     /// job's own ends it; a server that names no admission, or a receipt
     /// that names none (the chat's last one kept), reads as before.

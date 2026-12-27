@@ -2153,57 +2153,13 @@ struct GroupReadAloudButton: View {
     var memberProfile: String? = nil
 
     var body: some View {
-        GroupReadAloudControl(
+        ReadAloudControl(
             controller: appState.messageReadAloudController,
             messageID: appState.activeRoomSurface.map {
                 AppState.roomReadAloudID(roomID: $0.room.roomID, eventID: eventID)
             } ?? "",
             unavailable: appState.readAloudUnavailableReason != nil,
             toggle: { appState.toggleRoomReadAloud(eventID: eventID, text: text, memberProfile: memberProfile) }
-        )
-    }
-}
-
-private struct GroupReadAloudControl: View {
-    @ObservedObject var controller: MessageReadAloudController
-    let messageID: String
-    let unavailable: Bool
-    let toggle: () -> Void
-
-    private var isActive: Bool { controller.isActiveMessage(messageID) }
-    private var isPaused: Bool { isActive && controller.isPaused }
-
-    var body: some View {
-        Button {
-            if isPaused {
-                Haptics.light()
-                controller.resume()
-                return
-            }
-            if isActive { Haptics.medium() } else { Haptics.light() }
-            toggle()
-        } label: {
-            Group {
-                if case .preparing(let id) = controller.state, id == messageID {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: isPaused ? "play.fill" : isActive ? "stop.fill" : "speaker.wave.2")
-                }
-            }
-            .scaledFont(.footnote.weight(.semibold))
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-            .padding(-6)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(isActive ? Color.conduitAccent : Color.secondary)
-        .disabled(unavailable && !isActive)
-        .opacity(unavailable && !isActive ? 0.45 : 1)
-        .accessibilityLabel(
-            isPaused ? AppLocalization.string("Resume reading response")
-                : isActive ? AppLocalization.string("Stop reading response")
-                : AppLocalization.string("Read response aloud")
         )
     }
 }

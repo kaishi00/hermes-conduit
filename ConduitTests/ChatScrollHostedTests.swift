@@ -1105,7 +1105,7 @@ final class ChatScrollHostedTests: XCTestCase {
 
     /// Sends a message, and draws its bubble's first frame with the
     /// transcript scrolled `by` and not laid out since, as a frame can find
-    /// it: taking the bubble's picture then runs the transcript's pass,
+    /// it: that frame then runs the transcript's pass,
     /// whose cells for the rows coming in go through the player.
     private func drawFirstFrame(photos: Int, scrolledBy distance: CGFloat) throws -> Mounted {
         UserDefaults.standard.set(true, forKey: ChatReplyStartPreference.key)
@@ -1134,7 +1134,7 @@ final class ChatScrollHostedTests: XCTestCase {
         collectionView.contentOffset.y += distance
         XCTAssertEqual(rows(), before, "the pass still waits")
         player.perform(NSSelectorFromString("draw:"), with: link)
-        XCTAssertFalse(rows().isSubset(of: before), "the picture ran it, and other rows came in")
+        XCTAssertFalse(rows().isSubset(of: before), "the frame ran it, and other rows came in")
         mounted.scroller.userDragEnded()
         return mounted
     }
@@ -1172,7 +1172,7 @@ final class ChatScrollHostedTests: XCTestCase {
     func testASentBubbleWhoseOwnCellGoesInItsPictureEnds() throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "the row only fades in")
         let mounted = try drawFirstFrame(photos: 0, scrolledBy: -3000)
-        settle(mounted.host.view, seconds: SentBubbleFlight.longest + 0.3)
+        // Now, not after `longest`: that shows the message whatever happened.
         try assertNothingIsLeftOfTheDrip(in: mounted)
     }
 

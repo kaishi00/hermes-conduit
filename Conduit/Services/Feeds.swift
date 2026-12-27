@@ -179,6 +179,14 @@ struct FeedReport: Identifiable, Hashable {
         return body.hasSuffix(footer) ? String(body.dropLast(footer.count)) : body
     }
 
+    /// What Read Aloud says: the title, then the text as it's shown. The
+    /// links are for tapping, so they aren't said.
+    var spoken: String {
+        [title, shownBody].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+    }
+
     /// "Filed by Hermes" for a report Hermes filed itself; nil for a script's.
     var filedBy: String? {
         byHermes ? AppLocalization.string("Filed by Hermes") : nil

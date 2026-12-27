@@ -661,6 +661,65 @@ extension AppStateReadAloudTests {
         harness.readAloudController.stop()
     }
 
+    /// Issue 5308: an Inbox report is read from its page, its title and text
+    /// but not its links, in the active profile's voice, and a second tap
+    /// stops it.
+    func testAnInboxReportReadsItsTitleAndTextButNotItsLinks() async throws {
+        let harness = makeHarness(snapshot: ttsOnlySnapshot)
+        let app = harness.appState
+        // The active profile's gateway, which the harness starts with.
+        let gateway = harness.readAloudGateway
+        app.botChatSessionProfiles["bot-chat"] = "atlas"
+        app.activeSessionId = "bot-chat"
+        let report = try XCTUnwrap(FeedReport([
+            "id": "r_0123456789abcdef", "feed": "f_0123456789ab", "feed_name": "Backups", "title": "Backup failed",
+            "body": "The disk is full.\n\n*Run it again after cleaning up.*\n\n*Filed by Hermes*", "by": "hermes",
+            "links": [["title": "The log", "url": "https://example.com/log"]],
+        ]))
+        let row = FeedReportRow(source: FeedSource(profile: "work", label: "Work"), report: report)
+        let id = AppState.feedReadAloudID(row)
+
+        app.toggleReadAloud(feedReport: row)
+        await awaitUntil("the report to play") { harness.readAloudController.state == .playing(messageID: id) }
+        await awaitUntil("the report's words to be sent") { gateway.streams.first?.appended.isEmpty == false }
+        XCTAssertTrue(harness.readAloudController.gateway === gateway, "not the open Bot Chat's bot")
+        // A line in italics is the report's own words, not a narrated action.
+        XCTAssertEqual(gateway.streams.first?.appended,
+                       ["Backup failed\n\nThe disk is full.\n\n*Run it again after cleaning up.*"])
+
+        app.toggleReadAloud(feedReport: row)
+        XCTAssertEqual(harness.readAloudController.state, .idle)
+    }
+
+    /// Issue 5308: a scheduled job's report in a Bot Chat is read from its
+    /// card, in the bot's voice, without the path of a file it delivered.
+    func testAScheduledReportsCardReadsTheJobAndItsReportAsTheBot() async throws {
+        let harness = makeHarness(snapshot: ttsOnlySnapshot)
+        let app = harness.appState
+        var gateway: MockVoiceGateway?
+        app.readAloudGatewayFactoryForTesting = { profile in
+            let made = MockVoiceGateway(pausesAfterEmission: true, profile: profile)
+            gateway = made
+            return made
+        }
+        app.botChatSessionProfiles["bot-chat"] = "atlas"
+        app.activeSessionId = "bot-chat"
+        let report = CronBotChatReport(job: "Morning news", report: "*Rain at nine today.*\n@image:/cards/map.png\n@file:output/results.bin")
+
+        app.toggleReadAloud(cronReport: report, messageID: "note-1")
+        await awaitUntil("the report to play") { harness.readAloudController.state == .playing(messageID: "note-1") }
+        await awaitUntil("the report's words to be sent") { gateway?.streams.first?.appended.isEmpty == false }
+        XCTAssertEqual(harness.readAloudController.gateway?.profile, "atlas")
+        let said = try XCTUnwrap(gateway?.streams.first?.appended.first)
+        XCTAssertEqual(said, "Morning news\n\n*Rain at nine today.*")
+        XCTAssertEqual(ReadAloudNowPlaying.title(for: "*End of day totals*\nAll good.", isReport: true), "End of day totals")
+
+        // A chat's reading still says why it failed on the chat's error line.
+        app.readAloudFailed("No voice")
+        XCTAssertEqual(app.errorMessage, "No voice")
+        harness.readAloudController.stop()
+    }
+
     /// Issue 2768: Classic talks in the open chat, so in a Bot Chat it speaks
     /// in the bot's Hermes voice and still listens through the active profile.
     func testClassicInABotChatSpeaksAsItsBot() {
