@@ -507,6 +507,7 @@ extension AppState {
             }
             await detachKeptChatImages(stagedImagePaths, client: sender, target: target)
             chat.state.messages.removeAll { $0.id == rowID }
+            chat.state.authorityQueue.stoppingSends.first { $0.rowID == rowID }?.noteNotSent()
             // The new turn never went: the chat isn't running it. Unless its
             // own messageStart already marked it running (a turn Hermes
             // accepted but hasn't spoken in yet).

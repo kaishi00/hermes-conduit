@@ -929,6 +929,42 @@ extension VoiceConversationControllerTests {
         }
     }
 
+    /// Taken back after the newer turn began but before its words went
+    /// anywhere, the older words leave it to go on as a turn of its own;
+    /// also when their receipt, which names them, comes only then.
+    func testLocalLiveNewerTurnStillGoesWhenOlderWordsAreWithdrawnBeforeItSends() async {
+        for beforeReceipt in [false, true] {
+            let script = LocalLiveTurnScript()
+            script.admission = "adm-1"
+            let runner = script.makeRunner()
+            let newer = {
+                runner.start(turnID: "t2", text: "Only today's, please")
+                runner.observe(.queuedMessageWithdrawn(sessionId: "rt-1", admissionID: "adm-1"))
+            }
+            if beforeReceipt {
+                script.duringSubmit = {
+                    script.duringSubmit = nil
+                    newer()
+                }
+            }
+            runner.start(turnID: "t1", text: "What's next?")
+            await localLiveSettle(until: { script.submitted.count >= 1 })
+            if !beforeReceipt {
+                // Past its receipt, so the notice is known to be its own.
+                for _ in 0..<50 { await Task.yield() }
+                newer()
+            }
+            XCTAssertEqual(script.done, [], "the newer turn isn't over")
+            await localLiveSettle(until: { script.submitted.count == 2 }, limit: .seconds(2))
+            XCTAssertEqual(script.submitted, ["What's next?", "Only today's, please"])
+            XCTAssertEqual(script.redirected, [], "no reply runs there to take them")
+            runner.observe(.messageDelta(sessionId: "rt-1", text: "One meeting."))
+            runner.observe(.messageComplete(sessionId: "rt-1", messageId: "m1", content: "One meeting.", reasoning: nil))
+            XCTAssertEqual(script.spoken, ["t2:One meeting."])
+            XCTAssertEqual(script.done, ["t2"])
+        }
+    }
+
     func testLocalLiveTurnStreamsHermesReplyAsItIsWritten() async {
         let script = LocalLiveTurnScript()
         let runner = script.makeRunner()
