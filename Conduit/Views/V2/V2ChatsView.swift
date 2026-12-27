@@ -3150,7 +3150,7 @@ struct V2ChatsView: View {
         guard !query.isEmpty else { return projects }
         return projects.filter { project in
             project.title.matchesChatSearch(query)
-                || project.previewSessions.contains { $0.title.matchesChatSearch(query) }
+                || appState.shownPreviews(of: project).contains { $0.title.matchesChatSearch(query) }
         }
     }
 
@@ -3428,7 +3428,7 @@ struct V2ChatsView: View {
 
     /// Running conversations among the ones the project tree lists.
     private func runningCount(_ project: ProjectSummary) -> Int {
-        project.previewSessions.filter { appState.sessionLiveStatus($0) == .working }.count
+        appState.shownPreviews(of: project).filter { appState.sessionLiveStatus($0) == .working }.count
     }
 }
 

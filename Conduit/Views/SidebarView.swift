@@ -816,7 +816,7 @@ struct SessionList: View {
         guard !query.isEmpty else { return projects }
         return projects.filter { project in
             project.title.matchesChatSearch(query)
-                || project.previewSessions.contains { $0.title.matchesChatSearch(query) }
+                || appState.shownPreviews(of: project).contains { $0.title.matchesChatSearch(query) }
         }
     }
 

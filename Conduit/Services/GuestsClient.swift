@@ -353,6 +353,11 @@ extension AppState {
         return GuestsClient.isPrivate(session, in: hidden)
     }
 
+    /// The chats a project's row speaks for (its search match, its working count): never a Private guest's.
+    func shownPreviews(of project: ProjectSummary) -> [SessionSummary] {
+        project.previewSessions.filter { !isGuestPrivateRow($0) }
+    }
+
     /// Content search hits outside a Private guest's chats, on the dashboard each was found on.
     func withoutGuestPrivateHits(_ hits: [SessionContentSearchHit]) -> [SessionContentSearchHit] {
         hits.filter { hit in
