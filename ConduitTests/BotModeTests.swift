@@ -222,6 +222,27 @@ final class BotModeTests: XCTestCase {
         XCTAssertFalse(BotChatHygiene.isCanonicalBotChatRow(unrelated, roster: [bot]))
     }
 
+    /// desktop#2586: Hermes' title says which row is a Bot Chat. An untitled
+    /// one shows its first message there, and one that opens with those
+    /// words stays in Chats and can be resumed like any other.
+    func testAnUntitledChatOpeningWithTheWordsBotChatIsAnOrdinaryChat() throws {
+        let bot = makeBot(name: "atlas", canonicalID: "stored-1", resolvedID: "runtime-1")
+        let rows = MessageNormalizer.normalizeSessions(.array([
+            .object(["id": .string("untitled"), "title": .null, "preview": .string("Bot Chat"), "profile": .string("atlas")]),
+            .object(["id": .string("titled"), "title": .string("Bot Chat"), "preview": .string("Morning"), "profile": .string("atlas")])
+        ]), profile: "default")
+        XCTAssertEqual(rows.map(\.title), ["Bot Chat", "Bot Chat"], "both read the same in the list")
+        XCTAssertEqual(rows.map { BotChatHygiene.isCanonicalBotChatRow($0, roster: [bot]) }, [false, true])
+        XCTAssertEqual(rows.map(BotChatHygiene.isReservedCanonicalTitleRow), [false, true])
+        XCTAssertEqual(BotChatHygiene.ordinaryResumeCandidates(rows, roster: [bot]).map(\.id), ["untitled"])
+
+        // It stays so in the saved list, and a name given to it counts.
+        var kept = try JSONDecoder().decode(SessionSummary.self, from: JSONEncoder().encode(try XCTUnwrap(rows.first)))
+        XCTAssertFalse(BotChatHygiene.isReservedCanonicalTitleRow(kept))
+        kept.rename(to: "Bot Chat")
+        XCTAssertTrue(BotChatHygiene.isReservedCanonicalTitleRow(kept))
+    }
+
     /// A return to the app reads the chat back: the composer is off only
     /// until that's done, so the chat's voice button keeps its look through
     /// a short one rather than blink.
@@ -1221,7 +1242,40 @@ final class BotModeTests: XCTestCase {
         XCTAssertEqual(harness.appState.botRoster.map(\.name), ["atlas"])
     }
 
+    /// Waits for what the test needs to have happened, never for a time a
+    /// slow runner can use up first; false, and a failure, when it doesn't.
+    private func reached(
+        _ what: String,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: () -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Timed out waiting for \(what)", file: file, line: line)
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return true
+    }
+
     func testSupersededSameSessionBotOpenStaysSilent() async {
+        await supersedeSameSessionBotOpen()
+    }
+
+    /// The slow runner's order (#5497): the bot's open takes longer to
+    /// reach its resume than the 60 ms this once waited.
+    func testSupersededSameSessionBotOpenStaysSilentWhenTheBotOpenIsSlow() async {
+        await supersedeSameSessionBotOpen(lookupTakes: .milliseconds(400))
+    }
+
+    private func supersedeSameSessionBotOpen(
+        lookupTakes: Duration = .zero,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
         // While the bot open is mid-resume, a newer ordinary open of the
         // SAME session id takes over the viewport. The superseded bot open
         // completes afterwards and must stay silent: supersession is
@@ -1248,7 +1302,8 @@ final class BotModeTests: XCTestCase {
             },
             refreshContext: { _, _ in },
             findBotChat: { _, _ in
-                [BotChatLookupRow(id: "stored-1", resolvedID: "runtime-1", title: "Bot Chat")]
+                if lookupTakes > .zero { try? await Task.sleep(for: lookupTakes) }
+                return [BotChatLookupRow(id: "stored-1", resolvedID: "runtime-1", title: "Bot Chat")]
             }
         ))
         harness.appState.client = HermesClient(
@@ -1260,7 +1315,13 @@ final class BotModeTests: XCTestCase {
         let botOpen = Task { @MainActor [weak harnessState = harness.appState] in
             await harnessState?.openBotChat(for: bot)
         }
-        try? await Task.sleep(nanoseconds: 60_000_000)
+        // Held in its resume first: the open below would otherwise take the
+        // held call itself and never return to release it.
+        guard await reached("the bot's open to reach its resume", file: file, line: line, { resumeCalls == 1 }) else {
+            releaseBotResume.open = true
+            _ = await botOpen.value
+            return
+        }
         // A newer navigation re-opens the SAME session id through the
         // ordinary path; it takes over the viewport transition.
         _ = await harness.appState.openSession("runtime-1")
@@ -1268,14 +1329,16 @@ final class BotModeTests: XCTestCase {
 
         let opened = (await botOpen.value) ?? false
 
-        XCTAssertEqual(resumeCalls, 2)
+        XCTAssertEqual(resumeCalls, 2, file: file, line: line)
         XCTAssertFalse(
             opened,
-            "the superseded open did not complete — the newer navigation owns the viewport"
+            "the superseded open did not complete — the newer navigation owns the viewport",
+            file: file, line: line
         )
         XCTAssertNil(
             harness.appState.errorMessage,
-            "a superseded bot open is navigation state, never an error"
+            "a superseded bot open is navigation state, never an error",
+            file: file, line: line
         )
     }
 
@@ -1471,6 +1534,7 @@ final class BotModeTests: XCTestCase {
     /// nothing about the outgoing server's bot, and the list's marks go with
     /// the rest of Bot Mode's state.
     func testServerSwitchCancelledListOpenSaysNothingOnTheNextServer() async {
+        var lookupIsOut = false, releaseLookup = false
         let harness = makeBotHarness(
             configureDefaults: { defaults in
                 defaults.set("https://one.example", forKey: "conduit.chatResumeServerIdentity.v1")
@@ -1482,8 +1546,10 @@ final class BotModeTests: XCTestCase {
                 },
                 refreshContext: { _, _ in },
                 findBotChat: { _, _ in
-                    // The lookup is out when the server switches.
-                    try await Task.sleep(nanoseconds: 250_000_000)
+                    // The lookup is out when the server switches, and
+                    // comes back only after it.
+                    lookupIsOut = true
+                    while !releaseLookup { try await Task.sleep(nanoseconds: 10_000_000) }
                     return [BotChatLookupRow(id: "stored-1", resolvedID: "runtime-1", title: "Bot Chat")]
                 }
             )
@@ -1497,12 +1563,17 @@ final class BotModeTests: XCTestCase {
         appState.showSidebar = true
         appState.beginOpeningBotChat(bot.name)
         async let opened: Bool = appState.openBotChatFromList(bot)
-        try? await Task.sleep(nanoseconds: 60_000_000)
+        guard await reached("the bot's lookup to be out", { lookupIsOut }) else {
+            releaseLookup = true
+            _ = await opened
+            return
+        }
         _ = appState.prepareChatResumeForConnection(to: "https://elsewhere.example", dashboardID: UUID())
         XCTAssertNil(appState.botChatComingOverAnother, "the cover went with the outgoing server's open")
         XCTAssertFalse(appState.botChatCoversOpenChat, "the list's marks went with it too")
         XCTAssertFalse(appState.placesConversationAsBotChat)
         let sidebarAfterSwitch = appState.showSidebar
+        releaseLookup = true
         let result = await opened
 
         XCTAssertFalse(result)
@@ -1769,17 +1840,20 @@ final class BotModeTests: XCTestCase {
         let first = Task { @MainActor [weak harnessState = harness.appState] in
             await harnessState?.refreshBotRoster()
         }
-        while !harness.appState.isRefreshingBotRoster {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
+        _ = await reached("the first roster read to be out") { stubCalls == 1 }
+        // Set in the same main-actor turn that joins the read, so once it's
+        // seen here the second refresh is waiting on the first one's.
+        var secondJoined = false
         let second = Task { @MainActor [weak harnessState = harness.appState] in
+            secondJoined = true
             await harnessState?.refreshBotRoster()
         }
-        try? await Task.sleep(nanoseconds: 60_000_000)
+        _ = await reached("the second refresh to join it") { secondJoined }
         first.cancel()
         releaseFirst.open = true
         await second.value
         await first.value
+        XCTAssertEqual(stubCalls, 1, "the second refresh joined the first one's read")
 
         XCTAssertEqual(
             harness.appState.botModePhase, .available,

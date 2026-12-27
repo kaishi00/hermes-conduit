@@ -3468,7 +3468,7 @@ extension AppState {
                 return false
             }
             if let openClarifies, let clarify = message.clarify, standaloneOnly ? clarify.isAServerRequest : clarify.isTheAuthoritys,
-               clarify.hasPendingDecision, liveClarifySubmissions[clarify.requestId] == nil,
+               clarify.hasPendingDecision, liveClarifySubmissions[clarifySendKey(clarify.requestId, in: result.sessionId)] == nil,
                !openClarifies.contains(clarify.requestId) { return false }
             return true
         }
@@ -3611,7 +3611,7 @@ extension AppState {
             messages.compactMap { message -> String? in
                 guard let clarify = message.clarify,
                       clarify.questions.contains(where: { $0.status == .submitting }),
-                      liveClarifySubmissions[clarify.requestId] != nil else { return nil }
+                      liveClarifySubmissions[clarifySendKey(clarify.requestId, in: result.sessionId)] != nil else { return nil }
                 return SessionPresentationCache.decisionKey(for: message)
             }
         )
@@ -4619,7 +4619,7 @@ extension AppState {
         let cacheIDs = Array(Set(presentationCacheSessionIDs(for: sessionID) + sessionIDs))
         let closed = sessionPresentationCache.storedUnansweredClarifyRequestIDs(profile: profile, sessionIDs: cacheIDs)
             .filter { !serverRequestsOnly || $0.hasPrefix(ClarifyActivity.serverRequestPrefix) }
-            .filter { liveClarifySubmissions[$0] == nil }
+            .filter { liveClarifySubmissions[clarifySendKey($0, in: sessionID)] == nil }
             .subtracting(open)
         for requestID in closed {
             sessionPresentationCache.removePendingDecision(key: "clarify:\(requestID)", profile: profile, sessionIDs: cacheIDs)

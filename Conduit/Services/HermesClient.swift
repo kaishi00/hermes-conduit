@@ -7288,7 +7288,8 @@ enum MessageNormalizer {
                 isAutoArchived: obj["auto_archived"].flatMap { $0.boolValue ?? $0.intValue.map { $0 != 0 } },
                 endReason: obj["end_reason"]?.stringValue,
                 preview: Self.sessionListPreview(in: obj),
-                inboundDMAuthor: InboundDMAuthor.name(inSessionRow: obj)
+                inboundDMAuthor: InboundDMAuthor.name(inSessionRow: obj),
+                isUntitled: obj["title"]?.stringValue == nil ? true : nil
             )
         }
     }
