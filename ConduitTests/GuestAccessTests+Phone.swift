@@ -33,8 +33,8 @@ private final class FakePhone: GuestPhoneReading {
 }
 
 extension GuestAccessTests {
-    private static let marker = String(repeating: "a", count: 64)
-    private static let turn = "t_phone_0001"
+    private static let phoneMarker = String(repeating: "a", count: 64)
+    private static let phoneTurn = "t_phone_0001"
 
     @MainActor
     private final class PhoneRig {
@@ -69,11 +69,11 @@ extension GuestAccessTests {
         access.featureList = features
         access.botShares = ["furina": "share-1"]
         if !kinds.isEmpty {
-            access.phoneChoices = ["furina": GuestPhoneChoices(grant: Self.marker, share: "share-1", kinds: kinds, alwaysLocation: always)]
+            access.phoneChoices = ["furina": GuestPhoneChoices(grant: Self.phoneMarker, share: "share-1", kinds: kinds, alwaysLocation: always)]
         }
-        let turns = open ? [GuestOpenTurn(turn: Self.turn, chat: "c_1", bot: "furina", text: "What's on today?", lastContiguous: -1,
+        let turns = open ? [GuestOpenTurn(turn: Self.phoneTurn, chat: "c_1", bot: "furina", text: "What's on today?", lastContiguous: -1,
                                           sentAt: Date(timeIntervalSince1970: 1_797_600_000), retryOf: nil, share: "share-1")] : []
-        let marker = Self.marker
+        let marker = Self.phoneMarker
         let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
             switch opened.kind {
             case "guest.phone.answer": return Self.ok(opened, .obj([:]))
@@ -93,8 +93,8 @@ extension GuestAccessTests {
     private func ask(_ rig: PhoneRig, id: String = "ask-1", kind: GuestPhoneKind = .calendar, audience: String = "private",
                      grant: String? = nil, turn: String? = nil, bot: String = "furina", chat: String = "c_1", ends: TimeInterval = 60) throws {
         let ask = try XCTUnwrap(GuestPhoneAsk(json: .obj([
-            "ask": .string(id), "turn": .string(turn ?? Self.turn), "chat": .string(chat), "bot": .string(bot),
-            "grant": .string(grant ?? Self.marker), "kind": .string(kind.rawValue), "from": .string("2026-12-27"), "to": .string("2026-12-27"),
+            "ask": .string(id), "turn": .string(turn ?? Self.phoneTurn), "chat": .string(chat), "bot": .string(bot),
+            "grant": .string(grant ?? Self.phoneMarker), "kind": .string(kind.rawValue), "from": .string("2026-12-27"), "to": .string("2026-12-27"),
             "audience": .string(audience), "until": .int(Int(rig.clock.now.addingTimeInterval(ends).timeIntervalSince1970))])))
         rig.session.onPhoneAsk?(ask)
     }
@@ -152,7 +152,7 @@ extension GuestAccessTests {
         rig.reader.grants = true
         let failed = await rig.desk.turnOn(.calendar, bot: "furina", in: rig.session)
         XCTAssertNil(failed)
-        XCTAssertEqual(rig.session.access.phoneChoices?["furina"], GuestPhoneChoices(grant: Self.marker, share: "share-1", kinds: [.calendar]))
+        XCTAssertEqual(rig.session.access.phoneChoices?["furina"], GuestPhoneChoices(grant: Self.phoneMarker, share: "share-1", kinds: [.calendar]))
         XCTAssertEqual(rig.session.phoneOffers?("furina"), [.calendar])
     }
 
@@ -265,7 +265,7 @@ extension GuestAccessTests {
         let rig = try phone()
         try ask(rig, kind: .location)
         await waitUntil { rig.desk.question != nil }
-        Task { try? await rig.session.stopTurn(Self.turn) }
+        Task { try? await rig.session.stopTurn(Self.phoneTurn) }
         await waitUntil { rig.desk.question == nil }
         await settle()
         XCTAssertEqual(rig.answers.count, 0)
