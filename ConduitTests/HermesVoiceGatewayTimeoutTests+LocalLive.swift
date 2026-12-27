@@ -754,7 +754,7 @@ private final class LocalLiveTurnScript {
     var redirectResult: VoiceRedirectResult = .redirected
     var busyReadFails = false
     /// Runs while a correction is on its way to Hermes.
-    var duringRedirect: (() -> Void)?
+    var duringRedirect: (@MainActor () async -> Void)?
     /// What Hermes admits the next send as, and what runs before it says.
     var admission: String?
     var duringSubmit: (() -> Void)?
@@ -781,7 +781,7 @@ private final class LocalLiveTurnScript {
             },
             redirect: { [unowned self] _, text in
                 self.redirected.append(text)
-                self.duringRedirect?()
+                await self.duringRedirect?()
                 return self.redirectResult
             },
             respondToApproval: { [unowned self] _, choice, _ in
@@ -963,6 +963,32 @@ extension VoiceConversationControllerTests {
             XCTAssertEqual(script.spoken, ["t2:One meeting."])
             XCTAssertEqual(script.done, ["t2"])
         }
+    }
+
+    /// A correction answered only after its call hung up and another began
+    /// says nothing about the new call's reply, whose turn still ends when
+    /// its own words are taken back.
+    func testLocalLiveALateCorrectionLeavesTheNextCallsTurnAlone() async {
+        let script = LocalLiveTurnScript()
+        script.admission = "adm-1"
+        let runner = script.makeRunner()
+        runner.start(turnID: "t1", text: "What's next?")
+        await localLiveSettle(until: { script.submitted.count == 1 })
+        var answered = false
+        script.duringRedirect = {
+            runner.reset()
+            script.admission = "adm-2"
+            runner.start(turnID: "n1", text: "Hello again")
+            await localLiveSettle(until: { script.submitted.count == 2 })
+            for _ in 0..<50 { await Task.yield() }
+            answered = true
+        }
+        runner.start(turnID: "t2", text: "Only today's, please")
+        await localLiveSettle(until: { answered })
+        for _ in 0..<50 { await Task.yield() }
+        runner.observe(.queuedMessageWithdrawn(sessionId: "rt-1", admissionID: "adm-2"))
+        XCTAssertEqual(script.done, ["n1"])
+        XCTAssertFalse(runner.isFollowingReply)
     }
 
     func testLocalLiveTurnStreamsHermesReplyAsItIsWritten() async {

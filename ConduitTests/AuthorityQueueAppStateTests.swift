@@ -334,30 +334,53 @@ final class AuthorityQueueAppStateTests: XCTestCase {
             XCTAssertFalse(store.startingGraceLapsed(generation: store.applyGeneration), "nothing lapses to idle that turn")
             XCTAssertEqual(store.queued.last?.admissionID, "adm-2")
         }
-        let store = AuthorityQueueStore()
-        let receipt = HermesClient.PromptReceipt()
-        store.noteStoppingSend(receipt)
-        store.apply([Self.stoppedTurn, second], for: "sess-q")
-        XCTAssertFalse(store.started("adm-run"))
+    }
+
+    /// The turn being stopped for a photo, named again, isn't the photo's
+    /// start: the photo keeps its second. A start in a chat this device
+    /// doesn't follow ends nothing here either.
+    func testNeitherTheStoppedTurnNorAnotherChatsStartEndsTheGrace() async throws {
+        let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
+            setting: .interrupt, resume: Self.running([Self.runningRow]))
+        defer { client.disconnect() }
+        let params = try XCTUnwrap(submit["params"] as? [String: Any])
+        let photo = QueuedPrompt(admissionID: "adm-2", inputID: try XCTUnwrap(params["submission_id"] as? String),
+                                 text: "see this", status: .queued, sequence: 2)
+        app.applyAuthorityQueue(SessionRuntimeSnapshot(object: ["running": .bool(true)]), rows: [Self.stoppedTurn, photo], for: "sess-q")
+        XCTAssertTrue(app.authorityQueue.startsBehindTurn)
+        XCTAssertFalse(app.authorityQueue.started("adm-run"))
+        XCTAssertEqual(app.authorityQueue.starting, ["adm-2"])
+        try deliverResult(on: socket, to: submit, result: ["admission_id": "adm-2", "status": "queued"])
+        _ = await send.value
+
+        let other = makeAppState()
+        other.activeSessionId = "sess-q"
+        let waiting = Self.snapshot(running: false, rows: [("adm-3", "queued")])
+        other.applyAuthorityQueue(waiting, rows: try XCTUnwrap(waiting.queuedPrompts), for: "sess-q")
+        other.noteQueuedTurnStarted(sessionID: "sess-elsewhere", admissionID: "adm-9")
+        XCTAssertEqual(other.authorityQueue.starting, ["adm-3"], "a turn elsewhere")
+        other.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: "adm-9")
+        XCTAssertEqual(other.authorityQueue.starting, [], "a turn here")
     }
 
     /// The same in the chat, on screen or beside it: a reply that starts
     /// while another message is about to start keeps the chat running. With
     /// no start at all, the chat goes idle once that message waits.
     func testAChatStaysRunningWhenALateRowStartsWhileAnotherIsAboutTo() async throws {
-        let first = QueuedPrompt(admissionID: "adm-1", inputID: "in-1", text: "hi", status: .queued, sequence: 1)
-        let second = QueuedPrompt(admissionID: "adm-2", inputID: "in-2", text: "more", status: .queued, sequence: 2)
-        let snapshot = SessionRuntimeSnapshot(object: ["running": .bool(false), "queue_held": .bool(false)])
+        func push(_ admissions: [String], to app: AppState, for sessionID: String) throws {
+            let snapshot = Self.snapshot(running: false, rows: admissions.map { ($0, "queued") })
+            app.applyAuthorityQueue(snapshot, rows: try XCTUnwrap(snapshot.queuedPrompts), for: sessionID)
+        }
         for started in ["adm-1", "adm-other", nil] {
             let app = makeAppState()
             app.activeSessionId = "sess-q"
             if started == "adm-1" {
                 // Past its own second: it shows as waiting before it starts.
-                app.applyAuthorityQueue(snapshot, rows: [first], for: "sess-q")
+                try push(["adm-1"], to: app, for: "sess-q")
                 try await Task.sleep(for: AuthorityQueueStore.startingGrace + .milliseconds(400))
                 XCTAssertEqual(app.authorityQueue.queued.map(\.admissionID), ["adm-1"])
             }
-            app.applyAuthorityQueue(snapshot, rows: started == "adm-1" ? [first, second] : [second], for: "sess-q")
+            try push(started == "adm-1" ? ["adm-1", "adm-2"] : ["adm-2"], to: app, for: "sess-q")
             XCTAssertEqual(app.authorityQueue.starting, ["adm-2"])
             app.turnState = .running
             if let started { app.noteQueuedTurnStarted(sessionID: "sess-q", admissionID: started) }
@@ -372,8 +395,9 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         let kept = try makeKeptChat(app, client: client)
         app.act(on: kept) {
             app.setRunning(true)
-            app.applyAuthorityQueue(snapshot, rows: [second], for: "a")
+            do { try push(["adm-2"], to: app, for: "a") } catch { XCTFail("\(error)") }
         }
+        XCTAssertEqual(kept.state.authorityQueue.starting, ["adm-2"])
         app.noteQueuedTurnStarted(sessionID: "a", admissionID: "adm-other")
         try await Task.sleep(for: AuthorityQueueStore.startingGrace + .milliseconds(400))
         XCTAssertTrue(kept.isRunning)

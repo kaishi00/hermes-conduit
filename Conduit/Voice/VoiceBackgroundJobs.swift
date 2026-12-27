@@ -3955,6 +3955,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         jobs[index].heldCompletion = nil
         jobs[index].waitingApproval = nil
         jobs[index].waitingQuestion = nil
+        // A new job still being started: that start's own reply says it was
+        // cancelled, so no notice says it again.
+        if job.status == .starting, !job.continuesChat, !job.isThreadTurn {
+            jobs[index].outcomeDelivered = true
+            return true
+        }
         noticeMayBePending()
         if runsInCallChat(job) { pumpThreadTurns() }
         return true

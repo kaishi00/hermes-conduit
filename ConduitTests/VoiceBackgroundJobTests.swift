@@ -2182,10 +2182,14 @@ extension VoiceConversationControllerTests {
                 let said = await supervisor.startJob(instructions: "check the build")
                 if !beforeReceipt { notice() }
                 XCTAssertEqual(supervisor.jobs.first?.status, ends ? .cancelled : .running)
+                let title = supervisor.jobs.first?.title ?? ""
                 XCTAssertEqual(fake.kept.count, ends && beforeReceipt ? 0 : 1)
                 XCTAssertEqual(fake.cancelled, [], "nothing of it runs there")
+                // The start's own reply says it; once started, a notice does.
+                XCTAssertEqual(supervisor.listedJobs.count, ends && beforeReceipt ? 0 : 1)
+                XCTAssertEqual(supervisor.takePendingNotice() != nil, ends && !beforeReceipt, "said once")
+                XCTAssertNil(supervisor.takePendingNotice())
                 if ends, beforeReceipt {
-                    let title = supervisor.jobs.first?.title ?? ""
                     XCTAssertEqual(said, AppLocalization.string("\(title) was cancelled."))
                 }
             }

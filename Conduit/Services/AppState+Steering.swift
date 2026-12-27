@@ -582,6 +582,12 @@ extension AppState {
     /// A started row leaves the chat in scope's queue. Had it been about
     /// to start, the rest now wait behind its turn (`AuthorityQueueStore.started`):
     /// the user's own sends among them go to the dock now, not at the next push.
+    /// A turn in a chat this device doesn't follow ends nothing here.
+    private func dropStartedQueueRow(_ admissionID: String, sessionID: String) {
+        guard eventBelongsToActiveSession(sessionID) || authorityQueue.row(admissionID) != nil else { return }
+        dropStartedQueueRow(admissionID)
+    }
+
     private func dropStartedQueueRow(_ admissionID: String) {
         if authorityQueue.started(admissionID) { adoptOwnQueuedSends(authorityQueue.rows) }
     }
@@ -729,7 +735,7 @@ extension AppState {
             moveStoppingSendBelowStoppedTurn(rowID: stoppingRowID)
             // A send that started as it was admitted stayed in the chat,
             // its row listed waiting until the next push.
-            dropStartedQueueRow(admissionID)
+            dropStartedQueueRow(admissionID, sessionID: sessionID)
             if eventBelongsToActiveSession(sessionID) {
                 shownChat.startedAdmissionAnchors[admissionID] = .some(messages.last?.id)
                 // A stored queued row (another client's Queue send, or one
@@ -749,7 +755,7 @@ extension AppState {
             }
             return
         }
-        dropStartedQueueRow(admissionID)
+        dropStartedQueueRow(admissionID, sessionID: sessionID)
         guard eventBelongsToActiveSession(sessionID) else { return }
         settleReasoningSegmentIntoTranscript()
         var started = row

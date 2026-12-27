@@ -202,6 +202,9 @@ final class LocalLiveTurnRunner {
             finish(turnID)
             return
         }
+        // The reply these words may go into. After a hang-up, a late answer
+        // to them says nothing about the next call's.
+        let token = reply?.token
         // A yes or no to the approval the reply is paused on: Hermes takes
         // it and the reply goes on to answer this turn.
         if let approval = reply?.waitingApproval {
@@ -209,7 +212,7 @@ final class LocalLiveTurnRunner {
                 : VoiceThreadRouting.heldRequestAnswer(words) == .no(change: nil) ? "deny" : nil
             if let choice, await backend.respondToApproval(approval, choice, reply?.profile) {
                 if reply?.waitingApproval == approval { reply?.waitingApproval = nil }
-                replyAnswers(turnID)
+                replyAnswers(turnID, token)
                 return
             }
             guard generation == self.generation else { return }
@@ -220,7 +223,7 @@ final class LocalLiveTurnRunner {
         if let clarify = reply?.waitingQuestion, let question = HermesCallWaiting(clarify: clarify)?.openQuestion {
             let value = HermesCallWaiting.answerValue(for: words, question: question)
             if let after = await backend.respondToClarify(clarify, clarify.questions.count == 1 ? nil : question.id, value, reply?.runtimeID, reply?.profile) {
-                replyAnswers(turnID)
+                replyAnswers(turnID, token)
                 guard reply?.waitingQuestion?.requestId == clarify.requestId else { return }
                 if let next = HermesCallWaiting(clarify: after)?.openQuestion {
                     reply?.waitingQuestion = after
@@ -237,7 +240,7 @@ final class LocalLiveTurnRunner {
         // reply: it goes on and answers this turn. Otherwise Hermes hears
         // them as a turn, as in Classic voice.
         if await backend.answerWaiting(words), reply != nil {
-            replyAnswers(turnID)
+            replyAnswers(turnID, token)
             return
         }
         guard generation == self.generation else { return }
@@ -254,7 +257,7 @@ final class LocalLiveTurnRunner {
                     throw error
                 }
                 let startsTurn = settleCorrection(running.token, result: result)
-                if !startsTurn { replyAnswers(turnID) }
+                if !startsTurn { replyAnswers(turnID, running.token) }
                 guard generation == self.generation, startsTurn else { return }
             }
             let chat = try await backend.resolveChat()
@@ -315,10 +318,10 @@ final class LocalLiveTurnRunner {
         }
     }
 
-    /// `turnID`'s words went into the reply: it answers them. One that was
-    /// taken back meanwhile answers nothing, so the turn ends.
-    private func replyAnswers(_ turnID: String) {
-        if reply == nil { finish(turnID) } else { reply?.turnID = turnID }
+    /// `turnID`'s words went into the reply `token`: it answers them. One
+    /// that ended meanwhile answers nothing, so the turn ends.
+    private func replyAnswers(_ turnID: String, _ token: UUID?) {
+        if reply == nil { finish(turnID) } else if reply?.token == token { reply?.turnID = turnID }
     }
 
     /// The words waited in the chat's queue and were taken back there: no
