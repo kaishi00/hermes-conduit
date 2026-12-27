@@ -565,6 +565,8 @@ enum HealthHistoryDepth: String, CaseIterable, Identifiable, Codable {
 
 /// Hourly buckets reach back this far at most; older history is daily.
 enum HealthSyncLimits {
+    /// How often a pass still running writes how far it got.
+    static let progressWriteInterval: TimeInterval = 10
     static let hourlyHistoryDays = 30
     /// Recent days are recomputed on every pass: the Watch often syncs late.
     static let recomputedDays = 3
