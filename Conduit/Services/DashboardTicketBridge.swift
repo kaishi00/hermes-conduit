@@ -1508,9 +1508,16 @@ final class DashboardTicketBridge: NSObject {
                             // no body, redirect not followed): an opaque redirect
                             // means the request was sent off the dashboard, which
                             // is sign-in. Anything else keeps the first error.
+                            // The referrer policy is named because a proxy can
+                            // serve the page with no-referrer, under which a
+                            // same-origin write says "Origin: null" and Hermes
+                            // refuses it (notifier#2025). This one gives the
+                            // origin alone, never the page's address.
                             let response;
                             try {
-                                response = await send({ redirect: 'follow', mode: 'same-origin' });
+                                response = await send({
+                                    redirect: 'follow', mode: 'same-origin', referrerPolicy: 'strict-origin'
+                                });
                             } catch (error) {
                                 if (controller.signal.aborted) throw error;
                                 let probe = null;
