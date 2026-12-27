@@ -353,6 +353,11 @@ extension AppState {
         return GuestsClient.isPrivate(session, in: hidden)
     }
 
+    /// Archived, as shown: a Private guest's chat is theirs, archived or not.
+    var shownArchivedSessions: [SessionSummary] {
+        archivedSessions.filter { !isGuestPrivateRow($0) }
+    }
+
     /// The chats a project's row speaks for (its search match, its working count): never a Private guest's.
     func shownPreviews(of project: ProjectSummary) -> [SessionSummary] {
         project.previewSessions.filter { !isGuestPrivateRow($0) }

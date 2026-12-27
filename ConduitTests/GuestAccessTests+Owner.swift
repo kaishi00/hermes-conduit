@@ -537,6 +537,49 @@ extension GuestAccessTests {
         XCTAssertTrue(appState.chatListSessions.map(\.id).contains("plain"))
     }
 
+    /// Archived reads who the Private guests are before its rows show, and leaves their chats out.
+    /// When that read fails it says so and keeps the rows it had. A project's row leaves them out too.
+    @MainActor
+    func testArchivedLeavesOutPrivateGuestChats() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        state.setActiveProfileForTesting("default")
+        let held = HeldDashboardRequests(baseURL: "https://conduit.example.test", dashboardID: id)
+        state.installDashboardTicketBridgeForTesting(held.bridge)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        state.applyNotifierPluginReport(["ok": true, "version": "0.350.0", "capabilities": [GuestsClient.capability]])
+        let offline = GuestToggle(false)
+        let client = GuestsClient(dashboardID: id) { _, _, _, _ in
+            if offline.value { throw DashboardTicketBridgeError.notReady }
+            return ["guests": [], "private_sessions": ["mei_private"]]
+        }
+        func archived(_ ids: [String]) -> [String: Any] {
+            ["sessions": ids.map { ["id": $0, "title": "Chat", "message_count": 3, "profile": "default"] as [String: Any] }]
+        }
+
+        let load = Task { await state.loadArchivedSessions(guests: client) }
+        try await held.answer(archived(["mei_private", "plain"]), toQueryContaining: "archived=only")
+        await load.value
+        XCTAssertEqual(state.shownArchivedSessions.map(\.id), ["plain"])
+        XCTAssertNil(state.errorMessage)
+
+        offline.value = true
+        let again = Task { await state.loadArchivedSessions(guests: client) }
+        try await held.answer(archived(["mei_new_private", "plain"]), toQueryContaining: "archived=only")
+        await again.value
+        XCTAssertEqual(state.shownArchivedSessions.map(\.id), ["plain"], "a chat nobody could check isn't shown")
+        XCTAssertNotNil(state.errorMessage)
+
+        let project = ProjectSummary(id: "p", title: "Site", isHome: false, sessionCount: 2, previewSessions: state.archivedSessions)
+        XCTAssertEqual(state.shownPreviews(of: project).map(\.id), ["plain"])
+    }
+
     /// A new All profiles catalog waits for exclusions read after it: a failed read keeps the one
     /// shown, whatever Settings read before (issue 5195).
     @MainActor

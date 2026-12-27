@@ -1342,8 +1342,7 @@ struct ArchivedSessionsSheet: View {
 
     private var displayedSessions: [SessionSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A Private guest's chat is theirs, archived or not.
-        let archived = appState.archivedSessions.filter { !appState.isGuestPrivateRow($0) }
+        let archived = appState.shownArchivedSessions
         guard !query.isEmpty else { return archived }
         return archived.filter { session in
             [session.title, session.model, session.id, appState.sessionCategory(for: session).label]
