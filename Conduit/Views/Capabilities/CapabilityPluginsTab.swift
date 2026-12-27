@@ -299,8 +299,12 @@ struct PluginRestartCard: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
     @State private var confirmingRestart = false
-    /// Called once the gateway has restarted.
+    /// Lets go of what a finished restart applied.
     var onRestarted: () -> Void = {}
+    /// How long the card says "Gateway restarted" before it goes. A sheet over
+    /// the tab has a card of its own, drawn apart from this one: gone at once,
+    /// either could take the other's announcement with it.
+    private static let outcomeStays: Duration = .seconds(2)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -323,8 +327,14 @@ struct PluginRestartCard: View {
         .settingsCard()
         .gatewayRestartConfirmation(isPresented: $confirmingRestart)
         .onChange(of: appState.activeGatewayRestart) { _, state in
-            if case .restarted = state { onRestarted() }
+            guard case .restarted = state else { return }
+            Task {
+                try? await Task.sleep(for: Self.outcomeStays)
+                onRestarted()
+            }
         }
+        // One that ended while this card wasn't on screen.
+        .onAppear { onRestarted() }
     }
 }
 

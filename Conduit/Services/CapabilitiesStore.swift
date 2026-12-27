@@ -124,7 +124,12 @@ final class CapabilitiesStore {
     private(set) var skillHubMissing = false
     /// Hub skills being removed, by name, and why one failed.
     private(set) var skillRemovals: [String: CapabilityInstallState] = [:]
-    private(set) var skillsUpdate: CapabilityInstallState?
+    private(set) var skillsUpdate: CapabilityInstallState? {
+        didSet { gatewayRestartEnded() }
+    }
+    /// Which hub update is the last one started: an earlier one's check says
+    /// nothing about how this one went.
+    @ObservationIgnored private var hubSkillsRun = 0
     /// Check for Updates' answer, nil until asked.
     private(set) var hubSkillUpdates: HubSkillUpdatesState?
     /// Catalogs the last check couldn't ask, each with Hermes' reason.
@@ -138,7 +143,9 @@ final class CapabilitiesStore {
     /// How each plugin's update from that check went, by its folder.
     private(set) var pluginUpdateRuns: [String: PluginUpdateRun] = [:]
     /// Update Selected is working through its plugins.
-    private(set) var pluginUpdatesRunning = false
+    private(set) var pluginUpdatesRunning = false {
+        didSet { gatewayRestartEnded() }
+    }
 
     // Tools
     /// Tool name -> calls over the last year; nil until read.
@@ -171,19 +178,17 @@ final class CapabilitiesStore {
     private(set) var pluginCatalogFailed = false
     private(set) var pluginsLoaded = false
     private(set) var pluginsError: String?
-    private(set) var pluginBusy: Set<String> = []
+    private(set) var pluginBusy: Set<String> = [] {
+        didSet { gatewayRestartEnded() }
+    }
     /// When a plugin change that Hermes applies only after a gateway restart
     /// last landed.
     private var pluginsChangedAt: ContinuousClock.Instant?
-    /// Whether one still waits for that restart. Read from when the last
-    /// restart was asked for, not from a card that watched it end: the card
-    /// is hidden while a change is on its way (#5482). A change that landed
-    /// after that may have missed it, and still waits.
+    /// Whether one still waits for that restart, until `gatewayRestartEnded`.
+    /// Not read from the restart itself: the card that says how it went would
+    /// be gone before anyone saw or heard it.
     var pluginsNeedRestart: Bool {
-        get {
-            guard let changed = pluginsChangedAt else { return false }
-            return gatewayRestarted().map { $0 < changed } ?? true
-        }
+        get { pluginsChangedAt != nil }
         set { pluginsChangedAt = newValue ? .now : nil }
     }
     /// Hermes' catalog as it answers, its marks for the dashboard's own
@@ -729,9 +734,10 @@ final class CapabilitiesStore {
         if token == generation, hubCheckAwaitsUpdate, isOpen() {
             hubCheckAwaitsUpdate = false
             hubSkillUpdates = .checking
+            let run = hubSkillsRun
             Task {
                 guard token == self.generation else { return }
-                guard await self.checkHubSkillUpdates(), token == self.generation else { return }
+                guard await self.checkHubSkillUpdates(), token == self.generation, run == self.hubSkillsRun else { return }
                 self.hubSkillsUpdateFinished = finished
             }
         }
@@ -740,6 +746,8 @@ final class CapabilitiesStore {
 
     private func runHubSkillsUpdate() async -> Bool {
         let token = generation
+        hubSkillsRun &+= 1
+        hubSkillsUpdateFinished = false
         skillsUpdate = .running
         do {
             let started = try await request(scoped("/api/skills/hub/update"), method: "POST", body: scopedBody([:]), timeout: 45_000, onlyIn: token)
@@ -812,10 +820,20 @@ final class CapabilitiesStore {
     /// update, install or removal from a plugin's own page.
     var offersPluginRestart: Bool { pluginsNeedRestart && !updatesRunning && pluginBusy.isEmpty }
 
-    /// A card saw the restart end: lets go of what it applied, so views that
-    /// don't observe the restart draw again.
+    /// Lets go of what the dashboard's last finished restart applied. Asked by
+    /// a card once it said how the restart went, and when a change ends, since
+    /// the card is hidden meanwhile (#5482). It goes by when the restart was
+    /// asked for: a change that landed after that may have missed it.
     func gatewayRestartEnded() {
-        if !pluginsNeedRestart { pluginsChangedAt = nil }
+        guard let changed = pluginsChangedAt, let restarted = gatewayRestarted(), restarted >= changed else { return }
+        pluginsChangedAt = nil
+    }
+
+    /// `landed` is when Hermes answered, before anything kept is written: a
+    /// restart asked for since has loaded the change.
+    private func pluginsWaitForRestart(since landed: ContinuousClock.Instant) {
+        pluginsChangedAt = max(landed, pluginsChangedAt ?? landed)
+        gatewayRestartEnded()
     }
 
     var checkingForUpdates: Bool { hubSkillUpdates == .checking || pluginCheck == .checking }
@@ -902,9 +920,10 @@ final class CapabilitiesStore {
         // This check answers a sheet opened again meanwhile, too.
         hubCheckAwaitsUpdate = false
         guard isOpen() else { return false }
+        let run = hubSkillsRun
         let answered = await checkHubSkillUpdates()
         guard token == generation else { return false }
-        if answered { hubSkillsUpdateFinished = finished }
+        if answered, run == hubSkillsRun { hubSkillsUpdateFinished = finished }
         return finished
     }
 
@@ -1804,6 +1823,7 @@ final class CapabilitiesStore {
             if token == generation, showsKept.contains(.plugins) { await loadPlugins() }
             throw error
         }
+        let landed = ContinuousClock.now
         let status = enabled ? "enabled" : "disabled"
         await keepChange(KeptRoute.plugins, list: "plugins", field: "runtime_status", to: status, in: answers) {
             $0["name"] as? String == plugin.name
@@ -1814,7 +1834,7 @@ final class CapabilitiesStore {
             plugins[index].runtimeStatus = status
         }
         if response["restart_required"] as? Bool == true {
-            pluginsNeedRestart = true
+            pluginsWaitForRestart(since: landed)
         }
         // The list is read again once Hermes' dashboard lets go of the one
         // it kept, a kept copy's too: the read on its way was asked before
@@ -1931,6 +1951,7 @@ final class CapabilitiesStore {
         var params: [String: Any] = ["name": plugin.folderName]
         if acceptCapabilities { params["accept_capabilities"] = true }
         let response = try await manage("update", profile, params)
+        let landed = ContinuousClock.now
         if response["consent_required"] as? Bool == true {
             let lines = (response["delta_lines"] as? [Any])?.compactMap { $0 as? String } ?? []
             return .needsConsent(lines: lines.isEmpty ? [response["error"] as? String ?? ""].filter { !$0.isEmpty } : lines)
@@ -1958,7 +1979,7 @@ final class CapabilitiesStore {
         // A git pull reports no activation: the gateway loads the new code on
         // its next start.
         let restart = response["restart_required"] as? Bool ?? true
-        if restart { pluginsNeedRestart = true }
+        if restart { pluginsWaitForRestart(since: landed) }
         settlePlugins()
         await loadPluginRecords()
         return .updated(restartRequired: restart)
@@ -1972,6 +1993,7 @@ final class CapabilitiesStore {
         defer { if token == generation { pluginBusy.remove(plugin.name) } }
         let source = catalogEntry(for: plugin)?.name
         _ = try await manage("remove", profile, ["name": plugin.folderName])
+        let landed = ContinuousClock.now
         // Kept without it, over any read asked before the removal.
         await keepChange(KeptRoute.plugins, list: "plugins", in: answers) { rows in
             rows.filter { ($0 as? [String: Any])?["name"] as? String != plugin.name }
@@ -1987,7 +2009,7 @@ final class CapabilitiesStore {
         pluginRecords?.forget(plugin, source: source)
         showCatalog()
         // Hermes can't unload a plugin while the gateway runs.
-        pluginsNeedRestart = true
+        pluginsWaitForRestart(since: landed)
         settlePlugins()
         await loadPluginRecords()
     }
@@ -1999,6 +2021,7 @@ final class CapabilitiesStore {
         pluginBusy.insert(entry.name)
         defer { if token == generation { pluginBusy.remove(entry.name) } }
         let response = try await manage("install", profile, ["catalog_name": entry.name, "enable": true])
+        let landed = ContinuousClock.now
         let missing = (response["missing_env"] as? [Any])?.compactMap { value -> String? in
             if let name = value as? String { return name }
             return (value as? [String: Any])?["name"] as? String
@@ -2016,7 +2039,7 @@ final class CapabilitiesStore {
             await keepCatalog(installed: true, in: dashboardAnswers) { name, _ in name == entry.name }
         }
         guard token == generation else { return outcome }
-        if restart { pluginsNeedRestart = true }
+        if restart { pluginsWaitForRestart(since: landed) }
         pluginRecords?.have.insert(entry.name)
         // Without the profile's own list, the default profile's catalog
         // marks stand: they take the install too.
