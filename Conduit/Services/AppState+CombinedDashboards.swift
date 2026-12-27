@@ -426,6 +426,7 @@ extension AppState {
             self.noteRequestInTimeline(method, sentAt: sentAt, error: error)
         }
         kept.runtime.botWork.onWorkChanged = { [weak self] in self?.searchedWorkChanged() }
+        kept.runtime.botWork.onRefusalGone = { [weak self] in self?.forgetSaidError($0) }
         kept.runtime.botWork.onWorkstreamsChanged = { [weak self] in
             guard let self, self.farChatDashboardID == id else { return }
             self.objectWillChange.send()

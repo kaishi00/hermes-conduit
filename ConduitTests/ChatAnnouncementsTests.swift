@@ -216,6 +216,123 @@ final class ChatAnnouncementsTests: XCTestCase {
         XCTAssertEqual(said.count, 2)
     }
 
+    /// A server switch, a call and Needs you clear a refusal with neither
+    /// the panel nor the bar drawn: its words don't stay in memory.
+    func testARefusalsWordsGoWithItWhoeverClearsIt() {
+        let appState = makeAppState()
+        let work = appState.botWork
+        func refuse(_ text: String, _ profile: String) {
+            work.setRefusal(text, profile: profile, ref: "W1")
+            appState.sayError(text, key: work.refusalKey(profile))
+        }
+        refuse("W1 is still running.", "furina")
+        refuse("W1 is closed.", "yelan")
+        appState.sayError("It wasn't sent.", key: "card")
+        XCTAssertEqual(appState.saidErrors.count, 3)
+
+        work.setRefusal(nil, profile: "furina")
+        XCTAssertEqual(Set(appState.saidErrors.values), ["W1 is closed.", "It wasn't sent."], "Another bot's refusal stays said")
+        // Refused for something else: only the new words are kept.
+        refuse("W1 can't be resumed.", "yelan")
+        XCTAssertEqual(Set(appState.saidErrors.values), ["W1 can't be resumed.", "It wasn't sent."])
+        work.clear()
+        XCTAssertEqual(Array(appState.saidErrors.values), ["It wasn't sent."])
+        XCTAssertEqual(said.count, 4)
+    }
+
+    // MARK: - A Duo's deck
+
+    @Observable
+    final class Deck {
+        var card: String?
+    }
+
+    private struct DeckHost: View {
+        let deck: Deck
+        var body: some View { DeckCardErrors(cardInDeck: deck.card) }
+    }
+
+    private func pump(until done: () -> Bool = { false }, for seconds: TimeInterval = 5) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !done(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
+    }
+
+    /// The deck's own watcher, drawn as the chat draws it: a card that is
+    /// answered leaves the deck while it's sent, and how that ended is said
+    /// whether the card comes back or not.
+    func testACardAnsweredInTheDeckSaysHowItsSendingEnded() throws {
+        let appState = makeAppState()
+        let deck = Deck()
+        appState.applyApprovalActivity(approval("a6"), authoritative: false, commitsStreamedText: true)
+        let row = try XCTUnwrap(appState.messages.last?.id)
+        // What the chat gives the deck on a laptop's fold.
+        let sync = { deck.card = appState.pendingClarifyMessageID }
+        sync()
+        XCTAssertEqual(deck.card, row)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = UIHostingController(rootView: DeckHost(deck: deck).environmentObject(appState))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        pump(for: 0.3)
+        XCTAssertEqual(said, [], "A card that only waits has no error")
+
+        func send() {
+            appState.messages[appState.messages.count - 1].approval?.status = .submitting
+            appState.messages[appState.messages.count - 1].approval?.error = nil
+            sync()
+            XCTAssertNil(deck.card, "A card being sent isn't in the deck")
+            pump(for: 0.3)
+        }
+        func end(_ status: ApprovalActivity.Status, _ words: String) {
+            appState.messages[appState.messages.count - 1].approval?.status = status
+            appState.messages[appState.messages.count - 1].approval?.error = words
+            sync()
+        }
+
+        send()
+        end(.error, "It wasn't sent.")
+        XCTAssertEqual(deck.card, row, "It comes back, with its error under the buttons")
+        pump(until: { !said.isEmpty })
+        pump(for: 0.3)
+        XCTAssertEqual(said, ["It wasn't sent."])
+
+        // Sent again, and it fails the same way.
+        send()
+        end(.error, "It wasn't sent.")
+        pump(until: { said.count > 1 })
+        XCTAssertEqual(said, ["It wasn't sent.", "It wasn't sent."])
+
+        // Expired meanwhile: it stays out of the deck, and is said all the same.
+        send()
+        end(.expired, "This approval is no longer active.")
+        XCTAssertNil(deck.card)
+        pump(until: { said.count > 2 })
+        XCTAssertEqual(said.last, "This approval is no longer active.")
+        XCTAssertEqual(said.count, 3)
+    }
+
+    /// A question and a password that fail come back to the deck too.
+    func testAFailedQuestionAndPasswordComeBackToTheDeck() {
+        let appState = makeAppState()
+        var asked = question("q6")
+        asked.questions[0].status = .submitting
+        appState.messages = [ChatMessage(id: "ask", role: .clarify, content: "", timestamp: "1", clarify: asked)]
+        XCTAssertNil(appState.pendingClarifyMessageID)
+        appState.messages[0].clarify?.questions[0].status = .error
+        appState.messages[0].clarify?.questions[0].error = "It wasn't sent."
+        XCTAssertEqual(appState.pendingClarifyMessageID, "ask")
+
+        var secret = InputPromptActivity(requestId: "srq-6", sessionId: "s1", kind: .secret)
+        secret.status = .submitting
+        appState.messages = [ChatMessage(id: "key", role: .inputPrompt, content: "", timestamp: "1", inputPrompt: secret)]
+        XCTAssertNil(appState.pendingClarifyMessageID)
+        appState.messages[0].inputPrompt?.status = .error
+        XCTAssertEqual(appState.pendingClarifyMessageID, "key")
+    }
+
     // MARK: - A guest's pictures
 
     func testAGuestsPictureIsAButtonOnlyWhileAPressDoesSomething() {

@@ -179,7 +179,8 @@ private struct ErrorAnnouncer: ViewModifier {
     @Environment(\.isInSheetOverChat) private var isInSheet
 
     /// The key too: the next press can be refused in the same words before
-    /// the view is drawn without them.
+    /// the view is drawn without them. The refusal that went is forgotten
+    /// where it's cleared (`BotWorkStore.onRefusalGone`).
     private struct Shown: Equatable {
         let error: String?
         let key: String
@@ -187,7 +188,6 @@ private struct ErrorAnnouncer: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onChange(of: Shown(error: error, key: key), initial: true) { before, now in
-            if before.key != now.key { appState.forgetSaidError(before.key) }
             guard let words = now.error, !words.isEmpty else { return appState.forgetSaidError(now.key) }
             // As the view comes, both are the same.
             guard before != now || alreadyThere,
