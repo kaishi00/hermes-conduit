@@ -298,7 +298,6 @@ final class WatchGuestLiveCall: ObservableObject {
         guard streams < Self.maxStreams, let stream = WatchAudioBridgeStream(grantID: audio.grantID, root: audio.root) else {
             return lost(call)
         }
-        streams += 1
         self.stream = stream
         let number = connection
         let line = makeLine(audio)
@@ -307,6 +306,8 @@ final class WatchGuestLiveCall: ObservableObject {
             guard let self, self.connection == number, self.isOn(call) else { return }
             switch kind {
             case "open":
+                // Only a link that opened takes a stream: one turned away sent none.
+                self.streams += 1
                 self.line?.send(WatchAudioBridgeWire.hello(streamID: stream.streamID), done: nil)
                 self.seal(WatchAudioBridgeWire.start(engine: WatchAudioBridgeWire.gptLive, voice: nil, briefing: nil, greeting: nil, history: []),
                           .control)
