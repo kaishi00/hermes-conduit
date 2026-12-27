@@ -69,7 +69,8 @@ extension GuestAccessTests {
     /// A device whose Furina is shared, with a message of its own under way.
     @MainActor
     private func phone(on kinds: [GuestPhoneKind] = GuestPhoneKind.allCases, always: Bool = false,
-                       features: [String] = ["phone"], open: Bool = true, stopped: Bool? = nil) throws -> PhoneRig {
+                       features: [String] = ["phone"], open: Bool = true, stopped: Bool? = nil,
+                       defaults: UserDefaults? = nil) throws -> PhoneRig {
         var access = try Self.access()
         access.featureList = features
         access.botShares = ["furina": "share-1"]
@@ -91,7 +92,7 @@ extension GuestAccessTests {
         }, openTurns: turns, access: access)
         session.start()
         addTeardownBlock { @MainActor in session.stop() }
-        return PhoneRig(session: session, mailbox: mailbox, clock: clock, defaults: makeScratchDefaults("GuestPhone"))
+        return PhoneRig(session: session, mailbox: mailbox, clock: clock, defaults: defaults ?? makeScratchDefaults("GuestPhone"))
     }
 
     @MainActor
@@ -251,6 +252,42 @@ extension GuestAccessTests {
         await settle()
         XCTAssertEqual(relaunched.answers.count, 0)
         XCTAssertEqual(relaunched.reader.reads.count, 0)
+    }
+
+    /// Neither saved nor heard: the Keychain refused the Stop, the owner never answered it, and the app was
+    /// opened again on the record from before it. The stopped message still reads nothing; a new one does.
+    @MainActor
+    func testAStopThatWasNeitherSavedNorHeardHoldsOverARelaunch() async throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        let rig = try phone()
+        rig.mailbox.respond = { _ in [] }
+        backend.failingAccounts = [KeychainHelper.guestAccessKey]
+        do {
+            try await rig.session.stopTurn(Self.phoneTurn)
+            XCTFail("The owner never answered")
+        } catch {}
+        let kept = try XCTUnwrap(rig.session.access.openTurns.first)
+        XCTAssertEqual(kept.turn, Self.phoneTurn)
+        XCTAssertNil(kept.stopped, "The save failed")
+        rig.session.stop()
+
+        backend.failingAccounts = []
+        let relaunched = try phone(defaults: rig.defaults)
+        XCTAssertEqual(relaunched.session.access.openTurns.first?.turn, Self.phoneTurn)
+        XCTAssertNil(relaunched.session.access.openTurns.first?.stopped)
+        XCTAssertTrue(relaunched.session.stoppedTurns.isEmpty)
+        try ask(relaunched)
+        await settle()
+        XCTAssertEqual(relaunched.answers.count, 0)
+        XCTAssertEqual(relaunched.reader.reads.count, 0)
+
+        let sent = try await relaunched.session.send(chat: "c_1", bot: "furina", text: "And now?")
+        try ask(relaunched, id: "ask-2", turn: sent.turn)
+        try await waitUntil { relaunched.answers.count == 1 }
+        XCTAssertEqual(relaunched.answers.first?["ask"]?.string, "ask-2")
+        XCTAssertEqual(relaunched.answers.first?["ok"]?.bool, true)
+        XCTAssertEqual(relaunched.reader.reads.map(\.turn), [sent.turn])
     }
 
     /// An ask from before the bot was shared again is refused, and what was chosen since stays.

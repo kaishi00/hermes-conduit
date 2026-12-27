@@ -104,6 +104,8 @@ final class GuestSession: ObservableObject {
     /// Nil on a device with nothing to read, which then is never asked.
     var phoneOffers: ((String) -> [GuestPhoneKind]?)?
     var onPhoneAsk: ((GuestPhoneAsk) -> Void)?
+    /// The guest pressed Stop on a turn: called before the owner is told.
+    var onStop: ((String) -> Void)?
     /// Turns the guest pressed Stop on here: nothing more is read for them, whether or not the owner heard yet.
     private(set) var stoppedTurns: Set<String> = []
 
@@ -710,6 +712,7 @@ final class GuestSession: ObservableObject {
 
     func stopTurn(_ turn: String) async throws {
         stoppedTurns.insert(turn)
+        onStop?(turn)
         update { access in
             guard let index = access.openTurns.firstIndex(where: { $0.turn == turn }) else { return }
             access.openTurns[index].stopped = true

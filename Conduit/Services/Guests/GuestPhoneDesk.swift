@@ -95,6 +95,30 @@ final class GuestPhoneDesk: ObservableObject {
             guard let self, let session else { return }
             self.take(ask, from: session)
         }
+        session.onStop = { [weak self, weak session] turn in
+            guard let self, let session else { return }
+            self.noteStop(turn, in: session)
+        }
+    }
+
+    // MARK: Stop
+
+    /// Turns the guest stopped, by owner and turn, with when. Kept apart from the Keychain's record, which
+    /// may refuse the write: a Stop that was neither saved there nor heard by the owner still holds after a relaunch.
+    static let stoppedKey = "guest.phone.stopped"
+    private static let stopKept: TimeInterval = 7 * 86_400
+
+    private func noteStop(_ turn: String, in session: GuestSession) {
+        var stops = defaults.dictionary(forKey: Self.stoppedKey) as? [String: Double] ?? [:]
+        let at = now().timeIntervalSince1970
+        // An ask lives about a minute; one this old can't come any more.
+        stops = stops.filter { at - $0.value < Self.stopKept }
+        stops[key(turn, session)] = at
+        defaults.set(stops, forKey: Self.stoppedKey)
+    }
+
+    private func isStopped(_ turn: String, in session: GuestSession) -> Bool {
+        session.stoppedTurns.contains(turn) || defaults.dictionary(forKey: Self.stoppedKey)?[key(turn, session)] != nil
     }
 
     // MARK: The switches
@@ -189,7 +213,7 @@ final class GuestPhoneDesk: ObservableObject {
 
     /// Changes the Keychain didn't take, by owner and bot.
     @Published private var unsaved: [String: GuestPhoneChoices] = [:]
-    private func key(_ bot: String, _ session: GuestSession) -> String { session.access.ownerInbox + "|" + bot }
+    private func key(_ id: String, _ session: GuestSession) -> String { session.access.ownerInbox + "|" + id }
 
     // MARK: An ask
 
@@ -247,7 +271,7 @@ final class GuestPhoneDesk: ObservableObject {
 
     /// Why an ask gets nothing as things are now; nil while it may be answered.
     private func refusal(_ ask: GuestPhoneAsk, in session: GuestSession) -> GuestPhoneRefusal? {
-        guard session.isLive, !session.leaving, session.access.takesPhone, now() < ask.until, !session.stoppedTurns.contains(ask.turn),
+        guard session.isLive, !session.leaving, session.access.takesPhone, now() < ask.until, !isStopped(ask.turn, in: session),
               let open = session.access.openTurns.first(where: { $0.turn == ask.turn }), open.bot == ask.bot, open.stopped != true,
               session.access.bots.contains(where: { $0.id == ask.bot }), open.share == session.share(of: ask.bot),
               (session.chatOfTurn[ask.turn] ?? ask.chat) == ask.chat else { return .over }
