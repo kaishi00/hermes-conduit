@@ -1011,7 +1011,8 @@ struct V2FeedReportView: View {
         // this page was pushed from; a sheet covers the screen's own.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                FeedReportReadAloudError(controller: appState.messageReadAloudController,
+                FeedReportReadAloudError(appState: appState,
+                                         controller: appState.messageReadAloudController,
                                          messageID: AppState.feedReadAloudID(row))
                 if inSheet {
                     ReadAloudPlayerBar(controller: appState.messageReadAloudController)
@@ -1104,6 +1105,7 @@ private struct FeedReportReadAloudButton: View {
 /// Why the report couldn't be read, where its player was, until the next
 /// try. Only a failure that comes while the page is open.
 private struct FeedReportReadAloudError: View {
+    let appState: AppState
     @ObservedObject var controller: MessageReadAloudController
     let messageID: String
     @State private var failure: String?
@@ -1131,6 +1133,10 @@ private struct FeedReportReadAloudError: View {
             }
             failure = message
             AccessibilityNotification.Announcement(message).post()
+        }
+        .onAppear { appState.shownFeedReadAloudID = messageID }
+        .onDisappear {
+            if appState.shownFeedReadAloudID == messageID { appState.shownFeedReadAloudID = nil }
         }
     }
 }
