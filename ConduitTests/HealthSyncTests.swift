@@ -734,14 +734,23 @@ extension HermesVoiceGatewayTimeoutTests {
         let host = FakeHealthHost()
         // The clock stands still, so no write is due by time.
         let engine = makeHealthEngine(source: FakeHealthSource(), folder: folder)
-        // A folder in the file's place, with something in it: no write lands.
+        // A pass whose writes land, so the last one is recent.
+        var preferences = healthPreferences(history: .days30)
+        _ = await engine.sync(preferences: preferences, deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(stateFile.loadIfReadable(), engine.state)
+        // Then a folder in the file's place, with something in it: none does.
+        try FileManager.default.removeItem(at: stateFile.url)
         try FileManager.default.createDirectory(at: stateFile.url.appendingPathComponent("full", isDirectory: true), withIntermediateDirectories: true)
         var onDisk: [String?] = []
         host.onIngest = {
             onDisk.append(stateFile.loadIfReadable()?.deviceID)
             if onDisk.count == 1 { try? FileManager.default.removeItem(at: stateFile.url) }
         }
-        let outcome = await engine.sync(preferences: healthPreferences(history: .days30), deadline: .distantFuture, request: host.handle)
+        // A changed choice is written before its upload, and 60 more days
+        // take more than one.
+        preferences.otherProfiles = true
+        preferences.history = .days90
+        let outcome = await engine.sync(preferences: preferences, deadline: .distantFuture, request: host.handle)
         XCTAssertEqual(outcome, .synced)
         XCTAssertGreaterThan(onDisk.count, 1)
         XCTAssertNil(onDisk.first ?? nil, "The write before the first upload failed")
