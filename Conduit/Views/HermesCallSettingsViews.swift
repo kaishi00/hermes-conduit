@@ -360,6 +360,7 @@ struct HermesCallSettingsSection: View {
             Text(AppLocalization.string("Ringtone", table: .voice)).foregroundStyle(.secondary)
         }
         .accessibilityIdentifier("hermesCalls.ringtone")
+        SettingsRowScopeLine("Ringtone", in: "Calls from Hermes")
         // A call that names no profile has no bot to give its own.
         if HermesRingtoneStore.bot(model.profile) != nil {
             ConduitMenuPicker(
@@ -375,8 +376,8 @@ struct HermesCallSettingsSection: View {
                 Text(AppLocalization.string("Ringtone for \(model.botName)", table: .voice)).foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("hermesCalls.ringtoneOwn")
+            SettingsScopeLine(.profileOnDevice)
         }
-        SettingsRowScopeLine("Ringtone", in: "Calls from Hermes")
         Text(AppLocalization.string("Each bot can ring with its own tone. iOS shares only its default ringtone with apps, so the others are Conduit's own.", table: .voice))
             .scaledFont(.caption)
             .foregroundStyle(.secondary)

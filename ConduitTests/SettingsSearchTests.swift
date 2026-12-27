@@ -62,6 +62,10 @@ final class SettingsSearchTests: XCTestCase {
     // Issue 5553: a result says who its setting is for, as its card does,
     // and a synced preference is this device's own while sync is off.
     func testAResultSaysWhoItsSettingIsFor() throws {
+        // English, whatever the device's language: labels are looked up by it.
+        let language = UserDefaults.standard.object(forKey: AppLanguageStore.defaultsKey)
+        UserDefaults.standard.set(AppLanguage.source.rawValue, forKey: AppLanguageStore.defaultsKey)
+        defer { UserDefaults.standard.set(language, forKey: AppLanguageStore.defaultsKey) }
         func scopes(_ page: SettingsDestination, syncs: Bool) throws -> SettingsScopes {
             try XCTUnwrap(SettingsScopes(page, profileName: "Furina", syncs: syncs))
         }
@@ -95,6 +99,23 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(voice.row("Custom words", in: "Dictation"), .host)
         XCTAssertNil(voice.row("Engine", in: "Dictation"))
         XCTAssertNil(SettingsScopes(.usage, profileName: "Furina", syncs: true))
+        // What's picked moves a row, and a scope known at run time is said
+        // only where it isn't the page's.
+        XCTAssertEqual(voice.row("Speaking voice", in: "Read Aloud"), .profile)
+        XCTAssertEqual(voice.row("Speaking voice", in: "Read Aloud", as: .profileSynced), .profileSynced)
+        XCTAssertEqual(voice.row("Custom words", in: "Dictation", as: .device), .device)
+        let dashboards = try XCTUnwrap(SettingsScopes(.savedDashboards, profileName: "Furina", syncs: true))
+        XCTAssertEqual(dashboards.own(.synced), .synced)
+        let alone = try XCTUnwrap(SettingsScopes(.savedDashboards, profileName: "Furina", syncs: false))
+        XCTAssertNil(alone.own(.synced))
+    }
+
+    // With sync off, a page whose only difference was a synced card is all
+    // this device's.
+    func testAPageIsUniformByWhatItsScopesComeTo() throws {
+        XCTAssertFalse(try XCTUnwrap(SettingsScopes(.carPlayWatch, profileName: "Furina", syncs: true)).isUniform)
+        XCTAssertTrue(try XCTUnwrap(SettingsScopes(.carPlayWatch, profileName: "Furina", syncs: false)).isUniform)
+        XCTAssertFalse(try XCTUnwrap(SettingsScopes(.appearance, profileName: "Furina", syncs: false)).isUniform, "the pet is the profile's")
     }
 
     func testLabelsStartingWithTheQueryComeFirst() {

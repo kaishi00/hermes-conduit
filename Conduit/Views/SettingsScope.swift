@@ -71,14 +71,17 @@ struct SettingsPageScope {
     var cards: [String: SettingsScope] = [:]
     /// By card, then row.
     var rows: [String: [String: SettingsScope]] = [:]
-
-    /// Whether everything on the page has the page's scope.
-    var isUniform: Bool { cards.isEmpty && rows.isEmpty }
+    /// Something on the page says a scope of its own at run time
+    /// (SettingsScopeLine).
+    var isMixed = false
 
     /// Nil for a page that sets nothing (Usage, Help & privacy).
     static func of(_ page: SettingsDestination) -> SettingsPageScope? {
         switch page {
-        case .profile, .model, .workspace, .advanced, .capabilities, .credentialVault:
+        case .profile:
+            // Its name may be this device's.
+            return SettingsPageScope(page: .profile, isMixed: true)
+        case .model, .workspace, .advanced, .capabilities, .credentialVault:
             return SettingsPageScope(page: .profile)
         case .memory:
             return SettingsPageScope(page: .profile, cards: ["Pause delegation": .host])
@@ -133,11 +136,11 @@ struct SettingsPageScope {
         case .botDirectory:
             return SettingsPageScope(page: .host)
         case .conduitPlugin:
-            return SettingsPageScope(page: .host, cards: ["Update notices": .device])
+            return SettingsPageScope(page: .host, isMixed: true)
         case .gateway:
             return SettingsPageScope(page: .device, cards: ["Hermes": .host])
         case .location:
-            return SettingsPageScope(page: .device, cards: ["History on the host": .host, "Place rules": .host])
+            return SettingsPageScope(page: .device, cards: ["History on the host": .profile, "Place rules": .profile])
         case .appearance:
             return SettingsPageScope(page: .device, cards: [
                 "Accent color": .synced,
@@ -146,15 +149,18 @@ struct SettingsPageScope {
                 "Sessions bar": .synced,
                 "Chat voice button": .synced,
                 "Project chats": .synced,
-            ])
+            ], isMixed: true)
         case .notifications:
             return SettingsPageScope(page: .device, cards: [
                 "Lock Screen": .synced,
                 "Replies to messages from": .profile,
             ], rows: ["Lock Screen": ["Messages from your computer": .device]])
         case .shortcutInbox:
-            return SettingsPageScope(page: .profileOnDevice)
-        case .savedDashboards, .syncedPreferences, .health, .phone:
+            return SettingsPageScope(page: .profileOnDevice, cards: ["Junk": .device])
+        case .savedDashboards:
+            // The addresses reach the other devices; everything else stays.
+            return SettingsPageScope(page: .device, isMixed: true)
+        case .syncedPreferences, .health, .phone:
             return SettingsPageScope(page: .device)
         case .usage, .screenQuestion, .about, .conduitDesktop:
             return nil
@@ -166,17 +172,21 @@ struct SettingsPageScope {
 /// off, and its cards by the titles they're drawn with.
 struct SettingsScopes: Equatable {
     let page: SettingsScope
+    /// Whether everything on the page has the page's scope.
     let isUniform: Bool
-    private let profileName: String
+    private let syncs: Bool
+    private var profileName: String
     private let cards: [String: SettingsScope]
     private let rows: [String: [String: SettingsScope]]
 
     init?(_ destination: SettingsDestination, profileName: String, syncs: Bool) {
         guard let scope = SettingsPageScope.of(destination) else { return nil }
         self.profileName = profileName
-        page = scope.page.resolved(syncs: syncs)
-        isUniform = scope.isUniform
-        rows = scope.rows.mapValues { $0.mapValues { $0.resolved(syncs: syncs) } }
+        self.syncs = syncs
+        let page = scope.page.resolved(syncs: syncs)
+        self.page = page
+        let rows = scope.rows.mapValues { $0.mapValues { $0.resolved(syncs: syncs) } }
+        self.rows = rows
         var titled: [String: SettingsScope] = [:]
         for (key, value) in scope.cards {
             let resolved = value.resolved(syncs: syncs)
@@ -186,6 +196,22 @@ struct SettingsScopes: Equatable {
             }
         }
         cards = titled
+        isUniform = !scope.isMixed && titled.values.allSatisfy { $0 == page }
+            && rows.values.allSatisfy { $0.values.allSatisfy { $0 == page } }
+    }
+
+    /// The same scopes naming another profile: a card kept with a profile
+    /// that may not be the one in use.
+    func naming(_ profileName: String) -> SettingsScopes {
+        var copy = self
+        copy.profileName = profileName
+        return copy
+    }
+
+    /// A scope only known at run time, when it isn't the page's.
+    func own(_ scope: SettingsScope) -> SettingsScope? {
+        let resolved = scope.resolved(syncs: syncs)
+        return resolved == page ? nil : resolved
     }
 
     func label(_ scope: SettingsScope) -> String { scope.label(profileName: profileName) }
@@ -196,9 +222,10 @@ struct SettingsScopes: Equatable {
         return scope
     }
 
-    /// A row's scope when it isn't its card's.
-    func row(_ row: String, in card: String) -> SettingsScope? {
-        guard let scope = rows[card]?[row], scope != cards[card] ?? page else { return nil }
+    /// A row's scope when it isn't its card's: `picked` where what's picked
+    /// moves it, else the one the page's map gives.
+    func row(_ row: String, in card: String, as picked: SettingsScope? = nil) -> SettingsScope? {
+        guard let scope = picked?.resolved(syncs: syncs) ?? rows[card]?[row], scope != cards[card] ?? page else { return nil }
         return scope
     }
 
@@ -284,16 +311,33 @@ struct SettingsCardScopeLine: View {
 struct SettingsRowScopeLine: View {
     let row: String
     let card: String
+    let picked: SettingsScope?
     @Environment(\.settingsScopes) private var scopes
 
-    init(_ row: String, in card: String) {
+    init(_ row: String, in card: String, as picked: SettingsScope? = nil) {
         self.row = row
         self.card = card
+        self.picked = picked
     }
 
     var body: some View {
-        if let scopes, let scope = scopes.row(row, in: card) {
+        if let scopes, let scope = scopes.row(row, in: card, as: picked) {
             SettingsScopeLabel(scope: scope, text: scopes.label(scope))
+        }
+    }
+}
+
+/// Beside a setting whose scope is only known at run time, or that shares
+/// its card with others: said when it isn't the page's. Its page is `isMixed`.
+struct SettingsScopeLine: View {
+    let scope: SettingsScope
+    @Environment(\.settingsScopes) private var scopes
+
+    init(_ scope: SettingsScope) { self.scope = scope }
+
+    var body: some View {
+        if let scopes, let own = scopes.own(scope) {
+            SettingsScopeLabel(scope: own, text: scopes.label(own))
         }
     }
 }

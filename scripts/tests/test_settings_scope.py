@@ -15,6 +15,7 @@ from test_settings_search_index import load
 
 ROOT = Path(__file__).resolve().parents[2]
 VIEWS = ROOT / "Conduit" / "Views"
+SETS_NOTHING = {"usage", "screenQuestion", "about", "conduitDesktop"}
 STRING = r'"((?:[^"\\]|\\.)*)"'
 
 
@@ -49,6 +50,8 @@ class SettingsScopeTests(unittest.TestCase):
         source = self.sources[VIEWS / "AuxiliaryViews.swift"]
         names = re.search(r"enum SettingsDestination: Hashable \{\s*case ([^\n]+)", source).group(1)
         self.assertEqual(set(names.split(", ")), set(self.pages))
+        self.assertEqual({page for page, scope in self.pages.items() if scope is None}, SETS_NOTHING,
+                         "only a page that sets nothing may have no scope")
 
     def test_every_card_is_on_its_page(self):
         for page, scope in self.pages.items():
@@ -61,7 +64,7 @@ class SettingsScopeTests(unittest.TestCase):
     def test_every_row_says_its_own(self):
         named = {(card, row) for scope in self.pages.values() if scope for card, row in scope[1]}
         said = {(card, row) for source in self.sources.values()
-                for row, card in re.findall(rf"SettingsRowScopeLine\({STRING}, in: {STRING}\)", source)}
+                for row, card in re.findall(rf"SettingsRowScopeLine\({STRING}, in: {STRING}[,)]", source)}
         self.assertEqual(named, said)
         for card, row in named:
             self.assertTrue(

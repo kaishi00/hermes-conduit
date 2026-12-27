@@ -1808,7 +1808,7 @@ struct VoiceSettingsView: View {
             Text(AppLocalization.string("Classic voice speaks with this voice too.", table: .voice))
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
-            SettingsRowScopeLine("Speaking voice", in: "Read Aloud")
+            SettingsRowScopeLine("Speaking voice", in: "Read Aloud", as: keptOnHermes(.tts) ? nil : .profileSynced)
         }
     }
 

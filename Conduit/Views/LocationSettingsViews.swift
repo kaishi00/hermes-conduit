@@ -81,6 +81,7 @@ enum LocationSettingsText {
 
 struct LocationSettingsPage: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.settingsScopes) private var scopes
     @ObservedObject var controller: LocationSharingController
     @ObservedObject var engine: LocationSyncEngine
     @ObservedObject var appLanguage = AppLanguageStore.shared
@@ -126,7 +127,7 @@ struct LocationSettingsPage: View {
                 backgroundSection
                 placesSection
                 if settings.isOn { pauseSection }
-                retentionSection
+                retentionSection.environment(\.settingsScopes, sharingScopes)
                 mapsSection
                 if settings.isOn, controller.binding != nil, pluginSharesProfiles || settings.otherProfiles { profilesSection }
             }
@@ -138,7 +139,7 @@ struct LocationSettingsPage: View {
             }
             if controller.binding != nil {
                 readsSection
-                rulesSection
+                rulesSection.environment(\.settingsScopes, sharingScopes)
                 actionSection
             }
         }
@@ -470,6 +471,13 @@ struct LocationSettingsPage: View {
             until = .distantFuture
         }
         Task { await controller.pause(until: until); await loadFromHost() }
+    }
+
+    /// History and place rules are kept with the profile this iPhone shares
+    /// its location with, which may not be the one in use.
+    private var sharingScopes: SettingsScopes? {
+        guard let profile = controller.binding?.profile else { return scopes }
+        return scopes?.naming(appState.profileDisplayName(profile))
     }
 
     private var retentionSection: some View {

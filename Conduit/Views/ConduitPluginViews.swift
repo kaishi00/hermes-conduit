@@ -177,6 +177,9 @@ struct ConduitPluginSettingsDetail: View {
                     Text("Ask to update for").foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("settings.plugin.notices")
+                // A plugin that keeps the choice follows it for the whole
+                // host; Never is only about this device's notices.
+                SettingsScopeLine(status.hostChannel != nil && noticeChannel != .never ? .host : .device)
                 Text(verbatim: noticeChannelDetail)
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)

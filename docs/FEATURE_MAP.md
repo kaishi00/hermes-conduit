@@ -1610,8 +1610,8 @@ CarPlay has none) · a page opened from outside Settings, which says nothing
 **Discovery:** None: a label on settings people already have.
 
 **Code**
-- Each page's, card's and row's scope, and the lines that say it: `Conduit/Views/SettingsScope.swift` (SettingsPageScope.of, SettingsScopes, SettingsPageScopeLine, SettingsCardScopeLine, SettingsRowScopeLine); where they're drawn: `Conduit/Views/AuxiliaryViews.swift` (SettingsDetailContainer's saysScope, ConduitSettingsSection, SettingsHome), `Conduit/Views/VoiceSettingsView.swift` (keptOnHermes); results: `Conduit/Views/SettingsSearch.swift` (cardResults, fieldResults)
-- Tests: `scripts/tests/test_settings_scope.py` (a page with no scope, a name the page doesn't draw, a row that doesn't say its own), `ConduitTests/SettingsSearchTests.swift` (testAResultSaysWhoItsSettingIsFor, testACardSaysItsScopeOnlyWhenItDiffers)
+- Each page's, card's and row's scope, and the lines that say it: `Conduit/Views/SettingsScope.swift` (SettingsPageScope.of, SettingsScopes, SettingsPageScopeLine, SettingsCardScopeLine, SettingsRowScopeLine, SettingsScopeLine); where they're drawn: `Conduit/Views/AuxiliaryViews.swift` (SettingsDetailContainer's saysScope, ConduitSettingsSection, SettingsHome), `Conduit/Views/VoiceSettingsView.swift` (keptOnHermes); results: `Conduit/Views/SettingsSearch.swift` (cardResults, fieldResults)
+- Tests: `scripts/tests/test_settings_scope.py` (a page with no scope, a name the page doesn't draw, a row that doesn't say its own), `ConduitTests/SettingsSearchTests.swift` (testAResultSaysWhoItsSettingIsFor, testACardSaysItsScopeOnlyWhenItDiffers, testAPageIsUniformByWhatItsScopesComeTo)
 
 **Rulings**
 - It only says what is so: no setting moved, and nothing about what is shared or synced changed (issue 5553, #5556).
@@ -1621,7 +1621,7 @@ CarPlay has none) · a page opened from outside Settings, which says nothing
 - A new page, or a setting kept somewhere other than its page's, gets its scope in the same PR; the source tests fail on a page with none (2026-12-27, #5556).
 
 **Open gaps**
-- On the phone a search result for Classic's Listens with and Speaks with, or Read Aloud's Speaking voice, says This profile whatever is picked, though the iPhone's own speech and a speech server are picked in Conduit's voice preferences; the Classic rows themselves follow the pick (#5556).
+- On the phone, where what's picked or the host moves a setting's scope, its row or card follows it but its search result gives the usual one: Classic's Listens with and Speaks with, Read Aloud's Speaking voice, the dictation words, Update notices, the profile's name, a bot's pet and an added dashboard's address (#5556).
 - Where a setting's value is inherited from (a profile left on Hermes' default) isn't said, only where it's kept (issue 5553).
 - Not yet seen on a device or simulator (#5556).
 

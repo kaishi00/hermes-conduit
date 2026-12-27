@@ -1757,6 +1757,7 @@ private struct ProfileSettingsDetail: View {
             }
             ConduitSettingsSection(title: namedOnDevice ? AppLocalization.string("On this device", table: .settings) : AppLocalization.string("Name"), symbol: "pencil", tint: .conduitAccent) {
                 Text("Display name").scaledFont(.subheadline.weight(.semibold))
+                SettingsScopeLine(namedOnDevice ? .profileOnDevice : .profile)
                 TextField("Hermes", text: $name)
                     .textInputAutocapitalization(.words)
                     // What's typed mid-save would be replaced by the saved name.
