@@ -530,6 +530,57 @@ final class ClarifyBatchStateTests: XCTestCase {
         XCTAssertTrue(switched.clarifySettlesOnLastSend.isEmpty)
     }
 
+    /// desktop#2586: a card belongs to its dashboard and profile. While an
+    /// answer of one is on its way, another dashboard's or profile's card
+    /// with the same request id takes Hermes' word as if nothing were being
+    /// sent, and is left alone when that answer settles; the first card
+    /// still counts as being sent, for whoever goes back to it.
+    func testAnAnswerOnItsWaySaysNothingAboutAnotherDashboardsOrProfilesCard() async throws {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let mac = SavedDashboard(id: UUID(), label: "Mac", normalizedURL: "https://127.0.0.1:1")
+        let vps = SavedDashboard(id: UUID(), label: "VPS", normalizedURL: "https://127.0.0.2:1")
+        let moves: [(name: String, go: (AppState) -> Void, back: (AppState) -> Void)] = [
+            ("another dashboard",
+             { $0.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: vps.id, dashboards: [mac, vps]) },
+             { $0.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: mac.id, dashboards: [mac, vps]) }),
+            ("another profile", { $0.activeProfile = "other" }, { $0.activeProfile = "default" })
+        ]
+        for move in moves {
+            var sending = makeBatchActivity()
+            sending.questions[0].status = .submitting
+            let card = ChatMessage(id: "clarify-req-batch", role: .clarify, content: "batch", timestamp: "1", clarify: sending)
+            var elsewhere: [ClarifyQuestion.Status]?, home: [ClarifyQuestion.Status]?
+            let appState = try await makeClarifySendState { appState, _, _ in
+                move.go(appState)
+                appState.messages = [card]
+                appState.applyClarifyActivity(self.makeBatchActivity(), source: .authoritativeSnapshot)
+                elsewhere = self.clarifyCard(in: appState, requestId: "req-batch")?.questions.map(\.status)
+                move.back(appState)
+                appState.messages = [card]
+                appState.applyClarifyActivity(self.makeBatchActivity(), source: .authoritativeSnapshot)
+                home = self.clarifyCard(in: appState, requestId: "req-batch")?.questions.map(\.status)
+                // The answer settles while the other card is on screen, its
+                // own first question being sent.
+                move.go(appState)
+                appState.messages = [card]
+                appState.liveClarifySubmissions[appState.clarifySendKey("req-batch")] = 1
+                appState.client = nil
+                return .accepted(remaining: ["tests", "notes"])
+            }
+            move.back(appState)
+
+            await appState.respondToClarify(requestId: "req-batch", questionId: "environment", answer: "staging")
+
+            XCTAssertEqual(elsewhere, [.pending, .pending, .pending], move.name)
+            XCTAssertEqual(home, [.submitting, .pending, .pending], move.name)
+            XCTAssertEqual(clarifyCard(in: appState, requestId: "req-batch")?.questions.map(\.status), [.submitting, .pending, .pending],
+                           "\(move.name): its card waits for its own answer")
+            XCTAssertEqual(appState.liveClarifySubmissions, [appState.clarifySendKey("req-batch"): 1], move.name)
+            XCTAssertTrue(appState.staleClarifyQuestionIds.isEmpty, move.name)
+        }
+    }
+
     func testResolvedOnAPartlyAnsweredBatchSaysTheRestWereAnsweredElsewhere() throws {
         // Issue 3131: one question answered here, the rest pending. Hermes'
         // `resolved` means another surface took the rest.
@@ -2625,7 +2676,7 @@ final class ClarifyBatchStateTests: XCTestCase {
 
         let first = Task { await appState.respondToClarify(requestId: "conduit-push-batch1", questionId: "environment", answer: "prod") }
         try await firstSent.wait("the first answer to be sent")
-        XCTAssertEqual(appState.liveClarifySubmissions["conduit-push-batch1"], 1)
+        XCTAssertEqual(appState.liveClarifySubmissions[appState.clarifySendKey("conduit-push-batch1")], 1)
         XCTAssertEqual(clarifyCard(in: appState, requestId: "conduit-push-batch1")?.questions[0].status, .submitting)
 
         // An earlier build's reopen offered the question again; the user
@@ -2633,7 +2684,7 @@ final class ClarifyBatchStateTests: XCTestCase {
         appState.messages[0].clarify?.questions[0].status = .pending
         let second = Task { await appState.respondToClarify(requestId: "conduit-push-batch1", questionId: "environment", answer: "prod") }
         try await secondSent.wait("the second answer to be sent")
-        XCTAssertEqual(appState.liveClarifySubmissions["conduit-push-batch1"], 2)
+        XCTAssertEqual(appState.liveClarifySubmissions[appState.clarifySendKey("conduit-push-batch1")], 2)
 
         releaseFirst.signal()
         await first.value
@@ -2643,7 +2694,7 @@ final class ClarifyBatchStateTests: XCTestCase {
         let settled = try XCTUnwrap(clarifyCard(in: appState, requestId: "conduit-push-batch1"))
         XCTAssertEqual(settled.questions[0].status, .answered)
         XCTAssertEqual(settled.questions[0].answer, "prod", "The answer the relay took stays shown")
-        XCTAssertNil(appState.liveClarifySubmissions["conduit-push-batch1"])
+        XCTAssertNil(appState.liveClarifySubmissions[appState.clarifySendKey("conduit-push-batch1")])
     }
 
     /// Issue 2571, gateway side: Hermes' resume still lists a question this
@@ -2656,7 +2707,7 @@ final class ClarifyBatchStateTests: XCTestCase {
         appState.messages = [
             ChatMessage(id: "clarify-req-batch", role: .clarify, content: "batch", timestamp: "1", clarify: sending)
         ]
-        appState.liveClarifySubmissions["req-batch"] = 1
+        appState.liveClarifySubmissions[appState.clarifySendKey("req-batch")] = 1
 
         appState.applyClarifyActivity(makeBatchActivity(), source: .authoritativeSnapshot)
 
@@ -2731,17 +2782,17 @@ final class ClarifyBatchStateTests: XCTestCase {
             ]
             let first = activity.questions[0].id
             let second = activity.questions[1].id
-            appState.liveClarifySubmissions["req-batch"] = 2
+            appState.liveClarifySubmissions[appState.clarifySendKey("req-batch")] = 2
 
             // The first fenced send settles while the second is on its way.
-            appState.endClarifySubmission("req-batch")
-            appState.rearmStaleClarifyQuestions(requestId: "req-batch", questionIds: [first])
+            appState.endClarifySubmission(appState.clarifySendKey("req-batch"))
+            appState.rearmStaleClarifyQuestions(appState.clarifySendKey("req-batch"), questionIds: [first])
             XCTAssertEqual(clarifyCard(in: appState, requestId: "req-batch")?.questions[0].status, .submitting,
                            "It waits while another send of its card is on its way")
 
-            appState.endClarifySubmission("req-batch")
+            appState.endClarifySubmission(appState.clarifySendKey("req-batch"))
             if lastIsFenced {
-                appState.rearmStaleClarifyQuestions(requestId: "req-batch", questionIds: [second])
+                appState.rearmStaleClarifyQuestions(appState.clarifySendKey("req-batch"), questionIds: [second])
             }
             let card = try XCTUnwrap(clarifyCard(in: appState, requestId: "req-batch"))
             XCTAssertEqual(card.questions[0].status, .pending, "lastIsFenced: \(lastIsFenced)")
@@ -2761,7 +2812,7 @@ final class ClarifyBatchStateTests: XCTestCase {
         var counts: [Int?] = []
         var operations = ChatResumeLifecycleOperations.live
         operations.respondToClarification = { _, requestId, _, questionId, _, _ in
-            counts.append(box.appState?.liveClarifySubmissions[requestId])
+            counts.append(box.appState.flatMap { $0.liveClarifySubmissions[$0.clarifySendKey(requestId)] })
             let open = ["environment", "tests", "notes"].drop { $0 != questionId }.dropFirst()
             return .accepted(remaining: Array(open))
         }

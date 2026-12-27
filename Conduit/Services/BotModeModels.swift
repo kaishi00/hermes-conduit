@@ -417,7 +417,9 @@ enum BotChatTitleCollision {
 /// KNOWN bot's profile is indistinguishable from the canonical row on wire
 /// data alone and is deliberately treated as reserved canonical presentation
 /// state (hidden from Sessions). Every other session — including any session
-/// owned by a bot profile under any other title — is never touched.
+/// owned by a bot profile under any other title — is never touched. The title
+/// is the one Hermes gave: an untitled row shows its first message there, and
+/// one that opens with the words "Bot Chat" is a chat like any other.
 enum BotChatHygiene {
     static func isCanonicalBotChatRow(_ row: SessionSummary, roster: [BotProfile]) -> Bool {
         let rowIDs = Set([row.id, row.storedSessionId].compactMap { $0 } + row.alternateIds)
@@ -437,7 +439,7 @@ enum BotChatHygiene {
                 }
             }
             let title = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if title == BotMode.canonicalChatTitle,
+            if row.isUntitled != true, title == BotMode.canonicalChatTitle,
                let owner = row.profile?
                    .trimmingCharacters(in: .whitespacesAndNewlines),
                !owner.isEmpty,
@@ -527,6 +529,7 @@ enum BotChatHygiene {
     /// session is never AUTOMATICALLY resumed. It stays listed and explicitly
     /// openable when it is an ordinary conversation.
     static func isReservedCanonicalTitleRow(_ row: SessionSummary) -> Bool {
-        row.title.trimmingCharacters(in: .whitespacesAndNewlines) == BotMode.canonicalChatTitle
+        row.isUntitled != true
+            && row.title.trimmingCharacters(in: .whitespacesAndNewlines) == BotMode.canonicalChatTitle
     }
 }

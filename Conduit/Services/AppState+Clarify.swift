@@ -58,23 +58,27 @@ extension AppState {
             trimmedAnswer ?? "",
             for: activity.questions[questionIndex],
             requestId: requestId,
-            to: clarifyCardTarget()
+            to: clarifyCardTarget(requestId)
         )
     }
 
     /// The chat a clarify card on screen belongs to, read when its answer
     /// is given: the answer is addressed to it even if another chat opens
     /// while it goes, as an approval's is (issue 2570).
-    private func clarifyCardTarget() -> ClarifyCardTarget {
+    private func clarifyCardTarget(_ requestId: String) -> ClarifyCardTarget {
         ClarifyCardTarget(
             sessionId: activeSessionId,
-            profile: presentationProfile(for: activeSessionId)
+            profile: presentationProfile(for: activeSessionId),
+            sendKey: clarifySendKey(requestId)
         )
     }
 
     struct ClarifyCardTarget {
         let sessionId: String?
         let profile: String?
+        /// What the card's sends are counted under, wherever the app has
+        /// gone by the time one settles.
+        let sendKey: ClarifySendKey
     }
 
     /// Sends a form's fields together (`ClarifyActivity.isForm`): every
@@ -113,19 +117,19 @@ extension AppState {
         cacheMessagePresentation()
         // Every answer goes to the card's own chat, on the connection the
         // form was sent on (issue 2570).
-        let target = clarifyCardTarget()
+        let target = clarifyCardTarget(requestId)
         let client = self.client
         let profile = activeProfile
         // The whole form reads as on its way until its last answer settles:
         // a resume between two of its sends mustn't offer the rest again.
-        beginClarifySubmission(requestId)
+        beginClarifySubmission(target.sendKey)
         defer {
-            endClarifySubmission(requestId)
+            endClarifySubmission(target.sendKey)
             // Another connection or profile took over before every answer
             // settled: what's still marked sending is no longer on its way.
             if !requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix),
                self.client !== client || activeProfile != profile {
-                rearmStaleClarifyQuestions(requestId: requestId, questionIds: Set(sending.map(\.question.id)))
+                rearmStaleClarifyQuestions(target.sendKey, questionIds: Set(sending.map(\.question.id)))
             }
         }
         // One at a time, in order: the last lock resolves the request.
@@ -180,7 +184,8 @@ extension AppState {
     ) async -> [String]? {
         // On its way: a reopen of the chat meanwhile keeps the question
         // submitting rather than offering it again (issue 2571).
-        beginClarifySubmission(requestId)
+        let sendKey = target.sendKey
+        beginClarifySubmission(sendKey)
         // Whose card this send answers: a settle it leaves for the last send
         // touches the card only while that dashboard and profile are still
         // the ones acted on, never another's card with the same id.
@@ -195,11 +200,11 @@ extension AppState {
             // a fenced-off send settles it so rather than offer it again.
             // It settles once the request's last send ends, so a sibling
             // answer Hermes still takes is kept.
-            let resolved = resolvedInFlightClarifyRequests.contains(requestId)
-            if fenced, resolved { clarifySettlesOnLastSend[requestId] = owner }
-            endClarifySubmission(requestId)
+            let resolved = resolvedInFlightClarifyRequests.contains(sendKey)
+            if fenced, resolved { clarifySettlesOnLastSend[sendKey] = owner }
+            endClarifySubmission(sendKey)
             if fenced, !resolved {
-                rearmStaleClarifyQuestions(requestId: requestId, questionIds: [question.id])
+                rearmStaleClarifyQuestions(sendKey, questionIds: [question.id])
             }
         }
         // Plugin-minted clarify ids are answered through the relay's decision
@@ -275,9 +280,9 @@ extension AppState {
             // Recorded `resolved` while this send was out: a refusal of any
             // kind (expired, answered elsewhere, ended) reads as answered
             // elsewhere, once the last send of the request ends (3131).
-            if resolvedInFlightClarifyRequests.contains(requestId) {
+            if resolvedInFlightClarifyRequests.contains(sendKey) {
                 if case .accepted = outcome {} else {
-                    clarifySettlesOnLastSend[requestId] = owner
+                    clarifySettlesOnLastSend[sendKey] = owner
                     return nil
                 }
             }
@@ -294,14 +299,14 @@ extension AppState {
                 fenced = true
                 return nil
             }
-            if resolvedInFlightClarifyRequests.contains(requestId) {
+            if resolvedInFlightClarifyRequests.contains(sendKey) {
                 // Hermes reported the request answered elsewhere while this
                 // send was on its way: nothing waits on it any more, so the
                 // card says so rather than offer the question again or say
                 // it timed out (an older gateway's 4009 included), once the
                 // request's last send ends, so a sibling answer Hermes takes
                 // meanwhile still counts (3131).
-                clarifySettlesOnLastSend[requestId] = owner
+                clarifySettlesOnLastSend[sendKey] = owner
             } else if Self.isExpiredPromptError(error) {
                 // Older gateways report expiry as RPC 4009 instead of the
                 // typed `expired` status — same teardown either way.
@@ -340,27 +345,52 @@ extension AppState {
         ClarifySendOwner(dashboardID: activeDashboardID, profile: activeProfile)
     }
 
-    private func beginClarifySubmission(_ requestId: String) {
-        liveClarifySubmissions[requestId, default: 0] += 1
+    /// One question card's sends: the request on the dashboard and profile
+    /// whose chat asked it. Another dashboard's or profile's card can carry
+    /// the same request id, and a send of one says nothing about the other
+    /// (desktop#2586).
+    struct ClarifySendKey: Hashable {
+        let requestId: String
+        var dashboardID: UUID? = nil
+        var profile: String? = nil
     }
 
-    func endClarifySubmission(_ requestId: String) {
-        if let count = liveClarifySubmissions[requestId], count > 1 {
-            liveClarifySubmissions[requestId] = count - 1
+    /// The key of the request's card in `sessionID`'s chat, by default the
+    /// one on screen. The chat's own profile, not the one in use: a Bot
+    /// Chat is the same chat from any profile. A relay card's id is its own
+    /// everywhere, and its answer goes to the relay, so it's the whole key.
+    func clarifySendKey(_ requestId: String, in sessionID: String? = nil) -> ClarifySendKey {
+        guard !requestId.hasPrefix(PendingDecisionPayload.relayRequestPrefix) else {
+            return ClarifySendKey(requestId: requestId)
+        }
+        return ClarifySendKey(
+            requestId: requestId,
+            dashboardID: activeDashboardID,
+            profile: presentationProfile(for: sessionID ?? activeSessionId)
+        )
+    }
+
+    private func beginClarifySubmission(_ key: ClarifySendKey) {
+        liveClarifySubmissions[key, default: 0] += 1
+    }
+
+    func endClarifySubmission(_ key: ClarifySendKey) {
+        if let count = liveClarifySubmissions[key], count > 1 {
+            liveClarifySubmissions[key] = count - 1
         } else {
-            liveClarifySubmissions.removeValue(forKey: requestId)
-            resolvedInFlightClarifyRequests.remove(requestId)
+            liveClarifySubmissions.removeValue(forKey: key)
+            resolvedInFlightClarifyRequests.remove(key)
             // A send that failed after Hermes reported the request resolved
             // settles the card now, while its owner is the one acted on;
             // before the rearm below, which then finds nothing to reopen.
-            if let owner = clarifySettlesOnLastSend.removeValue(forKey: requestId),
+            if let owner = clarifySettlesOnLastSend.removeValue(forKey: key),
                owner == clarifySendOwner {
-                settleClarifyRequestAnsweredElsewhere(requestId: requestId)
+                settleClarifyRequestAnsweredElsewhere(requestId: key.requestId)
             }
             // The last send settled: what a fenced-off one left waiting on
             // it goes back to answerable now.
-            if staleClarifyQuestionIds[requestId] != nil {
-                rearmStaleClarifyQuestions(requestId: requestId, questionIds: [])
+            if staleClarifyQuestionIds[key] != nil {
+                rearmStaleClarifyQuestions(key, questionIds: [])
             }
         }
     }
@@ -372,13 +402,15 @@ extension AppState {
     /// count, so this never writes over it: the questions wait for the last
     /// send to settle, which rearms them then. If Hermes took the answer
     /// after all, its next snapshot says so. As approvals'
-    /// rearmStaleSubmission.
-    func rearmStaleClarifyQuestions(requestId: String, questionIds: Set<String>) {
-        staleClarifyQuestionIds[requestId, default: []].formUnion(questionIds)
-        guard liveClarifySubmissions[requestId] == nil else { return }
-        let questionIds = staleClarifyQuestionIds.removeValue(forKey: requestId) ?? []
-        guard !questionIds.isEmpty,
-              let index = messages.firstIndex(where: { $0.clarify?.requestId == requestId }),
+    /// rearmStaleSubmission. Another dashboard's or profile's card on screen
+    /// with the same id isn't touched: this one's chat reads its questions
+    /// back when it opens.
+    func rearmStaleClarifyQuestions(_ key: ClarifySendKey, questionIds: Set<String>) {
+        staleClarifyQuestionIds[key, default: []].formUnion(questionIds)
+        guard liveClarifySubmissions[key] == nil else { return }
+        let questionIds = staleClarifyQuestionIds.removeValue(forKey: key) ?? []
+        guard !questionIds.isEmpty, key == clarifySendKey(key.requestId),
+              let index = messages.firstIndex(where: { $0.clarify?.requestId == key.requestId }),
               var activity = messages[index].clarify, !activity.isExpired else { return }
         var changed = false
         for questionIndex in activity.questions.indices
@@ -770,7 +802,7 @@ extension AppState {
                     // A question this process is still sending keeps its
                     // wait: its answer's completion settles it, and offering
                     // it again would send a second answer (issue 2571).
-                    if liveClarifySubmissions[activity.requestId] != nil {
+                    if liveClarifySubmissions[clarifySendKey(activity.requestId)] != nil {
                         for questionIndex in merged.questions.indices
                         where merged.questions[questionIndex].status == .pending {
                             guard existing.questions.first(where: { $0.id == merged.questions[questionIndex].id })?.status == .submitting else { continue }
@@ -871,7 +903,7 @@ extension AppState {
             if settled && (!userAsked || offset < turnStart || offset >= turnEnd) { continue }
             // An answer from here still on its way settles the copy by its
             // request id, even once a sibling's release marked it expired.
-            if liveClarifySubmissions[clarify.requestId] != nil { continue }
+            if liveClarifySubmissions[clarifySendKey(clarify.requestId)] != nil { continue }
             supersededRequestIds.append(clarify.requestId)
             supersededIndices.insert(offset)
         }
@@ -929,8 +961,9 @@ extension AppState {
             if activity.questions.contains(where: { $0.status == .submitting }) {
                 // The send settles it; a failure then reads as answered
                 // elsewhere, not as an answer to retry (issue 3131).
-                if liveClarifySubmissions[requestId] != nil {
-                    resolvedInFlightClarifyRequests.insert(requestId)
+                let sendKey = clarifySendKey(requestId)
+                if liveClarifySubmissions[sendKey] != nil {
+                    resolvedInFlightClarifyRequests.insert(sendKey)
                 }
                 return
             }

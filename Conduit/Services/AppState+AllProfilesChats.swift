@@ -491,7 +491,7 @@ extension AppState {
                 title: title,
                 operations: operations
             ), ownsDashboardRuntime(owner) else { return false }
-            updateAllProfilesCatalogRow(session) { $0.title = result.title }
+            updateAllProfilesCatalogRow(session) { $0.rename(to: result.title) }
             return true
         } catch is SessionRenameOperation.ContextChanged {
             return false

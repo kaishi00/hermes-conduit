@@ -5867,25 +5867,25 @@ final class AppState: ObservableObject {
     /// lost its send to an ownership fence, and only an authoritative replay
     /// of the still-open request can make it answerable again.
     var liveInputPromptSubmissions = Set<String>()
-    /// Clarify answers this device is sending right now, counted by request
-    /// id (a form sends its questions one after another; separate cards'
+    /// Clarify answers this device is sending right now, counted by card
+    /// (its request id on its own dashboard and profile; a form sends its questions one after another; separate cards'
     /// questions can overlap). Like `liveApprovalSubmissions`: a reopened
     /// chat keeps a `.submitting` question whose answer is still on its way,
     /// relay answers included, instead of reading it as lost (issue 2571).
-    var liveClarifySubmissions = [String: Int]()
+    var liveClarifySubmissions = [ClarifySendKey: Int]()
     /// Clarify requests Hermes reported `resolved` while this device was
     /// still sending an answer: the send owns the card, and if it then fails
     /// the card settles as answered elsewhere rather than offer the question
     /// again (issue 3131). Cleared when the request's last send settles.
-    var resolvedInFlightClarifyRequests = Set<String>()
+    var resolvedInFlightClarifyRequests = Set<ClarifySendKey>()
     /// Requests whose card settles as answered elsewhere when their last
     /// send ends, with the dashboard and profile whose card it is: a send
     /// refused after `resolved` (3131).
-    var clarifySettlesOnLastSend = [String: ClarifySendOwner]()
+    var clarifySettlesOnLastSend = [ClarifySendKey: ClarifySendOwner]()
     /// Questions a fenced-off send left marked sending while another send of
-    /// their request was still on its way, by request id: they go back to
+    /// their request was still on its way, by card: they go back to
     /// answerable once the request's last send settles (#2636's review).
-    var staleClarifyQuestionIds = [String: Set<String>]()
+    var staleClarifyQuestionIds = [ClarifySendKey: Set<String>]()
     /// Connect-card answers on their way, by operation: which submission
     /// and the seq it went out at. A resume that rebuilds the card keeps
     /// its buttons waiting, and only that submission's failure reopens them.

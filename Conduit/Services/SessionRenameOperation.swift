@@ -27,7 +27,7 @@ enum SessionRenameOperation {
         func updating(_ session: SessionSummary) -> SessionSummary {
             guard matches(session) else { return session }
             var updated = session
-            updated.title = title
+            updated.rename(to: title)
             return updated
         }
     }
