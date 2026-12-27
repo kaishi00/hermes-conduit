@@ -418,7 +418,7 @@ final class HermesNativeCalls: NSObject {
 
     /// `mustReport`: whether this push needs a CallKit call
     /// (`mustReportPush`; before iOS 26.4, always). It doesn't while Conduit
-    /// is on screen or already has an answered call: then a push that
+    /// is on screen, or an answered or Siri call is on: then a push that
     /// wouldn't ring here shows no call at all.
     private func receive(_ userInfo: [AnyHashable: Any], mustReport: Bool = true, completion: @escaping () -> Void) {
         if let settled = HermesRingSettled.from(userInfo) {
