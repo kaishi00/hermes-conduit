@@ -966,9 +966,7 @@ struct ComposerBar: View {
                 composerNoticeLine(notice)
             }
 
-            if messagePausesGoal {
-                GoalPauseNotice(store: appState.sessionControl) { submit(.queue) }
-            }
+            goalPauseNotice
 
             UndeliveredDictationNotice(
                 inbox: dictationClips,
@@ -1277,6 +1275,8 @@ struct ComposerBar: View {
                 onDropFiles: takesAttachments ? { providers in handleDroppedFiles(providers) } : nil,
                 onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
                 attachments: {
+                    // The sheet covers the line over the field, and sends too.
+                    goalPauseNotice
                     // A drop on the editor that left files out says so here,
                     // not only behind the sheet.
                     if let composerErrorMessage, !composerErrorMessage.isEmpty {
@@ -2504,6 +2504,13 @@ struct ComposerBar: View {
     private func restoreRequest(_ request: ComposerRestoreRequest, belongsTo key: ComposerDraftKey) -> Bool {
         guard request.key.dashboard == key.dashboard else { return false }
         return chat.composerDraftKeysAreSameChat(request.key, key)
+    }
+
+    @ViewBuilder
+    private var goalPauseNotice: some View {
+        if messagePausesGoal {
+            GoalPauseNotice(store: appState.sessionControl) { submit(.queue) }
+        }
     }
 
     /// Whether the typed message would go into the running turn, where

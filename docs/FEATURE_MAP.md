@@ -7529,8 +7529,8 @@ commands; the dock reads Hermes' `session.control.read` after each) · the
 dock above the composer in chats, project chats and a Bot Chat (done,
 #2364) · Hermes' `session.control.update` event, which another client's change
 sends (done, #2364) · a message into the running turn, which pauses the
-goal: the line over the message box that says so, with Queue (done, #5545
-with desktop#2625; not in the beside pane, which has no dock) · a chat opened, reopened or reconnected (done, #2364: read
+goal: the line over the message box and in the full editor that says so,
+with Queue (done, #5545 with desktop#2625; not in the beside pane, which has no dock) · a chat opened, reopened or reconnected (done, #2364: read
 after each resume) · Hermes Desktop's session-control panel (upstream, the
 reference) · not needed: group rooms (no slash commands), voice modes, Watch
 and CarPlay (no composer) · the notifier: Hermes' own verbs, but its
@@ -7558,7 +7558,7 @@ such state
 - Setting one stays a slash command, as in Hermes' other clients; the dock has no editor of its own (2026-11-13, #2364).
 - The dock acts only on word this visit got: opening another chat, or the same one again, clears it until Hermes' read or event comes (a new id for the open chat keeps it), so a failed or slow read never leaves the last visit's controls live. Removing a criterion carries the words the dock showed and is refused with "The goal's criteria changed. Pick the one to remove again." when Hermes' list moved under it, since Hermes counts criteria by place (2026-11-13, #2384, issue 2372).
 - Reopening the chat already selected keeps its dock: it's the same chat, and clearing it would blank the controls until Hermes answers again for no change (2026-11-16, #2630, issue 2396, Claude's call while Eric was away).
-- A message into the running turn pauses the goal, steered or interrupting alike (Hermes 1.0.8+, `pause_interrupted_goal`; on the Webapp only), and only a queued one doesn't. That's Hermes' choice, so Conduit neither resumes the goal by itself nor changes how the message goes: it says so before the send, offers Queue, and the dock says the goal paused because the user stepped in (2026-12-27, #5545, desktop issue 2623; Hermes' side is hermes-agent issue 177338).
+- A message into the running turn pauses the goal, steered or interrupting alike (Hermes 1.0.8+, `pause_interrupted_goal`; on the Webapp only), and only a queued one doesn't, nor one with files, even on Interrupt: Hermes stops the turn and runs it as the next one (`interrupt_admission_id`), so it gets no line. That's Hermes' choice, so Conduit neither resumes the goal by itself nor changes how the message goes: it says so before the send, offers Queue, and the dock says the goal paused because the user stepped in (2026-12-27, #5545, desktop issue 2623; Hermes' side is hermes-agent issue 177338).
 
 **Open gaps**
 - The beside pane, a Work panel's chat and a chat window on iPad have no dock, so a message there pauses the goal with no word of it until the chat opens in its own column.
