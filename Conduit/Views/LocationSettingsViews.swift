@@ -119,7 +119,7 @@ struct LocationSettingsPage: View {
     private var pluginSharesProfiles: Bool { appState.notifierPlugin.reports(LocationSharingController.profilesCapability) }
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             introSection
             if settings.isOn || pluginServesLocation {
                 talkingSection

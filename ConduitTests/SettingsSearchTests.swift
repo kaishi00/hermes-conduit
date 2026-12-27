@@ -59,6 +59,44 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(SettingsSearch.schemaFingerprint(nil), "-")
     }
 
+    // Issue 5553: a result says who its setting is for, as its card does,
+    // and a synced preference is this device's own while sync is off.
+    func testAResultSaysWhoItsSettingIsFor() throws {
+        func scopes(_ page: SettingsDestination, syncs: Bool) throws -> SettingsScopes {
+            try XCTUnwrap(SettingsScopes(page, profileName: "Furina", syncs: syncs))
+        }
+        let titles: [SettingsDestination: String] = [.chat: "Chat", .voice: "Voice"]
+        let on = SettingsSearch.cardResults(pageTitles: titles, scopes: [.chat: try scopes(.chat, syncs: true), .voice: try scopes(.voice, syncs: true)])
+        func scope(_ label: String, _ page: SettingsDestination, in results: [SettingsSearch.Result]) -> String? {
+            results.first { $0.label == label && $0.page == page }?.scope
+        }
+        XCTAssertEqual(scope("Reply speed", .chat, in: on), "This device only")
+        XCTAssertEqual(scope("Messages during a response", .chat, in: on), "This profile · Furina")
+        XCTAssertEqual(scope("Return key sends", .chat, in: on), "Synced across devices")
+        // A card on a page a row opens is for what the row's card is.
+        XCTAssertEqual(scope("Suggest replies", .chat, in: on), "This device only")
+        XCTAssertEqual(scope("Animate the call orb", .voice, in: on), "Synced across devices")
+        XCTAssertEqual(scope("Talk over Hermes on the speaker", .voice, in: on), "This profile, synced across devices · Furina")
+        let off = SettingsSearch.cardResults(pageTitles: titles, scopes: [.chat: try scopes(.chat, syncs: false)])
+        XCTAssertEqual(scope("Return key sends", .chat, in: off), "This device only")
+        XCTAssertNil(scope("Animate the call orb", .voice, in: off), "no scopes given for the page")
+    }
+
+    // Issue 5553: a card says its scope only where it isn't the page's, a
+    // row only where it isn't its card's.
+    func testACardSaysItsScopeOnlyWhenItDiffers() throws {
+        let on = try XCTUnwrap(SettingsScopes(.chat, profileName: "Furina", syncs: true))
+        XCTAssertNil(on.card("Reply speed"))
+        XCTAssertEqual(on.card("Keyboard"), .synced)
+        let off = try XCTUnwrap(SettingsScopes(.chat, profileName: "Furina", syncs: false))
+        XCTAssertNil(off.card("Keyboard"))
+        XCTAssertEqual(off.card("During a response"), .profile)
+        let voice = try XCTUnwrap(SettingsScopes(.voice, profileName: "Furina", syncs: true))
+        XCTAssertEqual(voice.row("Custom words", in: "Dictation"), .host)
+        XCTAssertNil(voice.row("Engine", in: "Dictation"))
+        XCTAssertNil(SettingsScopes(.usage, profileName: "Furina", syncs: true))
+    }
+
     func testLabelsStartingWithTheQueryComeFirst() {
         let results = [
             result("Ask before sending to Hermes", words: ["wake"]),

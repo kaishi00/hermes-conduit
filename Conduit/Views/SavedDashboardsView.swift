@@ -32,7 +32,7 @@ struct SavedDashboardsSettingsDetail: View {
     @AppStorage(AppState.asksWhichDashboardAtLaunchKey) private var asksWhichDashboardAtLaunch = false
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(
                 title: AppLocalization.string("Saved Dashboards"),
                 symbol: "server.rack",

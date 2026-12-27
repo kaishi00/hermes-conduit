@@ -68,6 +68,8 @@ struct CapabilitiesView: View {
             VStack(spacing: 0) {
                 searchField
                 tabPicker
+                SettingsPageScopeLine()
+                    .padding(.bottom, 8)
                 otherTabMatches
             }
         }

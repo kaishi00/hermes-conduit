@@ -480,6 +480,11 @@ struct SettingsView: View {
                         destinationView(destination)
                             .environment(\.settingsLanding, landing?.page == destination && path.count == 1 ? landing : nil)
                             .environment(\.settingsScroll, proxy)
+                            .environment(\.settingsScopes, SettingsScopes(
+                                destination,
+                                profileName: appState.profileDisplayName(appState.activeProfile),
+                                syncs: appState.syncedPreferences.isEnabled
+                            ))
                     }
                     .readableSettingsColumn()
                     .v2TabBarClearance()
@@ -1026,7 +1031,7 @@ struct SettingsView: View {
         case .shortcutInbox:
             ShortcutInboxSettingsPage()
         case .carPlayWatch:
-            SettingsDetailContainer {
+            SettingsDetailContainer(saysScope: true) {
                 HandsFreeProfileSettingsSection()
                 CarPlaySettingsSection()
                 WatchSettingsSection()
@@ -1326,7 +1331,7 @@ private struct SettingsHome: View {
                 SettingsHomeGroupSection(group: group, perform: perform)
             }
         }
-        Text("Hermes settings follow the active profile. Appearance, notifications, and privacy controls stay on this device unless you turn on Sync across devices.")
+        Text(AppLocalization.string("Each page says who its settings are for: this profile, every profile on this Hermes, or only this device. Sync across devices shares your preferences with your other devices.", table: .settings))
             .scaledFont(.footnote)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1345,6 +1350,8 @@ private struct SettingsHome: View {
         let rows = groups.flatMap { group in group.rows.map { [group.title, $0.id, $0.title, $0.detail].joined(separator: "\u{1F}") } }
         let key = [
             "\(appLanguage.selection)", appState.activeDashboardID?.uuidString ?? "", appState.activeProfile,
+            // What a result's scope says.
+            appState.profileDisplayName(appState.activeProfile), "\(appState.syncedPreferences.isEnabled)",
             // What the schema says, read with it: a changed answer builds
             // the index again, the same one read again doesn't.
             SettingsSearch.schemaFingerprint(schema),
@@ -1355,25 +1362,32 @@ private struct SettingsHome: View {
     private func searchResults(_ groups: [SettingsHomeGroup], schema keptSchema: ProfileConfigSchema?) -> [SettingsSearch.Result] {
         var pageTitles: [SettingsDestination: String] = [:]
         var results: [SettingsSearch.Result] = []
+        var scopes: [SettingsDestination: SettingsScopes] = [:]
+        let profileName = appState.profileDisplayName(appState.activeProfile)
+        let syncs = appState.syncedPreferences.isEnabled
         for group in groups {
             for row in group.rows {
                 var page: SettingsDestination?
                 if case .open(let destination) = row.action {
                     page = destination
                     if pageTitles[destination] == nil { pageTitles[destination] = row.title }
+                    if scopes[destination] == nil { scopes[destination] = SettingsScopes(destination, profileName: profileName, syncs: syncs) }
                 }
-                results.append(SettingsSearch.Result(id: "home:" + row.id, label: row.title, place: [group.title], page: page, homeRow: row.id, anchors: [], words: [row.detail]))
+                // A page whose settings differ leaves it to each of them.
+                let pageScopes = page.flatMap { scopes[$0] }
+                let rowScope = pageScopes.flatMap { $0.isUniform ? $0.label($0.page) : nil }
+                results.append(SettingsSearch.Result(id: "home:" + row.id, label: row.title, place: [group.title], page: page, homeRow: row.id, anchors: [], words: [row.detail], scope: rowScope))
             }
         }
         // A section the page doesn't draw (Guests without the guests plugin) isn't found by search.
         let hidden: Set<SettingsSearch.Words> = appState.canShareWithGuests ? [] : [.key("Guests", .rooms)]
-        results += SettingsSearch.cardResults(pageTitles: pageTitles, excluding: hidden)
+        results += SettingsSearch.cardResults(pageTitles: pageTitles, scopes: scopes, excluding: hidden)
         // The config pages, built from their fields.
         // Only the fields this Hermes has: its pages leave the others out.
         let schema = keptSchema ?? ProfileConfigSchema()
         func fields(_ page: SettingsDestination, _ sections: [SettingsSearch.FieldCard]) {
             guard let pageTitle = pageTitles[page] else { return }
-            results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: SettingsSearch.shown(sections, schema: schema))
+            results += SettingsSearch.fieldResults(page: page, pageTitle: pageTitle, sections: SettingsSearch.shown(sections, schema: schema), scope: SettingsScope.profile.label(profileName: profileName))
         }
         func cards(_ sections: [ProfileSettingSection]) -> [SettingsSearch.FieldCard] {
             sections.map { SettingsSearch.FieldCard(title: $0.title, fields: $0.fields) }
@@ -1735,7 +1749,7 @@ private struct ProfileSettingsDetail: View {
     }
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(title: AppLocalization.string("Active profile", table: .settings), symbol: "person.crop.circle.fill", tint: .conduitAccent) {
                 SettingsMetricRow(label: AppLocalization.string("Profile"), value: currentDisplayName)
                 Text("Choose a different profile from the session drawer. Chat, model, workspace, and memory preferences on the other settings pages follow that profile.")
@@ -3526,9 +3540,10 @@ struct ProfileConfigSettingsPage: View {
     private static let savedConfirmationDuration: Duration = .seconds(2)
     /// The card whose header Settings search moved VoiceOver to.
     @AccessibilityFocusState private var focusedCard: Int?
+    @Environment(\.settingsScopes) private var scopes
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             if let leadingSection { leadingSection }
             if !subtitle.isEmpty {
                 Text(subtitle).scaledFont(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
@@ -3584,6 +3599,11 @@ struct ProfileConfigSettingsPage: View {
             if let title = card.title {
                 SettingsSectionHeader(title: title, symbol: card.symbol, tint: .conduitAura)
                     .accessibilityFocused($focusedCard, equals: card.id)
+            }
+            // Config fields are always the profile's, on Hermes.
+            if let scopes, scopes.page != .profile {
+                SettingsScopeLabel(scope: .profile, text: scopes.label(.profile))
+                    .padding(.horizontal, 16)
             }
             VStack(spacing: 0) {
                 ForEach(Array(card.fields.enumerated()), id: \.element.id) { index, field in
@@ -3940,7 +3960,7 @@ private struct GatewaySettingsDetail: View {
         appState.isConnected ? .green : (appState.showsRecoveringConnection ? .orange : .red)
     }
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(title: AppLocalization.string("Connection"), symbol: "radio", tint: .conduitAura) {
                 SettingsMetricRow(label: AppLocalization.string("Server", table: .settings), value: snapshot.server ?? "—", lineLimit: 1)
                 // The live state, as the Settings row reads it: the snapshot
@@ -4077,7 +4097,7 @@ private struct AppearanceSettingsDetail: View {
     init(theme: ThemePreference, saveTheme: @escaping (ThemePreference) -> Void) { self.theme = theme; self.saveTheme = saveTheme; _selected = State(initialValue: theme) }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(title: AppLocalization.string("Theme"), symbol: "circle.lefthalf.filled", tint: .conduitAccent) {
                 Text("Choose how Conduit appears across this device.").scaledFont(.footnote).foregroundStyle(.secondary)
                 Picker("Theme", selection: Binding(get: { selected }, set: {
@@ -4596,7 +4616,7 @@ private struct NotificationsSettingsDetail: View {
     }
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(title: AppLocalization.string("This iPhone", table: .settings), symbol: "bell.badge", tint: .conduitAura) {
                 SettingsMetricRow(
                     label: AppLocalization.string("Status"),
@@ -4688,6 +4708,7 @@ private struct NotificationsSettingsDetail: View {
                     .tint(.conduitAccent)
                     .disabled(!liveActivitiesEnabled)
                     .accessibilityIdentifier("notifications.live-activities.computer")
+                    SettingsRowScopeLine("Messages from your computer", in: "Lock Screen")
                 }
             }
 
@@ -5496,12 +5517,18 @@ private struct AboutSettingsDetail: View {
 /// line.
 struct SettingsDetailContainer<Content: View>: View {
     var compact = false
+    /// A page Settings home opens: it says who its settings are for. Not a
+    /// sheet or a page under it, which take its environment.
+    var saysScope = false
     @ViewBuilder let content: Content
     var body: some View {
         ZStack {
             SettingsBackdrop()
             ScrollView {
-                VStack(alignment: .leading, spacing: compact ? 18 : 24) { content }
+                VStack(alignment: .leading, spacing: compact ? 18 : 24) {
+                    if saysScope { SettingsPageScopeLine() }
+                    content
+                }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 24)
@@ -5542,6 +5569,7 @@ struct ConduitSettingsSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsSectionHeader(title: title, symbol: symbol, tint: tint)
                 .accessibilityFocused($headerFocused)
+            SettingsCardScopeLine(title: title)
             VStack(alignment: .leading, spacing: 14) {
                 content
             }
