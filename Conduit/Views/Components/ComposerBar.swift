@@ -966,6 +966,10 @@ struct ComposerBar: View {
                 composerNoticeLine(notice)
             }
 
+            if messagePausesGoal {
+                GoalPauseNotice(store: appState.sessionControl) { submit(.queue) }
+            }
+
             UndeliveredDictationNotice(
                 inbox: dictationClips,
                 identity: dictationClipIdentity,
@@ -2500,6 +2504,20 @@ struct ComposerBar: View {
     private func restoreRequest(_ request: ComposerRestoreRequest, belongsTo key: ComposerDraftKey) -> Bool {
         guard request.key.dashboard == key.dashboard else { return false }
         return chat.composerDraftKeysAreSameChat(request.key, key)
+    }
+
+    /// Whether the typed message would go into the running turn, where
+    /// Hermes pauses the chat's goal for it (GoalPauseNotice). Only the chat
+    /// on screen has its goal here, as only it has the dock.
+    private var messagePausesGoal: Bool {
+        guard writesToChatOnScreen, attachments.isEmpty, pendingScreenshot == nil, !isStagingDrop else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return GoalPauseNotice.applies(
+            to: action,
+            hasText: !trimmed.isEmpty,
+            isSlashCommand: AppState.parseSlashCommand(trimmed) != nil,
+            speaksSessionAuthority: chat.composerFilesInterrupt
+        )
     }
 
     /// Why a waiting message came back, until the next edit or send.

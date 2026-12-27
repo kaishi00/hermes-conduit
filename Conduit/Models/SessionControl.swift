@@ -28,6 +28,13 @@ struct SessionControlSnapshot: Equatable {
 
         var isPaused: Bool { status == "paused" }
         var isDone: Bool { status == "done" }
+        /// Hermes is working toward it.
+        var isActive: Bool { status == "active" }
+        /// Hermes paused it because the user stepped in: a message steered
+        /// or redirected into its turn, or Stop (`pause_interrupted_goal`,
+        /// Hermes 1.0.8+). Its reason is English and has no code, so it's
+        /// known by how it starts.
+        var isPausedByUser: Bool { isPaused && pausedReason?.hasPrefix("Interrupted by user") == true }
     }
 
     struct Loop: Equatable {
