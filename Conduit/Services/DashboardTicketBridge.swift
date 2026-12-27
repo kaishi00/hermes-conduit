@@ -1511,12 +1511,12 @@ final class DashboardTicketBridge: NSObject {
                             // The referrer policy is named because a proxy can
                             // serve the page with no-referrer, under which a
                             // same-origin write says "Origin: null" and Hermes
-                            // refuses it (notifier#2025). This one tells
-                            // nothing to any other origin either.
+                            // refuses it (notifier#2025). This one gives the
+                            // origin alone, never the page's address.
                             let response;
                             try {
                                 response = await send({
-                                    redirect: 'follow', mode: 'same-origin', referrerPolicy: 'same-origin'
+                                    redirect: 'follow', mode: 'same-origin', referrerPolicy: 'strict-origin'
                                 });
                             } catch (error) {
                                 if (controller.signal.aborted) throw error;

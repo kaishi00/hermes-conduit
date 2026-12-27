@@ -292,13 +292,13 @@ final class DashboardProxySignOutTests: XCTestCase {
         let elsewherePort = elsewhere.port
         let policy = ("Referrer-Policy", "no-referrer")
         let dashboard = try LoopbackHTTPServer.start { request in
-            if request.method == "GET" {
-                return .json(status: 200, headers: [policy], body: #"{"version":"fixture"}"#)
-            }
             if request.path == "/api/moved" {
                 return LoopbackHTTPResponse(
                     status: 307, headers: [("Location", "http://localhost:\(elsewherePort)/api/moved"), policy], body: Data()
                 )
+            }
+            if request.method == "GET" {
+                return .json(status: 200, headers: [policy], body: #"{"version":"fixture"}"#)
             }
             // As Hermes' own check reads a cookie write.
             guard let origin = request.headers["origin"], origin != "null", origin == "http://\(request.headers["host"] ?? "")" else {
@@ -323,6 +323,7 @@ final class DashboardProxySignOutTests: XCTestCase {
             let sent = dashboard.receivedRequests.filter { $0.path == path }
             XCTAssertEqual(sent.map(\.method), [method], "sent once")
             XCTAssertEqual(sent.first?.headers["origin"], "http://127.0.0.1:\(dashboard.port)", method)
+            XCTAssertEqual(sent.first?.headers["referer"], "http://127.0.0.1:\(dashboard.port)/", "the origin alone, not the page's address")
             let body = try XCTUnwrap(sent.first?.body)
             XCTAssertEqual((try JSONSerialization.jsonObject(with: body) as? [String: String])?["value"], method)
         }
@@ -330,8 +331,8 @@ final class DashboardProxySignOutTests: XCTestCase {
         do {
             _ = try await bridge.requestJSON(path: "/api/moved", method: "POST", body: ["value": "secret"])
             XCTFail("A write redirected to another origin has no answer")
-        } catch {
-            // Sign-in or a network failure, as before.
+        } catch DashboardTicketBridgeError.signInRequired {
+            // expected
         }
         XCTAssertEqual(dashboard.receivedRequests.filter { $0.path == "/api/moved" && $0.method == "POST" }.count, 1)
         XCTAssertTrue(elsewhere.receivedRequests.isEmpty, "nothing reaches the other origin")
