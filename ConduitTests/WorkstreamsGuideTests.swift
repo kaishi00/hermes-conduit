@@ -445,11 +445,20 @@ final class WorkstreamsGuideTests: XCTestCase {
         let guides = DiscoveryGuides.shared
         let appState = try mountChat(work: [row("W1")])
         appState.prefillComposer("Half a thought")
+        // Filled in, the box has focus and brings the keyboard, which has the
+        // guide's room for as long as it's up. The draft waits without it.
+        wait(10) { self.find(ReturnKeyTextView.self, in: self.window).map { $0.isFirstResponder && $0.text == "Half a thought" } ?? false }
+        let filled = try XCTUnwrap(find(ReturnKeyTextView.self, in: window))
+        XCTAssertEqual(filled.text, "Half a thought")
+        XCTAssertTrue(filled.isFirstResponder, "the box has focus once it's filled in")
+        filled.resignFirstResponder()
+        keyboard(UIResponder.keyboardWillHideNotification)
         wait(1)
         guides.ask()
         wait(10) { guides.showsDrawing }
         XCTAssertTrue(guides.showsDrawing, "asked for, it shows over a draft")
         let field = try XCTUnwrap(find(ReturnKeyTextView.self, in: window))
+        XCTAssertFalse(field.isFirstResponder, "the draft waits on its own")
         field.becomeFirstResponder()
         wait(0.3)
         keyboard(UIResponder.keyboardWillShowNotification)

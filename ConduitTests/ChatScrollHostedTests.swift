@@ -1032,21 +1032,41 @@ final class ChatScrollHostedTests: XCTestCase {
         settle(mounted.host.view, seconds: 1)
         typing.commandReturnKeyCommandPressed()
 
+        let origin = try XCTUnwrap(controller.sentDrip?.origin)
         var rode = false
         var rowID: String?
+        // Noted, and asserted at the end: a failure in here holds the main
+        // thread for seconds, and the bubble with it.
+        var seenTwice: String?
         let start = Date()
         while Date().timeIntervalSince(start) < 10, rowID == nil || controller.dripPlayer.isPlaying || !rode {
             settle(mounted.host.view, seconds: 0.016)
             rowID = mounted.appState.messages.last { $0.role == .user && SentBubbleMark.isLocal($0.id) }?.id
             guard let rowID, controller.dripPlayer.isPlaying else { continue }
             rode = true
-            if let cell = collectionCell(rowID, in: mounted) {
-                XCTAssertNotNil(cell.layer.animation(forKey: SentBubbleFlight.awayKey), "the row isn't seen twice")
+            if seenTwice == nil, let cell = collectionCell(rowID, in: mounted) {
+                seenTwice = Self.seenTwice(cell, pictureOn: origin, in: mounted.host.view)
             }
         }
+        XCTAssertNil(seenTwice, "the row isn't seen twice")
         XCTAssertTrue(rode, "the sent message comes out of the composer")
-        XCTAssertFalse(controller.dripPlayer.isPlaying)
-        XCTAssertNil(collectionCell(try XCTUnwrap(rowID), in: mounted)?.layer.animation(forKey: SentBubbleFlight.awayKey))
+        XCTAssertNotNil(collectionCell(try XCTUnwrap(rowID), in: mounted), "the message itself shows")
+        try assertNothingIsLeftOfTheDrip(in: mounted)
+    }
+
+    /// Where a sent message shows both in its row and as the picture on its
+    /// way there; nil while it's seen once. The row waits unseen until the
+    /// picture has landed, and from then on the picture covers it exactly:
+    /// its fade in can be over some frames before the picture goes.
+    private static func seenTwice(_ cell: UIView, pictureOn origin: UIView, in view: UIView) -> String? {
+        let fade = cell.layer.animation(forKey: SentBubbleFlight.awayKey) as? CABasicAnimation
+        if let shows = fade?.toValue as? NSNumber, shows.doubleValue == 0 { return nil }
+        guard let picture = find(UIImageView.self, in: origin) else { return "the row shows, and its picture isn't there to cover it" }
+        guard let mark = SentBubbleMark.find(in: cell) else { return "the row shows without its bubble" }
+        let row = SentBubbleFlight.shown(mark, in: view)
+        let onIt = SentBubbleFlight.shown(picture, in: view)
+        let apart = max(abs(row.minX - onIt.minX), abs(row.minY - onIt.minY), abs(row.maxX - onIt.maxX), abs(row.maxY - onIt.maxY))
+        return apart <= 2 ? nil : "the row shows at \(row), its picture at \(onIt)"
     }
 
     /// iOS can stop drawing frames while a bubble is on its way: the message
