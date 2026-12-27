@@ -2913,7 +2913,7 @@ final class SessionPresentationCacheTests: XCTestCase {
             messages: [card("req-guard", .pending), card("req-guard-sending", .submitting)]
         )
         // This process is still sending them.
-        appState.liveClarifySubmissions = ["req-sending": 1, "req-guard-sending": 1]
+        for id in ["req-sending", "req-guard-sending"] { appState.liveClarifySubmissions[appState.clarifySendKey(id)] = 1 }
         defer {
             cache.clear()
             defaults.removePersistentDomain(forName: suiteName)
@@ -2951,7 +2951,7 @@ final class SessionPresentationCacheTests: XCTestCase {
         cache.save([card("srq-answered", .pending), card("srq-open", .pending), card("srq-sending", .submitting), card("req-kept", .pending), card(relayID, .pending)],
                    profile: profile, sessionIDs: [sessionId])
         // This process is still sending it, so a resume leaves it alone.
-        appState.liveClarifySubmissions["srq-sending"] = 1
+        appState.liveClarifySubmissions[appState.clarifySendKey("srq-sending")] = 1
         let unknown = SessionResumeResult(sessionId: sessionId, messages: [], snapshot: SessionRuntimeSnapshot(object: [:]))
         appState.applyChatResume(unknown)
         XCTAssertTrue(appState.messages.contains { $0.clarify?.requestId == "srq-answered" }, "nothing said which are open")
@@ -2968,10 +2968,12 @@ final class SessionPresentationCacheTests: XCTestCase {
     /// Opens a settled chat whose kept question cards are `cards`, as a tap
     /// on it does: its compact resume brings no rows, so they come from
     /// Hermes' stored ones, and what the resume says is still open has to
-    /// come along. `sending`: the requests with an answer on its way.
+    /// come along. `sending`: the requests with an answer on its way,
+    /// `sendingElsewhere` those of another dashboard's or profile's cards.
     private func openChat(
         keeping cards: [ClarifyActivity],
         sending: [String] = [],
+        sendingElsewhere: [AppState.ClarifySendKey] = [],
         snapshot: [String: AnyCodable] = [:],
         standaloneOpen: Set<String>? = nil
     ) async throws -> (shown: [ClarifyActivity], kept: Set<String>) {
@@ -3019,9 +3021,10 @@ final class SessionPresentationCacheTests: XCTestCase {
             profile: appState.activeProfile,
             sessionIDs: ["stored-a"]
         )
-        for id in sending { appState.liveClarifySubmissions[id] = 1 }
         appState.sessions = [chat]
         appState.activeSessionId = "stored-a"
+        for id in sending { appState.liveClarifySubmissions[appState.clarifySendKey(id)] = 1 }
+        for key in sendingElsewhere { appState.liveClarifySubmissions[key] = 1 }
 
         await appState.syncSession()
 
@@ -3085,6 +3088,25 @@ final class SessionPresentationCacheTests: XCTestCase {
 
         let unknown = try await openChat(keeping: cards, sending: ["srq-sending"])
         XCTAssertEqual(Set(unknown.shown.map(\.requestId)), all, "nothing said which are open")
+    }
+
+    /// An answer on its way to another dashboard's or profile's card with the
+    /// same id doesn't keep this chat's closed one (desktop#2586).
+    func testOpeningAChatLetsGoOfAClosedCardWhileAnotherDashboardSendsTheSameID() async throws {
+        let card = ClarifyActivity(requestId: "srq-closed", question: "Which color?", choices: [ClarifyChoice(label: "Red", value: "red")], status: .pending)
+        for key in [
+            AppState.ClarifySendKey(requestId: "srq-closed", dashboardID: UUID(), profile: "default"),
+            AppState.ClarifySendKey(requestId: "srq-closed", dashboardID: nil, profile: "other")
+        ] {
+            let onAuthority = try await openChat(keeping: [card], sendingElsewhere: [key], snapshot: ["prompts": .array([])])
+            let onStandalone = try await openChat(keeping: [card], sendingElsewhere: [key], standaloneOpen: [])
+            for opened in [onAuthority, onStandalone] {
+                XCTAssertEqual(opened.shown.map(\.requestId), [])
+                XCTAssertEqual(opened.kept, [])
+            }
+            let ours = try await openChat(keeping: [card], sending: ["srq-closed"], sendingElsewhere: [key], standaloneOpen: [])
+            XCTAssertEqual(ours.shown.map(\.requestId), ["srq-closed"], "this chat's own answer still keeps it")
+        }
     }
 
     /// A live turn's rows, and any others shown in the resume's place, keep

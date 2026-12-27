@@ -4971,12 +4971,12 @@ final class AppStateChatResumeTests: XCTestCase {
             ChatMessage(id: "clarify-conduit-push-abc123", role: .clarify, content: "Which color?",
                         timestamp: "1", clarify: released)
         ]
-        appState.liveClarifySubmissions["conduit-push-abc123"] = 1
+        appState.liveClarifySubmissions[appState.clarifySendKey("conduit-push-abc123")] = 1
 
         appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
         XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), ["conduit-push-abc123"])
 
-        appState.liveClarifySubmissions.removeValue(forKey: "conduit-push-abc123")
+        appState.liveClarifySubmissions.removeValue(forKey: appState.clarifySendKey("conduit-push-abc123"))
         appState.removePushCardsSuperseded(by: ClarifyActivity(requestId: "gateway-rid-1", questions: [question]))
         XCTAssertEqual(appState.messages.compactMap(\.clarify?.requestId), [], "once its answer settles, it gives way")
     }
@@ -9277,8 +9277,11 @@ final class AppStateChatResumeTests: XCTestCase {
         let sent = try XCTUnwrap(appState.newestCatalogPageRead)
         XCTAssertTrue(sent.serves(sent.key, fence: sent.fence), "out, and waited for")
         sync.cancel()
-        await waitUntil { sent.waitingReads == 0 }
+        // Well short of the 60 s after which a held request gives up by
+        // itself, which would look the same as the cancel having worked.
+        await waitUntil(timeout: .seconds(30)) { sent.waitingReads == 0 }
         XCTAssertEqual(sent.waitingReads, 0)
+        XCTAssertEqual(held.waitingQueries.count, held.sent.count, "the cancel did it: every request is still held")
         XCTAssertFalse(sent.serves(sent.key, fence: sent.fence), "stopped: a read now sends its own")
     }
 

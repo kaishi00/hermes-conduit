@@ -1392,6 +1392,16 @@ struct SessionSummary: Identifiable, Equatable, Codable {
     /// labelled with. Nil for a group or channel, a local chat, and a row
     /// whose listing carried no origin, which are never labelled.
     var inboundDMAuthor: String? = nil
+    /// Hermes gave the row no title: `title` shows its first message, which
+    /// can read like any name, "Bot Chat" too (desktop#2586). Nil when it
+    /// has one, and in rows saved before this.
+    var isUntitled: Bool? = nil
+
+    /// The row under a title someone gave it.
+    mutating func rename(to title: String) {
+        self.title = title
+        isUntitled = nil
+    }
 }
 
 /// A server-owned workspace from Hermes' `projects.*` capability. Projects are
