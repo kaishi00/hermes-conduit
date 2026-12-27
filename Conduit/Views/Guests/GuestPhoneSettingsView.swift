@@ -173,7 +173,7 @@ enum GuestPhoneWords {
         switch ask.kind {
         case .calendar:
             let first = day(ask.from), last = day(ask.to)
-            return first == last
+            return ask.from == ask.to
                 ? String(format: AppLocalization.string("Your events on %@: titles, times and places", table: .rooms), first)
                 : String(format: AppLocalization.string("Your events from %1$@ to %2$@: titles, times and places", table: .rooms), first, last)
         case .reminders:
@@ -185,7 +185,7 @@ enum GuestPhoneWords {
 
     private static func day(_ text: String?) -> String {
         guard let text, let date = GuestPhoneDays.start(text) else { return text ?? "" }
-        return date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(AppLocalization.formattingLocale))
+        return date.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(AppLocalization.formattingLocale))
     }
 
     static func goesTo(_ owner: String) -> String {

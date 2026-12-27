@@ -141,6 +141,8 @@ struct GuestOpenTurn: Codable, Equatable, Sendable {
     var live: GuestLiveTurn? = nil
     /// Which sharing of its bot it was sent under (`GuestAccess.botShares`): never sent again under a later one.
     var share: String? = nil
+    /// The guest pressed Stop, whether or not the owner heard: nothing on this device is read for it, a relaunch included.
+    var stopped: Bool? = nil
 }
 
 /// A closed turn kept until the page holds it, so a relaunch still draws a failed or lost reply,

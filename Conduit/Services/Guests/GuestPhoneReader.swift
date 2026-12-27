@@ -125,14 +125,16 @@ private final class GuestEventStore: @unchecked Sendable {
     }
 
     /// Open reminders, the soonest due first and those with no date last.
-    func reminders(dueBefore end: Date?) async -> GuestJSON {
+    /// Nil when EventKit couldn't say, which isn't the same as none.
+    func reminders(dueBefore end: Date?) async -> GuestJSON? {
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: end, calendars: nil)
         return await withCheckedContinuation { continuation in
             let once = GuestResumeOnce()
             store.fetchReminders(matching: predicate) { found in
                 // Read here: EventKit's objects stay on its own thread. It may call this again.
                 guard once.claim() else { return }
-                let all = (found ?? []).map { reminder -> (due: String?, title: String) in
+                guard let found else { return continuation.resume(returning: nil) }
+                let all = found.map { reminder -> (due: String?, title: String) in
                     let due = reminder.dueDateComponents.map { parts -> String in
                         // A due time kept in another zone is said in this one.
                         if parts.hour != nil, parts.timeZone != nil, let date = GuestPhoneDays.calendar.date(from: parts) {

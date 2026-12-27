@@ -56558,13 +56558,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你在%@之前到期的未完成提醒事项：标题和到期时间"
+            "value" : "你在%@或之前到期的未完成提醒事项：标题和到期时间"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你在%@之前到期的未完成提醒事項：標題和到期時間"
+            "value" : "你在%@或之前到期的未完成提醒事項：標題和到期時間"
           }
         }
       }

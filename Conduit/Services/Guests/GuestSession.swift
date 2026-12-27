@@ -140,7 +140,7 @@ final class GuestSession: ObservableObject {
     private var uploadRefusals: [String: String] = [:]
     /// `guest.chunk`s arriving for a `guest.file` request, by req.
     private var chunkBuffers: [String: [Int: Data]] = [:]
-    private var leaving = false
+    private(set) var leaving = false
     /// Set by stop(): work still in flight then (a fetch, a send's accept) changes nothing saved, so a session
     /// stopped because its record was removed never writes the record back.
     @Published private(set) var stopped = false
@@ -314,7 +314,7 @@ final class GuestSession: ObservableObject {
             guard isLive, !leaving else { return }
             if !recordReminder(body) { reminderUnsaved = true }
         case "guest.phone":
-            guard isLive, !leaving, let ask = GuestPhoneAsk(json: body) else { return }
+            guard isLive, !leaving, access.takesPhone, let ask = GuestPhoneAsk(json: body) else { return }
             onPhoneAsk?(ask)
         default:
             return
@@ -710,6 +710,10 @@ final class GuestSession: ObservableObject {
 
     func stopTurn(_ turn: String) async throws {
         stoppedTurns.insert(turn)
+        update { access in
+            guard let index = access.openTurns.firstIndex(where: { $0.turn == turn }) else { return }
+            access.openTurns[index].stopped = true
+        }
         _ = try await request("guest.stop", ["turn": .string(turn)])
     }
 
@@ -951,7 +955,7 @@ final class GuestSession: ObservableObject {
         GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
                       lastContiguous: open.lastContiguous, sentAt: open.sentAt,
                       retryOf: open.retryOf, files: open.files, voice: open.voice,
-                      accepted: accepted ?? open.accepted, classic: open.classic, live: open.live, share: open.share)
+                      accepted: accepted ?? open.accepted, classic: open.classic, live: open.live, share: open.share, stopped: open.stopped)
     }
 
     /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.
