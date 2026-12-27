@@ -34,6 +34,7 @@ private final class Car {
     let voice = CarVoice()
     private(set) var captures: [MockCapture] = []
     private(set) var announced: [String] = []
+    private(set) var readoutStops = 0
     private(set) var states: [CarPlayVoiceState] = []
     var words = "Dinner?"
     var allowed = true
@@ -53,7 +54,7 @@ private final class Car {
                 }, recognition: MockDeviceTranscriber(transcript: self.words), makeSynthesizer: { self.voice }, playback: MockPlayback(),
                    allowed: { self.allowed })
             },
-            readout: { [unowned self] in self.announced.append($0) }, stopReadout: {}, earconPlayer: { _ in })
+            readout: { [unowned self] in self.announced.append($0) }, stopReadout: { [unowned self] in self.readoutStops += 1 }, earconPlayer: { _ in })
         guest.stateActivator = { [unowned self] in self.states.append($1) }
         guest.resumeAfterInterruptionDelay = .milliseconds(1)
     }
@@ -312,6 +313,7 @@ extension GuestAccessTests {
             try await waitUntil { car.guest.shownState == (fails ? .error : .ready) }
             try await Task.sleep(for: .milliseconds(100))
             XCTAssertEqual(car.captures.count, 1)
+            XCTAssertTrue(car.voice.spoken.isEmpty)
             car.guest.audioGivenBack()
             if fails {
                 try await Task.sleep(for: .milliseconds(50))
@@ -342,7 +344,44 @@ extension GuestAccessTests {
         car.guest.audioGivenBack()
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(car.captures.count, 1)
+        XCTAssertTrue(car.voice.spoken.isEmpty, "never handed to the voice")
         XCTAssertEqual(car.guest.shownState, .ready)
+    }
+
+    /// Siri again right after Siri: the first one's resume doesn't open the microphone over the second.
+    @MainActor
+    func testASecondInterruptionHoldsTheResumeBack() async throws {
+        let car = try car()
+        car.guest.resumeAfterInterruptionDelay = .milliseconds(100)
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.guest.audioInterrupted()
+        car.guest.audioGivenBack()
+        car.guest.audioInterrupted()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(car.captures.count, 1)
+        XCTAssertEqual(car.guest.shownState, .ready)
+        car.guest.audioGivenBack()
+        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+    }
+
+    /// The turn fails while the car says that a prompt waits: it stops saying so.
+    @MainActor
+    func testAFailureStopsThePromptAnnouncement() async throws {
+        let car = try car(respond: Self.host { [("guest.prompt", .obj([
+            "turn": $0, "n": .int(0), "prompt": .string("p1"), "kind": .string("approval"),
+            "text": .string("Delete the list?"), "choices": .array([.string("once"), .string("deny")])]))] })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.speak()
+        try await waitUntil { !car.announced.isEmpty }
+        let stops = car.readoutStops
+        let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
+        try car.mailbox.deliver(kind: "guest.failed", body: .obj(["turn": turn, "n": .int(1), "code": .string("bot_failed")]), link: "dev_owner")
+        try await waitUntil { car.guest.shownState == .error }
+        XCTAssertEqual(car.readoutStops, stops + 1)
     }
 
     /// End while the bot still works: Continue comes once its answer is in, with whose bot it is,
@@ -401,6 +440,12 @@ extension GuestAccessTests {
         XCTAssertEqual(car.guest.surface, .voice)
         XCTAssertEqual(car.guest.call?.phase, .muted)
         XCTAssertTrue(car.spy.templates.last === had)
+        // It still shows Mute, so a tap there keeps the call muted and asks for the right screen again.
+        car.spy.completesImmediately = true
+        car.guest.toggleMicrophone()
+        try await waitUntil { car.guest.isTemplatePresented && car.guest.template !== had }
+        XCTAssertEqual(car.guest.call?.phase, .muted)
+        XCTAssertEqual(car.captures.count, 1)
     }
 
     /// Stop is offered only once there's a turn to stop.

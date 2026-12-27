@@ -25,8 +25,26 @@ final class WatchLink: ObservableObject {
     private(set) var reachabilityChanges = 0
 
     private let proxy = SessionDelegateProxy()
+    /// The bots others share with this Watch's wearer.
+    let guests = WatchGuests()
 
-    private init() {}
+    private init() {
+        guests.deviceName = "Apple Watch"
+        guests.askPhone = { [weak self] offer in await self?.askInvite(offer) ?? .noAnswer }
+    }
+
+    /// The iPhone's one-time invite for `offer`. It's never queued: an answer nobody waits for would leave an invite about.
+    private func askInvite(_ offer: WatchGuestOffer) async -> WatchGuestInviteAnswer {
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else { return .noAnswer }
+        return await withCheckedContinuation { continuation in
+            send(.guestInvite(owner: offer.owner, epoch: offer.epoch), reply: { answer in
+                guard case .guestInvited(let owner, let invite, let code)? = answer, owner == offer.owner else {
+                    return continuation.resume(returning: .noAnswer)
+                }
+                continuation.resume(returning: invite.map(WatchGuestInviteAnswer.invite) ?? .refused(code ?? "unavailable"))
+            }, failure: { _ in continuation.resume(returning: .noAnswer) })
+        }
+    }
 
     func activate() {
         guard WCSession.isSupported() else { return }
@@ -209,6 +227,7 @@ final class WatchLink: ObservableObject {
         isReachable = session.isReachable
         // The last one shared before this launch.
         phoneContext = WatchPhoneContext.decode(session.receivedApplicationContext) ?? phoneContext
+        guests.offered(phoneContext?.guests)
         HermesWatchCalls.keepMainProfileNames(phoneContext)
         HermesWatchCalls.keepRingtones(phoneContext)
         WatchCallLog.shared.note("linkActivated", ["reachable": session.isReachable, "companionInstalled": session.isCompanionAppInstalled])
@@ -219,6 +238,7 @@ final class WatchLink: ObservableObject {
     fileprivate func phoneContextChanged(_ context: WatchPhoneContext?) {
         guard let context, context != phoneContext else { return }
         phoneContext = context
+        guests.offered(context.guests)
         HermesWatchCalls.keepMainProfileNames(context)
         HermesWatchCalls.keepRingtones(context)
     }
@@ -227,6 +247,7 @@ final class WatchLink: ObservableObject {
         guard reachable != isReachable else { return }
         isReachable = reachable
         reachabilityChanges += 1
+        if reachable { guests.phoneReachable() }
         WatchCallLog.shared.note("reachability", ["reachable": reachable])
     }
 }

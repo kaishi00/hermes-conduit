@@ -404,7 +404,12 @@ enum WatchVoiceWire {
         /// and control it from its call screen (`callOnPhone`); nil from
         /// an older Watch, which can't.
         case callsToken(token: String?, key: String? = nil, engine: String? = nil, phoneHeadset: Bool? = nil)
+        /// A guest's Watch wants the one-time invite for `owner`'s bots
+        /// (WatchGuests); `epoch` is the switch it was turned on with.
+        case guestInvite(owner: String, epoch: String)
         // iPhone → Watch
+        /// The answer to `guestInvite`: the invite, or why not.
+        case guestInvited(owner: String, invite: String?, code: String?)
         /// Why the iPhone can't serve the call, as the Watch shows it.
         case callRefused(callID: UInt32, reason: String)
         /// The answer to `directStart`; a refusal comes as `callRefused`.

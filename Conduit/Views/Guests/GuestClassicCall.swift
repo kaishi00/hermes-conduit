@@ -28,6 +28,8 @@ final class GuestClassicCall: ObservableObject {
     /// This device's one guest call: held from the start to the end.
     private var claim: VoiceAudioLease?
     private var watching: AnyCancellable?
+    /// Whether another app (Siri, a phone call) has the sound: a reply that comes meanwhile stays in the chat, unread.
+    var isSoundTaken: @MainActor () -> Bool = { false }
 
     init(makeCapture: @escaping @MainActor () -> AudioCaptureService = { AVAudioCaptureService() },
          recognition: DeviceSpeechTranscriptionService? = nil,
@@ -182,8 +184,9 @@ final class GuestClassicCall: ObservableObject {
                 // Hanging up releases audio, not a typed-equivalent turn already in flight.
                 let reply = try await model.classicReply(words, marker: marker)
                 try Task.checkCancellation()
+                if !reply.isEmpty { try await check(model) }
+                guard !isSoundTaken() else { throw CallError.interrupted }
                 if !reply.isEmpty {
-                    try await check(model)
                     phase = .speaking
                     readbackCut = try await readout.say(reply)
                 }

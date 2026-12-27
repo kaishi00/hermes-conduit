@@ -64,6 +64,7 @@ final class CarPlayGuestCoordinator {
     private var isHeld = false
     /// iOS said not to go on while the bot still worked: its answer stops the call for good.
     private var isDeclined = false
+    private var resuming: Task<Void, Never>?
     /// Mute tapped while the microphone was still opening.
     private var mutesOnceListening = false
     private var announced: String?
@@ -253,6 +254,7 @@ final class CarPlayGuestCoordinator {
         mutesOnceListening = false
         announced = nil
         let call = makeCall()
+        call.isSoundTaken = { [weak self] in self?.interrupted ?? false }
         self.call = call
         call.objectWillChange.sink { [weak self] _ in self?.scheduleRender() }.store(in: &watching)
         model?.objectWillChange.sink { [weak self] _ in self?.scheduleRender() }.store(in: &watching)
@@ -274,7 +276,8 @@ final class CarPlayGuestCoordinator {
         isDeclined = false
     }
 
-    /// Listen, after an error or an interruption.
+    /// Listen, after an error or an interruption. The driver's own tap also works while the
+    /// interruption still counts as on: iOS doesn't promise to say when one is over.
     func listen() {
         guard surface == .voice, !isCallOn, let picked else { return }
         // An answer still on its way belongs to the chat it was asked in.
@@ -299,6 +302,8 @@ final class CarPlayGuestCoordinator {
     func toggleMicrophone() {
         guard let call, let model else { return }
         switch call.phase {
+        // The car refused the screen that shows it muted: Mute on the old one asks for that screen again.
+        case .muted where templateControls?.isMicrophoneMuted == false: installVoice()
         case .muted: call.resume(model)
         case .connecting: mutesOnceListening = true
         default: call.mute()
@@ -350,6 +355,7 @@ final class CarPlayGuestCoordinator {
             // Hung up by asking to.
             return showList()
         case .failed:
+            if announced != "no_permission" { silence() }
             activate(.error)
             if call.reason == "no_permission" { say(Self.errorWords(call.reason), once: "no_permission") }
         case .connecting:
@@ -492,6 +498,8 @@ final class CarPlayGuestCoordinator {
     }
 
     func audioInterrupted() {
+        // Another one before the last one's resume: that waits for this one's end.
+        resuming?.cancel()
         // One that failed before this isn't the interruption's to bring back, nor one Mute holds.
         guard surface == .voice, isCallOn, let call, call.phase != .muted else { return }
         interrupted = true
@@ -534,9 +542,10 @@ final class CarPlayGuestCoordinator {
         guard shouldResume else { return stopWaiting() }
         let attempt = attempt
         let delay = resumeAfterInterruptionDelay
-        Task { @MainActor [weak self] in
+        resuming?.cancel()
+        resuming = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, self.attempt == attempt, self.interrupted, self.isHeld, self.surface == .voice else { return }
+            guard !Task.isCancelled, let self, self.attempt == attempt, self.interrupted, self.isHeld, self.surface == .voice else { return }
             self.listen()
         }
     }

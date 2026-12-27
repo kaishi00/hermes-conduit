@@ -20489,6 +20489,88 @@
         }
       }
     },
+    "A language code such as en or pt-BR, or auto to detect it. Leave blank for English." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Sprachcode wie en oder pt-BR, oder auto für automatische Erkennung. Leer lassen für Englisch."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un código de idioma como en o pt-BR, o auto para detectarlo. Déjalo vacío para inglés."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un code de langue comme en ou pt-BR, ou auto pour la détecter. Laissez vide pour l’anglais."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kode bahasa seperti en atau pt-BR, atau auto untuk mendeteksinya. Kosongkan untuk bahasa Inggris."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un codice lingua come en o pt-BR, oppure auto per rilevarla. Lascia vuoto per l'inglese."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en や pt-BR などの言語コード、または自動検出する場合は auto。空欄にすると英語になります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en 또는 pt-BR 같은 언어 코드를 입력하거나, 자동으로 감지하려면 auto를 입력하세요. 비워 두면 영어를 사용해요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kod języka, np. en lub pt-BR, albo auto, aby go wykryć. Pozostaw puste, aby użyć angielskiego."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um código de idioma como en ou pt-BR, ou auto para detectá-lo. Deixe em branco para inglês."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код языка, например en или pt-BR, либо auto для автоматического определения. Оставьте пустым для английского."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en veya pt-BR gibi bir dil kodu ya da algılamak için auto. İngilizce için boş bırakın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语言代码，例如 en 或 pt-BR；填 auto 则自动检测。留空则使用英语。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語言代碼，例如 en 或 pt-BR；填 auto 則自動偵測。留空則使用英文。"
+          }
+        }
+      }
+    },
     "Leave blank for automatic language detection." : {
       "localizations" : {
         "de" : {

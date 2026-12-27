@@ -216,6 +216,8 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     /// wasn't on the list; none on a record from before this. What waits in a chat's box belongs to
     /// one sharing.
     var botShares: [String: String]? = nil
+    /// On this guest's iPhone, while their Apple Watch is on for this owner (GuestWatch): made anew each time.
+    var watchEpoch: String? = nil
 
     var features: Set<String> { Set(featureList ?? []) }
     var takesFiles: Bool { features.contains("files") }
