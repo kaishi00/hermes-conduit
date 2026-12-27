@@ -17,10 +17,36 @@ struct ArtifactRemovalStore: Equatable {
 }
 
 struct ArtifactRemovedNote: Equatable {
-    /// Which profiles took it, which is what Undo puts back.
+    enum Kind {
+        case removed, partlyRemoved
+        /// An Undo or a Put Back that wasn't taken, or only in part.
+        case notBack, partlyBack
+
+        var text: String {
+            switch self {
+            case .removed:
+                return AppLocalization.string("Removed from Artifacts. Nothing on your Hermes host was deleted.", table: .chat)
+            case .partlyRemoved:
+                return AppLocalization.string("Not everything was taken out, so some may still be listed.", table: .chat)
+            case .notBack:
+                return AppLocalization.string("Couldn’t put back in Artifacts", table: .chat)
+            case .partlyBack:
+                return AppLocalization.string("Not everything was put back in Artifacts.", table: .chat)
+            }
+        }
+
+        var button: String {
+            switch self {
+            case .removed, .partlyRemoved: return AppLocalization.string("Undo")
+            case .notBack, .partlyBack: return AppLocalization.string("Try Again")
+            }
+        }
+    }
+
+    /// What its button puts back, and where: what was taken out, or what an
+    /// Undo or a Put Back left.
     let taken: [ArtifactRemovalClient.Taken]
-    /// Not every profile did.
-    var isPartial = false
+    let kind: Kind
     let store: ArtifactRemovalStore
 }
 
@@ -100,17 +126,16 @@ struct ArtifactSelectionBar: View {
 /// After Remove from Artifacts: what happened, and the way back.
 struct ArtifactRemovedNotice: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
-    var isPartial = false
+    let kind: ArtifactRemovedNote.Kind
     let undo: () -> Void
     let close: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(isPartial ? AppLocalization.string("Only some profiles took this out, so it may still be listed.", table: .chat)
-                 : AppLocalization.string("Removed from Artifacts. Nothing on your Hermes host was deleted.", table: .chat))
+            Text(verbatim: kind.text)
                 .scaledFont(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(AppLocalization.string("Undo"), action: undo)
+            Button(kind.button, action: undo)
                 .scaledFont(.footnote.weight(.semibold))
             Button(action: close) {
                 Image(systemName: "xmark")

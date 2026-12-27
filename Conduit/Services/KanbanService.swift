@@ -24,6 +24,8 @@ protocol DashboardJSONRequester: AnyObject {
 }
 
 extension DashboardJSONRequester {
+    /// For a requester that sends at once. One that waits first (a page still
+    /// loading) must bring its own and ask after the wait.
     func requestJSON(
         path: String,
         method: String,

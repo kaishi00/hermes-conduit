@@ -5570,6 +5570,7 @@ final class AppState: ObservableObject {
         let store = BotWorkStore()
         store.onWorkstreamsChanged = { [weak self] in self?.workstreamsChanged() }
         store.onWorkChanged = { [weak self] in self?.searchedWorkChanged() }
+        store.onRefusalGone = { [weak self] in self?.forgetSaidError($0) }
         return store
     }()
     /// An empty inert store used when a far chat's kept connection dropped,
@@ -5838,6 +5839,8 @@ final class AppState: ObservableObject {
     var keptAnswerTurns = 0
     /// The number of the answer kept, per dashboard, profile and route.
     var keptAnswerTurnsKept: [String: Int] = [:]
+    /// What changed the kept answers since a read still out was asked.
+    var keptAnswerChanges = KeptAnswerChanges()
 
     /// Bumped by each busy mode picked, so a read that was already out
     /// doesn't put the old one back.

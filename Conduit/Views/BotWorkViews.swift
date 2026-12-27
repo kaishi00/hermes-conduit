@@ -560,7 +560,6 @@ struct BotWorkPanel: View {
         // list stays, so a resolved workstream opened from it knows its
         // chat; it's read again when it shows.
         .onDisappear {
-            appState.forgetSaidError(work.refusalKey(profile))
             work.setRefusal(nil, profile: profile)
             tellTipQueue(false)
         }
@@ -2064,10 +2063,7 @@ struct WorkstreamBar: View {
         .padding(.top, controls.isEmpty && refusal == nil ? 0 : 4)
         .announcesError(refusal, key: work.refusalKey(profile, ref: item.ref), alreadyThere: true)
         .refreshesBotWork(profile: profile, farDashboardID: farDashboardID, readsAhead: true)
-        .onDisappear {
-            appState.forgetSaidError(work.refusalKey(profile))
-            work.setRefusal(nil, profile: profile)
-        }
+        .onDisappear { work.setRefusal(nil, profile: profile) }
     }
 
     private func barButton(_ action: BotWorkItem.Action) -> some View {

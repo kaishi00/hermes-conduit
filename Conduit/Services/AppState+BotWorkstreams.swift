@@ -46,8 +46,17 @@ final class BotWorkStore: ObservableObject {
         /// Which press it answered: the panel and a workstream's bar both
         /// show it, and VoiceOver says it once.
         let id = UUID()
+        var key: String { "refusal|\(id.uuidString)" }
     }
-    @Published private(set) var refusals: [String: Refusal] = [:]
+    @Published private(set) var refusals: [String: Refusal] = [:] {
+        didSet {
+            for (profile, was) in oldValue where refusals[profile]?.id != was.id { onRefusalGone?(was.key) }
+        }
+    }
+    /// Called with the key of a refusal that went (`refusalKey`), whoever
+    /// cleared it: a server switch, a call or Needs you can, with no panel
+    /// or bar on screen to see it go.
+    var onRefusalGone: (@MainActor (String) -> Void)?
     /// Each bot's Resolved list as far as it was read, while its panel
     /// shows it.
     @Published private(set) var resolvedLists: [String: ResolvedList] = [:]
@@ -190,6 +199,11 @@ final class BotWorkStore: ObservableObject {
         epoch += 1
     }
 
+    /// The dashboard's connection was let go: no panel or bar can clear them.
+    func clearRefusals() {
+        if !refusals.isEmpty { refusals = [:] }
+    }
+
     /// A bot's refusal for the panel; with `ref`, only one for that
     /// workstream, so a late refusal for W1 never shows on W2's bar.
     func refusal(_ profile: String, ref: String? = nil) -> String? {
@@ -201,8 +215,8 @@ final class BotWorkStore: ObservableObject {
     /// The refusal a bot's panel or bar shows, for `announcesError`; the
     /// same for every one that shows none.
     func refusalKey(_ profile: String, ref: String? = nil) -> String {
-        guard refusal(profile, ref: ref) != nil else { return "refusal" }
-        return "refusal|\(refusals[profile]?.id.uuidString ?? "")"
+        guard refusal(profile, ref: ref) != nil, let shown = refusals[profile] else { return "refusal" }
+        return shown.key
     }
 
     func setRefusal(_ text: String?, profile: String, ref: String? = nil) {

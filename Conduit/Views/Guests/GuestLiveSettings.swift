@@ -31,6 +31,8 @@ final class GuestLiveSettings: ObservableObject {
 
     /// Whether the host refused, as one without this route does, rather than wasn't reached.
     private static func answered(_ error: Error) -> Bool {
+        // One out of reach comes as an HTTP failure too, with no status.
+        if DashboardTicketBridgeError.isTransient(error) { return false }
         if case DashboardTicketBridgeError.http = error { return true }
         return error is GuestsError
     }

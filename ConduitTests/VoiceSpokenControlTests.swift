@@ -147,6 +147,57 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         XCTAssertNil(words.finish(at: 36))
     }
 
+    /// A goodbye after a request, once the call is back: the call ends when
+    /// the model is done, not at its first finished turn.
+    func testLeavingWaitsForTheRequestSaidBeforeTheGoodbye() {
+        var leaving = LiveLeaveTaking()
+        leaving.modelFinished(at: 0)
+        XCTAssertFalse(leaving.isDue(at: 100), "any other call")
+        leaving.start(at: 0)
+        leaving.modelSpeaks(at: 1)
+        leaving.modelFinished(at: 2)
+        XCTAssertFalse(leaving.isDue(at: 4.9))
+        XCTAssertTrue(leaving.isDue(at: 5))
+        // Handed over after "Sure.", then said to be on its way.
+        leaving.handedOver("a", at: 4)
+        leaving.modelFinished(at: 6)
+        XCTAssertFalse(leaving.isDue(at: 20))
+        leaving.told("a", at: 20)
+        leaving.modelSpeaks(at: 21)
+        leaving.modelFinished(at: 24)
+        XCTAssertFalse(leaving.isDue(at: 26.9))
+        XCTAssertTrue(leaving.isDue(at: 27))
+        // One of two cancelled: the other's answer is still to come.
+        leaving.start(at: 27)
+        leaving.handedOver("chat", at: 27)
+        leaving.handedOver("job", at: 27)
+        leaving.told("job", at: 28)
+        leaving.modelFinished(at: 28)
+        XCTAssertFalse(leaving.isDue(at: 42))
+        leaving.told("chat", at: 29)
+        leaving.modelFinished(at: 29)
+        XCTAssertTrue(leaving.isDue(at: 32))
+        // A model that says nothing, or work that takes long.
+        leaving.start(at: 30)
+        XCTAssertTrue(leaving.isDue(at: 45))
+        leaving.handedOver("a", at: 31)
+        XCTAssertTrue(leaving.isDue(at: 46))
+        // Its request is still being put right.
+        XCTAssertFalse(leaving.isDue(at: 60, holding: true))
+        XCTAssertTrue(leaving.isDue(at: 61, holding: true))
+        // Down again: it waits to hear whether they say something else.
+        leaving.pause()
+        XCTAssertFalse(leaving.isDue(at: 1_000))
+        leaving.resume(at: 1_000)
+        XCTAssertFalse(leaving.isDue(at: 1_014))
+        XCTAssertTrue(leaving.isDue(at: 1_015))
+        leaving.pause()
+        leaving.cancel()
+        XCTAssertFalse(leaving.isDue(at: 1_000))
+        leaving.resume(at: 1_000)
+        XCTAssertFalse(leaving.isDue(at: 2_000), "nothing to resume")
+    }
+
     /// The wait the iPhone's and the Watch's GPT-Live calls share.
     func testHandoffsMadeOnAHangUpWaitForTheRestOfTheWords() {
         let phrases = ["goodbye"]
