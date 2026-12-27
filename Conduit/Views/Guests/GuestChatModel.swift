@@ -144,7 +144,7 @@ final class GuestChatModel: ObservableObject {
         self.downloads = downloads
         let newDraft = draft ?? (classic ? "call:" + UUID().uuidString : GuestUploads.draftKey(chat: nil, bot: bot.id))
         self.newDraft = newDraft
-        self.apart = draft != nil
+        self.apart = draft != nil || classic
         self.classic = classic
         self.share = session.share(of: bot.id)
         self.wasShared = session.access.bots.contains { $0.id == bot.id }
@@ -161,7 +161,7 @@ final class GuestChatModel: ObservableObject {
     /// chat, and must not take along what waits in the bot's new chat.
     private let newDraft: String
     private let classic: Bool
-    /// Another app's share, with a draft of its own too: until it's named, only the turns sent here are its.
+    /// A call, or another app's share, with a draft of its own: until it's named, only the turns sent here are its.
     private let apart: Bool
     private var startedHere: Set<String> = []
     private let holder = UUID()

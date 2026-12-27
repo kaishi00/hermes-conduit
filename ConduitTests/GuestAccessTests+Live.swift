@@ -215,9 +215,13 @@ extension GuestAccessTests {
     func testLiveCallEndsByItselfWhenItsAccessDoes() async throws {
         for phase in ["connecting", "on"] {
             let revoked = try liveParts()
-            if phase == "on" { await connect(revoked) } else { revoked.call.start(revoked.model) }
-            revoked.heard("Delete it")
-            revoked.delegate("item_1")
+            if phase == "on" {
+                await connect(revoked)
+                revoked.heard("Delete it")
+                revoked.delegate("item_1")
+            } else {
+                revoked.call.start(revoked.model)
+            }
             try revoked.mailbox.deliver(kind: "guest.revoked", body: .obj([:]), link: "dev_owner")
             await waitUntil("revoked while \(phase)") { revoked.call.phase == .over("revoked") }
             XCTAssertTrue(revoked.peer.closed || revoked.peer.microphoneEnabledAtOffer == nil, phase)
@@ -239,7 +243,8 @@ extension GuestAccessTests {
                 access.botShares = shares
                 access.bots = shares.keys.sorted().map { GuestBot(id: $0, name: $0) }
             }
-            XCTAssertEqual(parts.call.phase, reason.map { .over($0) } ?? .on, "\(shares)")
+            let expected: GuestLiveCall.Phase = reason.map { GuestLiveCall.Phase.over($0) } ?? .on
+            XCTAssertEqual(parts.call.phase, expected, "\(shares)")
             XCTAssertEqual(parts.peer.closed, reason != nil, "\(shares)")
             parts.call.end()
             guard reason != nil else { continue }

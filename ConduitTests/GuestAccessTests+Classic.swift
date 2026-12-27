@@ -215,7 +215,7 @@ extension GuestAccessTests {
                     try await self.waitUntil { call.phase == .failed }
                     XCTAssertEqual(call.reason, reason, "waits: \(waits)")
                     XCTAssertFalse(audio.hasGuestCall)
-                    XCTAssertEqual(parts.captures.last?.stopCount ?? 0 > 0, true)
+                    XCTAssertGreaterThan(parts.captures.last?.stopCount ?? 0, 0)
                     XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.classic" }.count, waits ? 1 : 0)
                 }
             }
@@ -225,13 +225,25 @@ extension GuestAccessTests {
         let claim = try XCTUnwrap(audio.claimGuestCall { ended = true })
         XCTAssertNil(audio.claimGuestCall {}, "one at a time")
         var lease: VoiceAudioLease?
-        try audio.guestTakesMicrophone { lease = try audio.acquire(.conversationCapture) }
+        try audio.keepingGuestCall { lease = try audio.acquire(.conversationCapture) }
         XCTAssertFalse(ended)
         if let lease { audio.release(lease) }
         audio.releaseGuestCall(VoiceAudioLease())
         XCTAssertTrue(audio.hasGuestCall, "another call's end")
         audio.configureForIncomingCall()
         XCTAssertTrue(ended, "a call from Hermes was answered")
+        // The owner's Classic call in push-to-talk is on before it takes the microphone.
+        let shared = VoiceAudioSessionCoordinator.shared, ownCall = shared.isOwnCallOn
+        shared.isOwnCallOn = { false }
+        defer { shared.isOwnCallOn = ownCall }
+        var gaveWay = false
+        let sharedClaim = try XCTUnwrap(shared.claimGuestCall { gaveWay = true })
+        defer { shared.releaseGuestCall(sharedClaim) }
+        let own = VoiceConversationController(capture: MockCapture(permissionGranted: true), playback: MockPlayback(),
+                                              submit: { _ in true }, interrupt: { true })
+        own.beginVoiceTurn(sessionID: "own")
+        XCTAssertTrue(gaveWay)
+        own.endVoiceSession()
         audio.releaseGuestCall(claim)
         XCTAssertFalse(audio.hasGuestCall)
     }
