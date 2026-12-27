@@ -246,6 +246,78 @@ final class LiveCallGapTests: XCTestCase {
         }
     }
 
+    func testLiveGoodbyeAfterReconnectWaitsForTheQuietSendAndReply() async {
+        let call = await makeLeavingCall()
+        defer { call.controller.stop() }
+        let request = "Remind me to call the garage."
+        await call.drop(saying: request)
+        call.session.onEvent?(.inputTranscription("Goodbye."))
+        call.now += call.controller.lateEndPhraseDelay
+        call.controller.endIfUnansweredGoodbye()
+        call.controller.flushPendingTextIfIdle()
+        XCTAssertFalse(call.controller.isEnding)
+        XCTAssertTrue(call.session.textTurns.isEmpty, "the user hasn't been quiet for two seconds")
+
+        call.now += 1
+        call.controller.flushPendingTextIfIdle()
+        call.controller.flushPendingTextIfIdle()
+        XCTAssertEqual(call.session.textTurns, [LiveCallGap.note(request)])
+        // The same goodbye is checked again when this reply finishes.
+        call.session.onEvent?(.turnComplete)
+        XCTAssertFalse(call.controller.isEnding)
+        call.now += LiveLeaveTaking.quiet + 1
+        XCTAssertTrue(call.controller.endIfLeavingIsDue())
+        XCTAssertEqual(call.session.textTurns.count, 1)
+    }
+
+    func testLiveGoodbyeAtTurnCompleteKeepsAMutedRequestAcrossAnotherDrop() async {
+        let call = await makeLeavingCall()
+        defer { call.controller.stop() }
+        call.controller.setSpeakerMuted(true)
+        let request = "Check the train."
+        await call.drop(saying: request)
+        call.session.onEvent?(.inputTranscription("Goodbye."))
+        call.session.onEvent?(.outputTranscription("Bye."))
+        call.controller.endIfUnansweredGoodbye()
+        call.session.onEvent?(.turnComplete)
+        XCTAssertFalse(call.controller.isEnding)
+        call.goDown()
+        call.now += 60
+        XCTAssertFalse(call.controller.endIfLeavingIsDue())
+        XCTAssertTrue(call.session.textTurns.isEmpty)
+        call.session.becomeReady()
+        call.now += LiveLeaveTaking.answer + 1
+        call.controller.flushPendingTextIfIdle()
+        XCTAssertTrue(call.session.textTurns.isEmpty)
+        XCTAssertFalse(call.controller.endIfLeavingIsDue())
+        XCTAssertEqual(call.session.textTurns, [LiveCallGap.note(request)])
+        call.session.onEvent?(.turnComplete)
+        call.now += LiveLeaveTaking.quiet + 1
+        XCTAssertTrue(call.controller.endIfLeavingIsDue())
+    }
+
+    func testEndingByHandOrLosingTheCallCancelsTheLiveGoodbyeWait() async {
+        for failed in [false, true] {
+            let call = await makeLeavingCall()
+            await call.drop(saying: "Check the train.")
+            call.session.onEvent?(.inputTranscription("Goodbye."))
+            call.controller.endIfUnansweredGoodbye()
+            XCTAssertFalse(call.controller.isEnding)
+            if failed {
+                call.session.onStateChange?(.failed("offline"))
+                XCTAssertFalse(call.controller.isActive)
+            } else {
+                call.controller.requestEnd()
+                XCTAssertTrue(call.controller.isEnding)
+            }
+            call.now += 60
+            XCTAssertFalse(call.controller.endIfLeavingIsDue())
+            call.controller.flushPendingTextIfIdle()
+            XCTAssertTrue(call.session.textTurns.isEmpty)
+            call.controller.stop()
+        }
+    }
+
     @MainActor
     private final class LeavingCall {
         let session = FakeGeminiLiveSessionControl()

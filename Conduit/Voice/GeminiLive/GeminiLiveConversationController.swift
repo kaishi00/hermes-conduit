@@ -985,7 +985,16 @@ final class GeminiLiveConversationController: ObservableObject {
     private func endIfUserSaidGoodbye(_ entryID: UUID) {
         guard endRequestedAt == nil, let entry = transcript.first(where: { $0.id == entryID }) else { return }
         guard VoiceSpokenCommands.asksToEndCall(entry.text, endPhrases: activeEndPhrases) else { return }
-        requestEnd()
+        endAfterSpokenGoodbye()
+    }
+
+    /// The same goodbye can be checked on the late transcript and again
+    /// when the model finishes. Once waiting, let the earlier request get
+    /// its answer even if it has since left the queue.
+    private func endAfterSpokenGoodbye(awaitingReply: Bool = false) {
+        guard !leaving.isLeaving else { return }
+        guard gapNoteWaits else { return requestEnd(awaitingReply: awaitingReply) }
+        leaveOnceAnswered()
     }
 
     private func scheduleLateEndPhraseCheck() {
@@ -1013,7 +1022,7 @@ final class GeminiLiveConversationController: ObservableObject {
               let exchangeUserEntry, let entry = transcript.first(where: { $0.id == exchangeUserEntry }),
               session?.transcribesWholeUtterances == true || Self.endsAnUtterance(entry.text),
               VoiceSpokenCommands.asksToEndCall(entry.text, endPhrases: activeEndPhrases) else { return }
-        requestEnd(awaitingReply: true)
+        endAfterSpokenGoodbye(awaitingReply: true)
     }
 
     /// Gemini closes a finished utterance's transcript with sentence
@@ -1579,9 +1588,7 @@ final class GeminiLiveConversationController: ObservableObject {
                 let isDown = self.phase == .reconnecting
                 guard self.gapWordsUnanswered || isDown else { return self.requestEnd() }
                 // After a request from an earlier drop: the model answers that first.
-                self.leaveOnceAnswered()
-                if isDown { self.leaving.pause() }
-                return self.scheduleIdleFlush()
+                return self.leaveOnceAnswered()
             }
             self.stopLeaving()
             self.gapWordsUnanswered = true
@@ -1606,6 +1613,8 @@ final class GeminiLiveConversationController: ObservableObject {
     private func leaveOnceAnswered() {
         leaving.start(at: now().timeIntervalSinceReferenceDate)
         leaveSoonIfAnswered()
+        if phase == .reconnecting { leaving.pause() }
+        scheduleIdleFlush()
         leaveTask?.cancel()
         leaveTask = Task { [weak self] in
             while !Task.isCancelled {
