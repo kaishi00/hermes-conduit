@@ -264,6 +264,10 @@ enum ArtifactsShownFeeds {
     /// At Sign Out, Remove Dashboard and a chat's delete: the rows go with
     /// the kept lists they were read beside.
     static func forgetAll() { entries.removeAll() }
+
+    /// After a removal, an Undo or a delete there: another dashboard's rows
+    /// are as they were, and may be all it has to show offline.
+    static func forget(dashboard: UUID?) { entries.removeAll { $0.key.dashboard == dashboard } }
 }
 
 struct ArtifactFeed: Equatable {

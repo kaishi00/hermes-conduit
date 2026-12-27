@@ -274,12 +274,12 @@ extension AppState {
         keptAnswerTurnsKept[scope] = turn
         // The same as what's kept (keepingRead's `unchanged`): the turn alone.
         guard keeps, !turnOnly,
-              let answer = keptAnswerChanges.answer(answer, for: route, dashboardID: dashboardID, profile: profile, asked: turn)
+              let current = keptAnswerChanges.answer(answer, for: route, dashboardID: dashboardID, profile: profile, asked: turn)
         else { return }
         // A schema's fields are keyed by config path, not by what they hold.
         let names: Set<String> = route == KeptRoute.configSchema ? ["fields"] : []
-        let answer = route == KeptRoute.modelAuxiliary ? HelperModelSlot.keptAnswer(answer) : answer
-        offlineChatCache.recordAnswer(answer, route: route, dashboardID: dashboardID, profile: profile, namesUnder: names)
+        let kept = route == KeptRoute.modelAuxiliary ? HelperModelSlot.keptAnswer(current) : current
+        offlineChatCache.recordAnswer(kept, route: route, dashboardID: dashboardID, profile: profile, namesUnder: names)
     }
 
     /// The answer the active profile's screen last read for the route (or

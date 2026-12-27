@@ -107,6 +107,14 @@ extension GatewayRestartTests {
         XCTAssertEqual(change.rest.map(\.profile), ["atlas"])
     }
 
+    /// Each profile's kept lists are changed once, for all its batches.
+    func testAProfilesBatchesChangeItsListsTogether() {
+        let taken: [ArtifactRemovalClient.Taken] = [.init(profile: "default", ids: ["/a"], was: ["/a": 1]), .init(profile: "atlas", ids: ["/a"]),
+                                                    .init(profile: "default", ids: ["/b"], was: ["/b": 2])]
+        XCTAssertEqual(ArtifactRemovalClient.byProfile(taken), [.init(profile: "default", ids: ["/a", "/b"], was: ["/a": 1, "/b": 2]),
+                                                                .init(profile: "atlas", ids: ["/a"])])
+    }
+
     /// Only what the host says is gone counts, in the profile it's asked in.
     func testAPathIsGoneElsewhereOnlyWhenItsHostSaysSo() async throws {
         var asked: [(path: String, body: [String: Any], readsOnly: Bool)] = []
@@ -405,8 +413,9 @@ extension GatewayRestartTests {
             try XCTUnwrap(ArtifactsClient.keptRoute(ArtifactSource(profile: "default", sessionIDs: ["s\(index)"]),
                                                     filter: .all, query: "", showMissing: true))
         }
-        // Eight answers that just fit; the mark on the first goes over.
-        let count = 8
+        // Nine answers that just fit, none near its own limit; the mark on
+        // the first goes over what they may take together.
+        let count = 9
         for index in 0..<count {
             func answer(_ padding: Int) -> [String: Any] {
                 ["ok": true, "items": [["path": "/w/a", "note": String(repeating: "x", count: padding)]]]

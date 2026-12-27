@@ -1230,8 +1230,8 @@ private struct ArtifactsList: View {
         let failed = change.failure != nil
         // What other lists kept may hold a row that's out now: on the
         // dashboard that took it, whichever shows by now.
-        ArtifactsShownFeeds.forgetAll()
-        for taken in change.taken {
+        ArtifactsShownFeeds.forget(dashboard: store.dashboard)
+        for taken in ArtifactRemovalClient.byProfile(change.taken) {
             await appState.changeKeptArtifacts(.removed(Set(taken.ids)), profile: taken.profile, on: store.dashboard)
         }
         // Another list shows by now, which reads its own.
@@ -1276,8 +1276,8 @@ private struct ArtifactsList: View {
     /// After an Undo or a Put Back: what wasn't taken stays there to try
     /// again, with when it had been taken out before.
     private func settleBack(_ change: ArtifactRemovalClient.Change, in store: ArtifactRemovalStore, owner: RemovalOwner) async {
-        ArtifactsShownFeeds.forgetAll()
-        for taken in change.taken {
+        ArtifactsShownFeeds.forget(dashboard: store.dashboard)
+        for taken in ArtifactRemovalClient.byProfile(change.taken) {
             await appState.changeKeptArtifacts(.restored(Set(taken.ids), was: taken.was), profile: taken.profile,
                                                on: store.dashboard)
         }
@@ -1342,7 +1342,7 @@ private struct ArtifactsList: View {
         let went = outcomes.filter(\.status.isGone).map(\.file)
         let gone = went.map(\.item)
         let left = ArtifactRemovalClient.left(outcomes, of: files)
-        ArtifactsShownFeeds.forgetAll()
+        ArtifactsShownFeeds.forget(dashboard: agreed.dashboard)
         // On the dashboard it was deleted on, whichever shows by now.
         let deleted = Dictionary(grouping: went, by: \.profile).mapValues { Set($0.map(\.item.hostID)) }
         for (profile, ids) in deleted {

@@ -96,6 +96,14 @@ final class ArtifactRemovalClient {
         var was: [String: Double] = [:]
     }
 
+    /// One for each profile, its batches together, for the lists it keeps.
+    static func byProfile(_ taken: [Taken]) -> [Taken] {
+        unique(taken.map(\.profile)).map { profile in
+            let its = taken.filter { $0.profile == profile }
+            return Taken(profile: profile, ids: its.flatMap(\.ids), was: its.reduce(into: [:]) { $0.merge($1.was) { was, _ in was } })
+        }
+    }
+
     /// `rest`: what wasn't taken, to ask again; `failure`: the first reason.
     struct Change {
         var taken: [Taken] = []
