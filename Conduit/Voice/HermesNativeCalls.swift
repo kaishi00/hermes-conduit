@@ -445,6 +445,7 @@ final class HermesNativeCalls: NSObject {
             voiceInUse: busy || !calls.isEmpty || !outgoing.isEmpty,
             ringingEnabled: isRinging
         )
+        if plan == .endAtOnce(.unreadable) { setUpKeysAgain(appState) }
         // Read once, as the call arrives: CarPlay coming up while it rings
         // leaves the Watch ringing too.
         let inCar = CarPlayVoiceCoordinator.shared.isConnected || WakeRoutePolicy.currentRouteIsCarPlay()
@@ -502,6 +503,20 @@ final class HermesNativeCalls: NSObject {
                 self.reported(id, plan: plan, traced: traced, target: call.target, sentAt: call.sentAt, ring: watchStops ? nil : ring, error: error)
                 completion()
             }
+        }
+    }
+
+    /// A call this iPhone couldn't open: its host seals with a key Conduit
+    /// doesn't hold, or has none yet (a pairing made on the host). The keys
+    /// are checked now if the dashboard is connected, so the next call
+    /// rings, rather than on the next connect (issue 5499).
+    private func setUpKeysAgain(_ appState: AppState?) {
+        nativeCallsLogger.notice("Hermes call couldn't be opened with this iPhone's keys: ended at once")
+        guard let appState else { return }
+        let end = BackgroundTaskHold.begin("conduit.hermesCall.keys")
+        Task { @MainActor in
+            await appState.provisionNotificationEncryptionNow()
+            end()
         }
     }
 
