@@ -5570,6 +5570,7 @@ final class AppState: ObservableObject {
         let store = BotWorkStore()
         store.onWorkstreamsChanged = { [weak self] in self?.workstreamsChanged() }
         store.onWorkChanged = { [weak self] in self?.searchedWorkChanged() }
+        store.onRefusalGone = { [weak self] in self?.forgetSaidError($0) }
         return store
     }()
     /// An empty inert store used when a far chat's kept connection dropped,

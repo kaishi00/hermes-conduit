@@ -8622,19 +8622,20 @@ that everything can be done with it and by keyboard.
 or code, connection) · a finished reply, and one that failed · a card's error ·
 the Work panel's Approve and Deny, and a refused answer · picking an option on a
 review card and in its sheet · a reply's headings · a guest's picture, voice
-message or file that failed, tried again · the introduction to workstreams · menus, sheets and moving between sections by keyboard (the
+message or file that failed, tried again · the introduction to workstreams · menus, sheets, what covers the window (a file, a page, a long
+paste, pictures) and moving between sections by keyboard (the
 computer; an iPhone's and iPad's are the system's) · Settings > Chat > Read
 finished replies in full · the Needs you banner, which leaves the open chat out
 (see Hermes is waiting on you) · Read replies aloud and calls, which say the
 reply themselves · Conduit's own confirmation panel, which announces itself ·
 not needed: the Watch and CarPlay (they say what waits in a call)
 
-**Desktop app:** has it: one quiet line beside the transcript (`desktop/src/renderer/src/state/replyAnnouncer.ts`), cards that say themselves (`desktop/src/renderer/src/state/requestArrival.ts`) and buttons that keep the keyboard while an answer is sent (desktop#2580), a guest's failed file too (`desktop/src/renderer/src/components/guest/GuestMedia.tsx`, desktop#2593), and every named dropdown says what's picked after its name (`desktop/src/renderer/src/components/Select.tsx`, desktop#2598); `pnpm test:keyboard` runs on its PRs.
+**Desktop app:** has it: one quiet line beside the transcript (`desktop/src/renderer/src/state/replyAnnouncer.ts`), cards that say themselves (`desktop/src/renderer/src/state/requestArrival.ts`) and buttons that keep the keyboard while an answer is sent (desktop#2580), a guest's failed file too (`desktop/src/renderer/src/components/guest/GuestMedia.tsx`, desktop#2593), and every named dropdown says what's picked after its name (`desktop/src/renderer/src/components/Select.tsx`, desktop#2598). Menus and everything that covers the page keep the keyboard and give it back in one place (`desktop/src/renderer/src/state/overlayKeys.ts`; files, pages, pastes, pictures and the model list since desktop#2611); `pnpm test:keyboard` runs on its PRs.
 
 **Discovery:** None: what is said is simply heard. Read finished replies in full is a row in Settings > Chat whose own line says what it does.
 
 **Code**
-- What is said: `Conduit/Services/ChatAnnouncements.swift` (ChatAnnouncement, OpenChatAnnouncer, announceWaits, noteFinishedReply, announcesError, sayError, DeckCardErrors), on the chat screen in `Conduit/Views/ChatView.swift`; a reply's end comes from `Conduit/Services/AppState+StreamingText.swift`, and a turn the gateway failed from `Conduit/Services/AppState+StreamEvents.swift` (noteFailedReply)
+- What is said: `Conduit/Services/ChatAnnouncements.swift` (ChatAnnouncement, OpenChatAnnouncer, announceWaits, noteFinishedReply, announcesError, sayError, DeckCardErrors); a refusal's words go with it (`Conduit/Services/AppState+BotWorkstreams.swift`, onRefusalGone, wired in `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+CombinedDashboards.swift`), on the chat screen in `Conduit/Views/ChatView.swift`; a reply's end comes from `Conduit/Services/AppState+StreamingText.swift`, and a turn the gateway failed from `Conduit/Services/AppState+StreamEvents.swift` (noteFailedReply)
 - Setting: `Conduit/Models/Models.swift` (ProfileDisplayPreferences.readsWholeReplies, `display.conduit_read_whole_replies`), `Conduit/Views/AuxiliaryViews.swift` (ChatSettingsDetail)
 - Review options: `Conduit/Cards/RichReviewCardViews.swift` (optionPanel, markControls, RichReviewOptionTile)
 - A guest's files: `Conduit/Views/Guests/GuestMessageMedia.swift` (GuestPictureTile.press, spokenState, GuestFileWords.retry)
@@ -8648,6 +8649,7 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 - A wait goes ahead of what VoiceOver is saying; a reply waits its turn. Read replies aloud and calls speak replies themselves.
 - An error is said once however many views draw it (a card in the transcript and in a Duo's deck, which it leaves while its answer is sent, a refusal on the Work panel and on its workstream's bar), and again once it went and came back.
 - A picture or a row is called a button only while a press does something, and what a context menu or a button inside it offers is a VoiceOver action too.
+- On the computer, what covers the page is `aria-modal`, and everything in it that scrolls or plays is a stop for Tab: `overlayKeys.ts` keeps Tab to the stops it knows, so one it doesn't can't be reached. A file or page takes the keyboard itself, not its first button.
 - What is said changes no approval: what can be answered, and what an answer does, stay as they are.
 - Voice Control's names and grid are a feature of their own.
 
@@ -8656,7 +8658,7 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 - Group rooms and a guest's chat don't announce a finished message.
 - A card's error that comes back word for word at once (a retry with no connection) isn't said again.
 
-**Checked:** 2026-12-26, #5488 with desktop#2598 (a dropdown's value and Edit Bot > Work's names on the computer; the phone's pickers are the system's or named already); 2026-12-26, #5471 with desktop#2593 (a guest's file tried again, an error said once, Copy Branch and Copy Line; Siblings, Code, Rulings); 2026-12-26, #5454 (new entry, with desktop#2580).
+**Checked:** 2026-12-27, #5510 with desktop#2611 (the keyboard in what covers the window; a refusal's words forgotten wherever it's cleared; Siblings, Desktop app, Code, Rulings); 2026-12-26, #5488 with desktop#2598 (a dropdown's value and Edit Bot > Work's names on the computer; the phone's pickers are the system's or named already); 2026-12-26, #5471 with desktop#2593 (a guest's file tried again, an error said once, Copy Branch and Copy Line; Siblings, Code, Rulings); 2026-12-26, #5454 (new entry, with desktop#2580).
 
 ## Live Activity for a running turn
 

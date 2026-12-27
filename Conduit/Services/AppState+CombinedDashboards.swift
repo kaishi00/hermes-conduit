@@ -426,6 +426,7 @@ extension AppState {
             self.noteRequestInTimeline(method, sentAt: sentAt, error: error)
         }
         kept.runtime.botWork.onWorkChanged = { [weak self] in self?.searchedWorkChanged() }
+        kept.runtime.botWork.onRefusalGone = { [weak self] in self?.forgetSaidError($0) }
         kept.runtime.botWork.onWorkstreamsChanged = { [weak self] in
             guard let self, self.farChatDashboardID == id else { return }
             self.objectWillChange.send()
@@ -1239,6 +1240,7 @@ extension AppState {
         // would go on against the released client (issue 3165).
         kept.runtime.isConnected = false
         kept.runtime.isConnecting = false
+        kept.runtime.botWork.clearRefusals()
         // A surface showing it stops republishing a runtime that's gone.
         let gone = ObjectIdentifier(kept.runtime)
         surfaceRuntimeChanges = surfaceRuntimeChanges.filter { $0.value.runtime != gone }
