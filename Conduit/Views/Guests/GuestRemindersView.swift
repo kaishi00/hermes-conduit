@@ -94,7 +94,7 @@ final class GuestRemindersModel: ObservableObject {
         await read()
     }
 
-    /// `follow`: the read an action's own answer asks for, which leaves that action's refusal standing.
+    /// `follow`: the read a refusal asks for itself, which leaves its words standing.
     private func read(follow: Bool = false) async {
         let ask = self.ask()
         do {
@@ -144,7 +144,7 @@ final class GuestRemindersModel: ObservableObject {
             // A reply for an owner left, revoked or switched away from changes nothing.
             guard isCurrent(ask) else { return false }
             // Overtaken by a later answer, which may not know of this change.
-            if !take(list, from: ask) { await read(follow: true) }
+            if !take(list, from: ask) { await read() }
             return true
         } catch is CancellationError {
             return false

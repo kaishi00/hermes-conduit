@@ -126,6 +126,10 @@ final class GuestChatModel: ObservableObject {
 
     private let now: () -> Date
     private var lastRefresh: Date?
+    /// The newest page was read once. Until then a chat of one's own is tried again too, or it would stay empty.
+    private var pageRead = false
+    /// The question who started this chat, while it's out.
+    private(set) var asking: Task<Void, Never>?
     /// The reminder for this chat the page was read after, and the one a read was last started for.
     private var lastReminderAt: Date?
     private var triedReminderAt: Date?
@@ -604,6 +608,7 @@ final class GuestChatModel: ObservableObject {
             let straddledSends = nowTurns.subtracting(readTurns)
             merge(page, before: nil, seenAt: readAt, receivedAt: receivedAt, straddled: straddledSends)
             pageTurns = readTurns
+            pageRead = true
             // Finished turns the page now holds needn't be kept for a relaunch; failed or lost ones stay for Retry.
             let shown = Set(turns.map(\.id))
             for sent in sentHere()
@@ -665,11 +670,16 @@ final class GuestChatModel: ObservableObject {
     }
 
     /// Asks the owner's list who started a chat a notification opened. Until it answers the chat claims neither, and
-    /// is read again as a Shared one is, asking again with each read.
-    func learnWhoStartedIt() async {
-        guard shared == nil, !closed, let chat, chat != "new",
-              let row = try? await session.chats(bot: bot.id).first(where: { $0.id == chat }), self.chat == chat else { return }
-        shared = !row.mine
+    /// is read again as a Shared one is, asking again with each read. On its own, one at a time: an owner who
+    /// doesn't answer takes half a minute, and the chat's clock doesn't wait for that.
+    func learnWhoStartedIt() {
+        guard shared == nil, !closed, asking == nil, let chat, chat != "new" else { return }
+        asking = Task { [weak self, session, bot] in
+            let row = try? await session.chats(bot: bot.id).first(where: { $0.id == chat })
+            guard let self else { return }
+            self.asking = nil
+            if let row, self.chat == chat { self.shared = !row.mine }
+        }
     }
 
     /// The open chat's clock: a Shared chat is read again every 30 s.
@@ -688,6 +698,7 @@ final class GuestChatModel: ObservableObject {
         }) { closed = true }
         // A reply that finished is read back from the page, so the chat shows what the owner keeps.
         var needsRead = shouldRefresh(at: now()) || !closedTurns.isSubset(of: readCloses) || awaitingRetries.values.contains(where: { $0 > 0 })
+        if !closed, !pageRead, let lastRefresh, now().timeIntervalSince(lastRefresh) >= Self.sharedRefreshEvery { needsRead = true }
         // A reminder written here: read until a page that was asked for after it came is shown. One that failed waits a while.
         var reminder: Date?
         if !closed, !loadingPage, let chat, let came = session.reminderChatAt[chat], came != lastReminderAt,
@@ -697,7 +708,7 @@ final class GuestChatModel: ObservableObject {
             needsRead = true
         }
         if needsRead, await load(), let reminder { lastReminderAt = reminder }
-        if needsRead { await learnWhoStartedIt() }
+        if needsRead { learnWhoStartedIt() }
         // A quiet reply turns into "taking a moment" with time alone, so the view is told to look again.
         if turns.contains(where: { session.transcripts[$0.id]?.state.isClosed != true }) { objectWillChange.send() }
     }

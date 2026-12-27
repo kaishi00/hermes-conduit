@@ -415,7 +415,7 @@ extension GuestSession {
     /// What the guest home's next reminder depends on besides: a change made on the list, and a reply
     /// that finished, whose bot may have set one.
     var remindersHomeKey: String {
-        "\(remindersKey):\(remindersChanges):\(transcripts.values.filter { $0.state.isClosed }.count)"
+        "\(remindersKey):\(remindersChanges):\(turnsClosed)"
     }
 
     /// The whole list. `zone` is read at send time.

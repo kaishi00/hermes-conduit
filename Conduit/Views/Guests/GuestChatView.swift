@@ -94,7 +94,7 @@ struct GuestChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await model.load()
-            await model.learnWhoStartedIt()
+            model.learnWhoStartedIt()
         }
         .task {
             while !Task.isCancelled {
