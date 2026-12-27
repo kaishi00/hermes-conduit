@@ -271,7 +271,8 @@ final class MessageReadAloudController: ObservableObject {
     /// playback if this message already owns it; otherwise takes over from
     /// whatever (if anything) is active. Whitespace-only content is a no-op
     /// so tapping an unreadable message never kills active playback.
-    func toggle(messageID: String, content: String) {
+    /// `isReport`: a report's text, whose italics are words to say.
+    func toggle(messageID: String, content: String, isReport: Bool = false) {
         if isActiveMessage(messageID) {
             stop()
             return
@@ -284,7 +285,7 @@ final class MessageReadAloudController: ObservableObject {
         // tied to the foreground and keeps going in the background.
         guard isForegroundActive else { return }
         stop()
-        startPlayback(messageID: messageID, content: readable)
+        startPlayback(messageID: messageID, content: readable, isReport: isReport)
     }
 
     /// The id a reply read as it streams has until its row is in place.
@@ -600,9 +601,9 @@ final class MessageReadAloudController: ObservableObject {
         isForegroundActive = active
     }
 
-    private func startPlayback(messageID: String, content: String) {
+    private func startPlayback(messageID: String, content: String, isReport: Bool = false) {
         startOperation(messageID: messageID, title: ReadAloudNowPlaying.title(for: content), traceLabel: "\(content.count) characters") { [weak self] generation in
-            await self?.runPlayback(generation: generation, content: content)
+            await self?.runPlayback(generation: generation, content: content, isReport: isReport)
         }
     }
 
@@ -632,7 +633,7 @@ final class MessageReadAloudController: ObservableObject {
         }
     }
 
-    private func runPlayback(generation: UInt64, content: String) async {
+    private func runPlayback(generation: UInt64, content: String, isReport: Bool) async {
         defer { if operationGeneration == generation { playbackTask = nil } }
         guard let gateway = activeGateway else {
             fail(message: AppLocalization.string("Read aloud needs a connection to Hermes. Wait for Conduit to reconnect, then try again."), generation: generation)
@@ -652,7 +653,7 @@ final class MessageReadAloudController: ObservableObject {
             LiveCallTrace.readAloud.note("Speaking with \(Self.traceEngine(of: stream))")
             // A reply that is all action or emoji is read as written rather
             // than not at all.
-            let spoken = SpokenTextFilter.filter(content)
+            let spoken = SpokenTextFilter.filter(content, keepsActions: isReport)
             try await stream.append(spoken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? content : spoken)
             guard isCurrent(generation) else { return }
             _ = try await stream.finish()

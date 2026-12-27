@@ -1007,7 +1007,19 @@ struct V2FeedReportView: View {
         }
         .navigationTitle(Text(verbatim: report.feedName))
         .navigationBarTitleDisplayMode(.inline)
+        // The Read Aloud player (and a minimised call), as under the list
+        // this page was pushed from; a sheet covers the screen's own.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if inSheet {
+                ReadAloudPlayerBar(controller: appState.messageReadAloudController)
+            } else {
+                V2ListCallBar()
+            }
+        }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FeedReportReadAloudButton(appState: appState, row: row)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
@@ -1061,6 +1073,27 @@ struct V2FeedReportView: View {
     private func show(_ read: Bool) {
         row.report.read = read
         NotificationCenter.default.post(name: .conduitFeedReportRead, object: row, userInfo: ["read": read])
+    }
+}
+
+/// Reads the report aloud, as the button under a reply does. A view of its
+/// own, so a call or a dropped connection redraws it and not the report.
+private struct FeedReportReadAloudButton: View {
+    @ObservedObject var appState: AppState
+    let row: FeedReportRow
+
+    var body: some View {
+        ReadAloudControl(
+            controller: appState.messageReadAloudController,
+            messageID: AppState.feedReadAloudID(row),
+            unavailable: appState.readAloudUnavailableReason != nil,
+            isReport: true,
+            font: .body,
+            idleColor: .primary
+        ) {
+            appState.toggleReadAloud(feedReport: row)
+        }
+        .accessibilityIdentifier("feed.report.readAloud")
     }
 }
 

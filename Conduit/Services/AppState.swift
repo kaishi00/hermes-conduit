@@ -3878,7 +3878,7 @@ final class AppState: ObservableObject {
     /// TTS-only: independent of the voice conversation and of STT.
     lazy var messageReadAloudController = MessageReadAloudController(
         reportError: { [weak self] message in
-            self?.errorMessage = message
+            self?.readAloudFailed(message)
         }
     )
     /// The bridge instance the read aloud gateway was built against. The
