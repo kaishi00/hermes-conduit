@@ -29,13 +29,14 @@ struct WorkstreamsGuidePlace: Equatable, Identifiable {
 
 extension AppState {
     var workstreamsGuidePlace: WorkstreamsGuidePlace? {
-        // A resolved one's too, opened from a link: its card may not be read.
         guard activeRoomSurface == nil, farChatDashboardID == nil, offlineChatPresentation == nil, !showsPendingNewChat,
-              !chatScreenAwaitsAnotherChat, let session = activeSessionId, !session.isEmpty,
-              botWork.workstreamProfile(forSession: chatOwnSessionIDs(for: session).union([session])) == nil else { return nil }
+              !chatScreenAwaitsAnotherChat, activeWorkstream == nil, let session = activeSessionId, !session.isEmpty else { return nil }
         let botChat = activeBotChatProfile
         let profile = botChat ?? activeChatSessionSummary?.profile ?? activeProfile
-        guard botRoster.contains(where: { $0.name.caseInsensitiveCompare(profile) == .orderedSame }) else { return nil }
+        // Nor in a resolved one's chat, opened from a link: its card may not be
+        // read. By this bot's list, since two can hold a chat of the same id.
+        guard botRoster.contains(where: { $0.name.caseInsensitiveCompare(profile) == .orderedSame }),
+              botWork.workstreamProfile(forSession: chatOwnSessionIDs(for: session).union([session]), of: profile) == nil else { return nil }
         return WorkstreamsGuidePlace(
             profile: profile, botName: workBotDisplayName(profile: profile, work: botWork, farDashboardID: nil),
             picture: profileAvatarURL(for: profile), dashboardID: activeDashboardID, session: botChat == nil ? session : nil
@@ -107,8 +108,10 @@ struct WorkstreamsGuideDock: View {
         }
         .onChange(of: onScreen, initial: true) { _, open in
             guard let open else { return }
+            // Another dashboard's goes by what its try had: this list isn't its.
+            let read = open.dashboardID == appState.activeDashboardID ? work.snapshot(open.profile) : nil
             DiscoveryGuides.shared.noteOpened(
-                open.ref, of: open.profile, on: open.dashboardID, items: work.snapshot(open.profile)?.items ?? []
+                open.ref, of: open.profile, on: open.dashboardID, items: read.flatMap { $0.isKept ? nil : $0.items } ?? []
             )
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -363,8 +366,10 @@ private struct WorkstreamsGuideView: View {
         let comesBack = resumes && step == nil
         resumes = false
         let next = WorkstreamsGuideRules.step(after: known, items: items)
-        // Every one it started was put away: there's none to open.
+        // Every one it started was put away: there's none to open. It's back
+        // with the next.
         if next == .open, WorkstreamsGuideRules.started(items, since: known.known).isEmpty {
+            resumes = true
             if step == .open { close() }
         } else if next != known.step || comesBack {
             open(next, resuming: next == known.step)

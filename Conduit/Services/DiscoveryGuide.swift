@@ -70,10 +70,11 @@ enum WorkstreamsGuideRules {
     }
 
     /// The work a try started: the bot's own workstreams that weren't there
-    /// before it, in the order they began.
+    /// before it, in the order they began. One without a chat yet can't be
+    /// opened, and the bar leaves it out too.
     static func started(_ items: [BotWorkItem], since known: [String]) -> [BotWorkItem] {
         func number(_ item: BotWorkItem) -> Int { Int(item.ref.drop { !$0.isNumber }) ?? 0 }
-        return items.filter { $0.kind == .workstream && $0.fromCall.isEmpty && !known.contains($0.ref) }
+        return items.filter { $0.kind == .workstream && $0.fromCall.isEmpty && !$0.sessionID.isEmpty && !known.contains($0.ref) }
             .sorted { number($0) < number($1) }
     }
 
@@ -100,18 +101,19 @@ enum WorkstreamsGuideRules {
         return count > 1 ? .open : count == 1 ? .askAgain : progress.step
     }
 
-    /// Where a try goes on when it's asked for again: by the work it has
-    /// now, since some may be resolved. One put away before it started
-    /// anything begins anew. Without the bot's work (nil), nothing can be
-    /// named yet.
+    /// Where a try goes on when it's asked for again: by what it has started,
+    /// one resolved since too, naming none that's gone. One put away goes by
+    /// what is still there, or begins anew. Without the bot's work (nil),
+    /// nothing can be named yet.
     static func resumed(_ progress: WorkstreamsGuideProgress, items: [BotWorkItem]?) -> WorkstreamsGuideProgress.Step {
         switch progress.step {
         case .done: return .teaser
         case .ask where !progress.isActive || items == nil: return .ask
         case .ask, .askAgain, .open:
             guard let items else { return .askAgain }
-            let count = progress.unread == true ? 0 : started(items, since: progress.known).count
-            return count > 1 ? .open : count == 1 ? .askAgain : .ask
+            let there = progress.unread == true ? 0 : started(items, since: progress.known).count
+            let count = progress.isActive ? withWork(progress, items: items).tried?.count ?? 0 : there
+            return count > 1 && there > 0 ? .open : count > 0 ? .askAgain : .ask
         default: return progress.step
         }
     }

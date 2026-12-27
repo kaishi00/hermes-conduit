@@ -83,6 +83,14 @@ final class WorkstreamsGuideTests: XCTestCase {
         XCTAssertEqual(Rules.resumed(progress(.open), items: nil), .askAgain, "nothing to name before the work is read")
         // The same first try, not a new one, unless it was put away.
         XCTAssertEqual(Rules.resumed(progress(.ask), items: two), .askAgain)
+        // What it started still counts once it's resolved.
+        var one2 = progress(.askAgain)
+        one2.tried = ["W2"]
+        XCTAssertEqual(Rules.resumed(one2, items: one), .askAgain)
+        one2.tried = ["W2", "W3"]
+        XCTAssertEqual(Rules.resumed(one2, items: one), .askAgain, "none left to open")
+        XCTAssertEqual(Rules.resumed(one2, items: two), .open)
+        XCTAssertEqual(Rules.started(try snapshot([row("W2", ["session_id": ""])]).items, since: []), [], "it has no chat to open yet")
         var away = progress(.ask)
         away.isActive = false
         XCTAssertEqual(Rules.resumed(away, items: two), .ask)
@@ -494,6 +502,11 @@ final class WorkstreamsGuideTests: XCTestCase {
     func testAResolvedWorkstreamsChatHasNoGuide() throws {
         let appState = try mountChat()
         XCTAssertNotNil(appState.workstreamsGuidePlace)
+        let other = try XCTUnwrap(BotWorkSnapshot(
+            response: ["ok": true, "policy": "lookups", "bot": "Furina", "work": [], "workstream_sessions": ["herta-chat"]], profile: "furina"
+        ))
+        appState.botWork.set(other)
+        XCTAssertNotNil(appState.workstreamsGuidePlace, "another bot's chat can have the same id")
         appState.botWork.set(try snapshot([], ["workstream_sessions": ["herta-chat"]]))
         XCTAssertNil(appState.workstreamsGuidePlace)
     }
@@ -538,6 +551,44 @@ final class WorkstreamsGuideTests: XCTestCase {
         wait(5) { guides.progress?.step == .askAgain }
         XCTAssertEqual(guides.progress?.step, .askAgain)
         XCTAssertEqual(guides.progress?.tried, ["W3"])
+    }
+
+    /// Resolved work leaves nothing to open: the guide goes, and is back
+    /// with the bot's next. Asked for meanwhile, it's the same try.
+    func testATryWhoseWorkWasResolvedGoesOnWithTheNext() throws {
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat(work: [row("W1"), row("W2"), row("W3")])
+        guides.finish()
+        var kept = progress(.askAgain)
+        kept.dashboardID = appState.activeDashboardID
+        guides.keep(kept)
+        TipQueue.shared.setReady(HelperModelTip.id, true)
+        defer { TipQueue.shared.setReady(HelperModelTip.id, false) }
+        func isOpen() -> Bool { !TipQueue.shared.shows(HelperModelTip.id) }
+        appState.activeSessionId = nil
+        wait(0.5)
+        appState.activeSessionId = "herta-chat"
+        wait(10) { isOpen() && guides.progress?.step == .open }
+        XCTAssertTrue(isOpen())
+        XCTAssertEqual(guides.progress?.tried, ["W2", "W3"])
+        appState.botWork.set(try snapshot([row("W1")]))
+        wait(5) { !isOpen() }
+        XCTAssertFalse(isOpen(), "nothing to open")
+        guides.ask()
+        wait(5) { isOpen() }
+        XCTAssertTrue(isOpen())
+        XCTAssertEqual(guides.progress?.step, .askAgain)
+        XCTAssertEqual(guides.progress?.known, ["W1"], "the same try")
+        XCTAssertEqual(guides.progress?.tried, ["W2", "W3"])
+        appState.botWork.set(try snapshot([row("W1"), row("W4")]))
+        wait(5) { guides.progress?.step == .open }
+        XCTAssertEqual(guides.progress?.step, .open)
+        appState.botWork.set(try snapshot([row("W1")]))
+        wait(5) { !isOpen() }
+        XCTAssertFalse(isOpen())
+        appState.botWork.set(try snapshot([row("W1"), row("W5")]))
+        wait(5) { isOpen() }
+        XCTAssertTrue(isOpen(), "back by itself with the next")
     }
 
     /// Not to someone whose bot has worked, nor where workstreams are off.
