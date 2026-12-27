@@ -2767,6 +2767,20 @@ extension BotModeTests {
         try await held.answer(["ok": true, "policy": "lookups", "max_running": 2])
         _ = await other.value
         XCTAssertEqual(held.requests(method: "GET").count, 2)
+
+        // Unless its answer says another device changed the limit, or turned workstreams on or off, since.
+        let elsewhere: [[String: Any]] = [["policy": "off", "max_running": 2], ["policy": "lookups", "max_running": 5]]
+        for (sent, change) in elsewhere.enumerated() {
+            let unaware = Task { await appState.saveBotWorkSettings(restart, from: new, profile: "furina") }
+            try await held.waitForRequests(4 + sent, method: "POST")
+            try await held.answer(change.merging(["ok": true]) { $1 })
+            _ = await unaware.value
+            XCTAssertNil(free())
+            try await held.waitForRequests(3 + sent, method: "GET")
+            try await held.answer(countedResponse(limit: 5, free: 3))
+            for _ in 0..<200 where free() == nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(free(), "3 free")
+        }
         XCTAssertEqual(appState.botWork.snapshot("nahida")?.freeText, "10 free")
     }
 

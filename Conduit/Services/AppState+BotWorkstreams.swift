@@ -619,12 +619,13 @@ extension AppState {
         // How many are free follows from both: the old number goes as the
         // change is sent, and the bot's work is read again whatever comes of
         // it, since one with no answer may have been saved.
-        let movesFree = settings.policy != old.policy || settings.maxRunning != old.maxRunning
-        if movesFree { botWork.noteAction(profile) }
+        func movesFree(_ new: BotWorkSettings) -> Bool { new.policy != old.policy || new.maxRunning != old.maxRunning }
+        if movesFree(settings) { botWork.noteAction(profile) }
         let epoch = botWork.mark(profile).epoch
         let saved = try? await botWorkSettingsClient(profile: profile).save(change)
-        // After a server change it's that server's list, which this says nothing about.
-        if movesFree, botWork.mark(profile).epoch == epoch {
+        // The answer may carry another device's change too. After a server
+        // change it's that server's list, which this says nothing about.
+        if movesFree(settings) || saved.map(movesFree) == true, botWork.mark(profile).epoch == epoch {
             botWork.noteAction(profile)
             Task { await refreshBotWork(profile: profile, afterAction: true) }
         }
