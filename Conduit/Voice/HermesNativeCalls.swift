@@ -569,8 +569,11 @@ final class HermesNativeCalls: NSObject {
                 if traced { HermesCallTrace.shared.note("Silenced here: the Watch stops ringing too") }
                 settleRing(ring, outcome: .declined)
             }
+            if code == .callUUIDAlreadyExists { return }
             // Do Not Disturb or a blocked caller: the user asked for quiet.
-            if code == .filteredByDoNotDisturb || code == .filteredByBlockList || code == .callUUIDAlreadyExists { return }
+            // One that was never going to ring still leaves its notice, which
+            // a Focus silences itself.
+            if plan == .ring, code == .filteredByDoNotDisturb || code == .filteredByBlockList { return }
             if case .endAtOnce(let notice) = plan {
                 post(notice, for: target)
             } else {
@@ -697,10 +700,11 @@ final class HermesNativeCalls: NSObject {
     /// it still kills Conduit seconds later when no call is reported
     /// (0xBAADCA11), and after a few kills it stops delivering calls until
     /// Conduit is reinstalled (issue 5499). So "no" counts only with Conduit
-    /// on screen, or while a call of ours is under way (`onACall`), which a
+    /// on the iPhone's screen (`onScreen`; CarPlay's alone keeps the app
+    /// active with the iPhone locked), or while a call of ours is under way (`onACall`), which a
     /// call shown and ended at once would interrupt.
-    nonisolated static func mustReportPush(systemRequires: Bool, appIsActive: Bool, onACall: Bool) -> Bool {
-        systemRequires || !(appIsActive || onACall)
+    nonisolated static func mustReportPush(systemRequires: Bool, onScreen: Bool, onACall: Bool) -> Bool {
+        systemRequires || !(onScreen || onACall)
     }
 
     /// Whether a push is reported to CallKit: every one that rings, and
@@ -2088,7 +2092,7 @@ extension HermesNativeCalls: PKPushRegistryDelegate {
         MainActor.assumeIsolated {
             let mustReport = Self.mustReportPush(
                 systemRequires: systemRequires,
-                appIsActive: UIApplication.shared.applicationState == .active,
+                onScreen: PhoneScenePresence.isInForeground,
                 onACall: self.calls.values.contains(where: \.answered)
                     // One iOS had the bot ring back for only rings until it's answered.
                     || self.outgoing.values.contains { $0.answered || !$0.ringsBack }

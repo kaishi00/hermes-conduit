@@ -1053,10 +1053,10 @@ extension VoiceConversationControllerTests {
     /// Issue 5499: iOS says a stop push in the background needs no call, then
     /// kills Conduit for not reporting one.
     func testAPushInTheBackgroundIsReportedEvenWhenIOSSaysItNeedNotBe() {
-        XCTAssertTrue(HermesNativeCalls.mustReportPush(systemRequires: false, appIsActive: false, onACall: false))
-        XCTAssertFalse(HermesNativeCalls.mustReportPush(systemRequires: false, appIsActive: true, onACall: false), "On screen, iOS's word holds")
-        XCTAssertFalse(HermesNativeCalls.mustReportPush(systemRequires: false, appIsActive: false, onACall: true), "Never over a call that's on")
-        XCTAssertTrue(HermesNativeCalls.mustReportPush(systemRequires: true, appIsActive: true, onACall: true), "iOS asks: always")
+        XCTAssertTrue(HermesNativeCalls.mustReportPush(systemRequires: false, onScreen: false, onACall: false))
+        XCTAssertFalse(HermesNativeCalls.mustReportPush(systemRequires: false, onScreen: true, onACall: false), "On the iPhone's screen, iOS's word holds")
+        XCTAssertFalse(HermesNativeCalls.mustReportPush(systemRequires: false, onScreen: false, onACall: true), "Never over a call that's on")
+        XCTAssertTrue(HermesNativeCalls.mustReportPush(systemRequires: true, onScreen: true, onACall: true), "iOS asks: always")
     }
 
     func testPushKitRegistryPolicyAndLateVoIPPushWhenRingingDisabled() {
