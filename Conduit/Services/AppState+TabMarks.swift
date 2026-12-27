@@ -29,24 +29,28 @@ enum TabMark: Equatable {
 @MainActor
 final class TabMarksStore: ObservableObject {
     @Published private(set) var marks: [V2Tab: TabMark] = [:]
-    /// How many tasks sit in Blocked on every board of `boardsDashboardID`.
-    private var blockedTasks = 0
+    /// How many boards of `boardsDashboardID` have a task in Blocked.
+    private var blockedBoards = 0
     private var boardsDashboardID: UUID?
 
     func show(_ next: [V2Tab: TabMark]) {
         if next != marks { marks = next }
     }
 
+    /// Counts the lists noted, so an answer older than another is known for one.
+    private(set) var boardReports = 0
+
     /// False when that's what it already held.
     func noteBlocked(_ count: Int, dashboardID: UUID?) -> Bool {
-        guard blockedTasks != count || boardsDashboardID != dashboardID else { return false }
-        blockedTasks = count
+        boardReports += 1
+        guard blockedBoards != count || boardsDashboardID != dashboardID else { return false }
+        blockedBoards = count
         boardsDashboardID = dashboardID
         return true
     }
 
     func blocked(on dashboardID: UUID?) -> Int {
-        boardsDashboardID == dashboardID ? blockedTasks : 0
+        boardsDashboardID == dashboardID ? blockedBoards : 0
     }
 }
 
@@ -94,7 +98,7 @@ extension AppState {
     func noteKanbanBoards(_ boards: [KanbanBoardMetadata], dashboardID: UUID?) {
         // The Board can show another combined dashboard's in place.
         guard dashboardID == dashboardIDOnScreen else { return }
-        let blocked = boards.reduce(0) { $0 + $1.blockedCount }
+        let blocked = boards.filter { $0.blockedCount > 0 }.count
         if tabMarks.noteBlocked(blocked, dashboardID: dashboardID) { scheduleAppIconBadgeRefresh() }
     }
 
@@ -107,22 +111,29 @@ extension AppState {
     /// tab is in the bar, and one that isn't is not read for.
     func runTabMarksPoll(shows: @MainActor (V2Tab) -> Bool) async {
         var boardsAgainAt = Date.distantPast
+        // Back on screen, or another dashboard: read now, however lately it was.
+        if !botsHomeShowing { botsHomeUnreadReadAt = nil }
         while !Task.isCancelled {
             if isConnected {
-                // The boards first: one small read, not behind the bots' and rooms'.
-                // A Hermes without Kanban refuses each one: asked less often.
+                // Side by side: neither waits for the other's slow answer.
+                let showsBots = shows(.bots)
+                async let bots: Void = readBotsForTabMark(shown: showsBots)
+                // A Hermes without Kanban refuses each read: asked less often.
                 if shows(.tasks), Date() >= boardsAgainAt, !(await readBlockedTasks()) {
                     boardsAgainAt = Date().addingTimeInterval(PollCadence.longestPoll - 1)
                 }
-                if shows(.bots) {
-                    // Bots Home asks for group support as it opens; until then no room is listed.
-                    if groupChatPhase == .idle { await refreshGroupChatSupport() }
-                    await refreshBotsHomeUnreadIfDue()
-                }
+                await bots
             }
             guard !Task.isCancelled else { return }
             try? await Task.sleep(for: .seconds(PollCadence.stretched(Self.tabMarksEvery, by: deviceConditions())))
         }
+    }
+
+    private func readBotsForTabMark(shown: Bool) async {
+        guard shown else { return }
+        // Bots Home asks for group support as it opens; until then no room is listed.
+        if groupChatPhase == .idle { await refreshGroupChatSupport() }
+        await refreshBotsHomeUnreadIfDue()
     }
 
     /// Reads the boards' counts; false when they couldn't be read, which
@@ -130,8 +141,10 @@ extension AppState {
     private func readBlockedTasks() async -> Bool {
         guard let bridge = dashboardTicketBridge else { return true }
         let dashboardID = activeDashboardID
+        let reports = tabMarks.boardReports
         guard let answer = try? await KanbanService(requester: bridge).fetchBoards() else { return false }
-        guard dashboardTicketBridge === bridge else { return true }
+        // The Board listed them meanwhile: its answer is the newer one.
+        guard dashboardTicketBridge === bridge, tabMarks.boardReports == reports else { return true }
         noteKanbanBoards(answer.boards, dashboardID: dashboardID)
         return true
     }

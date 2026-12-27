@@ -160,7 +160,9 @@ extension AppState {
         // One that lists no bots isn't asked again for the tab's dot alone; its rooms
         // and the other dashboards' bots still are.
         if botsHomeShowing || botModePhase != .gatewayUnsupported { await refreshBotRoster() }
-        if groupRoomsListed, !botsHomeShowing || groupRooms.count > Self.talkingRoomsRead { await refreshGroupRooms() }
+        // A first list that failed is asked for again too.
+        if groupRoomsListed || groupChatPhase == .available,
+           !groupRoomsListed || !botsHomeShowing || groupRooms.count > Self.talkingRoomsRead { await refreshGroupRooms() }
         if !combinedDashboardRooms.isEmpty { await readOtherCombinedDashboardsRooms() }
         if !combinedDashboardBots.isEmpty || keptDashboardRuntimes.keys.contains(where: { isInCombinedGroup($0) && $0 != activeDashboardID }) {
             await readOtherCombinedDashboardsBots(maxAge: Self.botsHomeUnreadEvery)
