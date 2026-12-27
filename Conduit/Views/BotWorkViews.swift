@@ -259,6 +259,10 @@ struct BotWorkPanel: View {
     /// iOS lets go of the row 0.79 s after the tap (measured on iOS 27.2).
     static let swipeCloses: Duration = .milliseconds(850)
 
+    /// Never the held list's: the swipe itself may have changed how many are
+    /// free, and the line under the title already doesn't say.
+    private var freeText: String? { work.snapshot(profile)?.freeText }
+
     private func holdUntilSwipeCloses() {
         held = held ?? work.snapshot(profile)
         holds += 1
@@ -650,7 +654,7 @@ struct BotWorkPanel: View {
                 // A question alone is something that needs them, and processes still run with no
                 // workstream (a Bot Chat can start one itself): never "No work yet" above either.
                 // Nor does a bot with nothing going hide how many it could start.
-                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 || snapshot.freeText != nil {
+                if snapshot.items.isEmpty == false || snapshot.questionCount > 0 || snapshot.backgroundCount > 0 || freeText != nil {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             countChip(AppLocalization.string("Needs you"), snapshot.needsYouCount, tint: .orange)
@@ -665,7 +669,7 @@ struct BotWorkPanel: View {
                                 countChip(AppLocalization.string("Background"), snapshot.backgroundCount, tint: .purple)
                             }
                             // How many more it could start, by the count its plugin starts one by. Not work: no fill.
-                            if let free = snapshot.freeText {
+                            if let free = freeText {
                                 Text(verbatim: free)
                                     .scaledFont(.caption.weight(.bold))
                                     .monospacedDigit()

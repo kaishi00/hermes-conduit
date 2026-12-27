@@ -615,12 +615,20 @@ extension AppState {
                              profile: String) async -> BotWorkSettings? {
         let change = settings.change(from: old)
         guard !change.isEmpty else { return settings }
-        guard servesBotWorkSettings, isConnected,
-              let saved = try? await botWorkSettingsClient(profile: profile).save(change),
-              settings.confirmsWatchBudget(saved, from: old) else { return nil }
-        if saved.policy != old.policy {
-            Task { await refreshBotWork(profile: profile) }
+        guard servesBotWorkSettings, isConnected else { return nil }
+        // How many are free follows from both: the old number goes as the
+        // change is sent, and the bot's work is read again whatever comes of
+        // it, since one with no answer may have been saved.
+        let movesFree = settings.policy != old.policy || settings.maxRunning != old.maxRunning
+        if movesFree { botWork.noteAction(profile) }
+        let epoch = botWork.mark(profile).epoch
+        let saved = try? await botWorkSettingsClient(profile: profile).save(change)
+        // After a server change it's that server's list, which this says nothing about.
+        if movesFree, botWork.mark(profile).epoch == epoch {
+            botWork.noteAction(profile)
+            Task { await refreshBotWork(profile: profile, afterAction: true) }
         }
+        guard let saved, settings.confirmsWatchBudget(saved, from: old) else { return nil }
         return saved
     }
 

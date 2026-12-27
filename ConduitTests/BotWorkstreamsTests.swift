@@ -728,6 +728,37 @@ extension BotModeTests {
         XCTAssertEqual(store.snapshot("furina")?.stripText, "1 working · 1 waiting · 10 free")
     }
 
+    /// A yes, a part of one or a number no bot could have is no count, and
+    /// none of them ends the app as a tap adds one to it (#5468).
+    func testABrokenCountIsNoCount() throws {
+        func read(_ key: String, _ value: Any) throws -> BotWorkSnapshot {
+            var response = countedResponse()
+            var counts = response["counts"] as? [String: Any] ?? [:]
+            counts["questions"] = 1
+            counts[key] = value
+            response["counts"] = counts
+            return try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        }
+        let started = try XCTUnwrap(BotWorkItem(row: barRow("W3", "running")))
+        for odd in [true, 1.5, "1", -1, Int.max] as [Any] {
+            let atWork = try read("at_work", odd)
+            XCTAssertFalse(atWork.tellsWaits, "\(odd)")
+            XCTAssertEqual([atWork.workingCount, atWork.waitingCount], [2, 0], "read as an older plugin's")
+            XCTAssertEqual(atWork.reopening(started).workingCount, 3)
+            for key in ["working", "needs_you", "ready", "background"] {
+                let snapshot = try read(key, odd)
+                XCTAssertEqual([snapshot.workingCount, snapshot.needsYouCount, snapshot.readyCount, snapshot.backgroundCount], [1, 1, 0, 0], "\(key): \(odd)")
+            }
+            var older = workResponse()
+            older["counts"] = ["working": odd]
+            older["resolved_count"] = odd
+            let old = try XCTUnwrap(BotWorkSnapshot(response: older, profile: "furina"))
+            XCTAssertEqual([old.workingCount, old.resolvedCount], [0, 0])
+            XCTAssertEqual(old.reopening(started).workingCount, 1)
+        }
+        XCTAssertEqual(try read("at_work", 7).workingCount, 7)
+    }
+
     /// Work the plugin can't read isn't listed, so the line under the title
     /// still leads to where it's named.
     func testUnreadableWorkAloneStillShows() throws {
@@ -2674,6 +2705,69 @@ extension BotModeTests {
         let unrelatedSaved = await unrelatedTask.value
         XCTAssertEqual(unrelatedSaved?.maxRunning, 3)
         XCTAssertEqual(unrelatedSaved?.watchBudget, budget)
+    }
+
+    /// Another limit, or workstreams on or off, changes how many are free:
+    /// the old number goes as the save is sent, and the list is read again
+    /// whatever came of it. No other setting asks (#5468).
+    @MainActor
+    func testTheFreeNumberFollowsANewLimit() async throws {
+        let suite = "BotWorkstreamsLimitSaveTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.isConnected = true
+        appState.setNotifierPluginStateForTesting(.reported(version: "0.350.0", capabilities: [
+            BotWorkstreamsClient.capability, BotWorkSettingsClient.capability, DashboardPath.dashboardProfilesCapability,
+        ]))
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: countedResponse(), profile: "furina")))
+        appState.botWork.set(try XCTUnwrap(BotWorkSnapshot(response: countedResponse(), profile: "nahida")))
+        func free() -> String? { appState.botWork.snapshot("furina")?.freeText }
+        XCTAssertEqual(free(), "10 free")
+        let old = BotWorkSettings(policy: .lookups, maxRunning: 12)
+        var new = old
+        new.maxRunning = 2
+
+        // Two hold a place and the limit is now two.
+        let save = Task { await appState.saveBotWorkSettings(new, from: old, profile: "furina") }
+        try await held.waitForRequests(1, method: "POST")
+        XCTAssertNil(free())
+        XCTAssertEqual(appState.botWork.snapshot("furina")?.waitingCount, 1, "the rest of the list stays")
+        XCTAssertEqual(held.requests(method: "GET").count, 0, "not read before Hermes has the limit")
+        try await held.answer(["ok": true, "policy": "lookups", "max_running": 2])
+        let saved = await save.value
+        XCTAssertEqual(saved?.maxRunning, 2)
+        try await held.waitForRequests(1, method: "GET")
+        XCTAssertNil(free())
+        try await held.answer(countedResponse(limit: 2, free: 0))
+        for _ in 0..<200 where free() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(free(), "0 free")
+
+        // One Hermes refused, or never answered, is read again too.
+        let again = Task { await appState.saveBotWorkSettings(old, from: new, profile: "furina") }
+        try await held.waitForRequests(2, method: "POST")
+        XCTAssertNil(free())
+        try await held.answer(["error": "no"], status: 500)
+        let refused = await again.value
+        XCTAssertNil(refused)
+        try await held.waitForRequests(2, method: "GET")
+        try await held.answer(countedResponse(limit: 2, free: 0))
+        for _ in 0..<200 where free() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(free(), "0 free")
+
+        // Another setting leaves the number and the list alone, as does this bot's for another's.
+        var restart = new
+        restart.afterRestart = restart.afterRestart == .ask ? .continue : .ask
+        let other = Task { await appState.saveBotWorkSettings(restart, from: new, profile: "furina") }
+        try await held.waitForRequests(3, method: "POST")
+        XCTAssertEqual(free(), "0 free")
+        try await held.answer(["ok": true, "policy": "lookups", "max_running": 2])
+        _ = await other.value
+        XCTAssertEqual(held.requests(method: "GET").count, 2)
+        XCTAssertEqual(appState.botWork.snapshot("nahida")?.freeText, "10 free")
     }
 
     @MainActor
