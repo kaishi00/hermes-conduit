@@ -1,0 +1,31 @@
+{
+  "title": "Shared bots on Apple Watch",
+  "level": "hint",
+  "feature": "Guest access",
+  "benefit": "Ask a bot someone shared with you from your wrist, and hear its answer, with or without your iPhone.",
+  "discover": "The guest: an Apple Watch switch in guest settings on their iPhone, once the owner's plugin takes it. Then each shared bot is on the Watch app's Home, under its owner's name.",
+  "needs": [
+    "An owner whose Conduit plugin lets a guest's Watch in",
+    "Conduit on the guest's Apple Watch",
+    "The Watch near the iPhone once, to finish"
+  ],
+  "success": "The guest asks a shared bot something on the Watch and reads or hears the answer.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "code": [
+        "Conduit/Views/Guests/GuestSettingsView.swift#guest.watch",
+        "Conduit/Services/Guests/GuestWatch.swift",
+        "ConduitWatch/WatchGuestViews.swift#struct WatchGuestSection",
+        "ConduitTests/GuestAccessTests+Watch.swift"
+      ],
+      "strings": [
+        "Chat with %@'s bots on your Apple Watch, also away from your iPhone."
+      ]
+    },
+    "desktop": {
+      "status": "not applicable",
+      "note": "The Watch pairs with an iPhone; a computer has none to let in."
+    }
+  }
+}

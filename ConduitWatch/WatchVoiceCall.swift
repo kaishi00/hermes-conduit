@@ -423,6 +423,8 @@ final class WatchVoiceCall: ObservableObject {
     }
 
     private func startRequested(source: String) {
+        // Guest access only: the shared bots are on Home, and there's no Hermes of the wearer's to call.
+        guard WatchLink.shared.phoneContext?.guestOnly != true else { return }
         // A call from Hermes ringing or answered is the call.
         guard !isActive, !HermesWatchCalls.shared.holdsCall else {
             WatchCallLog.shared.note("callRequestDropped", ["source": source, "callOn": isActive, "hermesCall": HermesWatchCalls.shared.holdsCall])
@@ -438,6 +440,7 @@ final class WatchVoiceCall: ObservableObject {
         // A call from Hermes ringing or answered is the call.
         // On watchOS 10 the home screen says calls don't work there.
         guard !isScreenshotFixture, Self.callsWork, startsOnOpen, !isActive, !HermesWatchCalls.shared.holdsCall else { return }
+        guard WatchLink.shared.phoneContext?.guestOnly != true else { return }
         // Back from the background is an open, however soon after a call
         // ended: reading the summary with the wrist down and up again
         // never leaves inactive. Return to Clock running out on the summary

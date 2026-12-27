@@ -10,10 +10,20 @@
 import Foundation
 
 enum AppLocalization {
-    static func string(_ keyAndValue: String.LocalizationValue, table: String? = nil) -> String {
-        String(localized: keyAndValue, table: table)
+    static func string(_ keyAndValue: String.LocalizationValue, table: LocalizationTable? = nil, language: AppLanguage? = nil) -> String {
+        String(localized: keyAndValue, table: table?.rawValue)
     }
+
+    static var formattingLocale: Locale { .autoupdatingCurrent }
 }
+
+/// The one iPhone table this app carries, for the guest code they share.
+enum LocalizationTable: String {
+    case rooms = "Rooms"
+}
+
+/// The iPhone's App Language: the Watch always follows its own.
+enum AppLanguage {}
 
 enum UserFacingError {
     static func message(for error: Error) -> String {

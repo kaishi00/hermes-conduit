@@ -930,7 +930,7 @@ enum VoiceConfigurationParser {
         ttsToolsetConfigAvailable: Bool
     ) -> VoiceConfigurationSnapshot {
         let selectedSTT = nestedString(config, "stt.provider") ?? "local"
-        let selectedTTS = nestedString(config, "tts.provider") ?? "edge"
+        let selectedTTS = speechProviderID(nestedString(config, "tts.provider")) ?? "edge"
         let readiness = readinessRows(sttReadiness, kind: .stt) + readinessRows(ttsReadiness, kind: .tts)
         let environmentRows = allCredentialRows(environment)
         let credentials = mergedCredentials(
@@ -945,8 +945,8 @@ enum VoiceConfigurationParser {
         let ttsIDs = unique(schemaProviderIDs.tts + readiness.filter { $0.kind == .tts }.map(\.id) + [selectedTTS])
         let values = allVoiceValues(config)
 
-        let stt = sttIDs.map { id in providerConfiguration(id: id, kind: .stt, readiness: readiness, credentials: credentials) }
-        let tts = ttsIDs.map { id in providerConfiguration(id: id, kind: .tts, readiness: readiness, credentials: credentials) }
+        let stt = sttIDs.map { id in providerConfiguration(id: id, kind: .stt, config: config, readiness: readiness, credentials: credentials) }
+        let tts = ttsIDs.map { id in providerConfiguration(id: id, kind: .tts, config: config, readiness: readiness, credentials: credentials) }
         let sttEnabled = nestedBool(config, "stt.enabled") ?? true
         // Hermes reads tts.openai.api_key before the OpenAI env keys, so an
         // OpenAI-compatible service with its own key in the config speaks
@@ -991,8 +991,16 @@ enum VoiceConfigurationParser {
         )
     }
 
+    /// `tts.provider` as Hermes reads it: `XAI` typed into the config is
+    /// `xai`, its section too. Blank is none set. Hermes takes
+    /// `stt.provider` as written, so that one isn't changed.
+    private static func speechProviderID(_ raw: String?) -> String? {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !name.isEmpty else { return nil }
+        return name
+    }
+
     private static func providerConfiguration(
-        id: String, kind: VoiceProviderDescriptor.Kind,
+        id: String, kind: VoiceProviderDescriptor.Kind, config: [String: Any],
         readiness: [VoiceProviderReadiness], credentials: [VoiceCredentialStatus]
     ) -> VoiceProviderConfiguration {
         let catalog = catalogDescriptor(id: id, kind: kind)
@@ -1007,7 +1015,7 @@ enum VoiceConfigurationParser {
         // one): the row Hermes marks active speaks for the selection.
         let matching = readiness.filter { $0.id == id && $0.kind == kind }
         let row = matching.first(where: \.isActive) ?? matching.first
-        let fields = typedFields(id: id, kind: kind)
+        let fields = typedFields(id: id, kind: kind, config: config)
         let required = row?.requiredCredentials ?? credentials.filter { credential in
             (id == "stepfun" && credential.key == "STEPFUN_API_KEY") ||
             (id == "xiaomi_mimo" && credential.key == "MIMO_API_KEY")
@@ -1073,11 +1081,65 @@ enum VoiceConfigurationParser {
         }
     }
 
-    static func typedFields(id: String, kind: VoiceProviderDescriptor.Kind) -> [VoiceTypedField] {
+    /// The settings Hermes reads for each of its built-in speech voices, in
+    /// the order shown (speech/synthesis/providers.py, local.py and
+    /// openai_compatible.py). A key it doesn't read saves and does nothing,
+    /// so none is offered (issue 5525). OpenAI and ElevenLabs have their own
+    /// fields below; a provider not listed is a plugin's or a command.
+    /// The notifier's upstream/test_speech_fields.py checks these keys
+    /// against new Hermes builds: change both together.
+    private static let builtInSpeechKeys: [String: [String]] = [
+        "edge": ["voice"],
+        "xai": ["voice_id", "language"],
+        "mistral": ["model", "voice_id"],
+        "minimax": ["model", "voice_id"],
+        "gemini": ["model", "voice"],
+        "deepinfra": ["model", "voice"],
+        "kittentts": ["model", "voice"],
+        "neutts": ["model"],
+        "piper": ["voice"]
+    ]
+
+    /// Names Hermes keeps for its own speech to text, which a command can't take.
+    private static let builtInTranscriptionIDs: Set<String> = [
+        "local", "local_command", "groq", "openai", "nous", "mistral", "xai", "elevenlabs", "deepinfra", "gemini"
+    ]
+
+    /// Where Hermes reads a provider that runs the user's own command:
+    /// `<kind>.providers.<id>`, or `<kind>.<id>` without one there. Nil for
+    /// a provider that isn't a command.
+    private static func commandRoot(id: String, kind: VoiceProviderDescriptor.Kind, config: [String: Any]) -> String? {
+        let section = config[kind.rawValue] as? [String: Any]
+        let named = (section?["providers"] as? [String: Any])?[id] as? [String: Any]
+        guard let provider = named ?? section?[id] as? [String: Any],
+              let command = provider["command"] as? String,
+              !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let type = (provider["type"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard type.isEmpty || type == "command" else { return nil }
+        return named == nil ? "\(kind.rawValue).\(id)" : "\(kind.rawValue).providers.\(id)"
+    }
+
+    /// The field for one of the keys in `builtInSpeechKeys`.
+    private static func speechField(_ key: String, root: String) -> VoiceTypedField {
+        switch key {
+        case "model":
+            return .init(key: "\(root).model", label: AppLocalization.string("Model"), help: AppLocalization.string("You can enter any installed model identifier.", table: .voice), kind: .text, defaultValue: "")
+        case "language":
+            // xAI's: left out, Hermes speaks English rather than detecting.
+            return .init(key: "\(root).language", label: AppLocalization.string("Language"), help: AppLocalization.string("A language code such as en or pt-BR, or auto to detect it. Leave blank for English.", table: .voice), kind: .text, defaultValue: "")
+        default:
+            return .init(key: "\(root).\(key)", label: AppLocalization.string("Voice ID", table: .voice), help: AppLocalization.string("Built-in voices are suggestions; custom voice IDs remain supported.", table: .voice), kind: .text, defaultValue: "")
+        }
+    }
+
+    static func typedFields(id: String, kind: VoiceProviderDescriptor.Kind, config: [String: Any] = [:]) -> [VoiceTypedField] {
+        if kind == .tts, let keys = builtInSpeechKeys[id] {
+            return keys.map { speechField($0, root: "tts.\(id)") }
+        }
         // The managed Nous selection shares the vendor's config section
         // upstream (Hermes resolves stt.nous through stt.openai), so its
         // editors must read and write the vendor keys.
-        let root = id == "nous" ? "\(kind.rawValue).openai" : "\(kind.rawValue).\(id)"
+        var root = id == "nous" ? "\(kind.rawValue).openai" : "\(kind.rawValue).\(id)"
         // Hermes keys the ElevenLabs STT model `stt.elevenlabs.model_id`.
         let modelKey = kind == .stt && id == "elevenlabs" ? "model_id" : "model"
         let defaultModel = id == "local" && kind == .stt ? "base" : ""
@@ -1093,6 +1155,14 @@ enum VoiceConfigurationParser {
                 VoiceTypedField(key: "tts.elevenlabs.model_id", label: AppLocalization.string("Model"), help: AppLocalization.string("You can enter any installed model identifier.", table: .voice), kind: .text, defaultValue: ""),
                 VoiceTypedField(key: "tts.elevenlabs.base_url", label: AppLocalization.string("Base URL", table: .voice), help: Self.customEndpointHelp("ElevenLabs"), kind: .text, defaultValue: "")
             ]
+        }
+
+        // The user's own command: Hermes hands it the model and the voice,
+        // or the model and the language when it transcribes.
+        let isBuiltIn = kind == .stt ? builtInTranscriptionIDs.contains(id) : id == "openai" || id == "nous"
+        if !isBuiltIn, let command = commandRoot(id: id, kind: kind, config: config) {
+            if kind == .tts { return ["model", "voice"].map { speechField($0, root: command) } }
+            root = command
         }
 
         var shared = [

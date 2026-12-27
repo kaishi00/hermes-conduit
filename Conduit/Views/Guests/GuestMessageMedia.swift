@@ -301,6 +301,15 @@ struct GuestFileRow: View {
     }
 }
 
+extension GuestCards {
+    // Here rather than with the type, which the Watch app compiles too: it draws no cards.
+    var richCards: [RichCard] {
+        guard let cards = raw["cards"],
+              let any = try? JSONSerialization.jsonObject(with: cards.encoded(), options: [.fragmentsAllowed]) else { return [] }
+        return RichCard.cards(raw: any)
+    }
+}
+
 /// The cards a reply showed. A card's buttons and follow-ups go as the guest's own messages;
 /// nothing calls the owner's routes (`tap` is nil).
 struct GuestCardsView: View {

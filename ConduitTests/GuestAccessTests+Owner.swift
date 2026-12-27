@@ -578,6 +578,17 @@ extension GuestAccessTests {
 
         let project = ProjectSummary(id: "p", title: "Site", isHome: false, sessionCount: 2, previewSessions: state.archivedSessions)
         XCTAssertEqual(state.shownPreviews(of: project).map(\.id), ["plain"])
+
+        // Unread in a Private guest's chat gives the project no dot; in another chat it does.
+        func dotted(_ id: String) -> Set<String> {
+            var chat = SessionSummary(id: id, storedSessionId: nil, alternateIds: [], title: "Chat", model: "Hermes",
+                                      updatedLabel: "now", lastActivityAt: 1, profile: "default", source: .chat,
+                                      isActive: false, isArchived: false, lineageRootId: nil)
+            chat.isUnread = true
+            return state.projectsWithUnread(in: [ProjectSummary(id: "p", title: "Site", isHome: false, sessionCount: 1, previewSessions: [chat])])
+        }
+        XCTAssertEqual(dotted("mei_private"), [])
+        XCTAssertEqual(dotted("plain"), ["p"])
     }
 
     /// A new All profiles catalog waits for exclusions read after it: a failed read keeps the one

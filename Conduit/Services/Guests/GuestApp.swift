@@ -46,7 +46,8 @@ struct GuestRevokedNotice: Identifiable, Equatable {
 /// you both read it.
 @MainActor
 final class GuestApp: ObservableObject {
-    static let shared = GuestApp(shareDefaults: ShareDraftSettings.groupDefaults, shareInbox: ShareDraftInbox.production)
+    static let shared = GuestApp(shareDefaults: ShareDraftSettings.groupDefaults, shareInbox: ShareDraftInbox.production,
+                                 tellWatch: { WatchVoiceLink.shared.shareGuests($0) })
 
     let store: GuestAccessStore
     @Published private(set) var sessions: [String: GuestSession] = [:]
@@ -100,6 +101,8 @@ final class GuestApp: ObservableObject {
     private let shareDefaults: UserDefaults?
     private let shareInbox: ShareDraftInbox?
     private var publishedTargets: [SharedBotListing]?
+    /// Tells the Apple Watch which owners are on for it (GuestWatch): the app's own only.
+    private let tellWatch: (([WatchGuestOffer]) -> Void)?
     private var watching: AnyCancellable?
     @Published private var finishing: Set<String> = []
     /// Joins the Join card is sending now: their saved record is the card's, so it neither routes to
@@ -112,7 +115,9 @@ final class GuestApp: ObservableObject {
 
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
          finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot,
-         uploadsRoot: URL = GuestUploads.defaultRoot, shareDefaults: UserDefaults? = nil, shareInbox: ShareDraftInbox? = nil) {
+         uploadsRoot: URL = GuestUploads.defaultRoot, shareDefaults: UserDefaults? = nil, shareInbox: ShareDraftInbox? = nil,
+         tellWatch: (([WatchGuestOffer]) -> Void)? = nil) {
+        self.tellWatch = tellWatch
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
@@ -148,6 +153,7 @@ final class GuestApp: ObservableObject {
     func refresh() {
         deliverLandedRevocations()
         publishShareTargets()
+        if let tellWatch, let offers = watchOffers { tellWatch(offers) }
         let joined = store.joined
         let inboxes = Set(joined.map(\.ownerInbox))
         for (inbox, session) in sessions where !inboxes.contains(inbox) {

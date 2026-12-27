@@ -108,6 +108,12 @@ struct WatchPhoneContext: Codable, Equatable {
     /// an older iPhone app, and with a single bot: Home then shows its one
     /// button.
     var agents: [WatchAgent]? = nil
+    /// The owners whose bots a guest turned on for this Watch. Nil from an
+    /// iPhone app without it, or one that can't read its guest records now.
+    var guests: [WatchGuestOffer]? = nil
+    /// The iPhone has no dashboard of its own, only guest access: the Watch
+    /// offers no call to a Hermes it doesn't have.
+    var guestOnly: Bool? = nil
 
     /// A bot the Watch can call: its profile, its name, and its picture as
     /// a small JPEG (WatchAgent.pictureSide px square), nil without one.
