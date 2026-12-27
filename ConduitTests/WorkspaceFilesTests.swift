@@ -121,15 +121,15 @@ extension HermesVoiceGatewayTimeoutTests {
             })
             return try await client.search(root: "/w", query: "a").partialNote
         }
-        let tooLarge = AppLocalization.string("This folder is too large to search in full. There may be matches deeper inside.")
-        let first = AppLocalization.string("Showing the first matches. Search for something more specific to find the rest.")
+        let stopped = AppLocalization.string("The search stopped before it reached the whole folder. There may be matches deeper inside.", table: .chat)
+        let first = AppLocalization.string("Showing the first matches. Search for something more specific to find the rest.", table: .chat)
 
         let whole = [try await note(names: 0, matches: 0, truncated: false), try await note(names: 200, matches: 200, truncated: false)]
         XCTAssertEqual(whole, [nil, nil], "a whole search adds nothing")
         let nothing = try await note(names: 0, matches: 0, truncated: true)
-        XCTAssertEqual(nothing, tooLarge, "finding nothing in part of a folder isn't finding nothing in it")
+        XCTAssertEqual(nothing, stopped, "finding nothing in part of a folder isn't finding nothing in it")
         let few = try await note(names: 1, matches: 199, truncated: true)
-        XCTAssertEqual(few, tooLarge)
+        XCTAssertEqual(few, stopped)
         let fullMatches = try await note(names: 0, matches: 200, truncated: true)
         XCTAssertEqual(fullMatches, first)
         let fullNames = try await note(names: 200, matches: 0, truncated: true)
