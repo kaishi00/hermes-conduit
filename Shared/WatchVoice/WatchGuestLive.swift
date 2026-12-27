@@ -128,6 +128,9 @@ final class WatchGuestLiveCall: ObservableObject {
     private var attention: () -> Void = {}
     /// Prompts the guest was already told of.
     private var noticed: Set<String> = []
+    /// The call's chat, watched for prompts after the call too: a request can need an OK once it's over.
+    private weak var noticing: GuestChatModel?
+    private var promptListener: AnyCancellable?
 
     private let makeLine: (WatchGuestLiveAudio) -> WatchGuestLiveLine
     private let makeSound: () -> WatchGuestLiveSound
@@ -192,6 +195,8 @@ final class WatchGuestLiveCall: ObservableObject {
         holdSession = holding
         self.attention = attention
         noticed = []
+        noticing = nil
+        promptListener = nil
         let session = model.session
         let call = "c" + GuestJoin.randomID(21)
         id = call
@@ -226,6 +231,10 @@ final class WatchGuestLiveCall: ObservableObject {
         session.objectWillChange.sink { [weak self] _ in
             Task { @MainActor [weak self] in self?.checkAccess(call) }
         }.store(in: &listeners)
+        noticing = model
+        promptListener = session.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.noticePrompts() }
+        }
         tasks = [Task { await self.connect(call, model, session) }, Task { await self.everySecond(call) }]
     }
 
@@ -506,12 +515,14 @@ final class WatchGuestLiveCall: ObservableObject {
             guard isOn(call) else { return }
             sound?.tick()
             ping(call)
-            noticePrompts()
         }
     }
 
     private func noticePrompts() {
-        guard let model else { return }
+        // The transcripts first: they change with every word of a reply.
+        guard let model = noticing, model.session.transcripts.values.contains(where: { transcript in
+            transcript.openPrompt.map { !noticed.contains($0.id) } ?? false
+        }) else { return }
         let new = model.turns.compactMap { model.openPrompt($0.id)?.id }.filter { noticed.insert($0).inserted }
         if !new.isEmpty { attention() }
     }

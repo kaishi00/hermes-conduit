@@ -104,9 +104,10 @@ extension GuestAccessTests {
         let owner = WatchLiveOwner()
         var mayStart = true
         var attention = 0
+        /// Weak: a call says it's over in a task of its own, which can outlive the test.
         func start() {
-            call.start(model, holding: { [unowned self] in holds.append($0) }, mayStart: { mayStart },
-                       attention: { [unowned self] in attention += 1 })
+            call.start(model, holding: { [weak self] in self?.holds.append($0) }, mayStart: { mayStart },
+                       attention: { [weak self] in self?.attention += 1 })
         }
 
         var line: FakeWatchLine { lines.last! }
@@ -148,13 +149,14 @@ extension GuestAccessTests {
         parts.session = session
         parts.mailbox = mailbox
         parts.model = GuestChatModel(session: session, bot: access.bots[0], chat: nil, classic: true, uploadsRoot: Self.tempRoot())
-        parts.call = WatchGuestLiveCall(line: { [unowned parts] audio in
+        let sound = parts.sound
+        parts.call = WatchGuestLiveCall(line: { [weak parts] audio in
             let line = FakeWatchLine(audio)
-            parts.lines.append(line)
+            parts?.lines.append(line)
             return line
-        }, sound: { [unowned parts] in parts.sound }, times: .init(
+        }, sound: { sound }, times: .init(
             lateWords: .milliseconds(30), noWords: .milliseconds(200), hangUp: .milliseconds(100), checkIn: checkIn,
-            started: .seconds(2), retry: .milliseconds(20), away: 40, tick: .milliseconds(20), pingEvery: 20), clock: { [unowned parts] in parts.now })
+            started: .seconds(2), retry: .milliseconds(20), away: 40, tick: .milliseconds(20), pingEvery: 20), clock: { [weak parts] in parts?.now ?? 0 })
         return parts
     }
 
@@ -269,6 +271,25 @@ extension GuestAccessTests {
         XCTAssertEqual(parts.attention, 1)
         XCTAssertEqual(parts.call.phase, .on)
         XCTAssertFalse(parts.mailbox.kinds.contains("guest.answer"))
+    }
+
+    /// The request outlives the call, and so does its need for an OK.
+    @MainActor
+    func testWatchLiveCallTellsTheWristOfAnApprovalAfterTheCall() async throws {
+        let parts = try watchLiveParts()
+        defer { parts.session.stop() }
+        try await onWatchCall(parts)
+        try parts.line.event(["type": "session.input_transcript.delta", "delta": "Email Mei"])
+        try parts.line.event(["type": "session.delegation.created", "delegation": ["id": "item_1", "target": "client"]])
+        try await waitUntil { parts.call.sent }
+        parts.call.end()
+        XCTAssertEqual(parts.attention, 0)
+        let turn = try XCTUnwrap(parts.mailbox.bodies("guest.live.turn").first?["turn"])
+        try parts.mailbox.deliver(kind: "guest.prompt", body: .obj([
+            "turn": turn, "n": .int(0), "prompt": .string("p1"), "kind": .string("approval"),
+            "text": .string("Send the email?"), "choices": .array([.string("once"), .string("deny")]),
+        ]), link: "dev_owner")
+        try await waitUntil { parts.attention == 1 }
     }
 
     /// A drop comes back to the same call over a new stream: no second call is made.
