@@ -200,23 +200,25 @@ private struct ErrorAnnouncer: ViewModifier {
 /// Says the errors of a card answered in the deck under a Duo's crease. Being
 /// sent, the card leaves the deck, and what drew it can't see how that ended:
 /// it comes back with its error, or stays in the transcript, expired and out
-/// of sight. This watches it all along.
+/// of sight. This watches it all along, another card come after it or not.
 struct DeckCardErrors: View {
     @EnvironmentObject private var appState: AppState
     let cardInDeck: String?
-    @State private var watched: String?
+    /// The deck's last cards, the newest last.
+    @State private var watched: [String] = []
 
     var body: some View {
-        let card = watched.flatMap { id in appState.messages.last { $0.id == id } }
+        let cards = watched.compactMap { id in appState.messages.last { $0.id == id } }
         ZStack {
-            ForEach(card?.cardErrors ?? []) { error in
+            ForEach(cards.flatMap(\.cardErrors)) { error in
                 Color.clear.announcesError(error.words, key: error.id)
             }
         }
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
         .onChange(of: cardInDeck, initial: true) { _, id in
-            if let id { watched = id }
+            guard let id else { return }
+            watched = watched.filter { was in was != id && appState.messages.contains { $0.id == was } }.suffix(3) + [id]
         }
     }
 }

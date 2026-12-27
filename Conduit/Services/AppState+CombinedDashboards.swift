@@ -1240,6 +1240,7 @@ extension AppState {
         // would go on against the released client (issue 3165).
         kept.runtime.isConnected = false
         kept.runtime.isConnecting = false
+        kept.runtime.botWork.clearRefusals()
         // A surface showing it stops republishing a runtime that's gone.
         let gone = ObjectIdentifier(kept.runtime)
         surfaceRuntimeChanges = surfaceRuntimeChanges.filter { $0.value.runtime != gone }

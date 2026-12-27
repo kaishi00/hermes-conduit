@@ -199,6 +199,11 @@ final class BotWorkStore: ObservableObject {
         epoch += 1
     }
 
+    /// The dashboard's connection was let go: no panel or bar can clear them.
+    func clearRefusals() {
+        if !refusals.isEmpty { refusals = [:] }
+    }
+
     /// A bot's refusal for the panel; with `ref`, only one for that
     /// workstream, so a late refusal for W1 never shows on W2's bar.
     func refusal(_ profile: String, ref: String? = nil) -> String? {

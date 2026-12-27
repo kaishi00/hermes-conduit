@@ -240,6 +240,28 @@ final class ChatAnnouncementsTests: XCTestCase {
         XCTAssertEqual(said.count, 4)
     }
 
+    /// A combined dashboard whose connection drops takes its refusals along:
+    /// the views then draw another store, which knows nothing of them.
+    func testADroppedDashboardsRefusalIsForgotten() {
+        let appState = makeAppState()
+        let far = UUID()
+        let connection = HermesConnection(baseUrl: "https://127.0.0.9:1", ticket: "far")
+        let kept = KeptDashboardRuntime(
+            client: HermesClient(connection: connection, profile: "default"),
+            bridge: DashboardTicketBridge(baseURL: connection.baseUrl, dashboardID: far),
+            connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[far] = kept
+        let work = kept.runtime.botWork
+        // As `keep` wires it, which needs an open connection.
+        work.onRefusalGone = { appState.forgetSaidError($0) }
+        work.setRefusal("W1 is still running.", profile: "furina", ref: "W1")
+        appState.sayError("W1 is still running.", key: work.refusalKey("furina"))
+        XCTAssertEqual(appState.saidErrors.count, 1)
+        appState.dropKeptDashboardRuntime(far, keepingLists: true)
+        XCTAssertNil(work.refusal("furina"))
+        XCTAssertEqual(appState.saidErrors, [:])
+    }
+
     // MARK: - A Duo's deck
 
     @Observable
@@ -257,6 +279,15 @@ final class ChatAnnouncementsTests: XCTestCase {
         while !done(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.01)) }
     }
 
+    private func show(_ deck: Deck, _ appState: AppState) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = UIHostingController(rootView: DeckHost(deck: deck).environmentObject(appState))
+        window.isHidden = false
+        return window
+    }
+
     /// The deck's own watcher, drawn as the chat draws it: a card that is
     /// answered leaves the deck while it's sent, and how that ended is said
     /// whether the card comes back or not.
@@ -270,11 +301,7 @@ final class ChatAnnouncementsTests: XCTestCase {
         sync()
         XCTAssertEqual(deck.card, row)
 
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        window.rootViewController = UIHostingController(rootView: DeckHost(deck: deck).environmentObject(appState))
-        window.isHidden = false
+        let window = try show(deck, appState)
         defer { window.isHidden = true }
         pump(for: 0.3)
         XCTAssertEqual(said, [], "A card that only waits has no error")
@@ -312,6 +339,45 @@ final class ChatAnnouncementsTests: XCTestCase {
         pump(until: { said.count > 2 })
         XCTAssertEqual(said.last, "This approval is no longer active.")
         XCTAssertEqual(said.count, 3)
+    }
+
+    /// The next card comes while an answer is being sent, and the deck shows
+    /// that one: how the first one's sending ended is said all the same.
+    func testACardThatFailsOnceAnotherTookTheDeckIsSaid() throws {
+        let appState = makeAppState()
+        let deck = Deck()
+        appState.applyApprovalActivity(approval("a7"), authoritative: false, commitsStreamedText: true)
+        let first = try XCTUnwrap(appState.messages.last?.id)
+        let sync = { deck.card = appState.pendingClarifyMessageID }
+        sync()
+        let window = try show(deck, appState)
+        defer { window.isHidden = true }
+        pump(for: 0.3)
+        func end(_ status: ApprovalActivity.Status, _ words: String?) throws {
+            let index = try XCTUnwrap(appState.messages.firstIndex { $0.id == first })
+            appState.messages[index].approval?.status = status
+            appState.messages[index].approval?.error = words
+            sync()
+        }
+
+        try end(.submitting, nil)
+        appState.applyApprovalActivity(approval("a8"), authoritative: false, commitsStreamedText: true)
+        sync()
+        XCTAssertNotEqual(deck.card, first)
+        XCTAssertNotNil(deck.card, "The next card has the deck")
+        pump(for: 0.3)
+        try end(.error, "It wasn't sent.")
+        XCTAssertNotEqual(deck.card, first)
+        pump(until: { !said.isEmpty })
+        XCTAssertEqual(said, ["It wasn't sent."])
+
+        // Sent again from the transcript, and refused in the same words.
+        try end(.submitting, nil)
+        pump(for: 0.3)
+        XCTAssertEqual(appState.saidErrors, [:], "Its words went with it")
+        try end(.error, "It wasn't sent.")
+        pump(until: { said.count > 1 })
+        XCTAssertEqual(said.count, 2)
     }
 
     /// A question and a password that fail come back to the deck too.

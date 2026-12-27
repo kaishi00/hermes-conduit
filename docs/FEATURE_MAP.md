@@ -8620,7 +8620,7 @@ not needed: the Watch and CarPlay (they say what waits in a call)
 **Discovery:** None: what is said is simply heard. Read finished replies in full is a row in Settings > Chat whose own line says what it does.
 
 **Code**
-- What is said: `Conduit/Services/ChatAnnouncements.swift` (ChatAnnouncement, OpenChatAnnouncer, announceWaits, noteFinishedReply, announcesError, sayError, DeckCardErrors); a refusal's words go with it (`Conduit/Services/AppState+BotWorkstreams.swift`, onRefusalGone), on the chat screen in `Conduit/Views/ChatView.swift`; a reply's end comes from `Conduit/Services/AppState+StreamingText.swift`, and a turn the gateway failed from `Conduit/Services/AppState+StreamEvents.swift` (noteFailedReply)
+- What is said: `Conduit/Services/ChatAnnouncements.swift` (ChatAnnouncement, OpenChatAnnouncer, announceWaits, noteFinishedReply, announcesError, sayError, DeckCardErrors); a refusal's words go with it (`Conduit/Services/AppState+BotWorkstreams.swift`, onRefusalGone, wired in `Conduit/Services/AppState.swift` and `Conduit/Services/AppState+CombinedDashboards.swift`), on the chat screen in `Conduit/Views/ChatView.swift`; a reply's end comes from `Conduit/Services/AppState+StreamingText.swift`, and a turn the gateway failed from `Conduit/Services/AppState+StreamEvents.swift` (noteFailedReply)
 - Setting: `Conduit/Models/Models.swift` (ProfileDisplayPreferences.readsWholeReplies, `display.conduit_read_whole_replies`), `Conduit/Views/AuxiliaryViews.swift` (ChatSettingsDetail)
 - Review options: `Conduit/Cards/RichReviewCardViews.swift` (optionPanel, markControls, RichReviewOptionTile)
 - A guest's files: `Conduit/Views/Guests/GuestMessageMedia.swift` (GuestPictureTile.press, spokenState, GuestFileWords.retry)
