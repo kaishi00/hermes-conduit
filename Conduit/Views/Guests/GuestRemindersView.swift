@@ -6,6 +6,7 @@
 //  and the arrived reminder card. Creating and editing is done by asking the
 //  bot; actions here are pause, resume and delete.
 
+import Combine
 import SwiftUI
 
 @MainActor
@@ -29,6 +30,8 @@ final class GuestRemindersModel: ObservableObject {
     /// Requests by the order they were asked in, and the one the shown list is from.
     private var asked = 0
     private var shown = 0
+    /// The last request asked for when the last refusal came: only a list asked for after it takes its words away.
+    private var refused = 0
 
     @MainActor init(session: GuestSession) {
         self.session = session
@@ -91,12 +94,13 @@ final class GuestRemindersModel: ObservableObject {
         await read()
     }
 
-    private func read() async {
+    /// `follow`: the read an action's own answer asks for, which leaves that action's refusal standing.
+    private func read(follow: Bool = false) async {
         let ask = self.ask()
         do {
             let list = try await session.reminders()
             guard isCurrent(ask) else { return }
-            _ = take(list, from: ask)
+            if take(list, from: ask), !follow, ask.order > refused { actionError = nil }
         } catch is CancellationError {
             return
         } catch {
@@ -140,7 +144,7 @@ final class GuestRemindersModel: ObservableObject {
             // A reply for an owner left, revoked or switched away from changes nothing.
             guard isCurrent(ask) else { return false }
             // Overtaken by a later answer, which may not know of this change.
-            if !take(list, from: ask) { await read() }
+            if !take(list, from: ask) { await read(follow: true) }
             return true
         } catch is CancellationError {
             return false
@@ -148,17 +152,35 @@ final class GuestRemindersModel: ObservableObject {
             guard isCurrent(ask) else { return false }
             let code = (error as? GuestRequestError)?.code ?? "unavailable"
             actionError = GuestReminders.refusal(code, owner: session.access.ownerName)
+            refused = asked
             guard code == "gone" else { return false }
             // Deleted meanwhile or not theirs: read again; a delete counts as done.
             if action == .delete { reminders.removeAll { $0.id == row.id } }
-            await read()
+            await read(follow: true)
             return action == .delete
         }
     }
 }
 
+/// Changes with the day or this device's time zone, also when that happened while the app was away. The views that say
+/// "Today" or a time watch it, so one left open never says "Tomorrow" a day late.
+@MainActor
+final class GuestDayChange: ObservableObject {
+    static let shared = GuestDayChange()
+
+    @Published private(set) var count = 0
+    private var watching: AnyCancellable?
+
+    init(center: NotificationCenter = .default) {
+        watching = center.publisher(for: UIApplication.significantTimeChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.count += 1 }
+    }
+}
+
 /// The guest home's Reminders row: opens the list and shows the next one, or how to add one.
 struct GuestRemindersHomeRow: View {
+    @ObservedObject var day = GuestDayChange.shared
     @ObservedObject var session: GuestSession
     let botName: String
     var downloads: GuestDownloads? = nil
@@ -197,8 +219,8 @@ struct GuestRemindersHomeRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("guest.reminders")
-        // Again when one comes round: the next one is another.
-        .task(id: session.remindersKey) { await model.load() }
+        // Again when one comes round, is changed on the list, or may have been set in a chat: the next one is another.
+        .task(id: session.remindersHomeKey) { await model.load() }
     }
 }
 
@@ -371,6 +393,7 @@ struct GuestRemindersView: View {
 
 /// One own reminder's row: the words, time in the reader's locale, repeat, bot and arrival.
 struct GuestReminderRowView: View {
+    @ObservedObject var day = GuestDayChange.shared
     let row: GuestReminderRow
     @ObservedObject var session: GuestSession
     let downloads: GuestDownloads?
@@ -388,7 +411,7 @@ struct GuestReminderRowView: View {
             HStack(spacing: 6) {
                 let when = GuestReminders.whenText(for: row)
                 if let when { Text(verbatim: when) }
-                if let repeatRule = row.repeatRule, let words = GuestReminders.repeatText(repeatRule) {
+                if let words = GuestReminders.repeatText(for: row) {
                     if when != nil { Text(verbatim: "·") }
                     Text(verbatim: words)
                 }
@@ -418,6 +441,7 @@ struct GuestReminderRowView: View {
 
 /// The owner's own job, read only: its name and time.
 struct GuestReminderJobRow: View {
+    @ObservedObject var day = GuestDayChange.shared
     let job: GuestReminderJob
     @ObservedObject var session: GuestSession
     let downloads: GuestDownloads?
@@ -449,6 +473,7 @@ struct GuestReminderJobRow: View {
 
 /// A `guest.reminder` that came round: words, bot and time, with Done to dismiss.
 struct GuestArrivedReminderCard: View {
+    @ObservedObject var day = GuestDayChange.shared
     let reminder: GuestArrivedReminder
     @ObservedObject var session: GuestSession
     var downloads: GuestDownloads? = nil

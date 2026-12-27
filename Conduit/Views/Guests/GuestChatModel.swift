@@ -72,7 +72,9 @@ final class GuestChatModel: ObservableObject {
         }
     }
     /// Others can post here (the owner or another guest started it).
-    let isShared: Bool
+    var isShared: Bool { shared == true }
+    /// nil: a notification opened it, and the owner's list hasn't said yet.
+    @Published private(set) var shared: Bool?
     @Published private(set) var messages: [GuestMessage] = []
     @Published private(set) var earlier = Set<Int>()
     private var latestIDs = Set<Int>()
@@ -131,7 +133,7 @@ final class GuestChatModel: ObservableObject {
     private var readCloses: Set<String> = []
     private var watching: AnyCancellable?
 
-    init(session: GuestSession, bot: GuestBot, chat: String?, isShared: Bool = false, downloads: GuestDownloads? = nil,
+    init(session: GuestSession, bot: GuestBot, chat: String?, isShared: Bool? = false, downloads: GuestDownloads? = nil,
          classic: Bool = false, draft: String? = nil, uploadsRoot: URL = GuestUploads.defaultRoot, now: @escaping () -> Date = Date.init) {
         self.session = session
         self.bot = bot
@@ -145,7 +147,7 @@ final class GuestChatModel: ObservableObject {
         self.uploads = session.uploads(root: uploadsRoot, draft: chat == nil ? newDraft : GuestUploads.draftKey(chat: chat, bot: bot.id),
                                        bot: bot.id, now: now)
         self.chat = chat
-        self.isShared = isShared
+        self.shared = isShared
         self.now = now
         if chat == nil, !classic { session.newChatHolders[place(nil)] = holder }
         watching = session.objectWillChange.merge(with: uploads.objectWillChange).sink { [weak self] _ in self?.objectWillChange.send() }
@@ -662,9 +664,17 @@ final class GuestChatModel: ObservableObject {
         earlier = gaps
     }
 
+    /// Asks the owner's list who started a chat a notification opened. Until it answers the chat claims neither, and
+    /// is read again as a Shared one is, asking again with each read.
+    func learnWhoStartedIt() async {
+        guard shared == nil, !closed, let chat, chat != "new",
+              let row = try? await session.chats(bot: bot.id).first(where: { $0.id == chat }), self.chat == chat else { return }
+        shared = !row.mine
+    }
+
     /// The open chat's clock: a Shared chat is read again every 30 s.
     func shouldRefresh(at moment: Date) -> Bool {
-        guard isShared, let chat, chat != "new" else { return false }
+        guard shared != false, let chat, chat != "new" else { return false }
         guard let lastRefresh else { return true }
         return moment.timeIntervalSince(lastRefresh) >= Self.sharedRefreshEvery
     }
@@ -687,6 +697,7 @@ final class GuestChatModel: ObservableObject {
             needsRead = true
         }
         if needsRead, await load(), let reminder { lastReminderAt = reminder }
+        if needsRead { await learnWhoStartedIt() }
         // A quiet reply turns into "taking a moment" with time alone, so the view is told to look again.
         if turns.contains(where: { session.transcripts[$0.id]?.state.isClosed != true }) { objectWillChange.send() }
     }

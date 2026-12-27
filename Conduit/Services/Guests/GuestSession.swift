@@ -90,6 +90,8 @@ final class GuestSession: ObservableObject {
     @Published private(set) var heardAt: Date?
     /// When a `guest.reminder` for a chat came round, so an open chat refreshes its page (stage 5).
     @Published var reminderChatAt: [String: Date] = [:]
+    /// Goes up when this device pauses, resumes or deletes a reminder, or finds one gone: the guest home reads its next one again.
+    @Published var remindersChanges = 0
     /// Goes up when the owner shares or takes back a bot: a reminders list or answer from before it is another grant's.
     @Published private(set) var grantGeneration = 0
 

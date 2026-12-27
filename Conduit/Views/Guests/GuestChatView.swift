@@ -92,7 +92,10 @@ struct GuestChatView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.load() }
+        .task {
+            await model.load()
+            await model.learnWhoStartedIt()
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)

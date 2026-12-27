@@ -13,8 +13,12 @@ import XCTest
 @testable import Conduit
 
 final class GuestAccessTests: XCTestCase {
+    /// Where the running test's files go (`tempRoot`, `sampleFile`): the whole folder goes with the test.
+    static var folder = FileManager.default.temporaryDirectory
+
     override func setUp() {
         super.setUp()
+        Self.folder = FileManager.default.temporaryDirectory.appendingPathComponent("guest-tests-" + UUID().uuidString, isDirectory: true)
         KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
         GuestMailboxURLProtocolStub.handler = nil
         GuestMailboxURLProtocolStub.requests = []
@@ -25,6 +29,7 @@ final class GuestAccessTests: XCTestCase {
         GuestMailboxURLProtocolStub.handler = nil
         GuestMailboxURLProtocolStub.requests = []
         GuestAccessStore.clearPersistedPendingState()
+        try? FileManager.default.removeItem(at: Self.folder)
         super.tearDown()
     }
 
