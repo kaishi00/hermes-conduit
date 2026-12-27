@@ -53,6 +53,10 @@ struct GuestRootView: View {
                 }
             }
         }
+        .task {
+            guard !insideFullApp else { return }
+            WatchVoiceLink.shared.shareGuestOnly(accent: UserDefaults.standard.string(forKey: ConduitAccent.storageKey) ?? ConduitAccent.defaultValue.rawValue)
+        }
         // A notification for the home: a new stack, so an open chat closes.
         .id(app.homeGeneration)
         .sheet(isPresented: $showsSettings) {
