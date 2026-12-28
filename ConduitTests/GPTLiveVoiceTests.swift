@@ -3929,7 +3929,7 @@ extension VoiceConversationControllerTests {
             sessions[1].onEvent?(.turnDone(role: "assistant", transcript: "On it."))
             clock.now += LiveLeaveTaking.answer + 1
             XCTAssertTrue(controller.endIfLeavingIsDue())
-            XCTAssertEqual(sessions[1].appended.filter { $0.text.contains("Take the next exit.") && $0.delegationID == nil }.count, 1)
+            XCTAssertEqual(sessions[1].appended.filter { $0.text.contains(LiveCallGap.note("Take the next exit.")) }.count, 1)
             controller.stop()
         }
     }

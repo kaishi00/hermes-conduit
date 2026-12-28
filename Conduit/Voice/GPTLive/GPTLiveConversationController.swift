@@ -1964,7 +1964,10 @@ final class GPTLiveConversationController: ObservableObject {
                                           channel: .speakable, delegationID: nil)
                         return true
                     }
-                    return userFinished(finished, after: before, entries: turnEntries)
+                    // One that came whole has only the line just added for it.
+                    let kept = turnEntries.filter { line in transcript.contains { $0.id == line } }
+                    let lines = kept.isEmpty ? transcript.last { $0.speaker == .user }.map { [$0.id] } ?? [] : kept
+                    return userFinished(finished, after: before, entries: lines)
                 } ?? false
                 if handledLocally {
                     workClaim.settled(at: now().timeIntervalSinceReferenceDate)
