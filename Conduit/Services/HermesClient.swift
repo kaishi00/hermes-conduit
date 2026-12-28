@@ -6770,10 +6770,10 @@ struct ProviderInfo: Equatable {
     }
 
     /// What a model is called where its id isn't beside it: its label, or
-    /// its id when it has none or another model here has the same one.
+    /// its id when it has none or it's another model's label or id here.
     func title(for model: ModelInfo) -> String {
         guard let label = model.label,
-              !models.contains(where: { $0.id != model.id && $0.label == label }) else { return model.id }
+              !models.contains(where: { $0.id != model.id && ($0.label == label || $0.id == label) }) else { return model.id }
         return label
     }
 
@@ -6904,20 +6904,20 @@ extension ProviderInfo {
         // Names to show for some of the models, by id; the id stays what is
         // picked and saved.
         let labels = object["model_displays"]?.objectValue ?? [:]
-        func label(_ sent: AnyCodable?) -> String? {
+        func label(_ sent: AnyCodable?, of id: String) -> String? {
             let label = sent?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return label.isEmpty ? nil : label
+            return label.isEmpty || label == id ? nil : label
         }
         self.models = (object["models"]?.arrayValue ?? []).compactMap { model in
             if let id = model.stringValue, !id.isEmpty {
-                return ModelInfo(id: id, label: label(Self.entry(for: id, in: labels)), reasoningCapable: false)
+                return ModelInfo(id: id, label: label(Self.entry(for: id, in: labels), of: id), reasoningCapable: false)
             }
             let item = model.objectValue ?? [:]
             guard let id = item["id"]?.stringValue ?? item["model"]?.stringValue ?? item["name"]?.stringValue,
                   !id.isEmpty else { return nil }
             return ModelInfo(
                 id: id,
-                label: label(item["label"]) ?? label(Self.entry(for: id, in: labels)),
+                label: label(item["label"], of: id) ?? label(Self.entry(for: id, in: labels), of: id),
                 reasoningCapable: item["reasoning"]?.boolValue ?? false
             )
         }

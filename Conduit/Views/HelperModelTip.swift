@@ -258,7 +258,7 @@ struct HelperModelSuggestions: View {
                 ProviderLogoView(provider: provider, size: 18)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: model.label ?? model.id)
+                    Text(verbatim: provider.title(for: model))
                         .scaledFont(.subheadline)
                         .foregroundStyle(.primary)
                     Text(verbatim: provider.title)

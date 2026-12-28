@@ -397,7 +397,7 @@ struct ModelChooserPage: View {
                     providerRow(option)
                     if expandedProviders.contains(option.name) {
                         ForEach(option.models, id: \.id) { item in
-                            row(title: item.label ?? item.id, isSelected: picked(option, item)) {
+                            row(title: option.title(for: item), isSelected: picked(option, item)) {
                                 onPick(option, item)
                             }
                             // Under the provider's name, past its logo.

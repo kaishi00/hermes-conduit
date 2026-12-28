@@ -651,7 +651,7 @@ struct TaggedModelChoice {
         let model = provider?.models.first { $0.id == pick.model }
         let providerTitle = provider?.title ?? (pick.provider.isEmpty ? nil : pick.provider)
         let detail = [providerTitle, reasoning].compactMap { $0 }.joined(separator: " · ")
-        return (model?.label ?? pick.model, detail.isEmpty ? nil : detail)
+        return (model.flatMap { provider?.title(for: $0) } ?? pick.model, detail.isEmpty ? nil : detail)
     }
 }
 
