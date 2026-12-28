@@ -424,7 +424,7 @@ private struct V2InboxRow: View {
                         Spacer(minLength: 8)
 
                         if item.deliveredAt.timeIntervalSince1970 > 0 {
-                            Text(item.deliveredAt, format: .dateTime.hour().minute())
+                            Text(item.deliveredAt, format: .dateTime.hour().minute().locale(AppLocalization.formattingLocale))
                                 .scaledFont(.caption2)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()

@@ -166,6 +166,7 @@ final class HermesInboxAppStateTests: XCTestCase {
         listing([inboxRun("run_a", unread: true), inboxRun("run_b", unread: true)], in: appState)
         var deleted: [String] = []
         var listedAsHermesAnswered: [String] = []
+        defer { appState.widgetSessionMutationRequestOverride = nil }
         appState.widgetSessionMutationRequestOverride = { path, method, _ in
             if method == "GET" { return ["runtime_revision": 3, "runtime_generation": 1] }
             deleted.append("\(method) \(path.prefix { $0 != "?" })")
