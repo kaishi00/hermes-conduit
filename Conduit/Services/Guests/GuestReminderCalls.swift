@@ -29,9 +29,9 @@ final class GuestRingSound: GuestRingSounding {
     private var sound: SystemSoundID = 0
     private var ringing = 0
 
+    /// One already sounding goes on, not from its beginning.
     func start() {
-        stop()
-        guard let url = Bundle.main.url(forResource: "guest-reminder-ring", withExtension: "wav"),
+        guard sound == 0, let url = Bundle.main.url(forResource: "guest-reminder-ring", withExtension: "wav"),
               AudioServicesCreateSystemSoundID(url as CFURL, &sound) == kAudioServicesNoError else { return }
         play(ringing)
     }
@@ -138,10 +138,10 @@ final class GuestReminderCalls: ObservableObject {
     /// it can't, and its notification has to.
     func offer(_ tap: GuestRingTap) -> Bool {
         guard isActive() else { return false }
+        guard tap.ring.isRinging(at: now()), !isSettled(tap.ring.id, tap.owner) else { return true }
         if app.store.unreadable { app.store.reload() }
         app.refresh()
         guard let session = app.session(ownerInbox: tap.owner), session.isLive else { return false }
-        guard tap.ring.isRinging(at: now()) else { return true }
         offer(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, from: session)
         return true
     }
@@ -201,7 +201,7 @@ final class GuestReminderCalls: ObservableObject {
         if ring?.id == tap.ring.id, ring?.guest.owner == tap.owner { close() }
         settle(tap.ring.id, tap.owner)
         let guest = ShareDraftGuest(owner: tap.owner, bot: tap.bot, share: session.share(of: tap.bot))
-        await tellDeclined(tap.ring.id, until: tap.ring.until, guest, session)
+        await tellDeclined(tap.ring.id, until: tap.ring.until, guest, session, app)
     }
 
     /// Decline on one that can't be read yet (the Keychain, just after a launch): tried again for a few seconds.
@@ -241,12 +241,13 @@ final class GuestReminderCalls: ObservableObject {
         close()
         settle(ring.id, ring.guest.owner)
         guard let session else { return }
-        Task { await tellDeclined(ring.id, until: ring.until, ring.guest, session) }
+        Task { [app] in await tellDeclined(ring.id, until: ring.until, ring.guest, session, app) }
     }
 
     /// Returns after the first try, for a notification's button has little time. One the owner's Hermes
-    /// didn't hear is said again while its minute lasts and the bot is still shared.
-    private func tellDeclined(_ id: String, until: Date, _ guest: ShareDraftGuest, _ session: GuestSession) async {
+    /// didn't hear is said again while its minute lasts and the bot is still shared. `app` is held for that
+    /// long: this manager only borrows it.
+    private func tellDeclined(_ id: String, until: Date, _ guest: ShareDraftGuest, _ session: GuestSession, _ app: GuestApp) async {
         guard await !isHeard(id, session) else { return }
         Task { [now, retryDelay] in
             while now() < until {

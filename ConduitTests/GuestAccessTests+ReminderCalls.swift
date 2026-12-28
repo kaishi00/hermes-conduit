@@ -495,6 +495,24 @@ extension GuestAccessTests {
         XCTAssertEqual(Self.asked(gone.mailbox).count, said)
     }
 
+    /// The manager only borrows the app: a decline still being tried again must hold it.
+    @MainActor
+    func testADeclineStillBeingToldOutlivesWhoeverHeldTheApp() async throws {
+        weak var app: GuestApp?
+        var mailbox: GuestFakeOwnerMailbox?
+        do {
+            let rig = try ringRig { [("guest.reply", .obj(["req": $0.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))] }
+            app = rig.app
+            mailbox = rig.mailbox
+            offer(rig)
+            rig.calls.decline()
+        }
+        let asked = { mailbox.map { Self.asked($0).count } ?? 0 }
+        for _ in 0..<300 where asked() < 3 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertGreaterThanOrEqual(asked(), 3)
+        XCTAssertNotNil(app)
+    }
+
     @MainActor
     func testDeclineWaitsForAKeychainThatCannotBeReadYet() async throws {
         let rig = try ringRig(active: false)
