@@ -108,6 +108,9 @@ extension AppState {
         let delivered = await center.deliveredNotifications()
         guard !Task.isCancelled else { return }
         let records = PushNotificationService.e2eKeyStore.records()
+        let deliveredChats = delivered.compactMap { notification in
+            AppIconBadge.chat(userInfo: notification.request.content.userInfo, mode: mode).map { (chat: $0, at: notification.date) }
+        }
         var counted: [AppIconBadge.Chat] = []
         var cleared: [[String]] = []
         for notification in delivered {
@@ -117,7 +120,8 @@ extension AppState {
             if appIconBadgeKnowsDone(
                 chat,
                 target: PushNotificationService.readChatTarget(from: userInfo, records: records),
-                deliveredAt: notification.date
+                deliveredAt: notification.date,
+                newestDeliveredAt: AppIconBadge.newestDelivery(of: chat, in: deliveredChats)
             ) {
                 cleared.append(chat.ids)
             }
@@ -215,12 +219,16 @@ extension AppState {
     /// `allProfilesCatalog.sessions`, so their completion is checked against
     /// bot roster / kept bot chats / the read ledger's Bot Chat seen watermarks
     /// (#4366).
+    /// `newestDeliveredAt`: its chat's newest one's, as a Bot Chat or group
+    /// chat done by one of its notifications is left out whole.
     func appIconBadgeKnowsDone(
         _ chat: AppIconBadge.Chat,
         target: ConduitNotificationTarget?,
-        deliveredAt: Date? = nil
+        deliveredAt: Date? = nil,
+        newestDeliveredAt: Date? = nil
     ) -> Bool {
         guard let target else { return false }
+        let deliveredAt = newestDeliveredAt ?? deliveredAt
         let ownership = NotificationDashboardOwnership.resolve(
             targetDashboardID: target.dashboardID,
             hasMalformedDashboardID: target.hasMalformedDashboardID,
@@ -255,6 +263,8 @@ extension AppState {
             }) {
                 return true
             }
+            if appIconBadgeRoomIsRead(chat, rooms: groupRooms, askedAt: shownRuntime.groupRoomsAskedAt,
+                                      readState: chatReadState, deliveredAt: deliveredAt) { return true }
             return appIconBadgeBotChatIsDone(
                 chat,
                 dashboardID: activeDashboardID,
@@ -278,6 +288,9 @@ extension AppState {
             }
             let farRuntime = keptDashboardRuntimes[dashboardID]?.runtime
             let farReadState = farRuntime?.chatReadState ?? ChatReadState(ledger: storedChatReadLedger(dashboardID: dashboardID))
+            let farRooms = combinedDashboardRooms[dashboardID]
+            if appIconBadgeRoomIsRead(chat, rooms: farRooms?.rooms ?? [], askedAt: farRooms?.roomsAskedAt,
+                                      readState: farReadState, deliveredAt: deliveredAt) { return true }
             return appIconBadgeBotChatIsDone(
                 chat,
                 dashboardID: dashboardID,
@@ -290,6 +303,20 @@ extension AppState {
             )
         case .failClosed:
             return false
+        }
+    }
+
+    /// Whether a delivered notification is a group chat's that has been read
+    /// up to its newest message, on another device perhaps (issue 5584). Only
+    /// by a list asked for since: an older one hasn't its message.
+    private func appIconBadgeRoomIsRead(
+        _ chat: AppIconBadge.Chat, rooms: [GroupRoom], askedAt: Date?, readState: ChatReadState, deliveredAt: Date?
+    ) -> Bool {
+        guard let askedAt, let deliveredAt, deliveredAt < askedAt else { return false }
+        let its = rooms.filter { chat.shares(["room:\($0.roomID)"]) }
+        return !its.isEmpty && its.allSatisfy { room in
+            guard let latest = room.latestSeq, let seen = readState.roomSeenSeq(room.roomID) else { return false }
+            return latest <= seen
         }
     }
 

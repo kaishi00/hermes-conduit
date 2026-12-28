@@ -108,6 +108,13 @@ enum AppIconBadge {
         return merged(kept + others).count + (mode == .urgent ? max(0, pulseDue) : 0)
     }
 
+    /// When the newest notification of `chat`'s chat came, joined as `count`
+    /// joins them: two that share no id are one chat through a third.
+    static func newestDelivery(of chat: Chat, in delivered: [(chat: Chat, at: Date)]) -> Date? {
+        guard let group = merged(delivered.map(\.chat)).first(where: { !$0.isDisjoint(with: chat.ids) }) else { return nil }
+        return delivered.filter { !group.isDisjoint(with: $0.chat.ids) }.map(\.at).max()
+    }
+
     /// Id sets that share an id, joined (a join can join groups).
     private static func merged(_ chats: [Chat]) -> [Set<String>] { merged(chats.map { Set($0.ids) }) }
 

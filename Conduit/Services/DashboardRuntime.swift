@@ -296,6 +296,9 @@ final class DashboardRuntime: ObservableObject {
     /// this dashboard (`shownGroupRooms`, #1533). Published so a room a
     /// launch waits on opens as soon as Hermes lists it (#1597).
     @Published var groupRoomsListed: Bool = false
+    /// When the read that brought `groupRooms` was asked for, for the app
+    /// icon's number: a room's notification older than it is in the list.
+    var groupRoomsAskedAt: Date?
     /// The last `groups.list` answer was its last page: only then does a
     /// room missing from `groupRooms` prove it's gone.
     var groupRoomsComplete: Bool = false
@@ -375,6 +378,9 @@ final class DashboardRuntime: ObservableObject {
     @Published var liveSessionStatusAvailable: Bool = true
     /// What the user has and hasn't seen, per conversation (#454).
     @Published var chatReadState: ChatReadState = ChatReadState()
+    /// This dashboard's exchange of Bot Chat and group chat reads with its
+    /// host (AppState+BotsReadSync, issue 5584). Nothing draws from it.
+    let botsReadSync = BotsReadSync()
     /// The host the Desktop views below came from, when each profile was
     /// last asked, and the newest settled time it reported.
     var desktopViewsHost: String?
@@ -551,6 +557,7 @@ final class DashboardRuntime: ObservableObject {
         groupCapabilities = other.groupCapabilities
         groupRooms = other.groupRooms
         groupRoomsListed = other.groupRoomsListed
+        groupRoomsAskedAt = other.groupRoomsAskedAt
         groupRoomsComplete = other.groupRoomsComplete
         desktopGroupChats = other.desktopGroupChats
         groupRoomPictureData = other.groupRoomPictureData
