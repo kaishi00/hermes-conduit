@@ -124,9 +124,25 @@ extension AppState {
         }
         await persistAppIconBadgeLedger(AppIconBadge.Ledger(known: known, cleared: cleared))
         await setAppIconBadge(
-            AppIconBadge.count(known: known, delivered: counted, cleared: cleared, mode: mode),
+            AppIconBadge.count(known: known, delivered: counted, cleared: cleared,
+                               pulseDue: AppIconBadge.pulseDue().values.reduce(0, +), mode: mode),
             center: center
         )
+    }
+
+    /// What a dashboard's Pulse feed says is urgent or due, for Urgent and
+    /// due only (notifier issue 2086); nil from a plugin that doesn't say,
+    /// or for one with no Pulse.
+    func notePulseDue(_ count: Int?, dashboardID: UUID?) {
+        if AppIconBadge.notePulseDue(count, dashboardID: dashboardID?.uuidString) { scheduleAppIconBadgeRefresh() }
+    }
+
+    /// Under Urgent and due only, reads Pulse's feed for its count on tabs
+    /// that don't read it, and the other combined dashboards'.
+    func readPulseDueForBadge() async {
+        guard AppIconBadge.mode == .urgent else { return }
+        if showsPulseScreen, !pulseFeedIsFresh(within: Self.combinedDashboardPulseMaxAge) { await refreshPulseFeed() }
+        await readOtherCombinedDashboardsPulse()
     }
 
     private func setAppIconBadge(_ count: Int, center: UNUserNotificationCenter) async {
@@ -161,8 +177,8 @@ extension AppState {
     }
 
     /// The chats this device knows wait on the user: what the Chats list's
-    /// Unread lists and what wears the unread dot on Bots Home (not under
-    /// Needs you only), and what Needs you lists, and nothing else, so the
+    /// Unread lists and what wears the unread dot on Bots Home (under Unread
+    /// chats alone), and what Needs you lists, and nothing else, so the
     /// number never counts a chat nothing shows (issue 4295): not a
     /// workstream's or a hidden bot's row, nor one Filter ▸ Projects or
     /// Sources leaves out. Bot Chats and rooms count once Bots Home shows
@@ -331,6 +347,7 @@ extension AppIconBadge.Mode {
     var title: String {
         switch self {
         case .chats: return AppLocalization.string("Unread chats", table: .settings)
+        case .urgent: return AppLocalization.string("Urgent and due only", table: .settings)
         case .needsYou: return AppLocalization.string("Needs you only", table: .settings)
         case .off: return AppLocalization.string("Off")
         }
@@ -340,6 +357,8 @@ extension AppIconBadge.Mode {
         switch self {
         case .chats:
             return AppLocalization.string("Counts the chats with a reply you haven't seen or an approval or question waiting on you.", table: .settings)
+        case .urgent:
+            return AppLocalization.string("Counts the chats with an approval or question waiting on you, and the things Pulse brought up that are urgent, due today or overdue.", table: .settings)
         case .needsYou:
             return AppLocalization.string("Counts the chats with an approval or question waiting on you.", table: .settings)
         case .off:

@@ -884,6 +884,9 @@ struct PulseLesson: Equatable, Identifiable {
 struct PulseFeedPage: Equatable {
     var cards: [PulseCard] = []
     var unseen = 0
+    /// How many cards are urgent, due today or overdue (notifier issue
+    /// 2086), for the app icon's number; nil from an older plugin.
+    var due: Int?
     var levels: [String: PulseLevel] = [:]
     /// Pulse's own chat, behind the screen (0.56.0); nil from an older
     /// plugin, or before the chat is made.
@@ -915,6 +918,7 @@ struct PulseFeedPage: Equatable {
         guard let cards = json["cards"] as? [Any] else { return nil }
         self.cards = cards.compactMap(PulseCard.init(json:))
         unseen = PulseJSON.int(json["unseen"]) ?? 0
+        due = PulseJSON.int(json["due"])
         levels = PulseFeedPage.levels(json["levels"])
         let home = (json["home_chat_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         homeChatID = home?.isEmpty == false ? home : nil
@@ -1465,6 +1469,7 @@ extension AppState {
             if !pulsePluginUnanswered {
                 // The plugin said: no Pulse here, nor in the Pulse widget.
                 rememberPulseHome(nil, profile: nil)
+                notePulseDue(nil, dashboardID: activeDashboardID)
                 removePulseWidget()
             }
             return
@@ -1483,6 +1488,7 @@ extension AppState {
     func applyPulseFeed(_ page: PulseFeedPage) {
         pulseFeedAppliedAt = (activeDashboardID, Date())
         if pulseUnseen != page.unseen { pulseUnseen = page.unseen }
+        notePulseDue(page.due, dashboardID: activeDashboardID)
         let sources = page.sources
         if sources != pulseSources { pulseSources = sources }
         if page.homeChatID != pulseHomeChatID { pulseHomeChatID = page.homeChatID }

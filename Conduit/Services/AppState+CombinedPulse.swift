@@ -68,6 +68,7 @@ extension AppState {
             combinedDashboardPulse[id] = CombinedDashboardPulse(
                 bridge: bridge, unseen: page.unseen, homeChatID: page.homeChatID, profile: page.profile, at: now
             )
+            notePulseDue(page.due, dashboardID: id)
         }
     }
 
