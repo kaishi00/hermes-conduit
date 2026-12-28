@@ -2473,9 +2473,10 @@ struct V2ChatsView: View {
             return AppLocalization.string(showsAll
                 ? "Lists only this category's newest chats."
                 : "Lists every chat in this category.", table: .chat)
-        // The heading over it says of what.
         case .groupChats:
-            return ""
+            return AppLocalization.string(showsAll
+                ? "Lists only the first group chats."
+                : "Lists every group chat.", table: .chat)
         }
     }
 
