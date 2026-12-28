@@ -30,6 +30,27 @@ struct PhonePerson: Codable, Equatable, Identifiable {
         var label: String?
     }
 
+    /// A date of theirs that comes round every year, beside the Gregorian
+    /// birthday: an alternate birthday kept in another calendar (Chinese
+    /// lunar, Hebrew and the rest iOS knows). Sent with the days it next
+    /// falls on in the Gregorian calendar, worked out on the phone, which
+    /// knows every calendar iOS does (the host converts none).
+    struct ContactDate: Codable, Equatable {
+        /// `birthday`, `anniversary` or `other`.
+        var kind: String
+        /// Apple's calendar identifier: `chinese`, `hebrew`, `gregorian`...
+        var calendar: String
+        /// The month and day in that calendar.
+        var month: Int
+        var day: Int
+        /// The year it began, when known.
+        var year: Int?
+        /// The user's own name for it, when it has one.
+        var label: String?
+        /// A month repeated twice in the year (a leap month, 闰月).
+        var leap: Bool?
+    }
+
     /// Stable for the same contact: its identifier, hashed.
     var id: String
     var name: String
@@ -41,6 +62,9 @@ struct PhonePerson: Codable, Equatable, Identifiable {
     var emails: [Email] = []
     /// `YYYY-MM-DD`, or `--MM-DD` without a year.
     var birthday: String?
+    /// Dates that come round every year beside the Gregorian birthday: an
+    /// alternate birthday kept in another calendar, read from Contacts.
+    var dates: [ContactDate] = []
     /// The contact's identifier on this phone, to read them again. Never
     /// sent. Nil for someone picked before Conduit kept it.
     var contactID: String?
@@ -71,6 +95,10 @@ struct PhonePerson: Codable, Equatable, Identifiable {
             }
         }
         if let birthday { value["birthday"] = birthday }
+        if !dates.isEmpty {
+            let dated = dates.compactMap { $0.json }
+            if !dated.isEmpty { value["dates"] = dated }
+        }
         return value
     }
 
@@ -99,6 +127,104 @@ struct PhonePerson: Codable, Equatable, Identifiable {
             return String(format: "%04d-%02d-%02d", year, month, day)
         }
         return String(format: "--%02d-%02d", month, day)
+    }
+
+    /// Apple's calendar identifier, as the host takes it (`chinese`,
+    /// `hebrew`, ...).
+    static func calendarName(_ identifier: Calendar.Identifier) -> String {
+        switch identifier {
+        case .gregorian: return "gregorian"
+        case .buddhist: return "buddhist"
+        case .chinese: return "chinese"
+        case .coptic: return "coptic"
+        case .ethiopicAmeteMihret: return "ethiopic"
+        case .ethiopicAmeteAlem: return "ethiopic-amete-alem"
+        case .hebrew: return "hebrew"
+        case .iso8601: return "iso8601"
+        case .indian: return "indian"
+        case .islamic: return "islamic"
+        case .islamicCivil: return "islamic-civil"
+        case .japanese: return "japanese"
+        case .persian: return "persian"
+        case .republicOfChina: return "roc"
+        case .islamicTabular: return "islamic-tbla"
+        case .islamicUmmAlQura: return "islamic-umalqura"
+        @unknown default: return "gregorian"
+        }
+    }
+
+    /// The calendar an identifier above names; nil for one this build
+    /// doesn't know.
+    static func calendar(_ name: String) -> Calendar.Identifier? {
+        switch name {
+        case "gregorian": return .gregorian
+        case "buddhist": return .buddhist
+        case "chinese": return .chinese
+        case "coptic": return .coptic
+        case "ethiopic": return .ethiopicAmeteMihret
+        case "ethiopic-amete-alem": return .ethiopicAmeteAlem
+        case "hebrew": return .hebrew
+        case "iso8601": return .iso8601
+        case "indian": return .indian
+        case "islamic": return .islamic
+        case "islamic-civil": return .islamicCivil
+        case "japanese": return .japanese
+        case "persian": return .persian
+        case "roc": return .republicOfChina
+        case "islamic-tbla": return .islamicTabular
+        case "islamic-umalqura": return .islamicUmmAlQura
+        default: return nil
+        }
+    }
+}
+
+extension PhonePerson.ContactDate {
+    /// The days ahead the phone works out: enough for Pulse's look ahead
+    /// (two weeks) and the years after.
+    static let occurrences = 5
+
+    /// The days this date next falls on in the Gregorian calendar, soonest
+    /// first, as `YYYY-MM-DD`. None when the calendar isn't one this build
+    /// knows.
+    func days(after now: Date = Date(), count: Int = occurrences) -> [String] {
+        guard let identifier = PhonePerson.calendar(calendar) else { return [] }
+        let cal = Calendar(identifier: identifier)
+        var parts = DateComponents(month: month, day: day)
+        parts.isLeapMonth = leap ?? false
+        var found: [String] = []
+        var cursor = now
+        for _ in 0..<count {
+            guard let next = cal.nextDate(after: cursor, matching: parts,
+                                          matchingPolicy: .nextTimePreservingSmallerComponents) else { break }
+            found.append(Self.day(next))
+            // Past this one: a leap day of the same month is never the same
+            // instant.
+            cursor = next.addingTimeInterval(3600)
+        }
+        return found
+    }
+
+    /// `YYYY-MM-DD` in the Gregorian calendar, in the phone's own time zone.
+    private static func day(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// As the host takes it; nil when no day could be worked out (the
+    /// host needs at least one).
+    var json: [String: Any]? {
+        let found = days()
+        guard !found.isEmpty else { return nil }
+        var value: [String: Any] = ["kind": kind, "calendar": calendar, "month": month, "day": day,
+                                    "occurrences": found]
+        if let year, year > 0, year != NSDateComponentUndefined { value["year"] = year }
+        if let label = label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+            value["label"] = String(label.prefix(60))
+        }
+        if leap == true { value["leap"] = true }
+        return value
     }
 }
 
@@ -135,6 +261,14 @@ extension PhonePerson {
             }.filter { $0.address.contains("@") && !$0.address.contains(" ") && $0.address.count <= 254 }.prefix(10))
         }
         if has(CNContactBirthdayKey), let parts = contact.birthday { birthday = Self.birthday(parts) }
+        if has(CNContactAlternateBirthdayKey), let parts = contact.alternateBirthday,
+           let month = parts.month, let day = parts.day, (1...12).contains(month), (1...31).contains(day) {
+            let name = parts.calendar.map { Self.calendarName($0.identifier) } ?? "gregorian"
+            let year = parts.year.flatMap { $0 > 0 && $0 != NSDateComponentUndefined ? $0 : nil }
+            let kept = Self.ContactDate(kind: "birthday", calendar: name, month: month, day: day, year: year,
+                                        label: nil, leap: parts.isLeapMonth == true ? true : nil)
+            if kept.json != nil { dates.append(kept) }
+        }
     }
 }
 
@@ -196,7 +330,8 @@ struct SystemContactsSource: PhoneContactsSource {
     private static func keys() -> [CNKeyDescriptor] {
         [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
             + [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactNicknameKey, CNContactOrganizationNameKey,
-               CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactBirthdayKey].map { $0 as CNKeyDescriptor }
+               CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactBirthdayKey,
+               CNContactAlternateBirthdayKey].map { $0 as CNKeyDescriptor }
     }
 
     func read(_ identifiers: [String]) async -> [String: PhoneContactRead] {

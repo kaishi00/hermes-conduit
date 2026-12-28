@@ -1588,6 +1588,40 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(PhonePerson.isDialable("--- ..."))
     }
 
+    /// A picked person's alternate birthday (a lunar one, say) goes to the
+    /// host with the days it next falls on in the Gregorian calendar: the
+    /// phone works them out, the host converts no calendar.
+    func testAPickedPersonsAlternateBirthdayGoesWithTheDaysItNextFallsOn() throws {
+        XCTAssertEqual(PhonePerson.calendarName(.chinese), "chinese")
+        XCTAssertEqual(PhonePerson.calendarName(.hebrew), "hebrew")
+        XCTAssertEqual(PhonePerson.calendar("chinese"), .chinese)
+        XCTAssertNil(PhonePerson.calendar("martian"))
+        let lunar = PhonePerson.ContactDate(kind: "birthday", calendar: "chinese", month: 11, day: 25)
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-19T12:00:00Z"))
+        let days = lunar.days(after: now)
+        XCTAssertEqual(days.count, PhonePerson.ContactDate.occurrences)
+        XCTAssertEqual(days, days.sorted())
+        XCTAssertTrue(days.allSatisfy { $0 > "2026-12-19" && $0.count == 10 && $0.dropFirst(4).hasPrefix("-") })
+        // A year apart, give or take a leap month.
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        for (first, second) in zip(days, days.dropFirst()) {
+            let gap = try XCTUnwrap(formatter.date(from: second).flatMap { end in
+                formatter.date(from: first).map { end.timeIntervalSince($0) }
+            })
+            XCTAssertTrue((300 * 86400...400 * 86400).contains(gap))
+        }
+        let person = PhonePerson(id: "p_1", name: "Luke Zhu", dates: [lunar])
+        let sent = try XCTUnwrap((person.json["dates"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent["kind"] as? String, "birthday")
+        XCTAssertEqual(sent["calendar"] as? String, "chinese")
+        XCTAssertEqual(sent["month"] as? Int, 11)
+        XCTAssertEqual(sent["day"] as? Int, 25)
+        XCTAssertEqual((sent["occurrences"] as? [String])?.count, PhonePerson.ContactDate.occurrences)
+        // A calendar this build doesn't know sends nothing for it.
+        XCTAssertNil(PhonePerson.ContactDate(kind: "birthday", calendar: "martian", month: 1, day: 1).json)
+    }
+
     /// Issue: a contact edited in Contacts after it was picked never reached
     /// Hermes. With Contacts access each sync reads the picked people again;
     /// someone it can't read keeps their last copy and is flagged.
