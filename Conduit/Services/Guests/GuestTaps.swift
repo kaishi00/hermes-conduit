@@ -102,7 +102,7 @@ extension GuestApp {
     }
 
     /// A newer tap: whatever an older guest's was still waiting for is dropped.
-    private func dropWaitingTap() {
+    func dropWaitingTap() {
         waitingTap?.cancel()
         waitingTap = nil
         openRoute = nil

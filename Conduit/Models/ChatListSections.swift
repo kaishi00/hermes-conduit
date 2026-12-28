@@ -2,15 +2,16 @@
 //  ChatListSections.swift
 //  Conduit
 //
-//  The Chats list's collapsible sections (#696): Pinned, then the recent
-//  chats by day like Hermes Desktop's sidebar (Today, Yesterday, Last 7
-//  days, Older). Pure list shaping, so the day boundaries and the saved
+//  The Chats list's collapsible sections (#696): Group Chats
+//  (desktop#2649), Pinned, then the recent chats by day like Hermes
+//  Desktop's sidebar (Today, Yesterday, Last 7 days, Older). Pure list shaping, so the day boundaries and the saved
 //  open/closed state stay testable without a view.
 //
 
 import Foundation
 
 enum ChatListSection: String, CaseIterable, Hashable {
+    case groupChats
     case pinned
     case today
     case yesterday
@@ -28,6 +29,7 @@ enum ChatListSection: String, CaseIterable, Hashable {
 
     var title: String {
         switch self {
+        case .groupChats: return ChatListGroupChat.sectionTitle
         case .pinned: return AppLocalization.string("Pinned")
         case .today: return AppLocalization.string("Today", table: .chat)
         case .yesterday: return AppLocalization.string("Yesterday", table: .chat)

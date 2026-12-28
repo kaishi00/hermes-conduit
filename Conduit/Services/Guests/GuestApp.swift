@@ -50,6 +50,8 @@ final class GuestApp: ObservableObject {
                                  tellWatch: { WatchVoiceLink.shared.shareGuests($0) })
 
     let store: GuestAccessStore
+    /// Reminders that call, on this device.
+    private(set) lazy var reminderCalls = GuestReminderCalls(app: self)
     @Published private(set) var sessions: [String: GuestSession] = [:]
     /// Each joined owner's files and bot pictures, shared by its chats (stage 3).
     @Published private(set) var downloads: [String: GuestDownloads] = [:]
@@ -199,6 +201,18 @@ final class GuestApp: ObservableObject {
                 self.forgetFiles(of: gone)
             }
             phone.attach(session)
+            session.onRing = { [weak self, weak session] id, bot, text, until in
+                guard let session else { return }
+                self?.reminderCalls.offer(id: id, bot: bot, text: text, until: until, from: session)
+            }
+            session.onRingOver = { [weak self, weak session] id, outcome in
+                guard let session else { return }
+                self?.reminderCalls.over(id: id, outcome: outcome, from: session)
+            }
+            session.onBotsTakenBack = { [weak self, weak session] bots in
+                guard let session else { return }
+                self?.reminderCalls.tookBack(bots, from: session)
+            }
             sessions[access.ownerInbox] = session
             downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)
             GuestUploads(owner: access.ownerInbox, root: uploadsRoot, session: session).sweep()

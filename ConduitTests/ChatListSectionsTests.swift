@@ -201,6 +201,56 @@ extension SessionNestingModelTests {
         XCTAssertEqual(ChatListSection.storageValue([.older, .pinned]), "pinned,older")
         XCTAssertEqual(ChatListSection.collapsed(from: "pinned,older,bogus"), [.pinned, .older])
         XCTAssertEqual(ChatListSection.collapsed(from: ""), [])
+        XCTAssertEqual(ChatListSection.storageValue([.older, .groupChats]), "groupChats,older")
+    }
+
+    // MARK: - Group Chats (desktop#2649)
+
+    private func listedRoom(_ id: String, unread: Bool = false, open: Bool = false, far: UUID? = nil) -> ChatListGroupChat {
+        let room = GroupRoom(roomID: id, name: id.capitalized, members: [], authorityGatewayID: "gw", authorityEpoch: 1,
+                             revision: 1, createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: nil)
+        let kind: ChatListGroupChat.Kind
+        if let far {
+            kind = .far(CombinedRoomTile(dashboardID: far, kind: .hosted(room)))
+        } else {
+            kind = .hosted(room)
+        }
+        return ChatListGroupChat(kind: kind, isUnread: unread, isOpen: open)
+    }
+
+    /// The first three, and an unread or open one past them where it
+    /// stands, so Show more never hides either.
+    func testGroupChatsPreviewKeepsTheUnreadAndTheOpenOne() {
+        let few = ["a", "b", "c"].map { listedRoom($0) }
+        XCTAssertEqual(ChatListGroupChat.preview(few), few)
+        let many = few + [listedRoom("d"), listedRoom("e", unread: true), listedRoom("f"), listedRoom("g", open: true)]
+        XCTAssertEqual(ChatListGroupChat.preview(many).map(\.name), ["A", "B", "C", "E", "G"])
+    }
+
+    /// Dashboards narrows them, Unread keeps the unread ones, any other
+    /// filter hides them, and a search finds them by name.
+    func testGroupChatsFollowTheListsFiltersAndSearch() {
+        let here = UUID(), other = UUID()
+        let chats = [listedRoom("trip", unread: true), listedRoom("plans"), listedRoom("zoo", unread: true, far: other)]
+        func names(_ filters: Set<V2SessionFilter>, _ query: String = "") -> [String] {
+            ChatListGroupChat.matching(chats, selection: V2FilterSelection(filters: filters),
+                                       activeDashboardID: here, query: query).map(\.name)
+        }
+        XCTAssertEqual(names([]), ["Trip", "Plans", "Zoo"])
+        XCTAssertEqual(names([.dashboard(here)]), ["Trip", "Plans"])
+        XCTAssertEqual(names([.dashboard(other)]), ["Zoo"])
+        XCTAssertEqual(names([.unread]), ["Trip", "Zoo"])
+        XCTAssertEqual(names([.unread, .dashboard(here)]), ["Trip"])
+        XCTAssertEqual(names([.starred]), [])
+        XCTAssertEqual(names([.unread, .scheduled]), [])
+        XCTAssertEqual(names([.unread, .running]), ["Trip", "Zoo"], "Any chosen status lists it")
+        XCTAssertEqual(names([.running]), [])
+        XCTAssertEqual(names([], " PLA "), ["Plans"])
+        XCTAssertEqual(names([], "nothing"), [])
+    }
+
+    func testTheSameRoomIDOnTwoDashboardsIsTwoRows() {
+        XCTAssertNotEqual(listedRoom("trip").id, listedRoom("trip", far: UUID()).id)
     }
 
     func testTheActiveRowsSectionIsWhereverItsRootIsListed() {

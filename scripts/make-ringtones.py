@@ -11,6 +11,10 @@ a tone can be changed by editing its notes and running this again:
 
     python3 scripts/make-ringtones.py
 
+A guest's reminder that calls rings as a notification, whose sound iOS caps
+at 30 seconds, so it gets the chime over and over in one file of its own, at
+half the sample rate to stay small.
+
 Conduit for desktop plays the same notification sounds: copy them to
 hermes-conduit-desktop's src/renderer/src/assets/notification-sounds/ with
 --sounds-out there.
@@ -141,11 +145,18 @@ def render(name, times=2):
     return struct.pack(f"<{count}h", *(int(round(value * scale)) for value in track))
 
 
-def write(path, frames):
+def halved(frames):
+    """Half the sample rate, each pair of samples averaged."""
+    values = struct.unpack(f"<{len(frames) // 2}h", frames)
+    pairs = [(values[i] + values[i + 1]) // 2 for i in range(0, len(values) - 1, 2)]
+    return struct.pack(f"<{len(pairs)}h", *pairs)
+
+
+def write(path, frames, rate=RATE):
     with wave.open(str(path), "wb") as file:
         file.setnchannels(1)
         file.setsampwidth(2)
-        file.setframerate(RATE)
+        file.setframerate(rate)
         file.writeframes(frames)
     print(path)
 
@@ -155,6 +166,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default=str(root / "Conduit/Resources/Ringtones"))
     parser.add_argument("--sounds-out", default=str(root / "Conduit/Resources/NotificationSounds"))
+    parser.add_argument("--guest-ring-out", default=str(root / "Conduit/Resources/GuestReminderRing"))
     args = parser.parse_args()
     out = Path(args.out)
     sounds = Path(args.sounds_out)
@@ -163,6 +175,9 @@ def main():
     for name in TONES:
         write(out / f"ringtone-{name}.wav", render(name))
         write(sounds / f"notification-{name}.wav", render(name, times=1))
+    guest = Path(args.guest_ring_out)
+    guest.mkdir(parents=True, exist_ok=True)
+    write(guest / "guest-reminder-ring.wav", halved(render("chime") * 6), RATE // 2)
 
 
 if __name__ == "__main__":
