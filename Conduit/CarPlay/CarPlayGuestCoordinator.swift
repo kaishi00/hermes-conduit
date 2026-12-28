@@ -214,13 +214,15 @@ final class CarPlayGuestCoordinator {
         isListPresented = false
         interfacing.setRootTemplate(list, animated: false) { [weak self] success, error in
             let shown = success && error == nil
+            if !shown {
+                carPlayGuestLogger.error("shared bots list presentation failed: \(LogRedaction.describing(error), privacy: .public)")
+            }
             Task { @MainActor [weak self] in
                 guard let self, self.surface == .list, self.list === list else { return }
                 if shown {
                     self.isListPresented = true
                     return
                 }
-                carPlayGuestLogger.error("shared bots list presentation failed")
                 guard again else { return }
                 try? await Task.sleep(for: self.listRetryDelay)
                 if self.surface == .list, self.list === list, !self.isListPresented { self.presentList(again: false) }
@@ -483,6 +485,9 @@ final class CarPlayGuestCoordinator {
         templateControls = controls
         isTemplatePresented = false
         interfacing.setRootTemplate(template, animated: false) { [weak self] success, error in
+            if !success || error != nil {
+                carPlayGuestLogger.error("guest voice screen presentation failed: \(LogRedaction.describing(error), privacy: .public)")
+            }
             Task { @MainActor [weak self] in
                 self?.voicePresented(template, opening: opening, success: success && error == nil)
             }
@@ -495,7 +500,6 @@ final class CarPlayGuestCoordinator {
             return
         }
         guard success else {
-            carPlayGuestLogger.error("guest voice screen presentation failed")
             // The call goes on with the screen it had. Without one there's no microphone.
             guard !startsWhenPresented, let previous = replaced else { return showList() }
             replaced = nil

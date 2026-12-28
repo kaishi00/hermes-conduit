@@ -53,7 +53,13 @@ enum CarPlayVoiceState: String, CaseIterable, Equatable {
     /// next words go; the plain title stays as the short variant.
     func titleVariants(controls: CarPlayVoiceControls) -> [String] {
         if self == .error, let words = controls.guest?.error { return [words, titleVariants.last ?? words] }
-        if self == .processing, let words = controls.guest?.processing { return [words] + titleVariants }
+        // A guest's call names the bot and its owner throughout: two owners can share bots of one name.
+        if let guest = controls.guest, [.listening, .processing, .responding].contains(self) {
+            let named = controls.chatTitle.flatMap { title in
+                titleVariants.last.map { $0 + " · " + Self.shortenedChatTitle(title) }
+            }
+            return [self == .processing ? guest.processing : nil, named].compactMap { $0 } + titleVariants
+        }
         guard self == .ready, let chatTitle = controls.chatTitle else {
             return titleVariants(errorIssue: controls.errorIssue)
         }

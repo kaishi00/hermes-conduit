@@ -525,6 +525,7 @@ extension GuestAccessTests {
     }
 
     /// The voice screen tells two owners' bots of one name apart, also when CarPlay cuts the title.
+    @MainActor
     func testTheCarsTitleKeepsTheOwner() {
         func title(_ bot: String, _ owner: String) -> String {
             CarPlayGuestCoordinator.title(SharedBotListing(guest: ShareDraftGuest(owner: "o", bot: "b", share: "s"), ownerName: owner, botName: bot))
@@ -533,6 +534,17 @@ extension GuestAccessTests {
         let long = title("Furina of the Fontaine Court", "Eric's living room Hermes")
         XCTAssertEqual(CarPlayVoiceState.shortenedChatTitle(long), long)
         XCTAssertTrue(long.contains(" · Eric"))
+        // All through the call, not on Ready alone; the owner's own screens keep their titles.
+        var controls = CarPlayVoiceControls.initial
+        controls.chatTitle = "Furina · Eric"
+        for state in [CarPlayVoiceState.listening, .processing, .responding] {
+            XCTAssertEqual(state.titleVariants(controls: controls), state.titleVariants)
+        }
+        controls.guest = CarPlayGuestTexts(processing: "Needs you")
+        for state in [CarPlayVoiceState.ready, .listening, .processing, .responding] {
+            XCTAssertTrue(state.titleVariants(controls: controls).contains { $0.hasSuffix("Furina · Eric") }, state.rawValue)
+        }
+        XCTAssertEqual(CarPlayVoiceState.processing.titleVariants(controls: controls).first, "Needs you")
     }
 
     /// Continue whose chat can't go on any more starts nothing, rather than a new chat.
