@@ -755,6 +755,7 @@ extension AppState {
         if !sameHermes {
             // The old address's host reported them; the new one reports its own.
             forgetRelayGatewayIDs(of: id)
+            notePulseDue(nil, dashboardID: id)
             // The old host's Live Pages listing too: a pin's slug may name
             // another page there, so the new host's pages get new ids.
             noteLivePagesWidgetHostMoved(dashboardID: id)

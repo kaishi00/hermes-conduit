@@ -270,8 +270,9 @@ extension AppState {
         storePulseHomes(homes)
     }
 
-    /// A removed dashboard's Pulse chat goes with it.
+    /// A removed dashboard's Pulse chat and its count of due cards go with it.
     func forgetPulseHome(of dashboardID: UUID) {
+        notePulseDue(nil, dashboardID: dashboardID)
         var bots = pulseDoItBots
         if bots.removeValue(forKey: dashboardID.uuidString) != nil { storePulseDoItBots(bots) }
         var profiles = pulseRememberedProfiles
