@@ -3895,9 +3895,173 @@ extension VoiceConversationControllerTests {
         }
     }
 
+    /// Said out loud once the call is back, while the words from the drop are
+    /// still being written (issue 5552).
+    func testGPTLiveGoodbyeOutLoudWaitsForTheWordsOfADrop() async {
+        for words in ["Take the next exit.", nil] as [String?] {
+            let (controller, sessions, backend, transcriber, clock) = await makeWritingGPTCall()
+            // The goodbye handed over before its turn is final is no request.
+            sessions[1].onEvent?(.inputTranscript("Goodbye"))
+            sessions[1].onEvent?(.delegation(id: "del_0", text: "Goodbye"))
+            sessions[1].onEvent?(.turnDone(role: "user", transcript: "Goodbye."))
+            sessions[1].onEvent?(.turnDone(role: "assistant", transcript: "Bye."))
+            clock.now += 60
+            XCTAssertFalse(controller.endIfLeavingIsDue(), "the words are still to come")
+            XCTAssertNotEqual(controller.phase, .ending)
+            transcriber.answer(0, words)
+            guard words != nil else {
+                await settle(until: { controller.phase == .ending })
+                XCTAssertEqual(controller.phase, .ending, "nothing was asked")
+                controller.stop()
+                continue
+            }
+            await settle(until: { sessions[1].appended.contains { $0.text.contains("Take the next exit.") } })
+            // Said again before the answer: it changes nothing.
+            sessions[1].onEvent?(.turnDone(role: "user", transcript: "Goodbye."))
+            XCTAssertNotEqual(controller.phase, .ending)
+            sessions[1].onEvent?(.delegation(id: "del_1", text: "Take the next exit."))
+            await settle(until: { !backend.submissions.isEmpty })
+            XCTAssertEqual(backend.submissions.count, 1)
+            // The recent lines that follow as context may name it; the request never does.
+            let request = backend.submissions.first?.1.components(separatedBy: GPTLiveConversationController.delegationContextMarker).first ?? ""
+            XCTAssertTrue(request.contains("Take the next exit."))
+            XCTAssertFalse(request.localizedCaseInsensitiveContains("goodbye"))
+            sessions[1].onEvent?(.turnDone(role: "assistant", transcript: "On it."))
+            clock.now += LiveLeaveTaking.answer + 1
+            XCTAssertTrue(controller.endIfLeavingIsDue())
+            XCTAssertEqual(sessions[1].appended.filter { $0.text.contains(LiveCallGap.note("Take the next exit.")) }.count, 1)
+            controller.stop()
+        }
+    }
+
+    /// Down again before the words are written: silence leaves the goodbye
+    /// standing, more words take it back, and the request goes once.
+    func testGPTLiveGoodbyeOutLoudKeepsTheWordsOverAnotherDrop() async {
+        for next in [nil, "Wait, one more thing."] as [String?] {
+            let (controller, sessions, _, transcriber, clock) = await makeWritingGPTCall()
+            sessions[1].onEvent?(.turnDone(role: "user", transcript: "Goodbye."))
+            sessions[1].onStateChange?(.dropped)
+            if next != nil { clock.input?.onChunk?(Self.speechChunk()) }
+            transcriber.answer(0, "Take the next exit.")
+            await settle(until: { sessions[2].started == 1 })
+            sessions[2].becomeReady()
+            if let next {
+                await settle(until: { transcriber.waiting == 2 })
+                transcriber.answer(1, next)
+            }
+            await settle(until: { !sessions[2].speakable.isEmpty })
+            XCTAssertEqual(sessions[2].speakable.filter { $0.text.contains("Take the next exit.") }.count, 1)
+            XCTAssertFalse(sessions[1].appended.contains { $0.text.contains("Take the next exit.") })
+            sessions[2].onEvent?(.turnDone(role: "assistant", transcript: "Sure."))
+            clock.now += LiveLeaveTaking.quiet + 0.5
+            XCTAssertEqual(controller.endIfLeavingIsDue(), next == nil)
+            controller.stop()
+        }
+    }
+
+    func testGPTLiveModelsOwnEndWaitsForTheWordsOfADropAndEndByHandDoesNot() async {
+        let (controller, sessions, _, transcriber, clock) = await makeWritingGPTCall()
+        sessions[1].onEvent?(.turnDone(role: "user", transcript: "Okay, goodbye then, talk to you soon."))
+        sessions[1].onEvent?(.delegation(id: "del_end", text: "End call: they said goodbye"))
+        XCTAssertNotEqual(controller.phase, .ending)
+        XCTAssertEqual(sessions[1].appended.filter { $0.delegationID == "del_end" }.map(\.text), [LiveCallGap.notEnded])
+        // The same goodbye once more, finished: nothing new.
+        sessions[1].onEvent?(.turnDone(role: "user", transcript: "Okay, goodbye then, talk to you soon."))
+        transcriber.answer(0, "Take the next exit.")
+        await settle(until: { sessions[1].appended.contains { $0.text.contains("Take the next exit.") } })
+        sessions[1].onEvent?(.turnDone(role: "assistant", transcript: "Sure. Bye!"))
+        clock.now += LiveLeaveTaking.quiet + 0.5
+        XCTAssertTrue(controller.endIfLeavingIsDue())
+        controller.stop()
+
+        let (byHand, others, _, pending, _) = await makeWritingGPTCall()
+        others[1].onEvent?(.turnDone(role: "user", transcript: "Goodbye."))
+        XCTAssertNotEqual(byHand.phase, .ending)
+        byHand.requestEnd()
+        XCTAssertEqual(byHand.phase, .ending)
+        byHand.stop()
+        pending.answer(0, nil)
+    }
+
+    /// The request in hand when they say goodbye still goes, once and without
+    /// the goodbye: handed over in the middle of it, with the drop's words
+    /// landing before or in the middle of it too.
+    func testGPTLiveRequestHandedOverDuringTheGoodbyeStillGoes() async {
+        for landsFirst in [true, false] {
+            let (controller, sessions, backend, transcriber, clock) = await makeWritingGPTCall()
+            let given = { sessions[1].appended.contains { $0.text.contains("Take the next exit.") } }
+            if landsFirst {
+                transcriber.answer(0, "Take the next exit.")
+                await settle(until: given)
+            }
+            sessions[1].onEvent?(.inputTranscript("Goodbye"))
+            if !landsFirst {
+                transcriber.answer(0, "Take the next exit.")
+                await settle(until: given)
+            }
+            sessions[1].onEvent?(.delegation(id: "del_0", text: "Goodbye"))
+            sessions[1].onEvent?(.delegation(id: "del_1", text: "Take the next exit."))
+            XCTAssertTrue(backend.submissions.isEmpty)
+            sessions[1].onEvent?(.turnDone(role: "user", transcript: "Goodbye."))
+            await settle(until: { !backend.submissions.isEmpty })
+            XCTAssertEqual(backend.submissions.count, 1)
+            let request = backend.submissions.first?.1.components(separatedBy: GPTLiveConversationController.delegationContextMarker).first ?? ""
+            XCTAssertTrue(request.contains("Take the next exit."))
+            XCTAssertFalse(request.localizedCaseInsensitiveContains("goodbye"))
+            XCTAssertNotEqual(controller.phase, .ending)
+            sessions[1].onEvent?(.turnDone(role: "assistant", transcript: "On it."))
+            clock.now += LiveLeaveTaking.answer + 1
+            XCTAssertTrue(controller.endIfLeavingIsDue())
+            controller.stop()
+        }
+    }
+
+    /// Given the request, the model is cut off by a drop that holds only a
+    /// goodbye: the request still counts, and the goodbye is no request.
+    func testGPTLiveGoodbyeAloneInTheNextDropKeepsTheRequest() async {
+        let (controller, sessions, backend, transcriber, clock) = await makeWritingGPTCall()
+        transcriber.answer(0, "Take the next exit.")
+        await settle(until: { sessions[1].appended.contains { $0.text.contains("Take the next exit.") } })
+        sessions[1].onStateChange?(.dropped)
+        clock.input?.onChunk?(Self.speechChunk())
+        await settle(until: { sessions[2].started == 1 })
+        sessions[2].becomeReady()
+        await settle(until: { transcriber.waiting == 2 })
+        transcriber.answer(1, "Goodbye.")
+        await settle(until: { !sessions[2].speakable.isEmpty })
+        XCTAssertNotEqual(controller.phase, .ending)
+        XCTAssertFalse(sessions[2].appended.contains { $0.text.contains("Goodbye.") && $0.text.contains("While") })
+        sessions[2].onEvent?(.delegation(id: "del_1", text: "Take the next exit."))
+        await settle(until: { !backend.submissions.isEmpty })
+        XCTAssertEqual(backend.submissions.count, 1)
+        clock.now += LiveLeaveTaking.answer + 1
+        XCTAssertTrue(controller.endIfLeavingIsDue())
+        controller.stop()
+    }
+
     private final class LeavingClock {
         var now = Date(timeIntervalSince1970: 1_000)
         var input: FakeGeminiLiveInput?
+    }
+
+    /// A GPT-Live call back from its first drop, with what was said in it
+    /// still being written.
+    private func makeWritingGPTCall() async -> (GPTLiveConversationController, [FakeGPTLiveSessionControl], FakeVoiceJobBackend, GatedLiveCallGapTranscriber, LeavingClock) {
+        let sessions = (0..<3).map { _ in FakeGPTLiveSessionControl() }
+        let transcriber = GatedLiveCallGapTranscriber()
+        let backend = FakeVoiceJobBackend()
+        let clock = LeavingClock()
+        let controller = makeDroppingGPTController(sessions, speakLine: { _ in }, endPhrases: ["goodbye"], jobs: backend, clock: { clock.now })
+        controller.makeGapInput = { let input = FakeGeminiLiveInput(); clock.input = input; return input }
+        controller.gapTranscriber = transcriber
+        await controller.start()
+        sessions[0].becomeReady()
+        sessions[0].onStateChange?(.dropped)
+        clock.input?.onChunk?(Self.speechChunk())
+        await settle(until: { sessions[1].started == 1 })
+        sessions[1].becomeReady()
+        await settle(until: { transcriber.waiting == 1 })
+        return (controller, sessions, backend, transcriber, clock)
     }
 
     /// A GPT-Live call with "Take the next exit." said in its first drop and

@@ -3017,6 +3017,16 @@ final class PushNotificationService: ObservableObject {
                                   seen: Self.e2eSeenStore)
     }
 
+    /// The confirmation a push that verifies is about, to open its panel;
+    /// opening it leaves the push's one answer unspent.
+    func confirmTarget(_ userInfo: [AnyHashable: Any]) -> ApprovalAnswerTarget? {
+        let target = Self.approvalAnswerTarget(userInfo, approve: false, records: Self.e2eKeyStore.records(),
+                                               knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
+                                               keysProvisioned: NotificationSharedSettings.keysProvisioned,
+                                               seen: E2ESeenStore(url: nil))
+        return target?.confirmID == nil ? nil : target
+    }
+
     /// What Approve or Reject on `userInfo` answers, from its verified data
     /// only; nil when it can't answer: Approve on a push that showed no
     /// command, a push that doesn't verify, or one already answered (each
@@ -3035,6 +3045,14 @@ final class PushNotificationService: ObservableObject {
         var replayKey: String?
         switch evaluation {
         case .verified(let verified):
+            // A confirmation (issue 5409): Approve only on one that carried all it covers.
+            if let confirm = ApprovalNotifications.confirm(type: verified.type, content: verified.content) {
+                if approve, confirm.shown == nil { return nil }
+                guard seen.insert(verified.envelope.replayKey, namespace: "answered", now: now) else { return nil }
+                return ApprovalAnswerTarget(dashboardID: verified.record.dashboardID, gatewayID: verified.record.gatewayID,
+                                            profile: verified.content["profile"] as? String ?? verified.record.profile,
+                                            sessionID: confirm.id, commandSHA: nil, confirmID: confirm.id)
+            }
             guard verified.type == "approval.needed" else { return nil }
             routing = verified.routingPayload
             replayKey = verified.envelope.replayKey

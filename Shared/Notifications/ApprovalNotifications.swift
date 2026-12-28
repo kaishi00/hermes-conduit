@@ -13,7 +13,9 @@ import Foundation
 /// only Full previews shows it, and the answer names it by its sha256, so the
 /// host passes it on only while Hermes waits on that exact command. Approve
 /// asks for the phone to be unlocked. Every other approval push from a
-/// plugin that takes the answer gets Reject and Review only.
+/// plugin that takes the answer gets Reject and Review only. A confirmation
+/// (conduit_present, issue 5409) gets the same buttons by the same rule, on
+/// the iPhone and on the copy its Watch shows (`POST /present/answer`).
 enum ApprovalNotifications {
     /// Approve, Reject and Review: the push showed the command.
     static let categoryIdentifier = "HERMES_APPROVAL"
@@ -26,6 +28,8 @@ enum ApprovalNotifications {
     static let reviewActionIdentifier = "HERMES_APPROVAL_REVIEW"
     /// The host's route, profile-scoped.
     static let answerPath = "/api/plugins/conduit_push/waiting/approval"
+    /// The host's route for a confirmation's answer.
+    static let confirmAnswerPath = "/api/plugins/conduit_push/present/answer"
     /// The notification Conduit posts when an answer didn't go: one per
     /// chat, so a second failure there replaces the first.
     static let notSentIdentifierPrefix = "approval-not-sent-"
@@ -66,6 +70,30 @@ enum ApprovalNotifications {
         return rejectOnlyCategoryIdentifier
     }
 
+    /// What a confirmation's push (conduit_present, issue 5409) carries for
+    /// its buttons: the prompt's id, and its title and whole preview when the
+    /// plugin could send all of it (at most `maxCommandCharacters`), which is
+    /// what Approve covers. Nil for any other push, and for one whose plugin
+    /// takes no answer from it.
+    static func confirm(type: String?, content: [String: Any]) -> ConfirmPush? {
+        func text(_ key: String, in confirm: [String: Any]) -> String? {
+            guard let value = confirm[key] as? String,
+                  !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return value
+        }
+        guard type == "phone.changes", let confirm = content["confirm"] as? [String: Any],
+              let id = text("id", in: confirm) else { return nil }
+        guard let title = text("title", in: confirm), let preview = text("text", in: confirm),
+              preview.count <= maxCommandCharacters else { return ConfirmPush(id: id, shown: nil) }
+        return ConfirmPush(id: id, shown: .init(title: title, text: preview))
+    }
+
+    /// A confirmation's category, by an approval's rule: Approve only when
+    /// Full previews shows all of it. Only a sealed push carries one.
+    static func category(confirm: ConfirmPush, showsPreviews: Bool) -> String {
+        showsPreviews && confirm.shown != nil ? categoryIdentifier : rejectOnlyCategoryIdentifier
+    }
+
     /// The notification's text with the command Approve runs under it.
     static func body(description: String, command: String) -> String {
         let shown = description.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,6 +105,17 @@ enum ApprovalNotifications {
     }
 }
 
+/// What a confirmation's push carries for its buttons (issue 5409).
+struct ConfirmPush: Equatable {
+    struct Shown: Equatable {
+        let title: String
+        let text: String
+    }
+    let id: String
+    /// All of what Approve covers; nil when the push couldn't carry it.
+    let shown: Shown?
+}
+
 /// What an approval notification's Approve or Reject answers: the chat and
 /// profile it came from, on which dashboard and relay gateway, and the
 /// command it showed (nil for Reject on one that showed none).
@@ -86,9 +125,20 @@ struct ApprovalAnswerTarget: Equatable {
     let profile: String?
     let sessionID: String
     let commandSHA: String?
+    /// The confirmation it answers instead (issue 5409), with `sessionID` its id too.
+    var confirmID: String?
+
+    /// The host's route for the answer, profile-scoped.
+    var answerPath: String {
+        confirmID == nil ? ApprovalNotifications.answerPath : ApprovalNotifications.confirmAnswerPath
+    }
 
     /// The route's body for `approve` (once) or reject (deny).
-    func body(approve: Bool) -> [String: Any] {
+    /// `installationID` is this Conduit's, which a confirmation's answer names.
+    func body(approve: Bool, installationID: String = "") -> [String: Any] {
+        if let confirmID {
+            return ["installation_id": installationID, "id": confirmID, "outcome": approve ? "confirmed" : "declined"]
+        }
         var body: [String: Any] = ["session_id": sessionID, "choice": approve ? "once" : "deny"]
         if let commandSHA { body["command_sha"] = commandSHA }
         return body
@@ -109,7 +159,7 @@ enum ApprovalAnswerOutcome: Equatable {
     /// already, or its dashboard is gone from this phone.
     case unavailable
 
-    /// `POST /waiting/approval`'s answer.
+    /// `POST /waiting/approval`'s answer, or `POST /present/answer`'s.
     static func from(_ response: [String: Any]) -> ApprovalAnswerOutcome {
         switch response["status"] as? String {
         case "answered": return .answered

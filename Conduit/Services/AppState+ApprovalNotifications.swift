@@ -5,7 +5,8 @@
 //  Approve or Reject on an approval's notification (issue 3548), answered
 //  in the background through the host's plugin (`POST /waiting/approval`)
 //  on the dashboard the push came from, and the notification Conduit posts
-//  when the answer didn't go (ApprovalNotifications).
+//  when the answer didn't go (ApprovalNotifications). A confirmation's
+//  (conduit_present, issue 5409) goes the same way, to `POST /present/answer`.
 //
 
 import Foundation
@@ -45,21 +46,66 @@ extension AppState {
             try? await Task.sleep(for: .seconds(1))
         }
         guard !Task.isCancelled, let bridge else { return .failed }
-        let path = DashboardPath.withProfile(ApprovalNotifications.answerPath, profile: target.profile ?? "default")
+        let path = DashboardPath.withProfile(target.answerPath, profile: target.profile ?? "default")
         do {
-            let response = try await bridge.requestJSON(path: path, method: "POST", body: target.body(approve: approve),
-                                                        timeoutMilliseconds: timeoutMilliseconds)
-            return ApprovalAnswerOutcome.from(response)
+            let response = try await bridge.requestJSON(path: path, method: "POST",
+                                                        body: target.body(approve: approve, installationID: agentSettings.installationID),
+                                                        timeoutMilliseconds: timeoutMilliseconds,
+                                                        readsOnly: false,
+                                                        // Its answer stands though another dashboard is shown since.
+                                                        acceptAfterSwitch: true)
+            let outcome = ApprovalAnswerOutcome.from(response)
+            // Answered or over: its panel goes, without waiting for the next exchange.
+            if let id = target.confirmID, outcome == .answered || outcome == .notWaiting {
+                presentedScreens.drop(id: id, profile: target.profile ?? "default", far: farDashboard(of: target))
+            }
+            return outcome
         } catch {
             return .failed
         }
+    }
+
+    /// The target's dashboard when it isn't the one in use.
+    private func farDashboard(of target: ApprovalAnswerTarget) -> UUID? {
+        let owner = target.dashboardID.flatMap(UUID.init(uuidString:))
+        return owner == activeDashboardID ? nil : owner
+    }
+
+    /// A tap on a confirmation's notification, its Review, or the notice
+    /// that its answer didn't go: its panel shows once its dashboard is
+    /// exchanged with. A saved dashboard that isn't combined with the one in
+    /// use is switched to first, as a chat's push does, never ending a call.
+    /// Only a push that verifies picks a dashboard.
+    func openPhoneChangesPush(_ push: [AnyHashable: Any]) async {
+        if let target = PushNotificationService.shared.confirmTarget(push) {
+            releaseLaunchDashboardChoice(for: "a confirmation's notification")
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .seconds(20))
+            while activeDashboardID == nil, clock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+            }
+            let owner = PulseQuietTarget(dashboardID: target.dashboardID, gatewayID: target.gatewayID)
+            if case .switchFirst(let id) = pulseQuietOwnership(owner),
+               !(isInCombinedGroup(id) && isInCombinedGroup(activeDashboardID)) {
+                guard !isCallEndingDashboardSwitch(to: id) else {
+                    showCallRefusal(AppLocalization.string("End the call to answer a request in another workspace.", table: .notifications))
+                    return
+                }
+                await switchDashboard(to: id)
+            }
+            if let id = target.confirmID {
+                presentedScreens.show(id: id, profile: target.profile ?? "default", far: farDashboard(of: target))
+            }
+        }
+        await handlePhoneChangesPush(push)
     }
 }
 
 extension ApprovalNotifications {
     /// The notification saying an answer from a notification didn't go, and
     /// why; its tap opens the approval's chat as the push's tap would
-    /// (`push` is that push's payload). Nil when the answer went.
+    /// (`push` is that push's payload), or a confirmation's panel. Nil when
+    /// the answer went.
     static func notSentRequest(_ outcome: ApprovalAnswerOutcome, approve: Bool, sessionID: String?,
                                push: [AnyHashable: Any]) -> UNNotificationRequest? {
         guard outcome != .answered else { return nil }
@@ -67,16 +113,29 @@ extension ApprovalNotifications {
         content.title = approve
             ? AppLocalization.string("Not approved", table: .notifications)
             : AppLocalization.string("Not rejected", table: .notifications)
-        content.body = switch outcome {
+        content.body = AppState.isPhoneChangesPush(push) ? confirmNotSentBody(outcome) : approvalNotSentBody(outcome)
+        if let plist = push as? [String: Any], PropertyListSerialization.propertyList(plist, isValidFor: .binary) {
+            content.userInfo = [notSentPushKey: plist]
+        }
+        return UNNotificationRequest(identifier: notSentIdentifier(sessionID: sessionID), content: content, trigger: nil)
+    }
+
+    private static func approvalNotSentBody(_ outcome: ApprovalAnswerOutcome) -> String {
+        switch outcome {
         case .notWaiting: AppLocalization.string("Hermes wasn't waiting on it any more. Tap to open the chat.", table: .notifications)
         case .changed: AppLocalization.string("Hermes is waiting on another command now. Tap to review it.", table: .notifications)
         case .unavailable: AppLocalization.string("Conduit couldn't answer it from the notification. Tap to answer it in the chat.", table: .notifications)
         case .failed, .answered: AppLocalization.string("Conduit couldn't reach Hermes in time. Tap to answer it in the chat.", table: .notifications)
         }
-        if let plist = push as? [String: Any], PropertyListSerialization.propertyList(plist, isValidFor: .binary) {
-            content.userInfo = [notSentPushKey: plist]
+    }
+
+    /// A confirmation's, whose tap brings its panel back while it waits.
+    private static func confirmNotSentBody(_ outcome: ApprovalAnswerOutcome) -> String {
+        switch outcome {
+        case .notWaiting, .changed: AppLocalization.string("Hermes wasn't waiting on it any more.", table: .notifications)
+        case .unavailable: AppLocalization.string("Conduit couldn't answer it from the notification. Tap to try again in Conduit.", table: .notifications)
+        case .failed, .answered: AppLocalization.string("Conduit couldn't reach Hermes in time. Tap to try again in Conduit.", table: .notifications)
         }
-        return UNNotificationRequest(identifier: notSentIdentifier(sessionID: sessionID), content: content, trigger: nil)
     }
 
     /// One per chat: a second failure there replaces the first.

@@ -166,6 +166,46 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(all?["host|default"]?.first?["outcome"] as? String, "declined")
     }
 
+    /// Answered from its notification (issue 5409): its panel goes and
+    /// nothing is left to report.
+    func testAConfirmationAnsweredFromItsNotificationLeavesThePanel() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var waiting: Set<String>?
+        sync.onWaiting = { _, _, ids, _ in waiting = ids }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p1", "title": "Send?", "preview": "Hi", "action_label": "Send"],
+                                     ["id": "p2", "title": "Buy?", "preview": "Hi", "action_label": "Buy"]]]
+        }
+        XCTAssertEqual(waiting, ["p1", "p2"])
+        // The same id from another profile or dashboard is another confirmation.
+        sync.drop(id: "p1", profile: "coder", far: nil)
+        sync.drop(id: "p1", profile: "default", far: UUID())
+        XCTAssertEqual(sync.prompts.map(\.id), ["p1", "p2"])
+        sync.drop(id: "p1", profile: "Default", far: nil)
+        XCTAssertEqual(sync.prompts.map(\.id), ["p2"])
+        // An exchange that was already on its way still lists it: it stays gone.
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p1", "title": "Send?", "preview": "Hi", "action_label": "Send"],
+                                     ["id": "p2", "title": "Buy?", "preview": "Hi", "action_label": "Buy"],
+                                     ["id": "p3", "title": "Merge?", "preview": "Hi", "action_label": "Merge"]]]
+        }
+        XCTAssertEqual(sync.prompts.map(\.id), ["p2", "p3"])
+        // The one whose notification was tapped shows first, listed already or not yet.
+        sync.show(id: "p3", profile: "default", far: nil)
+        XCTAssertEqual(sync.current?.id, "p3")
+        sync.show(id: "p4", profile: "default", far: nil)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p2", "title": "Buy?", "preview": "Hi", "action_label": "Buy"],
+                                     ["id": "p4", "title": "Pay?", "preview": "Hi", "action_label": "Pay"]]]
+        }
+        XCTAssertEqual(sync.current?.id, "p4")
+        let kept = defaults.dictionary(forKey: "conduit.presentedScreens.results.v1") as? [String: [[String: Any]]]
+        XCTAssertNil(kept?["host|default"])
+    }
+
     /// A live call's decline is the user's too (issue 2039): the model
     /// can't turn a confirmation down on its own judgment, or on words from
     /// before the panel appeared, and the panel stays for their tap.
