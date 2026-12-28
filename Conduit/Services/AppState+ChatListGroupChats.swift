@@ -130,7 +130,7 @@ extension AppState {
 
     private func markGroupRoomRead(_ room: GroupRoom) {
         guard let latest = room.latestSeq else { return }
-        updateChatReadState { $0.markRoomSeen(roomID: room.roomID, seq: latest) }
+        noteRoomRead(room.roomID, seq: latest)
     }
 
     /// While the Chats list shows: its group chats are read again once a
@@ -149,6 +149,7 @@ extension AppState {
                     if groupChatPhase == .available { await refreshLinkedRoomCopies() }
                 }
                 if isAllProfilesChatsOn { await readOtherCombinedDashboardsRooms() }
+                await syncBotsReadEverywhere(maxAge: Self.botsHomeUnreadEvery - 1)
             }
             guard !Task.isCancelled else { return }
             try? await Task.sleep(for: .seconds(PollCadence.stretched(Self.botsHomeUnreadEvery, by: deviceConditions())))

@@ -394,6 +394,8 @@ extension AppState {
         }
         guard let openID = keptBotChatOpenID(of: bot), let dashboardID = activeDashboardID else { return false }
         noteBotChatOpen([openID], bot: bot)
+        savedBotChatOpens += 1
+        defer { savedBotChatOpens -= 1 }
         _ = await performSessionOpenNotingRefusal(
             openID,
             reusing: nil,

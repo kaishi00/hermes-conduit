@@ -40,6 +40,12 @@ struct ChatReadLedger: Codable, Equatable {
     /// against its listed `latest_seq` (issue 4349). A room seen for the
     /// first time is seeded as read, as a chat row is.
     var roomSeenSeqs: [String: Int] = [:]
+    /// Bot Chats and rooms read here that the host hasn't been told of yet
+    /// (AppState+BotsReadSync, issue 5584): a bot's lowercased profile name
+    /// → when it was read (seconds since 1970, this device's clock), and a
+    /// room's id → the newest event read. What's only seeded isn't here.
+    var unsentBotReads: [String: TimeInterval] = [:]
+    var unsentRoomReads: [String: Int] = [:]
 
     /// Upper bound on remembered watermarks per profile. Past it, entries for
     /// conversations missing from the current listing are dropped; they
@@ -56,6 +62,8 @@ extension ChatReadLedger {
         seenTimes = try container.decodeIfPresent([String: [String: TimeInterval]].self, forKey: .seenTimes) ?? [:]
         botChatSeenTimes = try container.decodeIfPresent([String: TimeInterval].self, forKey: .botChatSeenTimes) ?? [:]
         roomSeenSeqs = try container.decodeIfPresent([String: Int].self, forKey: .roomSeenSeqs) ?? [:]
+        unsentBotReads = try container.decodeIfPresent([String: TimeInterval].self, forKey: .unsentBotReads) ?? [:]
+        unsentRoomReads = try container.decodeIfPresent([String: Int].self, forKey: .unsentRoomReads) ?? [:]
     }
 }
 
@@ -557,6 +565,27 @@ struct ChatReadState: Equatable {
             .filter { !$0.isEmpty }
             .compactMap { ledger.botChatSeenTimes[$0] }
             .max()
+    }
+
+    /// Keeps a Bot Chat's read for the user's other devices until it's sent.
+    mutating func keepUnsentBotRead(_ bot: String, at date: Date) {
+        let name = bot.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let at = date.timeIntervalSince1970
+        guard !name.isEmpty, ledger.unsentBotReads[name] ?? -.infinity < at else { return }
+        ledger.unsentBotReads[name] = at
+    }
+
+    /// Keeps a room's read for the user's other devices until it's sent.
+    mutating func keepUnsentRoomRead(_ roomID: String, seq: Int) {
+        let id = roomID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, seq >= 0, seq > ledger.unsentRoomReads[id] ?? Int.min else { return }
+        ledger.unsentRoomReads[id] = seq
+    }
+
+    /// The host has these: one read again since they were sent still waits.
+    mutating func settleUnsentReads(bots: [String: TimeInterval], rooms: [String: Int]) {
+        for (name, at) in bots where ledger.unsentBotReads[name] ?? .infinity <= at { ledger.unsentBotReads[name] = nil }
+        for (id, seq) in rooms where ledger.unsentRoomReads[id] ?? .max <= seq { ledger.unsentRoomReads[id] = nil }
     }
 
     /// Records that the user had hosted room `roomID`'s log on screen up to

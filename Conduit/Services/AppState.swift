@@ -1853,6 +1853,9 @@ final class AppState: ObservableObject {
         set { shownRuntime.botChatWorkspaceProfiles = newValue }
     }
     var botChatOpenFlights: [String: BotChatOpenFlight] = [:]
+    /// Opens of a Bot Chat's saved copy on their way (`showKeptBotChat`):
+    /// until the copy is up, its chat looks live with none of its rows shown.
+    var savedBotChatOpens = 0
     @Published var botChatOnItsWay: BotChatOnItsWay? {
         didSet {
             guard oldValue != botChatOnItsWay else { return }
