@@ -201,6 +201,8 @@ extension AppState {
         releaseLaunchDashboardChoice(for: "the Inbox widget")
         let target = FeedReportTarget(feedID: link.feedID, reportID: link.reportID, profile: link.profile,
                                       dashboardID: link.dashboardID)
+        // Before the report waits: a guest's notification tapped earlier would drop it once it can be read.
+        GuestApp.shared.standDownTap()
         PushNotificationService.shared.openFeedReportFromWidget(target)
     }
 }

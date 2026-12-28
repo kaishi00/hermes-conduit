@@ -68,6 +68,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
     @State private var isCut = false
     /// A Live Page's title, once its page on the host is read.
     @State private var hostedTitle: String?
+    /// The files a Live Page opens (`window.hermes.openFile`).
+    @StateObject private var pageFiles = PageFiles()
     @State private var hostedFailure: HTMLPreviewDocuments.Failure?
     @State private var retries = 0
 
@@ -170,6 +172,7 @@ struct HTMLPreviewBlock<Fallback: View>: View {
                 HTMLPreviewSheet(name: name, html: page.html)
             }
         }
+        .showsPageFiles(pageFiles)
         // Scrolled away or the chat left: the page is static when it next
         // shows, never a hidden page that still takes touches.
         .onDisappear { endInteraction() }
@@ -281,7 +284,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
             // A coordinator-driven reload (a theme change, a WebKit
             // termination) starts static, as a file read does.
             onWillReload: endInteraction,
-            storage: hosted?.storage
+            storage: hosted?.storage,
+            openFile: opensFile
         )
         // The page lays out in a phone-sized frame, never the card's room:
         // one sized by the screen (100vh, a chat mockup's full-height
@@ -319,6 +323,12 @@ struct HTMLPreviewBlock<Fallback: View>: View {
         .accessibilityHidden(!drawn)
     }
 
+    /// A Live Page's `window.hermes.openFile`; no other page has it.
+    private var opensFile: PageStorageHandler.OpenFile? {
+        guard let hosted else { return nil }
+        return { path in await pageFiles.open(path, client: hosted.client, files: gatewayMediaFiles) }
+    }
+
     private func beginInteraction() {
         guard offersInlineInteraction else { return }
         interaction.begin(interactionID, owner: interactionOwner)
@@ -331,6 +341,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
     private func openFullScreen() {
         endInteraction()
         guard let page = SheetPage(state) else { return }
+        // A file still on its way doesn't wait under the full screen.
+        pageFiles.leave()
         sheetPage = page
     }
 
@@ -908,6 +920,9 @@ struct HTMLPreviewWebView: UIViewRepresentable {
     /// A Live Page's storage (`window.hermes.storage`); nil for any other
     /// page, which has none.
     var storage: PageStorage? = nil
+    /// Opens a file for that Live Page's `window.hermes.openFile`, asked only
+    /// for a tap in it: nil once it's open, else why not.
+    var openFile: PageStorageHandler.OpenFile? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -915,7 +930,12 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         let configuration = Self.configuration(
             reportsHeight: onHeight != nil,
             handler: MarkupMessageProxy(context.coordinator),
-            storage: storage
+            storage: storage,
+            tap: context.coordinator.tap,
+            openFile: { [weak coordinator = context.coordinator] path in
+                guard let coordinator else { return PageFiles.Refusal.unavailable.rawValue }
+                return await coordinator.openFile(path)
+            }
         )
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
@@ -927,15 +947,18 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         context.coordinator.onHeight = onHeight
         context.coordinator.onFailed = onFailed
         context.coordinator.onWillReload = onWillReload
+        context.coordinator.opensFile = openFile
         context.coordinator.load(html, into: view)
         return view
     }
 
     /// What keeps an agent's script harmless: nothing stored outlives the
     /// page, no window opens on its own, and the only message the app takes
-    /// is the height, and a Live Page's storage calls. Tests hold this in place.
+    /// is the height, and a Live Page's storage calls and the files a tap in
+    /// it opens. Tests hold this in place.
     static func configuration(reportsHeight: Bool, handler: WKScriptMessageHandler,
-                              storage: PageStorage? = nil) -> WKWebViewConfiguration {
+                              storage: PageStorage? = nil, tap: PageTap? = nil,
+                              openFile: PageStorageHandler.OpenFile? = nil) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.allowsInlineMediaPlayback = true
@@ -946,8 +969,14 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         }
         if let storage {
             configuration.userContentController.addScriptMessageHandler(
-                PageStorageHandler(storage), contentWorld: .page, name: PageStorageBridge.messageHandlerName
+                PageStorageHandler(storage, openFile: openFile ?? { _ in PageFiles.Refusal.unavailable.rawValue }),
+                contentWorld: .page, name: PageStorageBridge.messageHandlerName
             )
+            if let tap {
+                configuration.userContentController.add(tap, contentWorld: PageTap.world, name: PageTap.messageHandlerName)
+                configuration.userContentController.addUserScript(
+                    WKUserScript(source: PageTap.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: PageTap.world))
+            }
         }
         return configuration
     }
@@ -959,6 +988,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         context.coordinator.onHeight = onHeight
         context.coordinator.onFailed = onFailed
         context.coordinator.onWillReload = onWillReload
+        context.coordinator.opensFile = openFile
         context.coordinator.load(html, into: view)
     }
 
@@ -980,20 +1010,36 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         view.configuration.userContentController.removeScriptMessageHandler(
             forName: PageStorageBridge.messageHandlerName, contentWorld: .page
         )
+        view.configuration.userContentController.removeScriptMessageHandler(
+            forName: PageTap.messageHandlerName, contentWorld: PageTap.world
+        )
         view.navigationDelegate = nil
         view.uiDelegate = nil
         view.stopLoading()
         coordinator.onHeight = nil
         coordinator.onFailed = nil
         coordinator.onWillReload = nil
+        coordinator.opensFile = nil
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         var onHeight: ((CGFloat) -> Void)?
         var onFailed: (() -> Void)?
         var onWillReload: (() -> Void)?
+        var opensFile: PageStorageHandler.OpenFile?
+        let tap = PageTap()
         private var html = ""
         private var reloads = MarkupReloads()
+
+        /// The page asked for a file: refused unless the user has just tapped in it.
+        func openFile(_ path: String?) async -> String? {
+            guard let opensFile else { return PageFiles.Refusal.unavailable.rawValue }
+            guard tap.take() else { return PageFiles.Refusal.notAllowed.rawValue }
+            let refusal = await opensFile(path)
+            // Tapped while that one was on its way: not another file's tap.
+            tap.forget()
+            return refusal
+        }
 
         /// Loads once per page; SwiftUI calls this on every update.
         func load(_ html: String, into view: WKWebView) {
@@ -1001,6 +1047,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
             notifyWillReload()
             self.html = html
             reloads = MarkupReloads()
+            tap.forget()
             view.loadHTMLString(html, baseURL: HTMLPreviewPage.baseURL)
         }
 
@@ -1023,6 +1070,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
             guard !html.isEmpty else { return }
             if reloads.mayReload() {
                 notifyWillReload()
+                tap.forget()
                 webView.loadHTMLString(html, baseURL: HTMLPreviewPage.baseURL)
             } else {
                 onFailed?()

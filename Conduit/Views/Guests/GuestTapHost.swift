@@ -31,7 +31,7 @@ struct GuestTapHost: ViewModifier {
             }
             .onChange(of: guestApp.taps, initial: true) { _, _ in place() }
             .onChange(of: isPrimaryWindow) { _, _ in place() }
-            .alert(Text(verbatim: GuestChatModel.refusal("revoked", bot: "") ?? ""),
+            .alert(Text(AppLocalization.string("Nobody shares their bots with you here anymore.", table: .rooms)),
                    isPresented: Binding(get: { isPrimaryWindow && guestApp.tapRefused },
                                         set: { if !$0 { guestApp.tapRefused = false } })) {
                 Button(AppLocalization.string("OK"), role: .cancel) {}

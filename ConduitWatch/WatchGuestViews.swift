@@ -440,6 +440,8 @@ struct WatchGuestPrompt: View {
             }
         }
         .disabled(answering)
+        // Two can wait at once: each says what it's for.
+        .accessibilityLabel(Text(title) + Text(verbatim: ", " + prompt.text))
     }
 }
 

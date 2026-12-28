@@ -87,3 +87,36 @@ struct WatchCallOnOpen {
         return startedAt.map { now.timeIntervalSince($0) < Self.lateTap } ?? false
     }
 }
+
+/// Calls asked for before the Watch knows whether the wearer has a Hermes to call (WatchGuests.whenModeKnown):
+/// which of them still count once it does.
+struct WatchDeferredStarts {
+    struct Ask: Equatable {
+        fileprivate let starts: Int
+        fileprivate let taps: Int
+    }
+
+    private var starts = 0
+    private var taps = 0
+    private var openWaiting: Ask?
+
+    /// Taken when a call is asked for.
+    var ask: Ask { Ask(starts: starts, taps: taps) }
+
+    /// A call started, or was asked for by a tap in the app: whatever was asked before it is over, also once it ends.
+    mutating func started() { starts += 1 }
+    /// A notification that isn't a call was tapped: opening the app no longer starts one. A shortcut still does.
+    mutating func notificationTapped() { taps += 1 }
+
+    func counts(_ ask: Ask) -> Bool { ask.starts == starts }
+    func openCounts(_ ask: Ask) -> Bool { ask == self.ask }
+
+    /// The wrist went down while the open waited: it starts when the wrist comes up, unless the app was left.
+    mutating func openWaitsForTheWrist(_ ask: Ask) { openWaiting = ask }
+    mutating func leftTheApp() { openWaiting = nil }
+    /// The app is in front. True once, when an open still waits.
+    mutating func cameToTheFront() -> Bool {
+        defer { openWaiting = nil }
+        return openWaiting == ask
+    }
+}

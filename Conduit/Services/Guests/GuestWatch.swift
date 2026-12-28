@@ -36,8 +36,11 @@ extension GuestSession {
         _ = try await request("guest.watch", [.init("do", .string("remove"))])
         // Turned on again meanwhile, which that answer isn't about.
         guard access.watchEpoch == epoch else { return }
-        guard update({ $0.watchEpoch = nil }) else { throw GuestRequestError(code: "unavailable") }
+        guard update({ $0.watchEpoch = nil }) else { throw GuestRequestError(code: Self.watchUnsaved) }
     }
+
+    /// The owner's Hermes ended the Watch, and only this device couldn't save it.
+    nonisolated static let watchUnsaved = "unsaved"
 
     /// One Watch's way in: used once, for a few minutes, and good for this guest's own sharing only.
     func watchInvite(epoch: String) async throws -> String {
@@ -77,13 +80,21 @@ extension GuestApp {
 
 /// The words of the Apple Watch switch in guest settings.
 enum GuestWatchText {
+    /// "Apple Watch, Eric": VoiceOver hears whose bots, where more than one owner has a switch.
+    static func label(_ access: GuestAccess, of owners: Int) -> String {
+        owners > 1 ? "Apple Watch, \(access.ownerName)" : "Apple Watch"
+    }
+
+    /// Turned on, it's true both before and after the Watch joined: nothing tells the iPhone which it is.
     static func caption(_ access: GuestAccess) -> String {
         access.watchEpoch == nil
             ? String(format: AppLocalization.string("Chat with %@'s bots on your Apple Watch, also away from your iPhone.", table: .rooms), access.ownerName)
-            : AppLocalization.string("Open Conduit on your Apple Watch near your iPhone once to finish. It then works without your iPhone too.", table: .rooms)
+            : AppLocalization.string("Works on your Apple Watch, also without your iPhone. If it isn't set up there yet, open Conduit on it once near your iPhone.", table: .rooms)
     }
 
-    static func offFailed(_ access: GuestAccess) -> String {
-        String(format: AppLocalization.string("Couldn't reach %@'s Hermes, so your Apple Watch still has access. Try again.", table: .rooms), access.ownerName)
+    static func offFailed(_ access: GuestAccess, code: String?) -> String {
+        if code == GuestSession.watchUnsaved { return AppLocalization.string("Couldn't save") }
+        return String(format: AppLocalization.string(
+            "%@'s Hermes hasn't confirmed it, so your Apple Watch may still have access. Try again.", table: .rooms), access.ownerName)
     }
 }

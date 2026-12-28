@@ -78,6 +78,7 @@ struct GuestSettingsView: View {
                             set: { on in setWatch(on, for: access) }
                         )) { Text(verbatim: "Apple Watch") }
                         .disabled(turningWatch.contains(access.ownerInbox) || app.session(ownerInbox: access.ownerInbox) == nil)
+                        .accessibilityLabel(Text(verbatim: GuestWatchText.label(access, of: app.joined.filter(\.takesWatch).count)))
                         .accessibilityIdentifier("guest.watch")
                     } header: {
                         if app.joined.filter(\.takesWatch).count > 1 { Text(verbatim: access.ownerName) }
@@ -171,12 +172,15 @@ struct GuestSettingsView: View {
         guard let session = app.session(ownerInbox: owner), !turningWatch.contains(owner) else { return }
         watchError[owner] = nil
         guard !on else {
-            if !session.turnWatchOn() { watchError[owner] = AppLocalization.string("Couldn't save") }
+            // With their access just ended, nothing was tried: "Couldn't save" would be wrong.
+            if !session.turnWatchOn(), session.isLive { watchError[owner] = AppLocalization.string("Couldn't save") }
             return
         }
         turningWatch.insert(owner)
         Task {
-            do { try await session.turnWatchOff() } catch { watchError[owner] = GuestWatchText.offFailed(access) }
+            do { try await session.turnWatchOff() } catch {
+                watchError[owner] = GuestWatchText.offFailed(access, code: (error as? GuestRequestError)?.code)
+            }
             turningWatch.remove(owner)
         }
     }

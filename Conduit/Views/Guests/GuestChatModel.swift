@@ -63,8 +63,11 @@ final class GuestChatModel: ObservableObject {
     let uploads: GuestUploads
     /// The owner's files and bot pictures, shared with the owner's other chats.
     let downloads: GuestDownloads?
+    /// Told a new chat's id once the owner's Hermes has made it, also when its view has gone.
+    var onNamed: ((String) -> Void)?
     @Published private(set) var chat: String? {
         didSet {
+            if oldValue == nil || oldValue == "new", let chat, chat != "new" { onNamed?(chat) }
             guard oldValue != chat, oldValue != nil || classic || session.newChatHolders[place(nil)] == holder else { return }
             uploads.move(to: draftKey(chat))
             session.moveWords(from: place(oldValue), to: place(chat))
@@ -948,10 +951,19 @@ final class GuestChatModel: ObservableObject {
         await send(sent.text, retryOf: turn)
     }
 
+    /// Whether a turn's words are to be drawn, with only these saved messages on screen: not when one of
+    /// them is that turn's own.
+    func drawsWords(_ turn: Turn, with shown: [GuestMessage]) -> Bool {
+        guard turn.wordsOnPage else { return true }
+        guard let row = matchedRows[turn.id] else { return !shown.contains { $0.role == "user" && $0.text == turn.text } }
+        return !shown.contains { $0.id == row }
+    }
+
     /// The dialog's Retry: the turn it asked about, taken as it was tapped, since the
     /// dialog clears its ask as it closes, before this runs.
     func confirmRetry(_ turn: String? = nil) async {
-        guard let turn = turn ?? retryAsk?.turn else { return }
+        // A request spoken on a call while it asked goes first: Retry is still there after it.
+        guard let turn = turn ?? retryAsk?.turn, !sending, runningTurn == nil, !closed else { return }
         await retry(turn, confirmed: true)
     }
 

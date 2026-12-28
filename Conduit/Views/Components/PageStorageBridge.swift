@@ -14,6 +14,11 @@
 //  page is open; a change goes to the host first and shows once it took.
 //  `window.hermes.send` still answers `undelivered`: a page sends no prompt.
 //
+//  `window.hermes.openFile(path)` goes through the same handler: Conduit
+//  opens a file the profile's Artifacts list (PageFiles), and only for a tap
+//  in the page (PageTap). The page learns that it opened or why not, never
+//  what's in it.
+//
 
 import Foundation
 import WebKit
@@ -26,7 +31,7 @@ enum PageStorageBridge {
     /// What a page with storage is handed before its own scripts run: the
     /// same `window.hermes.send` as every page, and its storage.
     static let script = """
-    <script>(function(){var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.\(messageHandlerName);function call(op,key,value){if(!h)return Promise.reject(new Error('unavailable'));var m={op:op};if(key!==undefined)m.key=String(key);if(value!==undefined)m.value=value;return h.postMessage(m).then(function(r){return r==null?null:JSON.parse(r)},function(e){throw new Error(String(e&&e.message||e))})}window.hermes={maxLength:500,send:function(){return Promise.resolve({ok:false,error:'undelivered'})},storage:{get:function(k){return call('get',k)},set:function(k,v){var t;try{t=JSON.stringify(v)}catch(e){return Promise.reject(e)}if(t===undefined)return Promise.reject(new TypeError('not_json'));return call('set',k,t).then(function(){})},remove:function(k){return call('remove',k).then(function(){})},keys:function(){return call('keys')}}};})()</script>
+    <script>(function(){var h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.\(messageHandlerName);function call(op,key,value){if(!h)return Promise.reject(new Error('unavailable'));var m={op:op};if(key!==undefined)m.key=String(key);if(value!==undefined)m.value=value;return h.postMessage(m).then(function(r){return r==null?null:JSON.parse(r)},function(e){throw new Error(String(e&&e.message||e))})}window.hermes={maxLength:500,send:function(){return Promise.resolve({ok:false,error:'undelivered'})},storage:{get:function(k){return call('get',k)},set:function(k,v){var t;try{t=JSON.stringify(v)}catch(e){return Promise.reject(e)}if(t===undefined)return Promise.reject(new TypeError('not_json'));return call('set',k,t).then(function(){})},remove:function(k){return call('remove',k).then(function(){})},keys:function(){return call('keys')}},openFile:function(p){return call('openFile',undefined,String(p)).then(function(){})}};})()</script>
     """
 }
 
@@ -131,21 +136,77 @@ final class PageStorage {
     }
 }
 
-/// The page's storage calls, answered by its `PageStorage`.
-final class PageStorageHandler: NSObject, WKScriptMessageHandlerWithReply {
-    private let storage: PageStorage
+/// Whether the user has just tapped in the page: `openFile` works only then.
+/// A script in a world of its own, which the page can't reach, posts each
+/// click the user made; WebKit's activation tells it from one a script had a
+/// label make. A tap opens one file, within five seconds, about as long as
+/// WebKit counts it as the user's.
+@MainActor
+final class PageTap: NSObject, WKScriptMessageHandler {
+    nonisolated static let messageHandlerName = "conduitPageTap"
+    static let world = WKContentWorld.world(name: "ConduitPageTap")
+    static let lastsFor: TimeInterval = 5
+    nonisolated static let source = """
+    window.addEventListener('click',function(e){if(e.isTrusted&&!(navigator.userActivation&&!navigator.userActivation.isActive))window.webkit.messageHandlers.\(messageHandlerName).postMessage(1)},true);
+    """
 
-    init(_ storage: PageStorage) {
+    private var tappedAt: Date?
+    private let now: () -> Date
+
+    init(now: @escaping () -> Date = { Date() }) {
+        self.now = now
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        tapped()
+    }
+
+    func tapped() {
+        tappedAt = now()
+    }
+
+    /// Another page is drawn: a tap in the one before opens nothing for it.
+    func forget() {
+        tappedAt = nil
+    }
+
+    /// True once for a tap just made.
+    func take() -> Bool {
+        defer { tappedAt = nil }
+        guard let tappedAt else { return false }
+        return now().timeIntervalSince(tappedAt) < Self.lastsFor
+    }
+}
+
+/// The page's storage calls, answered by its `PageStorage`, and its
+/// `openFile`, answered by `openFile`: nil once the file is open, else the
+/// code the page's promise rejects with.
+final class PageStorageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    typealias OpenFile = @MainActor (_ path: String?) async -> String?
+
+    private let storage: PageStorage
+    private let openFile: OpenFile
+
+    init(_ storage: PageStorage, openFile: @escaping OpenFile) {
         self.storage = storage
+        self.openFile = openFile
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
         let body = message.body
-        let storage = storage
         Task { @MainActor in
-            let answer = await storage.answer(body)
+            let answer = await self.answer(body)
             replyHandler(answer.reply, answer.error)
         }
+    }
+
+    /// `openFile` goes to the opener with its path, every other call to the page's storage.
+    @MainActor
+    func answer(_ body: Any) async -> (reply: String?, error: String?) {
+        if let call = body as? [String: Any], call["op"] as? String == "openFile" {
+            return (nil, await openFile(call["value"] as? String))
+        }
+        return await storage.answer(body)
     }
 }
