@@ -30,6 +30,8 @@ final class GuestClassicCall: ObservableObject {
     private var watching: AnyCancellable?
     /// Whether another app (Siri, a phone call) has the sound: a reply that comes meanwhile stays in the chat, unread.
     var isSoundTaken: @MainActor () -> Bool = { false }
+    /// The reply landed while it was taken, also when the sound is back by the time the call gets to it.
+    private var unread = false
 
     init(makeCapture: @escaping @MainActor () -> AudioCaptureService = { AVAudioCaptureService() },
          recognition: DeviceSpeechTranscriptionService? = nil,
@@ -182,10 +184,12 @@ final class GuestClassicCall: ObservableObject {
                 if ClassicEndCommand.matches(words, endPhrases: VoiceSpokenCommandDefaults.endConversationPhrases) { return end() }
                 readbackCut = false
                 // Hanging up releases audio, not a typed-equivalent turn already in flight.
-                let reply = try await model.classicReply(words, marker: marker)
+                unread = false
+                let reply = try await model.classicReply(words, marker: marker) { [weak self] in
+                    guard let self else { return }
+                    self.unread = self.isSoundTaken()
+                }
                 try Task.checkCancellation()
-                // One that came meanwhile stays unread, also when the sound is back before the check is.
-                let unread = isSoundTaken()
                 if !reply.isEmpty { try await check(model) }
                 guard !isSoundTaken() else { throw CallError.interrupted }
                 if !reply.isEmpty, !unread {

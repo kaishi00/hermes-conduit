@@ -35,6 +35,7 @@ final class CarPlayGuestCoordinator {
     }
     var earconPlayer: @MainActor (CarPlayEarcon) -> Void
     var resumeAfterInterruptionDelay: Duration = .milliseconds(800)
+    var listRetryDelay: Duration = .seconds(1)
 
     /// Goes back to the driver's own Hermes; nil on a device that has none.
     var showOwnHome: (@MainActor () -> Void)?
@@ -58,12 +59,15 @@ final class CarPlayGuestCoordinator {
     private var isRenderScheduled = false
     /// The call has listened once: opening the microphone for the next turn isn't "Thinking" again.
     private var hasListened = false
-    /// Another app (Siri, a phone call) has the sound now.
-    private var interrupted = false
-    /// The call stopped for it: it listens again once iOS says so, and otherwise waits for Listen.
+    /// Another app (Siri, a phone call) has the sound now, whatever the car shows. The driver's tap on Listen clears it:
+    /// iOS doesn't promise to say when an interruption is over.
+    private var soundTaken = false
+    /// The call stopped for it.
     private var isHeld = false
-    /// iOS said not to go on while the bot still worked: its answer stops the call for good.
+    /// iOS said not to go on: this call opens and reads nothing more until Listen, whatever comes after.
     private var isDeclined = false
+    private var isQuiet: Bool { soundTaken || isDeclined }
+    /// The held call goes on in a moment.
     private var resuming: Task<Void, Never>?
     /// Mute tapped while the microphone was still opening.
     private var mutesOnceListening = false
@@ -72,6 +76,7 @@ final class CarPlayGuestCoordinator {
     private var interruptionObserver: NSObjectProtocol?
 
     private(set) var list: CPListTemplate?
+    private(set) var isListPresented = false
     private var shownRows: [CarPlayGuestRow]?
     private(set) var template: CPVoiceControlTemplate?
     private var templateControls: CarPlayVoiceControls?
@@ -98,7 +103,7 @@ final class CarPlayGuestCoordinator {
     }
 
     /// A call is starting, on, or about to go on after an interruption, so the screen isn't taken from under it.
-    var isInCall: Bool { isCallOn || (isHeld && interrupted) }
+    var isInCall: Bool { isCallOn || (isHeld && !isDeclined && (soundTaken || resuming != nil)) }
 
     private var isCallOn: Bool {
         guard let call else { return false }
@@ -135,6 +140,7 @@ final class CarPlayGuestCoordinator {
         generation &+= 1
         surface = .hidden
         endCall()
+        soundTaken = false
         chatWatching = nil
         interfacing = nil
         listWatching = nil
@@ -197,8 +203,29 @@ final class CarPlayGuestCoordinator {
         chatWatching = model?.objectWillChange.sink { [weak self] _ in
             Task { @MainActor [weak self] in self?.refreshList() }
         }
-        interfacing?.setRootTemplate(list, animated: false, completion: nil)
+        presentList()
         onIdle?()
+    }
+
+    /// Puts the list on the car, and once more if the car refuses it. Until it's there, a tap on
+    /// the voice screen still shown asks again (`handlers`): its call is over.
+    private func presentList(again: Bool = true) {
+        guard surface == .list, let list, let interfacing else { return }
+        isListPresented = false
+        interfacing.setRootTemplate(list, animated: false) { [weak self] success, error in
+            let shown = success && error == nil
+            Task { @MainActor [weak self] in
+                guard let self, self.surface == .list, self.list === list else { return }
+                if shown {
+                    self.isListPresented = true
+                    return
+                }
+                carPlayGuestLogger.error("shared bots list presentation failed")
+                guard again else { return }
+                try? await Task.sleep(for: self.listRetryDelay)
+                if self.surface == .list, self.list === list, !self.isListPresented { self.presentList(again: false) }
+            }
+        }
     }
 
     private func refreshList() {
@@ -257,7 +284,7 @@ final class CarPlayGuestCoordinator {
         mutesOnceListening = false
         announced = nil
         let call = makeCall()
-        call.isSoundTaken = { [weak self] in self?.interrupted ?? false }
+        call.isSoundTaken = { [weak self] in self?.isQuiet ?? false }
         self.call = call
         call.objectWillChange.sink { [weak self] _ in self?.scheduleRender() }.store(in: &watching)
         model?.objectWillChange.sink { [weak self] _ in self?.scheduleRender() }.store(in: &watching)
@@ -274,7 +301,7 @@ final class CarPlayGuestCoordinator {
         templateControls = nil
         replaced = nil
         isTemplatePresented = false
-        interrupted = false
+        cancelResume()
         isHeld = false
         isDeclined = false
     }
@@ -282,7 +309,13 @@ final class CarPlayGuestCoordinator {
     /// Listen, after an error or an interruption. The driver's own tap also works while the
     /// interruption still counts as on: iOS doesn't promise to say when one is over.
     func listen() {
-        guard surface == .voice, !isCallOn, let picked else { return }
+        guard surface == .voice, !isCallOn else { return }
+        soundTaken = false
+        listenAgain()
+    }
+
+    private func listenAgain() {
+        guard let picked else { return }
         // An answer still on its way belongs to the chat it was asked in.
         if !canGoOn {
             guard let chat = app.callChat(picked.guest) else { return showList() }
@@ -290,7 +323,10 @@ final class CarPlayGuestCoordinator {
         }
         guard let model, let template, isTemplatePresented else { return start(picked, goesOn: canGoOn) }
         let controls = templateControls
+        // Mute tapped before the microphone was open still holds.
+        let mutes = mutesOnceListening
         prepareCall()
+        mutesOnceListening = mutes
         self.template = template
         templateControls = controls
         isTemplatePresented = true
@@ -307,7 +343,9 @@ final class CarPlayGuestCoordinator {
         switch call.phase {
         // The car refused the screen that shows it muted: Mute on the old one asks for that screen again.
         case .muted where templateControls?.isMicrophoneMuted == false: installVoice()
-        case .muted: call.resume(model)
+        case .muted:
+            soundTaken = false
+            call.resume(model)
         case .connecting: mutesOnceListening = true
         default: call.mute()
         }
@@ -345,9 +383,7 @@ final class CarPlayGuestCoordinator {
     private func render() {
         guard surface == .voice, let call, !startsWhenPresented else { return }
         // While another app has the sound, no microphone opens and nothing is read over it.
-        // The microphone can say so before the notice does.
-        if !isHeld, call.phase == .failed, call.reason == "interrupted" { interrupted = true }
-        if interrupted, !isHeld { holdIfNeeded(call) }
+        holdIfNeeded(call)
         if isHeld { return activate(.ready) }
         if mutesOnceListening, call.phase == .listening {
             mutesOnceListening = false
@@ -378,7 +414,7 @@ final class CarPlayGuestCoordinator {
 
     /// An approval or a question is for the phone, by hand: the car only says that it waits.
     private func sayPromptWaits() {
-        guard !interrupted, let prompt = model?.waitingPrompt, let picked else { return }
+        guard !isQuiet, let prompt = model?.waitingPrompt, let picked else { return }
         say(Self.promptWords(bot: picked.botName), once: prompt.id)
     }
 
@@ -386,7 +422,10 @@ final class CarPlayGuestCoordinator {
         guard announced != key else { return }
         announced = key
         announcement?.cancel()
-        announcement = Task { [readout] in await readout(words) }
+        announcement = Task { [readout] in
+            guard !Task.isCancelled else { return }
+            await readout(words)
+        }
     }
 
     private func silence() {
@@ -408,12 +447,19 @@ final class CarPlayGuestCoordinator {
 
     private var controls: CarPlayVoiceControls {
         var controls = CarPlayVoiceControls(isClassic: true, isMicrophoneMuted: call?.phase == .muted)
-        controls.chatTitle = picked?.botName
+        controls.chatTitle = picked.map(Self.title)
         controls.guest = CarPlayGuestTexts(
             error: shownState == .error ? call.map { Self.errorWords($0.reason) } : nil,
             processing: model?.waitingPrompt == nil ? nil : picked.map { Self.promptWords(bot: $0.botName) },
             canStop: call?.phase == .waiting && model?.runningTurn != nil)
         return controls
+    }
+
+    /// The bot and whose it is, both still there when CarPlay's title is too short for them.
+    static func title(_ bot: SharedBotListing) -> String {
+        func cut(_ name: String, _ length: Int) -> String { name.count > length ? String(name.prefix(length - 1)) + "…" : name }
+        let full = bot.botName + " · " + bot.ownerName
+        return full.count <= CarPlayVoiceState.maximumChatTitleLength ? full : cut(bot.botName, 13) + " · " + cut(bot.ownerName, 12)
     }
 
     private func activate(_ state: CarPlayVoiceState) {
@@ -465,9 +511,9 @@ final class CarPlayGuestCoordinator {
         guard startsWhenPresented, let model else { return }
         startsWhenPresented = false
         // Another app took the sound since the tap: the call starts once it's back.
-        guard !interrupted else {
+        guard !isQuiet else {
             isHeld = true
-            if isDeclined { stopWaiting() }
+            if isDeclined { onIdle?() }
             return render()
         }
         begin(model)
@@ -478,7 +524,11 @@ final class CarPlayGuestCoordinator {
         let generation = generation
         func fenced(_ action: @escaping (CarPlayGuestCoordinator) -> Void) -> () -> Void {
             { [weak self] in
-                guard let self, self.generation == generation, self.surface == .voice else { return }
+                guard let self, self.generation == generation else { return }
+                guard self.surface == .voice else {
+                    if self.surface == .list, !self.isListPresented { self.presentList(again: false) }
+                    return
+                }
                 action(self)
             }
         }
@@ -507,56 +557,66 @@ final class CarPlayGuestCoordinator {
     }
 
     func audioInterrupted() {
+        soundTaken = true
         // Another one before the last one's resume: that waits for this one's end.
-        resuming?.cancel()
-        // One that failed before this isn't the interruption's to bring back, nor one Mute holds.
-        guard surface == .voice, isCallOn, let call, call.phase != .muted else { return }
-        interrupted = true
+        cancelResume()
         silence()
+        guard surface == .voice, let call else { return }
         holdIfNeeded(call)
         scheduleRender()
     }
 
-    /// Stops a call that would listen or speak now. One waiting for its answer goes on
-    /// waiting, and stops here if the answer comes before the sound is back: it's in the chat.
+    /// Stops a call that would listen or speak now. A muted one stays muted, and one waiting for its
+    /// answer goes on waiting: it stops here if the answer comes before the sound is back.
     private func holdIfNeeded(_ call: GuestClassicCall) {
-        guard !startsWhenPresented else { return }
+        guard !isHeld, !startsWhenPresented else { return }
         switch call.phase {
         case .connecting, .listening, .speaking:
+            guard isQuiet else { return }
             isHeld = true
             call.end()
         case .failed where call.reason == "interrupted":
             isHeld = true
+            // The microphone can say so before iOS's notice does.
+            if !isDeclined { soundTaken = true }
         default: return
         }
-        if isDeclined { stopWaiting() }
+        if isDeclined { onIdle?() }
     }
 
-    /// The call it stopped stays stopped until Listen, also after a later interruption.
-    private func stopWaiting() {
-        interrupted = false
-        isDeclined = false
-        onIdle?()
-    }
-
-    /// Siri or a phone call is over: the call it cut off listens again, unless the driver moved on.
+    /// Siri or a phone call is over: the call it cut off listens again, unless iOS says not to or the driver moved on.
     func audioGivenBack(shouldResume: Bool = true) {
-        guard interrupted, surface == .voice else { return }
-        guard isHeld else {
-            // Still waiting for its answer.
-            if shouldResume { interrupted = false }
-            isDeclined = !shouldResume
+        guard soundTaken else { return }
+        if surface == .voice, let call { holdIfNeeded(call) }
+        soundTaken = false
+        guard surface == .voice, let call, !isDeclined else { return }
+        guard shouldResume else {
+            // One that's muted, or failed by itself, isn't this interruption's to stop.
+            isDeclined = isHeld || startsWhenPresented || call.phase == .waiting
+            if isHeld { onIdle?() }
             return scheduleRender()
         }
-        guard shouldResume else { return stopWaiting() }
+        guard isHeld else { return scheduleRender() }
         let attempt = attempt
         let delay = resumeAfterInterruptionDelay
-        resuming?.cancel()
+        cancelResume()
         resuming = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self, self.attempt == attempt, self.interrupted, self.isHeld, self.surface == .voice else { return }
-            self.listen()
+            guard !Task.isCancelled, let self, self.attempt == attempt else { return }
+            self.resuming = nil
+            // By itself it only ever goes on in the same chat.
+            guard self.canGoOn else {
+                self.isDeclined = true
+                self.onIdle?()
+                return
+            }
+            self.listenAgain()
         }
+    }
+
+    private func cancelResume() {
+        resuming?.cancel()
+        resuming = nil
     }
 }
 

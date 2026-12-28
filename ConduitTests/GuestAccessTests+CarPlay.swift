@@ -415,6 +415,126 @@ extension GuestAccessTests {
         XCTAssertTrue(car.voice.spoken.isEmpty)
     }
 
+    /// The answer lands during an interruption while its request still waits for its receipt: unread, though the
+    /// sound is back before the call gets to it.
+    @MainActor
+    func testAnAnswerWaitingForItsReceiptStaysUnread() async throws {
+        let car = try car(respond: { $0.kind == "guest.classic" ? [] : Self.host { _ in [] }($0) })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.speak()
+        try await waitUntil { !car.mailbox.bodies("guest.classic").isEmpty }
+        car.guest.audioInterrupted()
+        let sent = try XCTUnwrap(car.mailbox.sent.last { $0.opened.kind == "guest.classic" }).opened
+        let turn = try XCTUnwrap(sent.body["turn"])
+        let id = try XCTUnwrap(turn.string)
+        let done = Self.says("Hello")(turn)
+        try car.mailbox.deliver(kind: done[0].0, body: done[0].1, link: "dev_owner")
+        try await waitUntil { car.session.transcripts[id]?.state.isClosed == true }
+        car.guest.audioGivenBack()
+        for (kind, body) in Self.ok(sent, .obj(["turn": turn, "chat": .string("c_car")])) {
+            try car.mailbox.deliver(kind: kind, body: body, link: "dev_owner")
+        }
+        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+        XCTAssertTrue(car.voice.spoken.isEmpty)
+    }
+
+    /// iOS says not to go on while the bot works, and a later interruption may: the first still holds until Listen.
+    @MainActor
+    func testADeclinedResumeOutlastsALaterInterruption() async throws {
+        let car = try car(respond: Self.host { _ in [] })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.speak()
+        try await waitUntil { car.guest.call?.phase == .waiting && car.guest.model?.runningTurn != nil }
+        car.guest.audioInterrupted()
+        car.guest.audioGivenBack(shouldResume: false)
+        car.guest.audioInterrupted()
+        car.guest.audioGivenBack()
+        let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
+        let done = Self.says("Hello")(turn)
+        try car.mailbox.deliver(kind: done[0].0, body: done[0].1, link: "dev_owner")
+        try await waitUntil { car.guest.shownState == .ready }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(car.captures.count, 1)
+        XCTAssertTrue(car.voice.spoken.isEmpty)
+        XCTAssertFalse(car.guest.isInCall)
+        car.guest.listen()
+        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+    }
+
+    /// Siri while the list is up: a bot picked then waits for the sound too, or for Listen.
+    @MainActor
+    func testAPickDuringAnInterruptionWaitsForTheSound() async throws {
+        for taps in [false, true] {
+            let car = try car()
+            car.guest.show(on: car.spy)
+            car.guest.audioInterrupted()
+            try car.pick()
+            try await waitUntil { car.guest.shownState == .ready }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertTrue(car.captures.isEmpty)
+            if taps { car.guest.listen() } else { car.guest.audioGivenBack() }
+            try await waitUntil { car.guest.shownState == .listening && car.captures.count == 1 }
+            car.guest.hide(endsDrive: true)
+        }
+    }
+
+    /// By itself the call only goes on in its own chat: one busy with words from the phone waits for Listen.
+    @MainActor
+    func testAResumeNeverMovesToAnotherChat() async throws {
+        let car = try car(respond: Self.host { _ in [] })
+        car.guest.resumeAfterInterruptionDelay = .milliseconds(200)
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        let chat = try XCTUnwrap(car.guest.model)
+        car.guest.audioInterrupted()
+        car.guest.audioGivenBack()
+        let typed = Task { await chat.send("From the phone") }
+        defer { typed.cancel() }
+        try await waitUntil { chat.sending || chat.runningTurn != nil }
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(car.guest.model === chat)
+        XCTAssertEqual(car.captures.count, 1)
+        XCTAssertEqual(car.guest.shownState, .ready)
+        XCTAssertFalse(car.guest.isInCall)
+    }
+
+    /// The car refuses the list after End: it's asked again, and a tap on the old screen asks too.
+    @MainActor
+    func testARefusedListIsAskedForAgain() async throws {
+        let car = try car()
+        car.guest.listRetryDelay = .milliseconds(1)
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        let old = car.guest.handlers()
+        car.spy.homeRootSucceeds = false
+        let before = car.spy.homeRootCount
+        car.guest.end()
+        try await waitUntil { car.spy.homeRootCount == before + 2 }
+        XCTAssertFalse(car.guest.isListPresented)
+        car.spy.homeRootSucceeds = true
+        old.endConversation()
+        try await waitUntil { car.guest.isListPresented }
+        XCTAssertEqual(car.spy.homeRootCount, before + 3)
+        XCTAssertNil(car.guest.call)
+    }
+
+    /// The voice screen tells two owners' bots of one name apart, also when CarPlay cuts the title.
+    func testTheCarsTitleKeepsTheOwner() {
+        func title(_ bot: String, _ owner: String) -> String {
+            CarPlayGuestCoordinator.title(SharedBotListing(guest: ShareDraftGuest(owner: "o", bot: "b", share: "s"), ownerName: owner, botName: bot))
+        }
+        XCTAssertEqual(title("Furina", "Eric"), "Furina · Eric")
+        let long = title("Furina of the Fontaine Court", "Eric's living room Hermes")
+        XCTAssertEqual(CarPlayVoiceState.shortenedChatTitle(long), long)
+        XCTAssertTrue(long.contains(" · Eric"))
+    }
+
     /// Continue whose chat can't go on any more starts nothing, rather than a new chat.
     @MainActor
     func testAnOldContinueNeverStartsAnotherChat() async throws {
