@@ -58,6 +58,50 @@ extension BotModeTests {
         XCTAssertNotEqual(ask.statusText, left.statusText)
     }
 
+    @MainActor
+    func testUnconfirmedReportChangesTheLabelOnlyForWorkLeftForItsBot() async throws {
+        let row: [String: Any] = [
+            "ref": "W1", "kind": "workstream", "session_id": "worker", "status": "waiting",
+            "assignment_state": "blocked", "actions": ["send"], "report_delivery_unconfirmed": true
+        ]
+        let data = try JSONSerialization.data(withJSONObject: ["ok": true, "policy": "strict", "work": [row]])
+        let client = BotWorkstreamsClient(profile: "test", parameter: "conduit_profile") { path, method, body in
+            XCTAssertEqual(path, BotWorkstreamsClient.path + "?conduit_profile=test")
+            XCTAssertEqual(method, "GET")
+            XCTAssertNil(body)
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        let snapshot = try await client.list()
+        let report = try XCTUnwrap(snapshot.item(forSession: ["worker"]))
+        XCTAssertEqual(report.statusText, AppLocalization.string("Delivery unconfirmed", table: .bots))
+        XCTAssertEqual(report.titleStatus, report.statusText)
+        XCTAssertEqual(BotWorkLook.subtitle(report, botName: "Test"), report.statusText)
+        XCTAssertTrue(report.isActive)
+        XCTAssertFalse(report.needsYou)
+        XCTAssertEqual(report.actions, [.send])
+        XCTAssertNil(report.approval)
+        XCTAssertEqual(snapshot.needsYouCount, 0)
+
+        var prior = row
+        prior.removeValue(forKey: "report_delivery_unconfirmed")
+        let pending = try XCTUnwrap(BotWorkItem(row: prior))
+        XCTAssertEqual(pending.statusText, AppLocalization.string("Bot will check", table: .bots))
+        for value: Any in [false, "true", NSNumber(value: 1), NSNull()] {
+            prior["report_delivery_unconfirmed"] = value
+            XCTAssertEqual(BotWorkItem(row: prior)?.statusText, pending.statusText)
+        }
+        let others: [[String: Any]] = [
+            ["closed": true], ["status": "done"], ["screen_ask": "Sign in"], ["kind": "ask_out"],
+            ["assignment_state": ""], ["status": "running", "assignment_state": "waiting"]
+        ]
+        for change in others {
+            var flagged = row.merging(change) { $1 }
+            let item = try XCTUnwrap(BotWorkItem(row: flagged))
+            flagged.removeValue(forKey: "report_delivery_unconfirmed")
+            XCTAssertEqual(item.statusText, BotWorkItem(row: flagged)?.statusText)
+        }
+    }
+
     private func workResponse() -> [String: Any] {
         [
             "ok": true, "policy": "strict", "bot": "Furina", "bot_chat": "botchat",
