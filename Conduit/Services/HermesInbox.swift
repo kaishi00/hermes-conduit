@@ -170,9 +170,13 @@ struct HermesInboxDay: Identifiable, Equatable, Sendable {
     /// The day's start; nil for runs Hermes gave no delivery time.
     let day: Date?
     var items: [HermesInboxItem]
+    /// How many groups of this day come before it: a list out of order can
+    /// hold one day twice.
+    var repetition = 0
 
-    /// Its first run's: a list out of order can hold one day twice.
-    var id: String { items.first?.id ?? "" }
+    /// The day's, not a run's: one that comes or goes leaves the day's other
+    /// rows as they are.
+    var id: String { "\(day?.timeIntervalSince1970 ?? 0)#\(repetition)" }
 
     /// The runs by day, in the list's order.
     static func grouping(_ items: [HermesInboxItem], calendar: Calendar = .current) -> [HermesInboxDay] {
@@ -182,7 +186,7 @@ struct HermesInboxDay: Identifiable, Equatable, Sendable {
             if let last = days.last, last.day == day {
                 days[days.count - 1].items.append(item)
             } else {
-                days.append(HermesInboxDay(day: day, items: [item]))
+                days.append(HermesInboxDay(day: day, items: [item], repetition: days.filter { $0.day == day }.count))
             }
         }
         return days

@@ -601,6 +601,13 @@ final class HermesInboxTests: XCTestCase {
 
         XCTAssertEqual(days.map { $0.items.map(\.sessionID) }, [["a", "b"], ["c"], ["d"]])
         XCTAssertEqual(days.map(\.day), [at(28, 0), at(27, 0), nil])
+        // A day keeps its identity when its first run goes, and one the list
+        // comes back to is told apart.
+        let again = HermesInboxDay.grouping([
+            dated("b", at(28, 0)), dated("c", at(27, 23)), dated("e", at(28, 2))
+        ], calendar: calendar)
+        XCTAssertEqual(again.prefix(2).map(\.id), days.prefix(2).map(\.id))
+        XCTAssertEqual(Set(again.map(\.id)).count, 3)
     }
 
     func testAForgottenRunTakesItsUnreadAndDropsAListAskedForBefore() {
