@@ -71,8 +71,6 @@ final class CarPlayGuestCoordinator {
     private var isQuiet: Bool { soundTaken || isDeclined }
     /// The held call goes on in a moment.
     private var resuming: Task<Void, Never>?
-    /// Mute tapped while the microphone was still opening.
-    private var mutesOnceListening = false
     private var announced: String?
     private var announcement: Task<Void, Never>?
     private var interruptionObserver: NSObjectProtocol?
@@ -85,6 +83,8 @@ final class CarPlayGuestCoordinator {
     /// The voice screen on the car while its replacement is on the way.
     private var replaced: (template: CPVoiceControlTemplate, controls: CarPlayVoiceControls?)?
     private(set) var isTemplatePresented = false
+    /// Rotated by every voice screen asked for: an older one's late answer does nothing.
+    private var screen: UInt64 = 0
     private(set) var shownState: CarPlayVoiceState = .processing
     /// The call to start once the voice screen is on the car: CarPlay lets a
     /// voice app record only alongside it.
@@ -286,7 +286,6 @@ final class CarPlayGuestCoordinator {
         endCall()
         attempt &+= 1
         hasListened = false
-        mutesOnceListening = false
         announced = nil
         let call = makeCall()
         call.isSoundTaken = { [weak self] in self?.isQuiet ?? false }
@@ -328,10 +327,7 @@ final class CarPlayGuestCoordinator {
         }
         guard let model, let template, isTemplatePresented else { return start(picked, goesOn: canGoOn) }
         let controls = templateControls
-        // Mute tapped before the microphone was open still holds.
-        let mutes = mutesOnceListening
         prepareCall()
-        mutesOnceListening = mutes
         self.template = template
         templateControls = controls
         isTemplatePresented = true
@@ -343,17 +339,27 @@ final class CarPlayGuestCoordinator {
         scheduleRender()
     }
 
-    func toggleMicrophone() {
-        guard let call, let model else { return }
-        switch call.phase {
-        // The car refused the screen that shows it muted: Mute on the old one asks for that screen again.
-        case .muted where templateControls?.isMicrophoneMuted == false: installVoice()
-        case .muted:
-            soundTaken = false
-            call.resume(model)
-        case .connecting: mutesOnceListening = true
-        default: call.mute()
+    /// Mute, however often or late it's tapped: only Listen opens the microphone again.
+    func mute() {
+        guard let call else { return }
+        if isHeld {
+            // Siri or a phone call stopped the call already: it doesn't go on by itself.
+            isDeclined = true
+            cancelResume()
+            onIdle?()
+        } else if call.phase == .muted, templateControls?.isMicrophoneMuted == false {
+            // The car refused the screen that shows it muted: ask for that one again.
+            installVoice()
+        } else {
+            call.mute()
         }
+    }
+
+    /// Listen on a muted call's screen.
+    func unmute() {
+        guard let call, let model, call.phase == .muted else { return }
+        soundTaken = false
+        call.resume(model)
     }
 
     /// Stops the reply being read, or the turn still running; the car listens next.
@@ -390,10 +396,6 @@ final class CarPlayGuestCoordinator {
         // While another app has the sound, no microphone opens and nothing is read over it.
         holdIfNeeded(call)
         if isHeld { return activate(.ready) }
-        if mutesOnceListening, call.phase == .listening {
-            mutesOnceListening = false
-            call.mute()
-        }
         switch call.phase {
         case .ready:
             // Hung up by asking to.
@@ -487,6 +489,7 @@ final class CarPlayGuestCoordinator {
         self.template = template
         templateControls = controls
         isTemplatePresented = false
+        screen &+= 1
         interfacing.setRootTemplate(template, animated: false) { [weak self] success, error in
             if !success || error != nil {
                 carPlayGuestLogger.error("guest voice screen presentation failed: \(LogRedaction.describing(error), privacy: .public)")
@@ -508,12 +511,10 @@ final class CarPlayGuestCoordinator {
             replaced = nil
             self.template = previous.template
             templateControls = previous.controls
-            isTemplatePresented = true
-            interfacing?.setRootTemplate(previous.template, animated: false) { success, error in
-                guard !success || error != nil else { return }
-                carPlayGuestLogger.error("guest voice screen restore failed: \(LogRedaction.describing(error), privacy: .public)")
-            }
-            return stateActivator(previous.template, shownState)
+            // It shows a muted call, without Mute: an open microphone closes, as it says.
+            if previous.controls?.isMicrophoneMuted == true { call?.mute() }
+            stateActivator(previous.template, shownState)
+            return restoreVoice(previous.template)
         }
         replaced = nil
         isTemplatePresented = true
@@ -527,6 +528,27 @@ final class CarPlayGuestCoordinator {
             return render()
         }
         begin(model)
+    }
+
+    /// Puts back the screen a refused one was to replace. Refused too, nothing says that Mute and End are
+    /// still there, so the call ends and its microphone closes.
+    private func restoreVoice(_ template: CPVoiceControlTemplate) {
+        guard let interfacing else { return showList() }
+        isTemplatePresented = false
+        screen &+= 1
+        let screen = screen
+        interfacing.setRootTemplate(template, animated: false) { [weak self] success, error in
+            let shown = success && error == nil
+            if !shown {
+                carPlayGuestLogger.error("guest voice screen restore failed: \(LogRedaction.describing(error), privacy: .public)")
+            }
+            Task { @MainActor [weak self] in
+                guard let self, self.surface == .voice, self.screen == screen, self.template === template else { return }
+                guard shown else { return self.showList() }
+                self.isTemplatePresented = true
+                self.stateActivator(template, self.shownState)
+            }
+        }
     }
 
     /// Fenced like the owner's: a tap queued across a reconnect or a newer screen does nothing.
@@ -544,9 +566,10 @@ final class CarPlayGuestCoordinator {
                 action(self)
             }
         }
+        let mute = fenced { $0.mute() }, unmute = fenced { $0.unmute() }
         return CarPlayVoiceActionHandlers(
             startListening: fenced { $0.listen() }, showHome: fenced { $0.end() },
-            toggleMicrophone: fenced { $0.toggleMicrophone() }, endConversation: fenced { $0.end() },
+            setMicrophoneMuted: { muted in (muted ? mute : unmute)() }, endConversation: fenced { $0.end() },
             stopReply: fenced { $0.stopReply() })
     }
 
@@ -588,9 +611,12 @@ final class CarPlayGuestCoordinator {
         case .connecting, .listening, .speaking:
             guard isQuiet else { return }
             isHeld = true
+            // Mute was tapped for the turn this stops.
+            if call.mutesNext { isDeclined = true }
             call.end()
         case .failed where call.reason == "interrupted":
             isHeld = true
+            if call.mutesNext { isDeclined = true }
             // The microphone can say so before iOS's notice does.
             if !isDeclined { soundTaken = true }
         default: return

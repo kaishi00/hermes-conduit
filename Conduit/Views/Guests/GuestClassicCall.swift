@@ -32,6 +32,8 @@ final class GuestClassicCall: ObservableObject {
     var isSoundTaken: @MainActor () -> Bool = { false }
     /// The reply landed while it was taken, also when the sound is back by the time the call gets to it.
     private var unread = false
+    /// Mute came while the microphone was closed: the next turn begins muted, without opening it.
+    private(set) var mutesNext = false
 
     init(makeCapture: @escaping @MainActor () -> AudioCaptureService = { AVAudioCaptureService() },
          recognition: DeviceSpeechTranscriptionService? = nil,
@@ -52,6 +54,7 @@ final class GuestClassicCall: ObservableObject {
     func start(_ model: GuestChatModel, asksPermission: Bool = true) {
         guard phase == .ready || phase == .failed else { return }
         reason = nil
+        mutesNext = false
         // A chat opened before the bot was shared anew belongs to the old sharing.
         guard !model.sharingEnded else { return fail("access_changed") }
         guard asksPermission || allowed() else { return fail("no_permission") }
@@ -90,7 +93,11 @@ final class GuestClassicCall: ObservableObject {
     }
 
     func mute() {
-        guard phase == .listening else { return }
+        switch phase {
+        case .listening: break
+        case .connecting, .waiting, .speaking: return mutesNext = true
+        case .ready, .muted, .failed: return
+        }
         work?.cancel()
         capture?.stop()
         capture = nil
@@ -159,6 +166,11 @@ final class GuestClassicCall: ObservableObject {
                 try Task.checkCancellation()
                 try await check(model)
                 guard let marker, !model.sending, model.runningTurn == nil else { throw CancellationError() }
+                if mutesNext {
+                    mutesNext = false
+                    phase = .muted
+                    return
+                }
                 capture = mic
                 try audio.keepingGuestCall { try mic.startListening(includePreRoll: false) }
                 phase = .listening
