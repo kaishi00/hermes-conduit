@@ -723,16 +723,20 @@ final class GuestChatModel: ObservableObject {
 
     /// Pin the exact turn before send can suspend. Page reconciliation may retire
     /// it before the accept arrives; never infer which reply to speak from a row.
-    func classicReply(_ words: String, marker: String) async throws -> String {
+    /// `onArrival` runs once, as the turn's end lands: this returns later, once the send has its receipt.
+    func classicReply(_ words: String, marker: String, onArrival: @escaping @MainActor () -> Void = {}) async throws -> String {
         guard !sending, runningTurn == nil, !closed, session.isLive else { throw CancellationError() }
         let (replies, channel) = AsyncStream<GuestTranscript>.makeStream()
         var observer: AnyCancellable?
+        var arrived = false
         defer { observer?.cancel(); channel.finish() }
         // Once submitted, the send owns its receipt even if hang-up cancels audio.
         let delivery = Task { @MainActor in
             await self.send(words, retryOf: nil, classic: marker) { [session = self.session] id in
                 observer = session.$transcripts.sink { turns in
-                    if let reply = turns[id], reply.state.isClosed {
+                    if let reply = turns[id], reply.state.isClosed, !arrived {
+                        arrived = true
+                        onArrival()
                         channel.yield(reply)
                         channel.finish()
                     }

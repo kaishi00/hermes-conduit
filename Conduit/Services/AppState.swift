@@ -5806,6 +5806,13 @@ final class AppState: ObservableObject {
         set { shownRuntime.historyPageRefusedScopes = newValue }
     }
 
+    /// Scopes whose plugin couldn't run the route or never answered, and when
+    /// it's asked again (`HistoryPage.pausesScope`).
+    var historyPagePausedScopes: [String: Date] {
+        get { shownRuntime.historyPagePausedScopes }
+        set { shownRuntime.historyPagePausedScopes = newValue }
+    }
+
     /// Profile list reads sent, and the newest of them whose list (with
     /// names) was taken, so an older answer landing after it doesn't commit.
     var profileListReadsSent: UInt64 {

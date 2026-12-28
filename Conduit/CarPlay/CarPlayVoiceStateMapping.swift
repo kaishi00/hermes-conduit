@@ -9,7 +9,8 @@
 //  transcript text, reasoning, or failure detail ever crosses this boundary —
 //  the associated failure message of `.failed` is deliberately dropped here.
 //  The one piece of user text is a chat's title in Ready, shortened, which
-//  says where Listen talks.
+//  says where Listen talks. A guest's call names the bot and its owner there
+//  and through the call (CarPlayGuestCoordinator).
 //  The Error state instead names what to fix (`VoiceSetupIssue`), which the
 //  coordinator works out from the app's own state.
 //
@@ -52,6 +53,14 @@ enum CarPlayVoiceState: String, CaseIterable, Equatable {
     /// also names the chat Listen talks in, so the driver knows where the
     /// next words go; the plain title stays as the short variant.
     func titleVariants(controls: CarPlayVoiceControls) -> [String] {
+        if self == .error, let words = controls.guest?.error { return [words, titleVariants.last ?? words] }
+        // A guest's call names the bot and its owner throughout: two owners can share bots of one name.
+        if let guest = controls.guest, [.listening, .processing, .responding].contains(self) {
+            let named = controls.chatTitle.flatMap { title in
+                titleVariants.last.map { $0 + " · " + Self.shortenedChatTitle(title) }
+            }
+            return [self == .processing ? guest.processing : nil, named].compactMap { $0 } + titleVariants
+        }
         guard self == .ready, let chatTitle = controls.chatTitle else {
             return titleVariants(errorIssue: controls.errorIssue)
         }

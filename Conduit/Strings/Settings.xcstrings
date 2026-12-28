@@ -44087,6 +44087,170 @@
         }
       }
     },
+    "Urgent and due only" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur Dringendes und Fälliges"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo lo urgente y lo que vence"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Urgent et à échéance seulement"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hanya yang mendesak dan jatuh tempo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo urgenti e in scadenza"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "緊急と期限のみ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "긴급 및 기한 도래만"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko pilne i terminowe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só urgentes e com prazo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только срочное и к сроку"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca acil ve vadesi gelenler"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅紧急和到期"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅緊急和到期"
+          }
+        }
+      }
+    },
+    "Counts the chats with an approval or question waiting on you, and the things Pulse brought up that are urgent, due today or overdue." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zählt die Chats mit einer Freigabe oder Frage, die auf dich wartet, und was Pulse angesprochen hat und dringend, heute fällig oder überfällig ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuenta los chats con una aprobación o pregunta que te espera, y lo que Pulse te ha recordado que es urgente, vence hoy o está atrasado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compte les discussions avec une approbation ou une question qui t’attend, et ce que Pulse a signalé qui est urgent, à faire aujourd’hui ou en retard."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menghitung obrolan dengan persetujuan atau pertanyaan yang menunggumu, serta hal dari Pulse yang mendesak, jatuh tempo hari ini, atau terlambat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conta le chat con un’approvazione o domanda che ti aspetta e ciò che Pulse ti ha segnalato che è urgente, scade oggi o è in ritardo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたを待っている承認や質問があるチャットと、Pulseが知らせたもののうち緊急、今日が期限、または期限切れのものを数えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기다리고 있는 승인 또는 질문이 있는 채팅과, Pulse가 알려준 것 중 긴급하거나 오늘까지이거나 기한이 지난 것을 셉니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liczy czaty z zatwierdzeniem lub pytaniem, które na ciebie czeka, oraz sprawy z Pulse, które są pilne, na dziś lub zaległe."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conta os chats com uma aprovação ou pergunta esperando por você e o que o Pulse trouxe que é urgente, vence hoje ou está atrasado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Считает чаты с одобрением или вопросом, которые ждут вас, и то, о чём напомнил Pulse: срочное, со сроком сегодня или просроченное."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seni bekleyen bir onayı veya sorusu olan sohbetleri ve Pulse’ın hatırlattığı acil, bugün yapılması gereken veya gecikmiş şeyleri sayar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "统计有等待你处理的批准或问题的聊天，以及 Pulse 提醒的紧急、今天到期或已逾期的事项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "統計有等待你處理的批准或問題的聊天，以及 Pulse 提醒的緊急、今天到期或已逾期的事項。"
+          }
+        }
+      }
+    },
     "Needs you only" : {
       "localizations" : {
         "de" : {
