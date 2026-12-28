@@ -86,6 +86,8 @@ struct GuestChatStarter: Equatable, Sendable {
     let bot: String
     /// Nil once the guest was removed: still a guest's chat, and nobody's name.
     let name: String?
+    /// The guest's id, for a rename or a removal to find their chats by.
+    var guest: String? = nil
 }
 
 /// A guests route's refusal, by the plugin's code (dashboard/api/guests.py).
@@ -215,21 +217,10 @@ struct GuestsClient {
         var starters: [String: GuestChatStarter] = [:]
         for row in response["shared_sessions"] as? [[String: Any]] ?? [] {
             guard let id = row["id"] as? String, !id.isEmpty, let bot = row["bot"] as? String else { continue }
-            starters[id] = GuestChatStarter(bot: bot, name: (row["name"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+            starters[id] = GuestChatStarter(bot: bot, name: (row["name"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                            guest: row["guest"] as? String)
         }
         return starters
-    }
-
-    /// `{chat id: guest's name}` for the Shared chats among `ids` a guest started.
-    func chatAuthors(ids: [String]) async throws -> [String: String] {
-        let wanted = Array(Set(ids)).sorted().prefix(200)
-        guard !wanted.isEmpty, let joined = DashboardPath.encodedQueryComponent(wanted.joined(separator: ",")) else { return [:] }
-        let response = try await call("\(Self.path)/chat-authors?ids=\(joined)", "GET", nil, nil)
-        var names: [String: String] = [:]
-        for (chat, value) in response {
-            if let row = value as? [String: Any], let name = row["name"] as? String { names[chat] = name }
-        }
-        return names
     }
 
     /// One PATCH: only the fields given change. `capPerDay` `.some(nil)` turns the daily limit off.
@@ -363,6 +354,17 @@ extension AppState {
         project.previewSessions.filter { !isGuestPrivateRow($0) }
     }
 
+    /// How many chats a project has, or nil with Private guests' chats on the dashboard: Hermes' number
+    /// counts theirs, and the few chats its row lists can't say how many.
+    func shownChatCount(of project: ProjectSummary) -> Int? {
+        activeGuestPrivateSessions.isEmpty ? project.sessionCount : nil
+    }
+
+    /// The Private guests' chats on the dashboard on screen.
+    var activeGuestPrivateSessions: Set<String> {
+        activeDashboardID.flatMap { guestPrivateSessions[$0] } ?? []
+    }
+
     /// Content search hits outside a Private guest's chats, on the dashboard each was found on.
     func withoutGuestPrivateHits(_ hits: [SessionContentSearchHit]) -> [SessionContentSearchHit] {
         hits.filter { hit in
@@ -390,7 +392,16 @@ extension AppState {
         guard generation > (guestPrivateAppliedGeneration[dashboard] ?? 0) else { return }
         guestPrivateAppliedGeneration[dashboard] = generation
         guestPrivateSessions[dashboard] = ids
-        guestChatStarters[dashboard] = starters
+        if generation > (guestStarterEditGeneration[dashboard] ?? 0) { guestChatStarters[dashboard] = starters }
+    }
+
+    /// A guest's new name, or nil once they were removed, on the chats they started: the host confirmed it,
+    /// so the rows follow without waiting for the next read. A rename answered after the removal changes nothing.
+    func renameGuestStarter(_ guest: String, to name: String?, on dashboard: UUID) {
+        guestStarterEditGeneration[dashboard] = guestPrivateReadGeneration[dashboard]
+        guestChatStarters[dashboard] = guestChatStarters[dashboard]?.mapValues { starter in
+            starter.guest == guest && (name == nil || starter.name != nil) ? GuestChatStarter(bot: starter.bot, name: name, guest: guest) : starter
+        }
     }
 
     /// "Mei started this" for a Shared chat a guest started, "A guest started this" once that guest was removed.

@@ -302,7 +302,8 @@ extension AppState {
     /// notifications are end-to-end encrypted (the Watch's Settings), and
     /// the ringtones picked in Calls from Hermes, and the bots the Watch's
     /// Home offers to call.
-    func shareWatchCallVoices() {
+    /// With no dashboard and guest access, the Watch hears so in each of these.
+    func shareWatchCallVoices(guests: GuestApp? = nil) {
         shareMainProfileNamesWithNotifications()
         let notifications = PushNotificationService.shared
         WatchVoiceLink.shared.share(WatchPhoneContext(
@@ -319,8 +320,19 @@ extension AppState {
             pluginAsk: PluginUpdateAsk.managedAsk,
             ringtone: HermesRingtoneStore().forAll.rawValue,
             botRingtones: HermesRingtoneStore().bots,
-            agents: watchAgents()
+            agents: watchAgents(),
+            guestOnly: Self.watchGuestOnly(hasDashboard: !savedDashboardRegistry.dashboards.isEmpty,
+                                           guests: guests ?? .shared, said: WatchVoiceLink.shared.saidGuestOnly)
         ))
+    }
+
+    /// Whether the Watch has only shared bots to offer: the root's own rule (GuestRootRoute), also while
+    /// sign-in is open, since there's no Hermes to call yet. Nil when guest records can't be read and nothing was
+    /// said before: the Watch then keeps what it last heard (WatchPhoneContext.saysGuestOnly).
+    static func watchGuestOnly(hasDashboard: Bool, guests: GuestApp, said: Bool?) -> Bool? {
+        if hasDashboard { return false }
+        if guests.store.unreadable { return said }
+        return GuestRootRoute.choose(hasDashboard: false, hasGuestAccess: guests.hasAccess, wantsOwnLogin: false) == .guestApp
     }
 
     /// The Notification Service Extension names the main bot's pushes as

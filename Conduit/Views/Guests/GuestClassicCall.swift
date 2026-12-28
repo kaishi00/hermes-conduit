@@ -28,6 +28,13 @@ final class GuestClassicCall: ObservableObject {
     /// This device's one guest call: held from the start to the end.
     private var claim: VoiceAudioLease?
     private var watching: AnyCancellable?
+    /// Whether another app (Siri, a phone call) has the sound: a reply that comes meanwhile stays in the chat, unread.
+    var isSoundTaken: @MainActor () -> Bool = { false }
+    /// The reply landed while it was taken, also when the sound is back by the time the call gets to it.
+    private var unread = false
+    /// Mute came while the microphone was closed: a reply is still read, and the next turn begins muted without
+    /// opening it, also when Stop cuts the reply short. `listen` takes it, so the work under way goes on.
+    private(set) var mutesNext = false
 
     init(makeCapture: @escaping @MainActor () -> AudioCaptureService = { AVAudioCaptureService() },
          recognition: DeviceSpeechTranscriptionService? = nil,
@@ -48,6 +55,7 @@ final class GuestClassicCall: ObservableObject {
     func start(_ model: GuestChatModel, asksPermission: Bool = true) {
         guard phase == .ready || phase == .failed else { return }
         reason = nil
+        mutesNext = false
         // A chat opened before the bot was shared anew belongs to the old sharing.
         guard !model.sharingEnded else { return fail("access_changed") }
         guard asksPermission || allowed() else { return fail("no_permission") }
@@ -86,7 +94,11 @@ final class GuestClassicCall: ObservableObject {
     }
 
     func mute() {
-        guard phase == .listening else { return }
+        switch phase {
+        case .listening: break
+        case .connecting, .waiting, .speaking: return mutesNext = true
+        case .ready, .muted, .failed: return
+        }
         work?.cancel()
         capture?.stop()
         capture = nil
@@ -155,6 +167,11 @@ final class GuestClassicCall: ObservableObject {
                 try Task.checkCancellation()
                 try await check(model)
                 guard let marker, !model.sending, model.runningTurn == nil else { throw CancellationError() }
+                if mutesNext {
+                    mutesNext = false
+                    phase = .muted
+                    return
+                }
                 capture = mic
                 try audio.keepingGuestCall { try mic.startListening(includePreRoll: false) }
                 phase = .listening
@@ -180,10 +197,15 @@ final class GuestClassicCall: ObservableObject {
                 if ClassicEndCommand.matches(words, endPhrases: VoiceSpokenCommandDefaults.endConversationPhrases) { return end() }
                 readbackCut = false
                 // Hanging up releases audio, not a typed-equivalent turn already in flight.
-                let reply = try await model.classicReply(words, marker: marker)
+                unread = false
+                let reply = try await model.classicReply(words, marker: marker) { [weak self] in
+                    guard let self else { return }
+                    self.unread = self.isSoundTaken()
+                }
                 try Task.checkCancellation()
-                if !reply.isEmpty {
-                    try await check(model)
+                if !reply.isEmpty { try await check(model) }
+                guard !isSoundTaken() else { throw CallError.interrupted }
+                if !reply.isEmpty, !unread {
                     phase = .speaking
                     readbackCut = try await readout.say(reply)
                 }

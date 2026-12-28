@@ -122,7 +122,7 @@ enum WorkstreamsGuideRules {
     /// one it started was the last thing to learn, once it has started two.
     /// With one there's still the second to ask for.
     static func opened(_ ref: String, in progress: WorkstreamsGuideProgress, items: [BotWorkItem]) -> WorkstreamsGuideProgress {
-        guard progress.isActive, progress.step == .askAgain || progress.step == .open else { return progress }
+        guard progress.isActive, progress.step.isTry || progress.step == .open else { return progress }
         var next = withWork(progress, items: items)
         let tried = next.tried ?? []
         guard tried.contains(ref), progress.step == .open || tried.count > 1 else { return progress }

@@ -32,6 +32,20 @@ enum WatchGuestInviteAnswer: Equatable {
     case noAnswer
 }
 
+extension WatchPhoneContext {
+    /// Whether the iPhone has guest access only, or nil where this doesn't tell: the iPhone couldn't read its
+    /// guest records. A dashboard says no, from an iPhone app that knows nothing of guests too.
+    var saysGuestOnly: Bool? { guestOnly ?? (activeDashboardID == nil ? nil : false) }
+
+    /// Shared before what an earlier launch sent could be read: where this doesn't tell, that word stands.
+    func keepingGuestOnly(from last: WatchPhoneContext?) -> WatchPhoneContext {
+        guard guestOnly == nil, let said = last?.guestOnly else { return self }
+        var kept = self
+        kept.guestOnly = said
+        return kept
+    }
+}
+
 /// Every owner sharing bots with this Watch, and one running `GuestSession`
 /// for each while the app is on screen.
 @MainActor
@@ -70,6 +84,8 @@ final class WatchGuests: ObservableObject {
     /// The iPhone's list came this launch, an empty one too.
     private var heard = false
     private var joins: [String: Task<Void, Never>] = [:]
+    /// Owners with a Live call on, which goes on with the wrist down: how many hold each.
+    private var held: [String: Int] = [:]
     static let epochsKey = "watch.guest.epochs"
     static let spentKey = "watch.guest.spent"
 
@@ -86,6 +102,48 @@ final class WatchGuests: ObservableObject {
     var joined: [GuestAccess] { store.joined }
 
     // MARK: - What the iPhone says
+
+    /// The iPhone has guest access only: no Hermes of the wearer's to call. As last heard, in an
+    /// earlier launch too: the app can open, and call on open, before the iPhone's word is read.
+    var guestOnly: Bool { defaults.bool(forKey: Self.guestOnlyKey) }
+    static let guestOnlyKey = "watch.guest.only"
+
+    /// Whether the iPhone's last word was read this launch, or waited for long enough. None at all counts too.
+    private(set) var modeRead = false
+    private var awaitingMode: [(_ guestOnly: Bool) -> Void] = []
+    /// How long a call asked for at a cold start waits for that. It's read off the Watch itself, so the
+    /// iPhone being away doesn't hold it up; if it never comes, what was last heard decides.
+    var modeWait: Duration = .seconds(2)
+
+    /// Runs `act` once it's known whether the wearer has a Hermes of their own to call: at once, as a
+    /// rule, and never later than `modeWait`.
+    func whenModeKnown(_ act: @escaping (_ guestOnly: Bool) -> Void) {
+        guard !modeRead else { return act(guestOnly) }
+        awaitingMode.append(act)
+        guard awaitingMode.count == 1 else { return }
+        Task { [weak self, modeWait] in
+            try? await Task.sleep(for: modeWait)
+            self?.settleMode()
+        }
+    }
+
+    /// The iPhone's word was read, or didn't come in time: from here on nothing waits for it.
+    private func settleMode() {
+        modeRead = true
+        let waiting = awaitingMode
+        awaitingMode = []
+        for act in waiting { act(guestOnly) }
+    }
+
+    /// The iPhone's context, as it's read at launch (nil: it never shared one) and each time it changes.
+    func phoneSaid(_ context: WatchPhoneContext?) {
+        if let says = context?.saysGuestOnly, guestOnly != says {
+            objectWillChange.send()
+            defaults.set(says, forKey: Self.guestOnlyKey)
+        }
+        settleMode()
+        offered(context?.guests)
+    }
 
     /// The iPhone's list. Nil (an iPhone app without this, or one that can't
     /// read its own records) says nothing: what's here stays.
@@ -115,7 +173,14 @@ final class WatchGuests: ObservableObject {
     /// running is asked after when the app is back.
     func wentToBackground() {
         active = false
-        for session in sessions.values { session.stop() }
+        for (owner, session) in sessions where held[owner] == nil { session.stop() }
+    }
+
+    /// A Live call needs its owner's session, in the background too.
+    func hold(_ owner: String, _ on: Bool) {
+        let count = (held[owner] ?? 0) + (on ? 1 : -1)
+        held[owner] = count > 0 ? count : nil
+        if held[owner] == nil, !active { sessions[owner]?.stop() }
     }
 
     // MARK: - Joining

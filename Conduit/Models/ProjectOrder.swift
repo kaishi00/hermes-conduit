@@ -81,27 +81,32 @@ struct ProjectOrder: Equatable {
         ProjectAcrossProfiles.folderKey(project.primaryPath) ?? project.id
     }
 
-    /// When a project last had a chat: Hermes' own time, else its newest preview's.
-    static func lastActivity(of project: ProjectSummary) -> TimeInterval? {
-        project.lastActive ?? project.previewSessions.compactMap(\.lastActivityAt).max()
+    /// When a project last had a chat: Hermes' own time, else its newest preview's. With one of `hidden`
+    /// (Private guests' chats) among its newest, that time can be theirs: the newest other preview's.
+    static func lastActivity(of project: ProjectSummary, hiding hidden: Set<String> = []) -> TimeInterval? {
+        if !hidden.isEmpty {
+            let shown = project.previewSessions.filter { !GuestsClient.isPrivate($0, in: hidden) }
+            if shown.count < project.previewSessions.count { return shown.compactMap(\.lastActivityAt).max() }
+        }
+        return project.lastActive ?? project.previewSessions.compactMap(\.lastActivityAt).max()
     }
 
     /// `projects` as the list shows them: Home first, then the rest in this order.
-    func arranged(_ projects: [ProjectSummary]) -> [ProjectSummary] {
+    func arranged(_ projects: [ProjectSummary], hiding hidden: Set<String> = []) -> [ProjectSummary] {
         let rest = projects.filter { !$0.isHome }
         let ordered: [ProjectSummary]
         switch sort {
-        case .recent: ordered = Self.byRecent(rest)
+        case .recent: ordered = Self.byRecent(rest, hiding: hidden)
         case .name: ordered = rest.sorted(by: Self.byName)
-        case .custom: ordered = order.arrange(Self.byRecent(rest), name: Self.key(of:))
+        case .custom: ordered = order.arrange(Self.byRecent(rest, hiding: hidden), name: Self.key(of:))
         }
         return projects.filter(\.isHome) + ordered
     }
 
     /// Newest activity first; ones with none last, by name.
-    private static func byRecent(_ projects: [ProjectSummary]) -> [ProjectSummary] {
+    private static func byRecent(_ projects: [ProjectSummary], hiding hidden: Set<String>) -> [ProjectSummary] {
         projects.sorted { a, b in
-            switch (lastActivity(of: a), lastActivity(of: b)) {
+            switch (lastActivity(of: a, hiding: hidden), lastActivity(of: b, hiding: hidden)) {
             case let (x?, y?) where x != y: return x > y
             case (_?, nil): return true
             case (nil, _?): return false

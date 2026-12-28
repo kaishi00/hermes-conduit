@@ -8,7 +8,7 @@ enum NotificationCategories {
         center.setNotificationCategories([
             HermesCallNotifications.category(), HermesCallNotifications.missedCategory(), PulseNotifications.category(),
             ApprovalNotifications.category(showingCommand: true), ApprovalNotifications.category(showingCommand: false),
-            ChatReplyNotifications.category()
+            ChatReplyNotifications.category(), GuestRingNotifications.category()
         ])
     }
 }

@@ -22,6 +22,29 @@ struct GuestHomeView: View {
     @State private var looked = false
     /// The owner's reminders screen the home asked to open.
     @State private var remindersOpen: GuestRemindersOpen?
+    /// Goes up as the guest opens or closes a chat or the reminders, so a tapped chat still being looked
+    /// for never takes the place of what they did since, one opened and closed again included.
+    @State private var moves = 0
+
+    private var openedByGuest: Binding<GuestChatOpen?> {
+        Binding(get: { opened }, set: { next in
+            if next != opened { moved() }
+            opened = next
+        })
+    }
+
+    private var remindersByGuest: Binding<GuestRemindersOpen?> {
+        Binding(get: { remindersOpen }, set: { next in
+            if next != remindersOpen { moved() }
+            remindersOpen = next
+        })
+    }
+
+    /// Whatever they do after a tap was taken, closing this home then doesn't bring its chat back.
+    private func moved() {
+        moves += 1
+        app.takenTap = nil
+    }
 
     var body: some View {
         List {
@@ -29,7 +52,7 @@ struct GuestHomeView: View {
                 if let session = app.session(ownerInbox: access.ownerInbox) {
                     GuestOwnerSection(session: session, downloads: app.downloads(for: access.ownerInbox),
                                       bot: $picked[access.ownerInbox], listed: { listed[access.ownerInbox] = $0 },
-                                      opened: $opened, remindersOpen: $remindersOpen)
+                                      opened: openedByGuest, remindersOpen: remindersByGuest)
                 }
             }
         }
@@ -44,6 +67,7 @@ struct GuestHomeView: View {
         }
         .onChange(of: opened) { _, open in
             guard isTapScreen else { return }
+            app.tapScreenOpen = open?.id
             app.tapScreenChat = open.map { app.bound(GuestRoute(owner: $0.ownerInbox, bot: $0.bot.id, chat: $0.chat)) }
         }
         // Here, outside the List: a destination inside its lazy rows breaks the section's layout
@@ -53,16 +77,19 @@ struct GuestHomeView: View {
             if let open = opened, !owners.contains(open.ownerInbox) { opened = nil }
             if let open = remindersOpen, !owners.contains(open.ownerInbox) { remindersOpen = nil }
         }
-        .navigationDestination(item: $opened) { open in
+        .navigationDestination(item: openedByGuest) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
                                                     downloads: app.downloads(for: open.ownerInbox), classic: open.call != nil),
-                              call: open.call)
+                              call: open.call,
+                              named: { chat in
+                                  if isTapScreen { app.tapScreenChatNamed(chat, open: open.id) }
+                              })
                     // Another chat opened in its place is that one, never the last one's model.
                     .id(open.id)
             }
         }
-        .navigationDestination(item: $remindersOpen) { open in
+        .navigationDestination(item: remindersByGuest) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestRemindersView(session: session, botName: open.botName,
                                    downloads: app.downloads(for: open.ownerInbox))
@@ -74,12 +101,17 @@ struct GuestHomeView: View {
     private func openTapped(_ wanted: GuestRoute?) {
         guard let wanted, app.takesTaps(tapScreen: isTapScreen) else { return }
         app.openRoute = nil
-        if isTapScreen { app.tapScreenChat = wanted }
-        let tap = app.tapOrder, before = opened, reminders = remindersOpen
+        let tap = app.tapOrder, before = moves
+        if isTapScreen { app.tapScreenChat = wanted } else { app.takenTap = (wanted, tap, Date()) }
         Task {
             let place = await app.destination(for: wanted)
             // A newer tap, or the guest opened something else while the owner was asked.
-            guard app.tapOrder == tap, opened == before, remindersOpen == reminders else { return }
+            guard app.tapOrder == tap else { return }
+            guard moves == before else {
+                // Nothing they opened since is up: unlocking shows the home, not the chat they passed over.
+                if isTapScreen, opened == nil { app.tapScreenChat = nil }
+                return
+            }
             remindersOpen = nil
             guard let place else {
                 opened = nil

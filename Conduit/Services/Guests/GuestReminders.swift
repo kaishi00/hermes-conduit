@@ -21,6 +21,8 @@ struct GuestReminderRow: Equatable, Identifiable, Sendable {
     enum How: Equatable, Sendable {
         case notification
         case message
+        /// Rings with Answer and Decline, then reads it aloud.
+        case call
         case other(String)
     }
 
@@ -105,6 +107,7 @@ struct GuestReminderRow: Equatable, Identifiable, Sendable {
         switch howText {
         case "notification": how = .notification
         case "message": how = .message
+        case "call": how = .call
         default: how = .other(howText)
         }
         self.init(id: id, bot: bot, text: text, how: how, at: at, zone: zone, start: start,
@@ -229,6 +232,11 @@ struct GuestArrivedReminder: Codable, Equatable, Identifiable, Sendable {
 enum GuestReminders {
     static let maxArrived = 20
     static let maxSeen = 50
+
+    /// One time a reminder came round, `<reminder>.<due>`.
+    static func isRingID(_ id: String) -> Bool {
+        id.range(of: "^[0-9a-f]{16}\\.[0-9]{1,12}$", options: .regularExpression) != nil
+    }
 
     static func isReminderID(_ id: String) -> Bool {
         id.count == 16 && id.allSatisfy { "0123456789abcdef".contains($0) }
@@ -363,6 +371,8 @@ enum GuestReminders {
             return AppLocalization.string("Notification", language: language)
         case .message:
             return AppLocalization.string("Notification and message", table: .rooms, language: language)
+        case .call:
+            return AppLocalization.string("Rings and reads aloud", table: .rooms, language: language)
         case .other:
             return AppLocalization.string("Reminder", language: language)
         }
@@ -441,6 +451,7 @@ extension GuestSession {
             guard let id, GuestReminders.isReminderID(id) else { throw GuestRequestError(code: "unavailable") }
         }
         var fields: [GuestJSON.Member] = [.init("zone", .string(zone()))]
+        if onRing != nil { fields.append(.init("rings", .bool(true))) }
         if action != .list { fields.append(.init("do", .string(action.rawValue))) }
         if let id { fields.append(.init("id", .string(id))) }
         let data: GuestJSON
@@ -483,10 +494,12 @@ extension GuestSession {
     }
 
     /// Dismisses one arrived card; its id stays seen, so a redelivery never shows it again.
-    func dismissArrivedReminder(id: String) {
+    /// False when that couldn't be saved, and the card is still there.
+    @discardableResult
+    func dismissArrivedReminder(id: String) -> Bool {
         guard let arrived = access.arrivedReminders, arrived.contains(where: { $0.id == id }),
-              isLive else { return }
-        _ = update { access in
+              isLive else { return true }
+        return update { access in
             let kept = (access.arrivedReminders ?? []).filter { $0.id != id }
             access.arrivedReminders = kept.isEmpty ? nil : kept
         }

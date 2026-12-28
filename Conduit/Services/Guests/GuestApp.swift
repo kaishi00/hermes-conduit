@@ -50,6 +50,8 @@ final class GuestApp: ObservableObject {
                                  tellWatch: { WatchVoiceLink.shared.shareGuests($0) })
 
     let store: GuestAccessStore
+    /// Reminders that call, on this device.
+    private(set) lazy var reminderCalls = GuestReminderCalls(app: self)
     @Published private(set) var sessions: [String: GuestSession] = [:]
     /// Each joined owner's files and bot pictures, shared by its chats (stage 3).
     @Published private(set) var downloads: [String: GuestDownloads] = [:]
@@ -63,6 +65,10 @@ final class GuestApp: ObservableObject {
     @Published var tapScreen: GuestTapScreen?
     /// The chat open in it, or being opened, so one put away and shown again comes back on that chat.
     var tapScreenChat: GuestRoute?
+    /// Which opening of a chat there that is: a new chat's id can come once its view has gone.
+    var tapScreenOpen: UUID?
+    /// The tap a guest home (not the tap's own) took last, and when.
+    var takenTap: (route: GuestRoute, order: Int, at: Date)?
     /// A tapped notification from an owner this device has nothing left of.
     @Published var tapRefused = false
     /// Guest homes on screen, but not the tap's own (GuestRootView): one of those on its way out takes nothing.
@@ -108,6 +114,9 @@ final class GuestApp: ObservableObject {
         linkedInvite = GuestLinkedInvite(id: linked.id, text: text)
     }
 
+    /// What bots may read on this device, and their asks (stage 6).
+    let phone: GuestPhoneDesk
+
     private let mailbox: (URL) -> GuestMailboxing
     /// Where fetched files and bot pictures are kept (a temp folder in tests).
     private let downloadsRoot: URL
@@ -132,8 +141,9 @@ final class GuestApp: ObservableObject {
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
          finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot,
          uploadsRoot: URL = GuestUploads.defaultRoot, shareDefaults: UserDefaults? = nil, shareInbox: ShareDraftInbox? = nil,
-         tellWatch: (([WatchGuestOffer]) -> Void)? = nil) {
+         tellWatch: (([WatchGuestOffer]) -> Void)? = nil, phone: GuestPhoneDesk? = nil) {
         self.tellWatch = tellWatch
+        self.phone = phone ?? GuestPhoneDesk()
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
@@ -189,6 +199,19 @@ final class GuestApp: ObservableObject {
                 if let current = self.store.access(ownerInbox: gone.ownerInbox), current.deviceID != gone.deviceID { return }
                 self.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
                 self.forgetFiles(of: gone)
+            }
+            phone.attach(session)
+            session.onRing = { [weak self, weak session] id, bot, text, until in
+                guard let session else { return }
+                self?.reminderCalls.offer(id: id, bot: bot, text: text, until: until, from: session)
+            }
+            session.onRingOver = { [weak self, weak session] id, outcome in
+                guard let session else { return }
+                self?.reminderCalls.over(id: id, outcome: outcome, from: session)
+            }
+            session.onBotsTakenBack = { [weak self, weak session] bots in
+                guard let session else { return }
+                self?.reminderCalls.tookBack(bots, from: session)
             }
             sessions[access.ownerInbox] = session
             downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)

@@ -88,4 +88,19 @@ final class ProjectOrderTests: XCTestCase {
         XCTAssertEqual(ProjectOrder.lastActivity(of: withPreview), 50)
         XCTAssertEqual(ProjectOrder.lastActivity(of: alpha), 100)
     }
+
+    /// A Private guest's newer chat doesn't move the owner's project up.
+    func testAPrivateGuestsChatLeavesRecentAlone() {
+        func chat(_ id: String, _ at: TimeInterval) -> SessionSummary {
+            SessionSummary(id: id, alternateIds: [], title: "Chat", model: "Hermes", updatedLabel: "now", lastActivityAt: at,
+                           profile: "default", source: .chat, isActive: false, isArchived: false, lineageRootId: nil)
+        }
+        var theirs = project("p_e", "Echo", active: 900)
+        theirs.previewSessions = [chat("mei", 900), chat("own", 150)]
+        var only = project("p_f", "Foxtrot", active: 800)
+        only.previewSessions = [chat("mei-2", 800)]
+        XCTAssertEqual(ids(ProjectOrder().arranged([alpha, beta, theirs, only])), ["p_e", "p_f", "p_b", "p_a"])
+        XCTAssertEqual(ids(ProjectOrder().arranged([alpha, beta, theirs, only], hiding: ["mei", "mei-2"])), ["p_b", "p_e", "p_a", "p_f"])
+        XCTAssertEqual(ProjectOrder.lastActivity(of: alpha, hiding: ["mei"]), 100)
+    }
 }

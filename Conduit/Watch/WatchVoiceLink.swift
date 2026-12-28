@@ -153,20 +153,13 @@ final class WatchVoiceLink: ObservableObject {
         resendGuests()
     }
 
-    /// Conduit here only has guest access: the Watch shows no dashboard's bots or calls. The
-    /// next context a dashboard shares ends it.
-    func shareGuestOnly(accent: String) {
-        var only = WatchPhoneContext(accent: accent)
-        only.guests = guests ?? lastSent?.guests
-        only.guestOnly = true
-        context = only
-        contextSync.setContext(only)
-        sendContext()
-    }
+    /// What the Watch was last told of this iPhone having guest access only.
+    var saidGuestOnly: Bool? { (context ?? lastSent)?.guestOnly }
 
     private func resendGuests() {
-        // Nobody shared a context yet this launch, and there's none from before to add to: it goes
-        // with the first one, or once the session is up.
+        // What an earlier launch sent can't be read before the session is up, and an empty one in its
+        // place would take the Watch's bots and guest-only state away: it goes then, or with the first one shared.
+        guard context != nil || isActivated else { return }
         guard let guests, var next = context ?? lastSent ?? (guests.isEmpty ? nil : WatchPhoneContext()) else { return }
         next.guests = guests
         context = next
@@ -212,6 +205,10 @@ final class WatchVoiceLink: ObservableObject {
         if activation {
             log.note("linkActivated", ["paired": session.isPaired, "watchAppInstalled": session.isWatchAppInstalled])
         }
+        if isActivated, let context, case let waiting = context.keepingGuestOnly(from: lastSent), waiting != context {
+            self.context = waiting
+            contextSync.setContext(waiting)
+        }
         if isActivated, context == nil { resendGuests() } else { sendContext() }
         if isActivated {
             let tickets = unsentConfirmations
@@ -245,10 +242,10 @@ final class WatchVoiceLink: ObservableObject {
         case .guestInvite(let owner, let epoch):
             // Only its answer carries the invite, so one nobody waits for makes none.
             guard let reply else { return }
-            let task = UIApplication.shared.beginBackgroundTask(withName: "guest-watch-invite")
+            let end = BackgroundTaskHold.begin("conduit.guestWatch.invite")
             Task {
                 reply(WatchVoiceWire.encode(await GuestApp.shared.answerWatch(owner: owner, epoch: epoch)))
-                if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+                end()
             }
         default:
             reply?([:])

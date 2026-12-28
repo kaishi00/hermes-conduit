@@ -358,6 +358,20 @@ extension GuestAccessTests {
         XCTAssertEqual(mailbox.bodies("guest.watch").last?["do"]?.string, "remove")
     }
 
+    /// What the switch says when it didn't go off, and whose bots it's for.
+    @MainActor
+    func testTheSwitchSaysWhatFailedAndWhoseItIs() throws {
+        let (session, _, _) = try phoneFixture(epoch: "epoch-1", respond: { _ in [] })
+        defer { session.stop() }
+        let access = session.access
+        let unconfirmed = GuestWatchText.offFailed(access, code: "unreachable")
+        XCTAssertTrue(unconfirmed.contains("may still have access"), unconfirmed)
+        XCTAssertEqual(GuestWatchText.offFailed(access, code: nil), unconfirmed)
+        XCTAssertEqual(GuestWatchText.offFailed(access, code: GuestSession.watchUnsaved), "Couldn't save", "the Watch's access has ended")
+        XCTAssertEqual(GuestWatchText.label(access, of: 1), "Apple Watch")
+        XCTAssertEqual(GuestWatchText.label(access, of: 2), "Apple Watch, \(access.ownerName)")
+    }
+
     /// Records the iPhone can't read just now are never told to the Watch as "none".
     @MainActor
     func testAnUnreadableIPhoneTellsTheWatchNothing() throws {
@@ -380,6 +394,153 @@ extension GuestAccessTests {
         app.refresh()
         defer { app.session(ownerInbox: access.ownerInbox)?.stop() }
         XCTAssertEqual(told.last, [try Self.watchOffer()])
+    }
+
+    /// With guest access only, each of the iPhone's routine updates to the Watch says so, not just the first.
+    @MainActor
+    func testRoutineWatchUpdatesKeepGuestOnly() throws {
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+        let app = GuestApp(store: GuestAccessStore(defaults: defaults), downloadsRoot: Self.tempRoot(), uploadsRoot: Self.tempRoot())
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        XCTAssertTrue(appState.savedDashboardRegistry.dashboards.isEmpty)
+        appState.shareWatchCallVoices(guests: app)
+        XCTAssertEqual(WatchVoiceLink.shared.context?.guestOnly, false, "neither guest access nor a dashboard")
+        XCTAssertTrue(app.store.save(try Self.access()))
+        for _ in 0..<2 {
+            appState.shareWatchCallVoices(guests: app)
+            XCTAssertEqual(WatchVoiceLink.shared.context?.guestOnly, true)
+        }
+        XCTAssertEqual(AppState.watchGuestOnly(hasDashboard: true, guests: app, said: true), false, "a dashboard ends it")
+    }
+
+    /// Guest records behind a locked Keychain say nothing new.
+    @MainActor
+    func testLockedGuestRecordsKeepWhatTheWatchWasTold() throws {
+        let backend = InMemoryKeychainBackend()
+        KeychainHelper.useBackendForTesting(backend)
+        backend.unreadableAccounts = [KeychainHelper.guestAccessKey]
+        let app = GuestApp(store: GuestAccessStore(), downloadsRoot: Self.tempRoot(), uploadsRoot: Self.tempRoot())
+        XCTAssertTrue(app.store.unreadable)
+        XCTAssertEqual(AppState.watchGuestOnly(hasDashboard: false, guests: app, said: true), true)
+        XCTAssertNil(AppState.watchGuestOnly(hasDashboard: false, guests: app, said: nil))
+        // An iPhone just started, locked, before it can read what it said last: that word reaches the Watch as
+        // it's encoded, and must not end guest-only there.
+        AppState(defaults: try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString)), loadSavedConnection: false)
+            .shareWatchCallVoices(guests: app)
+        let sent = try XCTUnwrap(WatchVoiceLink.shared.context)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+        defaults.set(true, forKey: WatchGuests.guestOnlyKey)
+        let watch = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+        var unsure = sent
+        unsure.guestOnly = nil
+        watch.phoneSaid(WatchPhoneContext.decode(unsure.encoded()))
+        XCTAssertTrue(watch.guestOnly)
+        unsure.guestOnly = false
+        watch.phoneSaid(WatchPhoneContext.decode(unsure.encoded()))
+        XCTAssertFalse(watch.guestOnly, "a definite no ends it")
+    }
+
+    /// What an iPhone shared while it couldn't tell goes out with the word an earlier launch sent.
+    func testAnEarlierWordFillsInWhereThisLaunchCannotTell() {
+        let locked = WatchPhoneContext(accent: "gold")
+        for said in [true, false] {
+            let sent = locked.keepingGuestOnly(from: WatchPhoneContext(guestOnly: said))
+            XCTAssertEqual(sent.guestOnly, said)
+            XCTAssertEqual(sent.accent, "gold", "the rest is this launch's")
+        }
+        XCTAssertNil(locked.keepingGuestOnly(from: nil).guestOnly)
+        XCTAssertNil(locked.keepingGuestOnly(from: WatchPhoneContext()).guestOnly)
+        XCTAssertEqual(WatchPhoneContext(guestOnly: false).keepingGuestOnly(from: WatchPhoneContext(guestOnly: true)).guestOnly, false)
+    }
+
+    /// Calls asked for while the mode isn't known: a later call or a tapped notification decides, and a lowered
+    /// wrist only holds the open up.
+    func testOnlyTheLastAskStartsACallOnceTheModeIsKnown() {
+        var starts = WatchDeferredStarts()
+        let shortcut = starts.ask, open = starts.ask
+        XCTAssertTrue(starts.counts(shortcut) && starts.openCounts(open))
+        starts.notificationTapped()
+        XCTAssertTrue(starts.counts(shortcut), "the shortcut asked for a call")
+        XCTAssertFalse(starts.openCounts(open))
+        // The wrist goes down and comes up, once.
+        let again = starts.ask
+        starts.openWaitsForTheWrist(again)
+        XCTAssertTrue(starts.cameToTheFront())
+        XCTAssertFalse(starts.cameToTheFront())
+        // Left for the watch face, or another call began: it doesn't come back.
+        starts.openWaitsForTheWrist(again)
+        starts.leftTheApp()
+        XCTAssertFalse(starts.cameToTheFront())
+        starts.openWaitsForTheWrist(again)
+        starts.started()
+        XCTAssertFalse(starts.cameToTheFront())
+        XCTAssertFalse(starts.counts(shortcut) || starts.openCounts(again), "a call that began and ended isn't started again")
+    }
+
+    /// The Watch opens before it has read the iPhone's word: what it last heard decides whether it may call.
+    @MainActor
+    func testTheWatchRemembersGuestOnlyAcrossLaunches() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+        let first = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+        XCTAssertFalse(first.guestOnly)
+        first.phoneSaid(WatchPhoneContext(guestOnly: true))
+        let next = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+        XCTAssertTrue(next.guestOnly)
+        next.phoneSaid(nil)
+        XCTAssertTrue(next.guestOnly)
+        next.phoneSaid(WatchPhoneContext(activeDashboardID: "A"))
+        XCTAssertFalse(WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults).guestOnly)
+    }
+
+    /// A shortcut or call on open at a cold start waits for the mode, then does what it says; later ones don't wait.
+    @MainActor
+    func testAColdStartCallWaitsForTheMode() throws {
+        for (context, expected) in [(WatchPhoneContext(guestOnly: true), true), (WatchPhoneContext(activeDashboardID: "A"), false),
+                                    (WatchPhoneContext(activeDashboardID: "A", guests: [try Self.watchOffer()]), false)] {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+            // The other word from an earlier launch: only this launch's counts.
+            defaults.set(!expected, forKey: WatchGuests.guestOnlyKey)
+            let guests = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+            var heard: [Bool] = []
+            guests.whenModeKnown { heard.append($0) }
+            guests.whenModeKnown { heard.append($0) }
+            XCTAssertEqual(heard, [], "nothing starts before the mode is known")
+            guests.phoneSaid(context)
+            XCTAssertEqual(heard, [expected, expected])
+            guests.whenModeKnown { heard.append($0) }
+            XCTAssertEqual(heard, [expected, expected, expected])
+            guests.phoneSaid(context)
+            XCTAssertEqual(heard.count, 3, "each runs once")
+        }
+    }
+
+    /// An iPhone that never shared anything, or a link that never comes up, holds nobody's call for good.
+    @MainActor
+    func testAColdStartCallNeverWaitsForAMissingPhone() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+        let never = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+        var heard: [Bool] = []
+        never.phoneSaid(nil)
+        never.whenModeKnown { heard.append($0) }
+        XCTAssertEqual(heard, [false])
+        for last in [false, true] {
+            defaults.set(last, forKey: WatchGuests.guestOnlyKey)
+            let silent = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+            silent.modeWait = .milliseconds(30)
+            heard = []
+            silent.whenModeKnown { heard.append($0) }
+            try await waitUntil { heard == [last] }
+            silent.phoneSaid(nil)
+            XCTAssertEqual(heard, [last], "once only")
+            let later = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+            later.modeWait = .milliseconds(30)
+            heard = []
+            later.whenModeKnown { heard.append($0) }
+            try await waitUntil { heard == [last] }
+            later.whenModeKnown { heard.append($0) }
+            XCTAssertEqual(heard, [last, last], "waited for once: the next one starts at once")
+        }
     }
 
     /// The Watch and iPhone apps update apart: a context from before guest access says nothing about it.

@@ -100,6 +100,21 @@ final class GuestSession: ObservableObject {
     /// The owner's Hermes ended a Live call, and why.
     let liveOver = PassthroughSubject<(call: String, reason: String), Never>()
 
+    /// What this device lets a bot read, sent with each message, and a bot's ask to read it (stage 6).
+    /// Nil on a device with nothing to read, which then is never asked.
+    var phoneOffers: ((String) -> [GuestPhoneKind]?)?
+    var onPhoneAsk: ((GuestPhoneAsk) -> Void)?
+    /// The guest pressed Stop on a turn: called before the owner is told.
+    var onStop: ((String) -> Void)?
+    /// Turns the guest pressed Stop on here: nothing more is read for them, whether or not the owner heard yet.
+    private(set) var stoppedTurns: Set<String> = []
+    /// A reminder that calls came round (its id, bot, words and until when it rings), and how one ended.
+    /// Only a device with something to ring says it does: the Watch, which runs this session too, never sets it.
+    var onRing: ((_ id: String, _ bot: String, _ text: String, _ until: Date) -> Void)?
+    var onRingOver: ((_ id: String, _ outcome: String) -> Void)?
+    /// Bots the owner no longer shares, as this device hears it.
+    var onBotsTakenBack: ((Set<String>) -> Void)?
+
     /// Called once when the owner revokes this guest (not on Leave).
     var onRevoked: ((GuestAccess) -> Void)?
 
@@ -133,7 +148,7 @@ final class GuestSession: ObservableObject {
     private var uploadRefusals: [String: String] = [:]
     /// `guest.chunk`s arriving for a `guest.file` request, by req.
     private var chunkBuffers: [String: [Int: Data]] = [:]
-    private var leaving = false
+    @Published private(set) var leaving = false
     /// Set by stop(): work still in flight then (a fetch, a send's accept) changes nothing saved, so a session
     /// stopped because its record was removed never writes the record back.
     @Published private(set) var stopped = false
@@ -305,7 +320,24 @@ final class GuestSession: ObservableObject {
             revokedNow()
         case "guest.reminder":
             guard isLive, !leaving else { return }
-            if !recordReminder(body) { reminderUnsaved = true }
+            let isNew = body["id"]?.string.map { !(access.seenReminderIDs ?? []).contains($0) } ?? false
+            guard recordReminder(body) else {
+                reminderUnsaved = true
+                return
+            }
+            // Kept first, so it's there to read whether or not anyone answers. A redelivery never rings again.
+            if isNew, let id = body["id"]?.string, (access.seenReminderIDs ?? []).contains(id), GuestReminders.isRingID(id), let bot = body["bot"]?.string,
+               let text = body["text"]?.string, let ring = body["ring"], ring["over"] == nil {
+                onRing?(id, bot, text, Self.date(ring["until"]))
+            }
+        case "guest.ring_over":
+            guard isLive, !leaving, let id = body["id"]?.string, let outcome = body["outcome"]?.string else { return }
+            // Read again until its card is really gone, as one that couldn't be saved is.
+            if outcome == "withdrawn", !dismissArrivedReminder(id: id) { reminderUnsaved = true }
+            onRingOver?(id, outcome)
+        case "guest.phone":
+            guard isLive, !leaving, access.takesPhone, let ask = GuestPhoneAsk(json: body) else { return }
+            onPhoneAsk?(ask)
         default:
             return
         }
@@ -395,16 +427,42 @@ final class GuestSession: ObservableObject {
             // A bot taken away takes its reminders along, so they aren't there if it's shared again.
             let kept = (access.arrivedReminders ?? []).filter { now.contains($0.bot) }
             access.arrivedReminders = kept.isEmpty ? nil : kept
+            // Nor may it read this device again without being asked anew.
+            let choices = (access.phoneChoices ?? [:]).filter { now.contains($0.key) }
+            access.phoneChoices = choices.isEmpty ? nil : choices
             grantGeneration += 1
         }
         access.bots = bots
         access.botShares = shares.isEmpty ? nil : shares
         persist()
-        if !old.isSubset(of: now) { dropDrafts(exceptBots: now) }
+        if !old.isSubset(of: now) {
+            dropDrafts(exceptBots: now)
+            onBotsTakenBack?(old.subtracting(now))
+        }
     }
 
     /// Which sharing of a bot this is (`GuestAccess.botShares`).
     func share(of bot: String) -> String? { access.botShares?[bot] }
+
+    /// What a bot may read here, as chosen for this sharing of it.
+    func phoneChoices(of bot: String) -> GuestPhoneChoices? {
+        guard let choices = access.phoneChoices?[bot], choices.share == share(of: bot),
+              access.bots.contains(where: { $0.id == bot }) else { return nil }
+        return choices
+    }
+
+    /// Answers a bot's ask. Posted once: what it read goes again only when its caller has checked anew
+    /// that it still may. False when it didn't reach the mailbox.
+    func answerPhone(_ ask: GuestPhoneAsk, _ answer: [GuestJSON.Member]) async -> Bool {
+        let req = "q" + GuestJoin.randomID(15)
+        do {
+            try await post("guest.phone.answer", req: req, body: .object([.init("req", .string(req)), .init("ask", .string(ask.id))] + answer))
+        } catch {
+            return false
+        }
+        _ = await waitReply(req)
+        return true
+    }
 
     /// The owner stopped sharing some bots: the files and words waiting for them go. Anything that
     /// outlives this (a copy still being made, a refusal still on its way, a quit just now) is of a
@@ -676,6 +734,12 @@ final class GuestSession: ObservableObject {
     }
 
     func stopTurn(_ turn: String) async throws {
+        stoppedTurns.insert(turn)
+        onStop?(turn)
+        update { access in
+            guard let index = access.openTurns.firstIndex(where: { $0.turn == turn }) else { return }
+            access.openTurns[index].stopped = true
+        }
         _ = try await request("guest.stop", ["turn": .string(turn)])
     }
 
@@ -786,6 +850,10 @@ final class GuestSession: ObservableObject {
         }
         members.append(.init("text", .string(sent.text)))
         members.append(.init("zone", .string(zone())))
+        if access.takesPhone, let offers = phoneOffers?(sent.bot) {
+            members.append(.init("phone", .array(offers.map { .string($0.rawValue) })))
+        }
+        if onRing != nil { members.append(.init("rings", .bool(true))) }
         if !sent.bot.isEmpty { members.append(.init("bot", .string(sent.bot))) }
         if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
         if let marker = sent.classic {
@@ -914,7 +982,7 @@ final class GuestSession: ObservableObject {
         GuestOpenTurn(turn: open.turn, chat: chat, bot: open.bot, text: open.text,
                       lastContiguous: open.lastContiguous, sentAt: open.sentAt,
                       retryOf: open.retryOf, files: open.files, voice: open.voice,
-                      accepted: accepted ?? open.accepted, classic: open.classic, live: open.live, share: open.share)
+                      accepted: accepted ?? open.accepted, classic: open.classic, live: open.live, share: open.share, stopped: open.stopped)
     }
 
     /// Removes the staged copies a turn sent from its draft, in every open chat's shared uploads and on disk.

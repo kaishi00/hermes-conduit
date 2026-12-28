@@ -367,6 +367,7 @@ struct GPTLiveSettingsSection: View {
         ConduitMenuPicker(value: billing, choices: billingChoices, onSelect: selectBilling) {
             Text("Billing").foregroundStyle(.secondary)
         }
+        SettingsRowScopeLine("Billing", in: "GPT-Live")
         switch billing {
         case .api:
             Text("Bills your Hermes server's OpenAI API key per minute of call time, separately from any ChatGPT plan. The call screen shows which one a call is on.")
@@ -407,9 +408,10 @@ struct GPTLiveSettingsSection: View {
         Text("When Hermes calls you, the call uses the ChatGPT subscription unless this is on.")
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
+        SettingsRowScopeLine("Calls from Hermes on the API key", in: "GPT-Live")
     }
 
-    private var limitPicker: some View {
+    @ViewBuilder private var limitPicker: some View {
         ConduitMenuPicker(
             value: apiMaxMinutes,
             choices: limitChoices,
@@ -420,6 +422,7 @@ struct GPTLiveSettingsSection: View {
         ) {
             Text("Time limit per call").foregroundStyle(.secondary)
         }
+        SettingsRowScopeLine("Time limit per call", in: "GPT-Live")
     }
 
     /// Nous credits' own voice and Hermes calls, and the time limit they
@@ -452,6 +455,7 @@ struct GPTLiveSettingsSection: View {
         Text("When Hermes calls you, the call uses the ChatGPT subscription unless this is on.")
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
+        SettingsRowScopeLine("Calls from Hermes on Nous credits", in: "GPT-Live")
     }
 
     /// The voice picked for a billing; empty is the server's.

@@ -31,7 +31,7 @@ extension AppState {
 
     /// `projects` as the Projects lists show them: Home, then the order picked.
     func arrangedProjects(_ projects: [ProjectSummary]) -> [ProjectSummary] {
-        projectOrder.arranged(projects)
+        projectOrder.arranged(projects, hiding: activeGuestPrivateSessions)
     }
 
     /// Recent, Name or Custom, from the Projects heading's sort button.

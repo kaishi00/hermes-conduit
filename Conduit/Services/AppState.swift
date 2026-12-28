@@ -1666,6 +1666,8 @@ final class AppState: ObservableObject {
     var guestPrivateReadAt: [UUID: Date] = [:]
     /// Sequence allocated when a Private-session request starts on each dashboard.
     var guestPrivateReadGeneration: [UUID: Int] = [:]
+    /// The last read begun when a guest's name was changed here: it and older ones may still answer with the old one.
+    var guestStarterEditGeneration: [UUID: Int] = [:]
     /// Last successful answer by start sequence. Failed reads never advance this watermark.
     var guestPrivateAppliedGeneration: [UUID: Int] = [:]
     /// Each profile's archived calls as last read, which a catalog read
@@ -5802,6 +5804,13 @@ final class AppState: ObservableObject {
     var historyPageRefusedScopes: Set<String> {
         get { shownRuntime.historyPageRefusedScopes }
         set { shownRuntime.historyPageRefusedScopes = newValue }
+    }
+
+    /// Scopes whose plugin couldn't run the route or never answered, and when
+    /// it's asked again (`HistoryPage.pausesScope`).
+    var historyPagePausedScopes: [String: Date] {
+        get { shownRuntime.historyPagePausedScopes }
+        set { shownRuntime.historyPagePausedScopes = newValue }
     }
 
     /// Profile list reads sent, and the newest of them whose list (with

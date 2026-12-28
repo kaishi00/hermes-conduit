@@ -87,7 +87,8 @@ final class NotificationService: UNNotificationServiceExtension {
             let decisionRequestID = (decision?["request_id"] as? String)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             // Which chat this is, for Conduit to clear it once that chat is read.
-            let note = ReadChatHint.note(verified.routingPayload, decisionRequestID: decisionRequestID)
+            let isPulse = PulseNotifications.isPulse(titleLabel: verified.content["title_label"] as? String)
+            let note = ReadChatHint.note(verified.routingPayload, decisionRequestID: decisionRequestID, pulse: isPulse)
             lock.withLock {
                 if let noted = fallback?.mutableCopy() as? UNMutableNotificationContent {
                     noted.userInfo[ReadChatHint.userInfoKey] = note
@@ -101,6 +102,11 @@ final class NotificationService: UNNotificationServiceExtension {
                 copy.userInfo[ReadChatHint.userInfoKey] = note
                 deliver(copy, counting: false)
                 return
+            }
+            // How many of Pulse's cards are urgent or due with this one, for
+            // the app icon's number (notifier issue 2086).
+            if isPulse, let due = verified.content["pulse_due"] as? Int {
+                AppIconBadge.notePulseDue(due, dashboardID: verified.record.dashboardID)
             }
             // The main bot by the name Conduit gives it on the push's dashboard.
             let named = NotificationCopy.named(verified.content, mainName: NotificationCopy.mainName(
@@ -157,10 +163,12 @@ final class NotificationService: UNNotificationServiceExtension {
             // Approve, Reject or Reply button, which would act on a dashboard this device doesn't have.
             if verified.content["guest"] is String {
                 content.categoryIdentifier = ""
+                // Its reminder that calls is the exception: it rings, with Answer and Decline.
+                if let ring = GuestRingNotifications.ring(verified.content) { GuestRingNotifications.apply(ring, to: content) }
             }
             // Pulse brought something up: the Pulse widget reads its cards
             // again, without Conduit running (issue 2190).
-            if PulseNotifications.isPulse(titleLabel: verified.content["title_label"] as? String) {
+            if isPulse {
                 WidgetCenter.shared.reloadTimelines(ofKind: PulseNotifications.widgetKind)
             }
             // A feed's new report: the Inbox widget reads the unread ones again.
@@ -254,20 +262,27 @@ final class NotificationService: UNNotificationServiceExtension {
     /// Hands the notification to iOS with the app icon's number counting
     /// its chat in (issue 3458): the chats Conduit last counted and those
     /// still in Notification Center, each once. A push that names no chat,
-    /// or doesn't count, leaves the number as it is.
+    /// or doesn't count, leaves the number as it is, but a Pulse push moves
+    /// it under Urgent and due only, by the count it brought (notifier issue 2086).
     private func deliver(_ content: UNNotificationContent, counting: Bool = true) {
         let content = Self.withPickedSound(content)
         let mode = AppIconBadge.mode
-        guard counting, let counted = content as? UNMutableNotificationContent,
-              let arriving = AppIconBadge.chat(userInfo: counted.userInfo, mode: mode) else { return hand(content) }
+        guard counting, let counted = content as? UNMutableNotificationContent else { return hand(content) }
+        let arriving = AppIconBadge.chat(userInfo: counted.userInfo, mode: mode)
+        guard arriving != nil || (mode == .urgent && AppIconBadge.isPulse(userInfo: counted.userInfo)) else {
+            return hand(content)
+        }
         UNUserNotificationCenter.current().getDeliveredNotifications { [weak self] delivered in
             guard let self, self.isPending else { return }
-            let ledger = AppIconBadge.updateLedger { AppIconBadge.arrived(arriving, in: $0) }
+            let ledger = AppIconBadge.updateLedger { ledger in
+                arriving.map { AppIconBadge.arrived($0, in: ledger) } ?? ledger
+            }
             counted.badge = NSNumber(value: AppIconBadge.count(
                 known: ledger.known,
                 delivered: delivered.compactMap { AppIconBadge.chat(userInfo: $0.request.content.userInfo, mode: mode) },
                 cleared: ledger.cleared,
                 arriving: arriving,
+                pulseDue: AppIconBadge.pulseDue().values.reduce(0, +),
                 mode: mode
             ))
             self.hand(counted)
@@ -283,9 +298,10 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     /// The sound picked in Settings > Notifications (NotificationSound), on
-    /// a push that makes one, whichever sound its relay named.
+    /// a push that makes one, whichever sound its relay named. A guest's reminder that calls keeps its ring.
     private static func withPickedSound(_ content: UNNotificationContent) -> UNNotificationContent {
-        NotificationSound.picked.applied(to: content)
+        if content.categoryIdentifier == GuestRingNotifications.categoryIdentifier { return content }
+        return NotificationSound.picked.applied(to: content)
     }
 
     /// Generic copy, and no routing data or envelope left to act on.

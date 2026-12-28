@@ -13,6 +13,14 @@ enum SettingsSearch {
         case key(String, LocalizationTable? = nil)
         case verbatim(String)
 
+        /// The catalog key, or the words as written.
+        var key: String {
+            switch self {
+            case .key(let key, _): return key
+            case .verbatim(let text): return text
+            }
+        }
+
         var text: String {
             switch self {
             case .key(let key, let table):
@@ -51,6 +59,9 @@ enum SettingsSearch {
         let anchors: [String]
         /// Other words it's found by (a caption, a page's detail line).
         var words: [String] = []
+        /// Who it's for and where it's kept (SettingsScope); nil where it
+        /// sets nothing, or for a page whose settings differ.
+        var scope: String?
     }
 
     /// Lowercased, without accents: "Réglages" finds "reglages".
@@ -145,7 +156,7 @@ enum SettingsSearch {
 
     /// The results the generated cards give, on the pages home lists
     /// (`pageTitles`, each page's row title on home).
-    static func cardResults(pageTitles: [SettingsDestination: String], excluding: Set<Words> = []) -> [Result] {
+    static func cardResults(pageTitles: [SettingsDestination: String], scopes: [SettingsDestination: SettingsScopes] = [:], excluding: Set<Words> = []) -> [Result] {
         var results: [Result] = []
         // A title two cards on a page share (Models, on the page and on the
         // Custom endpoint page it opens) can't tell them apart: such a card
@@ -156,6 +167,8 @@ enum SettingsSearch {
             guard let pageTitle = pageTitles[card.page], !excluding.contains(card.title) else { continue }
             let title = card.title.text
             let within = card.within.map(\.text)
+            let pageScopes = scopes[card.page]
+            let withinKeys = card.within.map(\.key)
             let fallback = pageFallbacks[card.page].map(\.text)
             let shared = (placesByTitle[card.page]?[card.title]?.count ?? 0) > 1 && !card.within.isEmpty
             let anchors = (shared ? [] : [title]) + within.reversed() + (fallback.map { [$0] } ?? [])
@@ -165,12 +178,14 @@ enum SettingsSearch {
             // found by its choices too.
             let ownRow = card.rows.first { $0.text == title }
             let ownChoices = ownRow.flatMap { card.choices[$0] }?.map(\.text) ?? []
-            results.append(Result(id: "card:" + path, label: title, place: place, page: card.page, homeRow: nil, anchors: anchors, words: ownChoices))
+            results.append(Result(id: "card:" + path, label: title, place: place, page: card.page, homeRow: nil, anchors: anchors, words: ownChoices,
+                                  scope: pageScopes?.result(card: card.title.key, within: withinKeys)))
             for row in card.rows {
                 let label = row.text
                 guard label != title else { continue }
                 let choices = (card.choices[row] ?? []).map(\.text)
-                results.append(Result(id: "row:" + path + "›" + label, label: label, place: place + [title], page: card.page, homeRow: nil, anchors: anchors, words: choices))
+                results.append(Result(id: "row:" + path + "›" + label, label: label, place: place + [title], page: card.page, homeRow: nil, anchors: anchors, words: choices,
+                                      scope: pageScopes?.result(row: row.key, card: card.title.key, within: withinKeys)))
             }
         }
         return results
@@ -194,7 +209,7 @@ enum SettingsSearch {
 
     /// A config page's fields (Approvals & safety, Memory, Advanced): each
     /// found by its label and what it does, landing on its row.
-    static func fieldResults(page: SettingsDestination, pageTitle: String, sections: [FieldCard]) -> [Result] {
+    static func fieldResults(page: SettingsDestination, pageTitle: String, sections: [FieldCard], scope: String? = nil) -> [Result] {
         sections.flatMap { section -> [Result] in
             section.fields.map { field -> Result in
                 Result(
@@ -204,7 +219,8 @@ enum SettingsSearch {
                     page: page,
                     homeRow: nil,
                     anchors: [field.label] + (section.title.map { [$0] } ?? []),
-                    words: [field.help] + field.choices + (section.extraChoices[field.key] ?? []).flatMap { [$0, ProfileConfigValueDisplay.label(forFieldKey: field.key, $0)] }
+                    words: [field.help] + field.choices + (section.extraChoices[field.key] ?? []).flatMap { [$0, ProfileConfigValueDisplay.label(forFieldKey: field.key, $0)] },
+                    scope: scope
                 )
             }
         }
@@ -482,7 +498,7 @@ struct SettingsSearchResults: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(result.label)
-                        .accessibilityValue(result.place.joined(separator: ", "))
+                        .accessibilityValue((result.place + [result.scope].compactMap { $0 }).joined(separator: ", "))
                     }
                 }
                 .settingsCard()
@@ -519,6 +535,12 @@ private struct SettingsSearchResultRow: View {
                     .scaledFont(.subheadline)
                     .foregroundStyle(Color.primary.opacity(0.58))
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                if let scope = result.scope {
+                    Text(verbatim: scope)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                }
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right")

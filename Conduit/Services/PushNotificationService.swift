@@ -3367,10 +3367,12 @@ final class PushNotificationService: ObservableObject {
         clearPendingTarget(target)
     }
 
-    /// A guest's notification was tapped after a dashboard's still waiting for Hermes: neither its call
-    /// nor its chat opens later behind the guest's. A Reply's words go on to their chat, and so does an
-    /// answered call.
+    /// A guest's notification was tapped after a dashboard's still waiting for Hermes: neither its call,
+    /// its chat, its room invite nor its report opens later, over or behind the guest's. A Reply's words go on
+    /// to their chat, and so does an answered call.
     func standDownWaitingTap(isAnswered: (ConduitNotificationTarget) -> Bool) {
+        pendingRoomInvite = nil
+        pendingFeedReport = nil
         guard let target = pendingTarget, target.reply == nil, target.call == nil || !isAnswered(target) else { return }
         clearPendingTarget(target)
     }

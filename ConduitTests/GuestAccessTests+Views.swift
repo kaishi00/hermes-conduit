@@ -414,6 +414,9 @@ extension GuestAccessTests {
         XCTAssertEqual(model.turns.map(\.text), ["Long ago"])
         // The page already shows the message: only the reply is drawn, so it doesn't show twice.
         XCTAssertEqual(model.turns.map(\.wordsOnPage), [true])
+        let words = try XCTUnwrap(model.turns.first)
+        XCTAssertFalse(model.drawsWords(words, with: model.messages), "the saved message is on screen")
+        XCTAssertTrue(model.drawsWords(words, with: []), "it isn't")
     }
 
     /// A saved finished reply stays visible before the page loads and after an
@@ -2472,6 +2475,26 @@ extension GuestAccessTests {
         model.retryAsk = nil
         await model.confirmRetry(asked)
         XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.send" }.count, 2)
+    }
+
+    /// Spoken on a call while Retry asked: that request goes first, and Retry stays for after it.
+    @MainActor
+    func testRetryNeverRunsOverANewerRequest() async throws {
+        let (model, session, mailbox, _) = try chatFixture()
+        defer { session.stop() }
+        await model.send("Email Mei")
+        let turn = try XCTUnwrap(model.turns.first?.id)
+        session.handle(try mailbox.sealedForGuest(kind: "guest.failed", body: .obj([
+            "turn": .string(turn), "n": .int(0), "code": .string("lost"),
+            "tools": .array([.obj(["name": .string("send_email"), "state": .string("unknown")])]),
+        ]), link: "dev_owner", seq: 90))
+        await model.retry(turn)
+        let asked = try XCTUnwrap(model.retryAsk?.turn)
+        await model.send("What's the weather?")
+        XCTAssertNotNil(model.runningTurn)
+        await model.confirmRetry(asked)
+        XCTAssertEqual(mailbox.kinds.filter { $0 == "guest.send" }.count, 2)
+        XCTAssertEqual(model.turns.first { $0.id == turn }?.retried, false)
     }
 
     // MARK: - Settings, Leave and revoked

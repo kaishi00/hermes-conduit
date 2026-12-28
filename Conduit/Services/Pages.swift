@@ -73,6 +73,7 @@ struct PageMeta: Equatable {
 struct PagesClient {
     static let capability = "pages"
     static let path = "/api/plugins/conduit_push/pages"
+    static let filePath = "/api/plugins/conduit_push/artifacts/file"
 
     typealias Request = @MainActor (_ path: String, _ method: String, _ body: [String: Any]?) async throws -> [String: Any]
 
@@ -172,6 +173,20 @@ struct PagesClient {
         guard Self.isDataKey(key) else { throw Failure.badKey }
         let answer = try await send(route(id, "data", key), "DELETE")
         guard Self.isOK(answer) else { throw Failure.malformed }
+    }
+
+    /// The file at `path` as this profile's Artifacts list it, or nil when
+    /// no chat of the profile's lists it (`GET /artifacts/file`): what
+    /// `window.hermes.openFile` may open. `exists` false is a file the host
+    /// no longer has.
+    @MainActor
+    func file(_ path: String) async throws -> ArtifactItem? {
+        guard let encoded = DashboardPath.encodedQueryComponent(path) else { throw Failure.malformed }
+        let answer = try await request(DashboardPath.withExplicitProfile(Self.filePath + "?path=" + encoded, profile: profile), "GET", nil)
+        guard Self.isOK(answer), let file = answer["file"] else { throw Failure.malformed }
+        if file is NSNull { return nil }
+        guard let row = file as? [String: Any], let item = ArtifactItem(row), item.path != nil else { throw Failure.malformed }
+        return item
     }
 
     /// The request, with the host's 404 and 413 told apart from other failures.

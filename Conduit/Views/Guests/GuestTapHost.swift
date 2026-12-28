@@ -31,7 +31,7 @@ struct GuestTapHost: ViewModifier {
             }
             .onChange(of: guestApp.taps, initial: true) { _, _ in place() }
             .onChange(of: isPrimaryWindow) { _, _ in place() }
-            .alert(Text(verbatim: GuestChatModel.refusal("revoked", bot: "") ?? ""),
+            .alert(Text(AppLocalization.string("Nobody shares their bots with you here anymore.", table: .rooms)),
                    isPresented: Binding(get: { isPrimaryWindow && guestApp.tapRefused },
                                         set: { if !$0 { guestApp.tapRefused = false } })) {
                 Button(AppLocalization.string("OK"), role: .cancel) {}
@@ -48,6 +48,7 @@ private struct GuestTapSheet: View {
     @ObservedObject var guestApp: GuestApp
     let screen: GuestTapScreen
     @Environment(\.dismiss) private var dismiss
+    @Environment(SheetAboveAllCloser.self) private var closer: SheetAboveAllCloser?
 
     var body: some View {
         if appState.guestTapsWait || guestApp.tapScreen != screen {
@@ -55,7 +56,8 @@ private struct GuestTapSheet: View {
             // goes first, then the sheet (GuestSharedChatSheet).
             Color.clear.task {
                 while !Task.isCancelled {
-                    dismiss()
+                    // Again and again, so only this sheet: a ring or a bot's ask under it stays up.
+                    if let closer { closer.close() } else { dismiss() }
                     try? await Task.sleep(nanoseconds: 500_000_000)
                 }
             }

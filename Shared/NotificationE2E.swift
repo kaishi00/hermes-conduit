@@ -730,6 +730,9 @@ enum NotificationSharedSettings {
 /// only what verifies.
 enum ReadChatHint {
     static let userInfoKey = "conduit_chat"
+    /// Marks a Pulse push's note: a card on the Pulse screen, which the app
+    /// icon's number never counts as a chat (AppIconBadge).
+    static let pulseField = "pulse"
 
     /// The routing fields that name the chat (or the room), its dashboard
     /// and the kind of push (one that waits on the user isn't cleared).
@@ -743,7 +746,8 @@ enum ReadChatHint {
     static func note(
         _ routing: [String: Any],
         plaintext: Bool = false,
-        decisionRequestID: String? = nil
+        decisionRequestID: String? = nil,
+        pulse: Bool = false
     ) -> [String: String] {
         var note: [String: String] = [:]
         for field in ["session_id", "stored_session_id", "session_key", "profile", "dashboard_id", "gateway_id", "type"] {
@@ -756,6 +760,7 @@ enum ReadChatHint {
         if let requestID = decisionRequestID?.trimmingCharacters(in: .whitespacesAndNewlines),
            !requestID.isEmpty { note["decision_request"] = requestID }
         if plaintext { note["plaintext"] = "1" }
+        if pulse { note[pulseField] = "1" }
         return note
     }
 
