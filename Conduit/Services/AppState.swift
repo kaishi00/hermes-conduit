@@ -5666,6 +5666,9 @@ final class AppState: ObservableObject {
     lazy var presentedScreens: PresentedScreensSync = {
         let sync = PresentedScreensSync(defaults: defaults)
         sync.onCards = { [weak self] cards in self?.showPresentedCards(cards) }
+        sync.onWaiting = { dashboard, profile, ids, askedAt in
+            Task { await Self.clearAnsweredConfirms(dashboardID: dashboard, profile: profile, waiting: ids, askedAt: askedAt) }
+        }
         return sync
     }()
     /// Lightweight mirror flags for the lazy `floatingLiveCard` controller so

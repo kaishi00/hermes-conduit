@@ -759,6 +759,9 @@ final class PresentedScreensSync: ObservableObject {
     private(set) var userTurnWhenShown: [String: UUID] = [:]
     /// New cards from Hermes, as each exchange brings them.
     var onCards: (@MainActor (_ cards: [PresentedCard]) -> Void)?
+    /// What a profile still waits on, as each exchange lists it, and when it
+    /// was asked: a confirmation's notification goes once it's answered.
+    var onWaiting: (@MainActor (_ dashboard: String, _ profile: String, _ ids: Set<String>, _ askedAt: Date) -> Void)?
     /// The profile whose cards are handed on: the one voice runs on. Cards
     /// are for a call's screen, so another profile's are never shown.
     private var cardsProfile: String?
@@ -853,6 +856,7 @@ final class PresentedScreensSync: ObservableObject {
                           isCurrent: @MainActor () -> Bool, request: Request) async {
         let scope = Self.scope(dashboard: dashboard, profile: profile)
         let answers = results(for: scope)
+        let askedAt = Date()
         let body: [String: Any] = [
             "installation_id": installationID,
             "device": UIDevice.current.name,
@@ -880,6 +884,7 @@ final class PresentedScreensSync: ObservableObject {
                 prompt.farDashboard = far
                 return prompt
             }
+        onWaiting?(dashboard, profile, Set(listed.map(\.id)), askedAt)
         // This profile's list replaces its own, in place, so the one on
         // screen stays first; the other profiles' stay as they were.
         // A prompt is its profile's id: another profile's with the same id
@@ -943,6 +948,14 @@ final class PresentedScreensSync: ObservableObject {
         }
         list.append(result)
         setResults(Array(list.suffix(Self.maxResults)), for: scope)
+    }
+
+    /// A confirmation answered from its notification: off screen, with
+    /// nothing left to report.
+    func drop(id: String) {
+        guard let gone = prompts.first(where: { $0.id == id }) else { return }
+        prompts.removeAll { $0.id == id }
+        userTurnWhenShown[gone.panelKey] = nil
     }
 
     /// Takes confirmations whose time ran out off screen (the host counts

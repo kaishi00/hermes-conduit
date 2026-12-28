@@ -143,6 +143,16 @@ final class NotificationService: UNNotificationServiceExtension {
                     content.body = ApprovalNotifications.body(description: content.body, command: shown.command)
                 }
             }
+            // The same on a confirmation (issue 5409), which shows its own
+            // title and whole preview: all Approve covers.
+            if let confirm = ApprovalNotifications.confirm(type: verified.type, content: verified.content) {
+                content.categoryIdentifier = ApprovalNotifications.category(
+                    confirm: confirm, showsPreviews: NotificationSharedSettings.showPreviews)
+                if NotificationSharedSettings.showPreviews, let shown = confirm.shown {
+                    content.title = shown.title
+                    content.body = shown.text
+                }
+            }
             // Quiet for today on a Pulse push, where its plugin takes it.
             if PulseNotifications.offersQuietToday(
                 titleLabel: verified.content["title_label"] as? String,

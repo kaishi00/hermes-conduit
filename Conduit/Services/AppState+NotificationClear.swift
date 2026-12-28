@@ -105,6 +105,20 @@ extension AppState {
         scheduleAppIconBadgeRefresh()
     }
 
+    /// The notifications of a profile's confirmations (conduit_present) it no
+    /// longer waits on, here and on the Watch: answered on their panel or
+    /// another device, run out or taken back (issue 5409). One delivered
+    /// after the host was asked belongs to the next exchange.
+    static func clearAnsweredConfirms(dashboardID: String, profile: String, waiting: Set<String>, askedAt: Date) async {
+        let center = UNUserNotificationCenter.current()
+        let delivered = NotificationClear.itemsDeliveredAtOrBefore(await center.deliveredNotifications(), askedAt) { $0.date }
+        let answered = delivered.map(\.request).filter {
+            ReadChatHint.isAnsweredConfirm($0.content.userInfo, dashboardID: dashboardID, profile: profile, waiting: waiting)
+        }
+        guard !answered.isEmpty else { return }
+        center.removeDeliveredNotifications(withIdentifiers: answered.map(\.identifier))
+    }
+
     /// Delivered notifications as the matching rules read them: routing from
     /// the extension's note (or the push), the APNs thread id, and the
     /// clarify request id from the note or the decision card.

@@ -3035,6 +3035,14 @@ final class PushNotificationService: ObservableObject {
         var replayKey: String?
         switch evaluation {
         case .verified(let verified):
+            // A confirmation (issue 5409): Approve only on one that carried all it covers.
+            if let confirm = ApprovalNotifications.confirm(type: verified.type, content: verified.content) {
+                if approve, confirm.shown == nil { return nil }
+                guard seen.insert(verified.envelope.replayKey, namespace: "answered", now: now) else { return nil }
+                return ApprovalAnswerTarget(dashboardID: verified.record.dashboardID, gatewayID: verified.record.gatewayID,
+                                            profile: verified.content["profile"] as? String ?? verified.record.profile,
+                                            sessionID: confirm.id, commandSHA: nil, confirmID: confirm.id)
+            }
             guard verified.type == "approval.needed" else { return nil }
             routing = verified.routingPayload
             replayKey = verified.envelope.replayKey

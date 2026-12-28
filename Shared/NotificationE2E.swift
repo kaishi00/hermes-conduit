@@ -733,6 +733,8 @@ enum ReadChatHint {
     /// Marks a Pulse push's note: a card on the Pulse screen, which the app
     /// icon's number never counts as a chat (AppIconBadge).
     static let pulseField = "pulse"
+    /// The confirmation (conduit_present) a push is about.
+    static let confirmField = "confirm_id"
 
     /// The routing fields that name the chat (or the room), its dashboard
     /// and the kind of push (one that waits on the user isn't cleared).
@@ -757,6 +759,9 @@ enum ReadChatHint {
         // room clears it and the room's next reply replaces it.
         if let room = ((routing["room"] as? [String: Any])?["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !room.isEmpty { note["room_id"] = room }
+        // The confirmation its buttons answer (issue 5409), so answering it
+        // elsewhere clears it.
+        if let confirm = (routing["confirm"] as? [String: Any])?["id"] as? String, !confirm.isEmpty { note[confirmField] = confirm }
         if let requestID = decisionRequestID?.trimmingCharacters(in: .whitespacesAndNewlines),
            !requestID.isEmpty { note["decision_request"] = requestID }
         if plaintext { note["plaintext"] = "1" }
@@ -787,6 +792,16 @@ enum ReadChatHint {
         guard let thread = roomThread(note), let other = read(delivered) else { return false }
         let strings = other.compactMapValues { $0 as? String }
         return roomThread(strings) == thread
+    }
+
+    /// Whether a delivered notification is of a confirmation `dashboardID`'s
+    /// `profile` no longer waits on, given the ids it lists.
+    static func isAnsweredConfirm(_ userInfo: [AnyHashable: Any], dashboardID: String, profile: String,
+                                  waiting: Set<String>) -> Bool {
+        guard let note = userInfo[userInfoKey] as? [String: Any], let id = note[confirmField] as? String,
+              (note["dashboard_id"] as? String)?.lowercased() == dashboardID.lowercased(),
+              ((note["profile"] as? String) ?? "default").lowercased() == profile.lowercased() else { return false }
+        return !waiting.contains(id)
     }
 
     /// Trusted as the extension's own: it drops any note a push arrives

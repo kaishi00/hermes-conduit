@@ -319,7 +319,8 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             }
             return
         }
-        // Approve or Reject on an approval push (issue 3548): answered in the
+        // Approve or Reject on an approval push (issue 3548) or a
+        // confirmation's (issue 5409), here or on the Watch: answered in the
         // background, on the dashboard the push came from. One that didn't
         // go says why, and that notification's tap opens the approval.
         if ApprovalNotifications.isAnswerAction(response.actionIdentifier) {
@@ -346,8 +347,11 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
            !(request.trigger is UNPushNotificationTrigger) {
             let push = ApprovalNotifications.notSentPush(request.content.userInfo)
             Task { @MainActor in
-                // Opens the approval as a tap on its push would.
-                if let push { PushNotificationService.shared.receiveNotificationPayload(push) }
+                // Opens the approval, or a confirmation's panel, as a tap on its push would.
+                if let push, AppState.isPhoneChangesPush(push) {
+                    PushNotificationService.shared.standDownWaitingCallTap { HermesNativeCalls.shared.isAnswered($0) }
+                    await AppStateRuntimeRegistry.shared.appState.handlePhoneChangesPush(push)
+                } else if let push { PushNotificationService.shared.receiveNotificationPayload(push) }
                 completionHandler()
             }
             return

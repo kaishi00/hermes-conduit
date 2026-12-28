@@ -166,6 +166,25 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(all?["host|default"]?.first?["outcome"] as? String, "declined")
     }
 
+    /// Answered from its notification (issue 5409): its panel goes and
+    /// nothing is left to report.
+    func testAConfirmationAnsweredFromItsNotificationLeavesThePanel() async throws {
+        let suite = "present-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = PresentedScreensSync(defaults: defaults)
+        var waiting: Set<String>?
+        sync.onWaiting = { _, _, ids, _ in waiting = ids }
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p1", "title": "Send?", "preview": "Hi", "action_label": "Send"],
+                                     ["id": "p2", "title": "Buy?", "preview": "Hi", "action_label": "Buy"]]]
+        }
+        XCTAssertEqual(waiting, ["p1", "p2"])
+        sync.drop(id: "p1")
+        XCTAssertEqual(sync.prompts.map(\.id), ["p2"])
+        XCTAssertNil(defaults.dictionary(forKey: "conduit.presentedScreens.results.v1"))
+    }
+
     /// A live call's decline is the user's too (issue 2039): the model
     /// can't turn a confirmation down on its own judgment, or on words from
     /// before the panel appeared, and the panel stays for their tap.
