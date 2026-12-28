@@ -24,6 +24,9 @@ struct BotWorkItem: Identifiable, Equatable {
         case leaveAlone = "leave_alone", coordinate
         /// Answers the approval its "Needs you" card shows (`approval`).
         case approve, deny
+        /// Tells the Bot Chat again of a saved report whose notice it refused
+        /// (`retryNoticeID`). It never runs the work again.
+        case retryNotification = "retry_notification"
     }
 
     /// The approval a workstream waits on, as the plugin read it from
@@ -56,6 +59,9 @@ struct BotWorkItem: Identifiable, Equatable {
     // the socket by a refresh; it never creates or cancels a chat turn.
     let assignmentState: String
     private let reportDeliveryUnconfirmed: Bool
+    /// The refused notice of its saved report, which the user can send again
+    /// once: a tap names it, so it reaches no other. Nil when none is offered.
+    let retryNoticeID: String?
     let coordinatorRows: [Int: WorkstreamBrief.Receipt]
     let title: String
     let goal: String
@@ -184,6 +190,12 @@ struct BotWorkItem: Identifiable, Equatable {
         room = kind == .workstream ? (row["room"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
         actions = (row["actions"] as? [String] ?? []).compactMap(Action.init(rawValue:))
         manage = (row["manage"] as? [String] ?? []).compactMap(Action.init(rawValue:))
+        let noticeID = (row["notification"] as? [String: Any])?["id"] as? String ?? ""
+        if kind == .workstream, !isClosed, actions.contains(.retryNotification), !noticeID.isEmpty {
+            retryNoticeID = noticeID
+        } else {
+            retryNoticeID = nil
+        }
         if let asked = row["approval"] as? [String: Any], let requestID = asked["request_id"] as? String,
            !requestID.isEmpty {
             let command = asked["command"] as? String ?? ""
@@ -998,12 +1010,13 @@ final class BotWorkstreamsClient {
     /// The user's action on a workstream; the row as it is now.
     @MainActor
     func act(ref: String, action: BotWorkItem.Action, text: String? = nil,
-             requestID: String? = nil) async throws -> BotWorkItem? {
+             requestID: String? = nil, noticeID: String? = nil) async throws -> BotWorkItem? {
         guard let encoded = DashboardPath.encodedQueryComponent(ref) else { throw Failure.malformed }
         let path = DashboardPath.withProfile("\(Self.path)/\(encoded)/\(action.rawValue)", profile: profile, parameter: parameter)
         var body: [String: Any] = [:]
         if let text { body["text"] = text }
         if let requestID { body["request_id"] = requestID }
+        if let noticeID { body["notification_id"] = noticeID }
         let response = try await request(path, "POST", body)
         guard response["ok"] as? Bool == true else { throw Failure.malformed }
         return (response["work"] as? [String: Any]).flatMap(BotWorkItem.init(row:))
