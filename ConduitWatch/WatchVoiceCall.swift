@@ -259,7 +259,10 @@ final class WatchVoiceCall: ObservableObject {
     func start(ring: String? = nil, answer: HermesRingAnswer? = nil, engine chosen: WatchVoiceEngine? = nil, agent: WatchPhoneContext.WatchAgent? = nil) {
         guard !isActive else { return }
         // Whatever asked: with guest access only there's no Hermes of the wearer's to call.
-        guard ring != nil || !WatchLink.shared.guests.guestOnly else { return }
+        guard ring != nil || !WatchLink.shared.guests.guestOnly else {
+            WatchCallLog.shared.note("callRefusedGuestOnly")
+            return
+        }
         // The wearer asked for, or answered, their own call: a guest call ends for it.
         WatchGuestLiveCall.makeWay()
         callOnOpen.forgetStartedCall()
