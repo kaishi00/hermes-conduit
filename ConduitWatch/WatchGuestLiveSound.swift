@@ -30,8 +30,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     private var lastActivation: TimeInterval = 0
     private var resumes = 0
     /// A tenth of a second goes at a time.
-    private var microphone = WatchGuestMicrophone(sampleRate: WatchBridgeCallModel.captureRate,
-                                                  batch: Int(WatchBridgeCallModel.captureRate * WatchBridgeCallModel.flushInterval))
+    private var microphone = WatchGuestMicrophone(batch: Int(WatchBridgeCallModel.captureRate * WatchBridgeCallModel.flushInterval))
     private var speaking = false
     private var dropping = false
     private var lastLoud: TimeInterval?
@@ -52,7 +51,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         guard on else { return "no_sound" }
         audio.onCapture = { [weak self] samples, _ in
             guard let self else { return }
-            self.captured(samples, endingAt: self.audio.recordedUntil)
+            self.captured(samples, self.audio.recorded)
         }
         audio.onDrained = { [weak self] in self?.playbackEnded = self?.now }
         audio.onInterruption = { [weak self] began in self?.interrupted(began) }
@@ -91,9 +90,13 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         return playbackEnded.map { now - $0 < Owner.echoTail } ?? false
     }
 
-    private func captured(_ samples: [Int16], endingAt end: TimeInterval) {
+    private func captured(_ samples: [Int16], _ recorded: WatchGuestMicrophone.Recorded) {
         guard running, !held else { return microphone.drop() }
-        if let ready = microphone.heard(samples, endingAt: end) { onCapture?(ready) }
+        switch microphone.heard(samples, recorded, tapWouldBeSince: audio.tapWouldBeSince) {
+        case .sends(let ready): onCapture?(ready)
+        case .dropped(freshTap: true): audio.renewTap()
+        case .waits, .dropped: break
+        }
     }
 
     func play(_ samples: [Int16]) {

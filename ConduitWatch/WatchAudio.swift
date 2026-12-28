@@ -37,9 +37,9 @@ final class WatchAudio {
     /// Microphone audio at 16 kHz, with when its last sample was captured
     /// (system uptime).
     var onCapture: (([Int16], TimeInterval) -> Void)?
-    /// When the buffer `onCapture` hands over was recorded until, by the microphone's own clock: the time
-    /// `onCapture` gives is when it came, which can be later.
-    private(set) var recordedUntil: TimeInterval = 0
+    /// What's known of when the buffer `onCapture` hands over was recorded: the time `onCapture` gives is
+    /// when it came, which can be later.
+    private(set) var recorded = WatchGuestMicrophone.Recorded(start: nil, handedOver: 0, tapSince: 0)
     /// Speech started playing; the time is when it should reach the ear.
     var onPlaybackStarted: ((TimeInterval) -> Void)?
     /// Everything scheduled has played out.
@@ -150,30 +150,7 @@ final class WatchAudio {
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             throw WatchAudioError.noMicrophoneFormat
         }
-        captureGeneration += 1
-        let generation = captureGeneration
-        input.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { [weak self] buffer, when in
-            let capturedAt = ProcessInfo.processInfo.systemUptime
-            let recordedUntil = WatchGuestMicrophone.recordedUntil(
-                handedOver: capturedAt, start: when.isHostTimeValid ? AVAudioTime.seconds(forHostTime: when.hostTime) : nil,
-                lasting: Double(buffer.frameLength) / buffer.format.sampleRate)
-            // The engine reuses its buffer once this returns: copy first.
-            guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return }
-            copy.frameLength = buffer.frameLength
-            let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
-            let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
-            for index in 0..<min(source.count, destination.count) {
-                guard let from = source[index].mData, let to = destination[index].mData else { continue }
-                to.copyMemory(from: from, byteCount: Int(source[index].mDataByteSize))
-                destination[index].mDataByteSize = source[index].mDataByteSize
-            }
-            WatchVoiceMain.async { [weak self] in
-                guard let self, self.captureGeneration == generation else { return }
-                self.recordedUntil = recordedUntil
-                self.consume(copy, capturedAt: capturedAt)
-            }
-        }
-        hasInputTap = true
+        installTap(on: input, format: inputFormat)
 
         let player = AVAudioPlayerNode()
         engine.attach(player)
@@ -199,6 +176,50 @@ final class WatchAudio {
             "outputLatencyMs": Int(session.outputLatency * 1000),
             "inputLatencyMs": Int(session.inputLatency * 1000),
         ])
+    }
+
+    private func installTap(on input: AVAudioInputNode, format inputFormat: AVAudioFormat) {
+        captureGeneration += 1
+        let generation = captureGeneration
+        let since = tapWouldBeSince
+        input.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { [weak self] buffer, when in
+            let capturedAt = ProcessInfo.processInfo.systemUptime
+            let recorded = WatchGuestMicrophone.Recorded(
+                start: when.isHostTimeValid ? AVAudioTime.seconds(forHostTime: when.hostTime) : nil, handedOver: capturedAt, tapSince: since)
+            // The engine reuses its buffer once this returns: copy first.
+            guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return }
+            copy.frameLength = buffer.frameLength
+            let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+            let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+            for index in 0..<min(source.count, destination.count) {
+                guard let from = source[index].mData, let to = destination[index].mData else { continue }
+                to.copyMemory(from: from, byteCount: Int(source[index].mDataByteSize))
+                destination[index].mDataByteSize = source[index].mDataByteSize
+            }
+            WatchVoiceMain.async { [weak self] in
+                guard let self, self.captureGeneration == generation else { return }
+                self.recorded = recorded
+                self.consume(copy, capturedAt: capturedAt)
+            }
+        }
+        hasInputTap = true
+    }
+
+    /// The oldest sound a tap made now could hand over: what the microphone still has on its way in.
+    var tapWouldBeSince: TimeInterval {
+        let session = AVAudioSession.sharedInstance()
+        return ProcessInfo.processInfo.systemUptime - session.inputLatency - session.ioBufferDuration
+    }
+
+    /// A new tap in the running one's place. Nothing the old one still has to hand over comes any more
+    /// (`captureGeneration`), nor what the converter kept of it. Taps can be changed while the engine runs.
+    func renewTap() {
+        guard isRunning, hasInputTap, let input = engine?.inputNode else { return }
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { return }
+        input.removeTap(onBus: 0)
+        converter = nil
+        installTap(on: input, format: format)
     }
 
     /// Which step failed, with the raw error: a device log had only

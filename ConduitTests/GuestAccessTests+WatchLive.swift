@@ -69,12 +69,22 @@ private final class FakeWatchSound: WatchGuestLiveSound {
     func play(_ samples: [Int16]) { played += samples }
     func hush() {}
     /// The Watch's own buffering, on a clock the test moves.
-    private var microphone = WatchGuestMicrophone(sampleRate: 16_000, batch: 1_600)
+    private var microphone = WatchGuestMicrophone(batch: 1_600)
     var now: TimeInterval = 100
     func forget() { microphone.forget(at: now) }
+    private(set) var tapSince: TimeInterval = 0
+    private(set) var taps = 1
     /// A buffer the microphone recorded until `end`, handed over now.
     func hear(_ samples: [Int16], endingAt end: TimeInterval) {
-        if let ready = microphone.heard(samples, endingAt: end) { onCapture?(ready) }
+        hear(samples, start: end - Double(samples.count) / 16_000)
+    }
+    /// One that says it began at `start`, or doesn't say, through the tap there is now.
+    func hear(_ samples: [Int16], start: TimeInterval?) {
+        switch microphone.heard(samples, .init(start: start, handedOver: now, tapSince: tapSince), tapWouldBeSince: now - 0.01) {
+        case .sends(let ready): onCapture?(ready)
+        case .dropped(freshTap: true): (tapSince, taps) = (now - 0.01, taps + 1)
+        case .waits, .dropped: break
+        }
     }
     func resume() {}
     func tick() {}
@@ -248,20 +258,54 @@ extension GuestAccessTests {
         XCTAssertEqual(Self.sentUp(parts.line), (1...6).flatMap { Self.sound($0) })
     }
 
-    /// A buffer handed over late still counts from when it was recorded.
-    func testALateBufferCountsFromWhenItWasRecorded() {
-        var microphone = WatchGuestMicrophone(sampleRate: 16_000, batch: 800)
-        microphone.forget(at: 102)
-        // Recorded while muted, handed over 200 ms after the unmute.
-        let late = WatchGuestMicrophone.recordedUntil(handedOver: 102.2, start: 101.94, lasting: 0.05)
-        XCTAssertEqual(late, 101.99, accuracy: 0.0001)
-        XCTAssertNil(microphone.heard(Self.sound(90), endingAt: late))
-        let clean = WatchGuestMicrophone.recordedUntil(handedOver: 102.4, start: 102.05, lasting: 0.05)
-        XCTAssertEqual(microphone.heard(Self.sound(1), endingAt: clean), Self.sound(1))
-        // No time of its own, or one that can't be right: the hand-over.
-        for start in [nil, 200, 5] as [TimeInterval?] {
-            XCTAssertEqual(WatchGuestMicrophone.recordedUntil(handedOver: 102.2, start: start, lasting: 0.05), 102.2)
+    /// Sound recorded while muted that comes after the unmute, however late and whatever its time says, or says
+    /// nothing: never sent. New sound still is, whole and once, also when the microphone gives no times at all.
+    @MainActor
+    func testSoundOfUnknownAgeNeverCrossesAnUnmute() async throws {
+        // How the old buffer comes (start, handed over), and whether the new ones say when they began.
+        let cases: [(name: String, start: TimeInterval?, at: TimeInterval, timed: Bool)] = [
+            ("late", 101.94, 102.2, true), ("no time", nil, 102.2, false), ("a time to come", 200, 102.2, false),
+            ("very late", 101.94, 112.2, true), ("a clock that stands still", 5, 102.8, false),
+        ]
+        for one in cases {
+            let parts = try watchLiveParts(checkIn: .seconds(60))
+            try await onWatchCall(parts)
+            let sound = parts.sound
+            sound.now = 101
+            parts.call.mute(true)
+            sound.now = 102
+            parts.call.mute(false)
+            sound.now = one.at
+            sound.hear(Self.sound(90), start: one.start)
+            for index in 1...4 {
+                sound.now = one.at + 0.05 * Double(index) + 0.02
+                sound.hear(Self.sound(Int16(index)), start: one.timed ? sound.now - 0.05 : one.start)
+            }
+            XCTAssertEqual(Self.sentUp(parts.line), (1...4).flatMap { Self.sound(Int16($0)) }, one.name)
+            XCTAssertLessThanOrEqual(sound.taps, 2, one.name)
+            parts.call.end()
+            parts.session.stop()
         }
+    }
+
+    /// The same over a new link: sound without a time that was said while away isn't sent on it.
+    @MainActor
+    func testSoundOfUnknownAgeNeverCrossesAReconnect() async throws {
+        let parts = try watchLiveParts(checkIn: .seconds(60))
+        defer { parts.call.end(); parts.session.stop() }
+        try await onWatchCall(parts)
+        let sound = parts.sound
+        parts.line.onEvent?("close", ["code": 1006])
+        try await waitUntil { parts.lines.count == 2 }
+        sound.now = 102
+        try parts.line.start()
+        // The first comes before a fresh tap could help, the next asks for one.
+        for (mark, now) in [(90, 102.01), (91, 102.06), (1, 102.12), (2, 102.17)] as [(Int16, TimeInterval)] {
+            sound.now = now
+            sound.hear(Self.sound(mark), start: nil)
+        }
+        XCTAssertEqual(Self.sentUp(parts.line), Self.sound(1) + Self.sound(2))
+        XCTAssertEqual(sound.taps, 2, "one fresh tap for one boundary")
     }
 
     /// Said while the link was down, or on its way when the new one started: not sent on it. After that, whole and once.
