@@ -145,9 +145,20 @@ class ReturnKeyTextView: UITextView {
     /// Whether the text is taller than the field may be, as last measured.
     private var scrollsWanted = false
 
+    /// Told when the text becomes taller than the field may be, or fits again.
+    var onScrollsChange: ((Bool) -> Void)?
+    private var reportedScrolls: Bool?
+
     /// Taken up after the layout that measured it, the latest answer winning.
     func setScrolls(_ wanted: Bool) {
         scrollsWanted = wanted
+        if onScrollsChange != nil, reportedScrolls != wanted {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.reportedScrolls != self.scrollsWanted else { return }
+                self.reportedScrolls = self.scrollsWanted
+                self.onScrollsChange?(self.scrollsWanted)
+            }
+        }
         guard isScrollEnabled != wanted else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isScrollEnabled != self.scrollsWanted else { return }
@@ -881,6 +892,8 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     /// The height it stops at before `maxLines`, where very large words
     /// would fill the screen.
     var maxHeight: CGFloat?
+    /// Whether the text is taller than the field (`ReturnKeyTextView`).
+    var onScrollsChange: ((Bool) -> Void)? = nil
     /// The most the field holds after a paste (`ReturnKeyTextView`).
     var fieldLimit = PastedText.fieldLimit
     @AppStorage(ComposerReturnKey.preferenceKey) private var returnKeySends = ComposerReturnKey.sendsByDefault
@@ -933,6 +946,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         uiView.canSubmitFromReturn = false
         uiView.onLongTextPaste = nil
         uiView.onDropLoading = nil
+        uiView.onScrollsChange = nil
         uiView.suggestionKeys = nil
         uiView.onFocusTakenWhileOff = nil
     }
@@ -957,6 +971,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         view.onSubmitFromReturn = onSubmitFromReturn
         view.onLongTextPaste = onLongTextPaste
         view.onDropLoading = onDropLoading
+        view.onScrollsChange = onScrollsChange
         view.fieldLimit = fieldLimit
         view.suggestionKeys = suggestionKeys
         view.onFocusTakenWhileOff = { [weak coordinator = context.coordinator] in

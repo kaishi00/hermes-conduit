@@ -59,6 +59,9 @@ struct GroupRoomComposer: View {
     @State private var showDocumentPicker = false
     @State private var showCamera = false
     @State private var isShowingFullEditor = false
+    /// The draft is taller than the field, which a short room or large
+    /// words make of a few lines.
+    @State private var fieldScrolls = false
     /// A send from the full editor that keeps focus: the field takes it
     /// once the sheet has gone, as in a chat.
     @State private var focusesAfterFullEditor = false
@@ -498,8 +501,12 @@ struct GroupRoomComposer: View {
         AppLocalization.string("Rooms don’t run slash commands, so this goes to the bots as written.", table: .rooms)
     }
 
-    private var showsExpand: Bool {
-        draft.count > 240 || draft.filter({ $0 == "\n" }).count >= 3
+    private var showsExpand: Bool { Self.showsExpand(draft: draft, fieldScrolls: fieldScrolls) }
+
+    /// A long draft, or any the field can't show whole. The button takes some
+    /// of the field's width, so a draft that scrolls without it does with it.
+    static func showsExpand(draft: String, fieldScrolls: Bool) -> Bool {
+        fieldScrolls || draft.count > 240 || draft.filter({ $0 == "\n" }).count >= 3
     }
 
     private func notice(_ text: String, color: Color) -> some View {
@@ -528,6 +535,7 @@ struct GroupRoomComposer: View {
             accessibilityIdentifier: "room.composer.field",
             maxLines: 6,
             maxHeight: Self.fieldMaximum(visibleHeight: visibleHeight),
+            onScrollsChange: { fieldScrolls = $0 },
             canSubmitFromReturn: canSubmitFromReturn,
             onSubmitFromReturn: { submitFromReturnKey() },
             onLongTextPaste: { attachLongPaste($0, fitsField: $1) },

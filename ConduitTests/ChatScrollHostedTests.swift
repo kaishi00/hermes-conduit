@@ -1696,7 +1696,7 @@ final class ChatScrollHostedTests: XCTestCase {
         defer { UserDefaults.standard.removeObject(forKey: ChatTypography.preferenceKey) }
         for composerRests in [false, true] {
             UserDefaults.standard.removeObject(forKey: ChatTypography.preferenceKey)
-            let (mounted, gateway) = try mountRoom(composerRests: composerRests, sizeCategory: .accessibilityExtraExtraExtraLarge)
+            let (mounted, gateway) = try mountRoom(inScene: true, composerRests: composerRests, sizeCategory: .accessibilityExtraExtraExtraLarge)
             defer {
                 gateway.land()
                 mounted.appState.closeGroupRoom()
@@ -1711,6 +1711,7 @@ final class ChatScrollHostedTests: XCTestCase {
             settle(view)
             let short = under()
             let height = find(view)?.bounds.height ?? 0
+            let width = find(view)?.bounds.width ?? 0
             XCTAssertGreaterThan(short, 40, "the buttons are under it")
 
             find(view)?.insertText(" for the room, longer than one line.")
@@ -1718,6 +1719,13 @@ final class ChatScrollHostedTests: XCTestCase {
             XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: view) { (find(view)?.bounds.height ?? 0) > height * 2 }, "the draft grew")
             settle(view)
             XCTAssertEqual(under(), short, accuracy: 1, "rests: \(composerRests)")
+
+            // With a keyboard's height gone those few words scroll, and the
+            // full editor's button takes its 32 pt beside them.
+            mounted.host.additionalSafeAreaInsets.bottom = 336
+            XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: view, cap: 5) {
+                find(view)?.isScrollEnabled == true && abs((find(view)?.bounds.width ?? 0) - (width - 32)) < 1
+            }, "the full editor is in reach, rests: \(composerRests)")
 
             // A long draft with a keyboard's height gone, then a navigation
             // bar's too: it scrolls, a line of it shows, and the buttons
@@ -1736,6 +1744,13 @@ final class ChatScrollHostedTests: XCTestCase {
                 XCTAssertEqual(under(), short + 336, accuracy: 1, "keyboard, \(place)")
             }
         }
+    }
+
+    func testARoomOffersTheFullEditorForWhatItsFieldCantShow() {
+        XCTAssertFalse(GroupRoomComposer.showsExpand(draft: "A\nB\nC", fieldScrolls: false))
+        XCTAssertTrue(GroupRoomComposer.showsExpand(draft: "A\nB\nC", fieldScrolls: true))
+        XCTAssertTrue(GroupRoomComposer.showsExpand(draft: "A\nB\nC\nD", fieldScrolls: false))
+        XCTAssertTrue(GroupRoomComposer.showsExpand(draft: String(repeating: "a", count: 241), fieldScrolls: false))
     }
 
     func testARoomsFieldTakesAChatsHeightOrLessOfAShortRoom() {
