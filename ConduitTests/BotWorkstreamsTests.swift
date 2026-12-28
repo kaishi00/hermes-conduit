@@ -124,6 +124,10 @@ extension BotModeTests {
         XCTAssertEqual(sent.first?.2 as? [String: String], ["notification_id": "n1"])
         XCTAssertNotNil(updated)
         XCTAssertNil(updated?.retryNoticeID)
+        // Unanswered, it points to the Bot Chat, where the notice goes, and not to the work's own chat.
+        let lost = URLError(.timedOut)
+        XCTAssertNotEqual(AppState.workstreamActRefusal(lost, action: .retryNotification), AppState.workstreamActRefusal(lost, action: .send))
+        XCTAssertEqual(AppState.workstreamActRefusal(lost, action: .send), AppState.workstreamActRefusal(lost))
 
         // An older plugin, a notice without its id, one no longer offered, work put away, and an ask offer none.
         let others: [[String: Any]] = [

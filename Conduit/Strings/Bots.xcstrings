@@ -76230,6 +76230,94 @@
           }
         }
       }
+    },
+    "No answer from this bot’s work. The Bot Chat shows whether the notice went in." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Antwort von der Arbeit dieses Bots. Der Bot-Chat zeigt, ob der Hinweis angekommen ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No answer from this bot’s work. The Bot Chat shows whether the notice went in."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin respuesta del trabajo de este bot. El chat del bot muestra si llegó el aviso."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune réponse du travail de ce bot. La discussion du bot indique si l’avis est arrivé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada jawaban dari pekerjaan bot ini. Obrolan Bot menunjukkan apakah pemberitahuannya sampai."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna risposta dal lavoro di questo bot. La chat del bot mostra se l’avviso è arrivato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボットの作業から応答がありません。知らせが届いたかどうかはボットチャットで確認できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 봇의 작업에서 응답이 없습니다. 알림이 도착했는지는 봇 채팅에서 확인할 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak odpowiedzi od pracy tego bota. Czat bota pokazuje, czy powiadomienie dotarło."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem resposta do trabalho deste bot. O chat do bot mostra se o aviso chegou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет ответа от работы этого бота. В чате бота видно, дошло ли уведомление."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu botun işinden yanıt yok. Bildirimin ulaşıp ulaşmadığını bot sohbeti gösterir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此机器人的工作没有回应。机器人聊天会显示通知是否已送达。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此機器人的工作沒有回應。機器人聊天會顯示通知是否已送達。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

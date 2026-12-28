@@ -1592,6 +1592,8 @@ private struct BotWorkRow: View {
             }
             .buttonStyle(.settings)
             .disabled(isActing || !targetIsConnected)
+            // Whose notice it sends: several cards can have one.
+            .accessibilityLabel("\(AppLocalization.string("Retry notification", table: .bots)), \(item.ref) \(item.shownTitle)")
             .accessibilityIdentifier("botWork.retryNotice.\(item.ref)")
         }
     }

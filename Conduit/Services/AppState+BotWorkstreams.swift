@@ -773,8 +773,12 @@ extension AppState {
     /// so before any detail, so the row doesn't urge the retry the call is
     /// told to hold back (#3337's and #3346's reviews); a refusal shows the
     /// plugin's own words.
-    nonisolated static func workstreamActRefusal(_ error: Error) -> String {
+    nonisolated static func workstreamActRefusal(_ error: Error, action: BotWorkItem.Action? = nil) -> String {
         if workstreamActMayHaveLanded(error) {
+            if action == .retryNotification {
+                // It goes to the Bot Chat; the work's own chat never shows it.
+                return AppLocalization.string("No answer from this bot’s work. The Bot Chat shows whether the notice went in.", table: .bots)
+            }
             return AppLocalization.string("No answer from this bot's work. Its chat shows whether it went in.")
         }
         if case DashboardTicketBridgeError.http(_, let detail) = error, !detail.isEmpty { return detail }
@@ -838,7 +842,7 @@ extension AppState {
             outcome = Self.workstreamActMayHaveLanded(error) ? .unknown : .refused
             // After a server change the refusal isn't this server's either.
             guard botWork.mark(profile).epoch == mark.epoch else { return outcome }
-            botWork.setRefusal(Self.workstreamActRefusal(error), profile: profile, ref: item.ref)
+            botWork.setRefusal(Self.workstreamActRefusal(error, action: action), profile: profile, ref: item.ref)
         }
         Haptics.warning()
         // The refusal shows now; the row is read again behind it.
