@@ -782,11 +782,13 @@ extension GuestAccessTests {
         let rename = Task { await model.setName("g_mei", "Mei Lin") }
         defer { rename.cancel() }
         try await waitUntil { waiting.value }
-        let removed = await model.revoke("g_mei", deletePrivateChats: false)
+        // Settings opened again meanwhile: the screen that sent the rename still lists the guest.
+        let reopened = OwnerGuestsModel(client: client)
+        reopened.privacyState = state
+        let removed = await reopened.revoke("g_mei", deletePrivateChats: false)
         XCTAssertTrue(removed)
         release.value = true
         await rename.value
-        XCTAssertNil(model.guest("g_mei"))
         XCTAssertEqual(state.guestChatStarters[id]?["shared"], GuestChatStarter(bot: "atlas", name: nil, guest: "g_mei"))
     }
 

@@ -396,11 +396,11 @@ extension AppState {
     }
 
     /// A guest's new name, or nil once they were removed, on the chats they started: the host confirmed it,
-    /// so the rows follow without waiting for the next read.
+    /// so the rows follow without waiting for the next read. A rename answered after the removal changes nothing.
     func renameGuestStarter(_ guest: String, to name: String?, on dashboard: UUID) {
         guestStarterEditGeneration[dashboard] = guestPrivateReadGeneration[dashboard]
         guestChatStarters[dashboard] = guestChatStarters[dashboard]?.mapValues { starter in
-            starter.guest == guest ? GuestChatStarter(bot: starter.bot, name: name, guest: guest) : starter
+            starter.guest == guest && (name == nil || starter.name != nil) ? GuestChatStarter(bot: starter.bot, name: name, guest: guest) : starter
         }
     }
 
