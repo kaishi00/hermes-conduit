@@ -62,6 +62,13 @@ private struct RingRig {
     let sound: RingSound
     let voice: RingVoice
     let audio: VoiceAudioSessionCoordinator
+    let cover: RingCover
+}
+
+/// A dashboard's sign-in over the app.
+@MainActor
+private final class RingCover {
+    var isOn = false
 }
 
 extension GuestAccessTests {
@@ -84,17 +91,18 @@ extension GuestAccessTests {
         let app = GuestApp(store: store, mailbox: { _ in mailbox })
         app.refresh()
         let session = try XCTUnwrap(app.session(ownerInbox: record.ownerInbox))
-        let sound = RingSound(), voice = RingVoice()
+        let sound = RingSound(), voice = RingVoice(), cover = RingCover()
         let audio = VoiceAudioSessionCoordinator(session: SilentVoiceAudioSession(), hasEarpiece: true)
         audio.isOwnCallOn = { false }
         let calls = GuestReminderCalls(app: app, audio: audio, sound: sound,
                                        readout: GuestReadout(makeSynthesizer: { voice }, playback: RingPlayback()),
-                                       now: { clock.now }, isActive: { active }, isOnPhone: { onPhone }, clearNotifications: { _ in })
+                                       now: { clock.now }, isActive: { active }, isOnPhone: { onPhone }, isCovered: { cover.isOn }, retryDelay: 0.05,
+                                       clearNotifications: { _ in })
         addTeardownBlock { @MainActor in
             calls.close()
             session.stop()
         }
-        return RingRig(app: app, calls: calls, session: session, mailbox: mailbox, clock: clock, sound: sound, voice: voice, audio: audio)
+        return RingRig(app: app, calls: calls, session: session, mailbox: mailbox, clock: clock, sound: sound, voice: voice, audio: audio, cover: cover)
     }
 
     @MainActor
@@ -359,6 +367,96 @@ extension GuestAccessTests {
         for _ in 0..<300 where unreached.calls.phase == .answering(asked: true) { try await Task.sleep(for: .milliseconds(20)) }
         unreached.calls.close()
         XCTAssertTrue(unreached.calls.open(tap(unreached), answer: false))
+    }
+
+    /// Behind a dashboard's sign-in nothing is asked or read aloud: Answer waits for its screen.
+    @MainActor
+    func testAnsweredBehindASignInItWaitsForItsScreen() async throws {
+        let rig = try ringRig()
+        offer(rig)
+        rig.calls.shown()
+        rig.cover.isOn = true
+        rig.calls.covered()
+        XCTAssertFalse(rig.sound.on)
+        XCTAssertTrue(rig.calls.open(tap(rig), answer: true))
+        rig.calls.shown()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(rig.calls.phase, .answering(asked: false))
+        XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
+        XCTAssertTrue(rig.voice.spoken.isEmpty)
+        rig.cover.isOn = false
+        rig.calls.shown()
+        await settles(rig, .said(cut: false))
+        XCTAssertEqual(Self.asked(rig.mailbox), ["answer"])
+        XCTAssertEqual(rig.voice.spoken.count, 1)
+    }
+
+    @MainActor
+    func testASignInComingOverItEndsTheReading() async throws {
+        let rig = try ringRig()
+        rig.voice.holds = true
+        offer(rig)
+        rig.calls.answer()
+        await settles(rig, .speaking)
+        rig.calls.covered()
+        XCTAssertEqual(rig.calls.phase, .said(cut: true))
+        XCTAssertGreaterThan(rig.voice.stops, 0)
+
+        // It came up while the owner's Hermes was asked: answered, never read aloud.
+        let asked = try ringRig()
+        offer(asked)
+        asked.calls.answer()
+        asked.cover.isOn = true
+        await settles(asked, .said(cut: true))
+        XCTAssertTrue(asked.voice.spoken.isEmpty)
+    }
+
+    @MainActor
+    func testAnAnswerThatDidNotGetThroughCanBeTriedAgainOnItsOpenScreen() async throws {
+        var reachable = false
+        let rig = try ringRig { opened in
+            reachable ? Self.ok(opened, .obj(["text": .string("Pick up the kids"), "bot": .string("furina"), "due": .int(1_798_322_400)]))
+                : [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+        }
+        offer(rig)
+        rig.calls.answer()
+        for _ in 0..<300 where rig.calls.phase == .answering(asked: true) { try await Task.sleep(for: .milliseconds(20)) }
+        guard case .notSaid = rig.calls.phase else { return XCTFail("\(rig.calls.phase)") }
+        reachable = true
+        XCTAssertTrue(rig.calls.open(tap(rig), answer: true))
+        await settles(rig, .said(cut: false))
+        XCTAssertEqual(Self.asked(rig.mailbox), ["answer", "answer"])
+        // Read aloud now: another tap asks nothing.
+        XCTAssertTrue(rig.calls.open(tap(rig), answer: true))
+        XCTAssertEqual(rig.calls.phase, .said(cut: false))
+        XCTAssertEqual(Self.asked(rig.mailbox).count, 2)
+    }
+
+    @MainActor
+    func testADeclineTheOwnerDidNotHearIsSaidAgain() async throws {
+        var tries = 0
+        let rig = try ringRig { opened in
+            tries += 1
+            return tries < 3 ? [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+                : Self.ok(opened, .obj([:]))
+        }
+        offer(rig)
+        rig.calls.decline()
+        for _ in 0..<300 where tries < 3 { try await Task.sleep(for: .milliseconds(20)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(Self.asked(rig.mailbox), ["decline", "decline", "decline"], "and no more once it's heard")
+    }
+
+    @MainActor
+    func testDeclineWaitsForAKeychainThatCannotBeReadYet() async throws {
+        let rig = try ringRig(active: false)
+        let its = tap(rig)
+        var reads = 0
+        await rig.calls.decline(delay: 0.01, tries: 5) { reads += 1; return reads < 3 ? nil : its }
+        XCTAssertEqual(Self.asked(rig.mailbox), ["decline"])
+        await rig.calls.decline(delay: 0.01, tries: 3) { nil }
+        XCTAssertEqual(Self.asked(rig.mailbox), ["decline"])
+        XCTAssertNil(rig.calls.ring)
     }
 
     @MainActor

@@ -139,5 +139,6 @@ struct GuestRingHost: ViewModifier {
             GuestReminderCallSheet(calls: calls, ring: ring)
                 .id(ring.id)
         }
+        .onChange(of: appState.guestSharesWait) { _, waits in if waits { calls.covered() } }
     }
 }

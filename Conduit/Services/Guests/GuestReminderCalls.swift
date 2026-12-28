@@ -78,6 +78,9 @@ final class GuestReminderCalls: ObservableObject {
     private let now: () -> Date
     private let isActive: @MainActor () -> Bool
     private let isOnPhone: @MainActor () -> Bool
+    /// A dashboard's sign-in is over Conduit: no sheet, so nothing is answered or read aloud.
+    private let isCovered: @MainActor () -> Bool
+    private let retryDelay: TimeInterval
     private let clearNotifications: @MainActor (@escaping @Sendable (GuestRingTap) -> Bool) -> Void
     /// Answered, declined or over, on this device or another: its other half (push or mailbox) comes too late to ring.
     private var settled: [String] = []
@@ -93,6 +96,8 @@ final class GuestReminderCalls: ObservableObject {
          readout: GuestReadout? = nil, now: @escaping () -> Date = Date.init,
          isActive: @escaping @MainActor () -> Bool = { GuestReminderCalls.isInUse },
          isOnPhone: (@MainActor () -> Bool)? = nil,
+         isCovered: @escaping @MainActor () -> Bool = { AppStateRuntimeRegistry.shared.appState.guestSharesWait },
+         retryDelay: TimeInterval = 3,
          clearNotifications: @escaping @MainActor (@escaping @Sendable (GuestRingTap) -> Bool) -> Void = { GuestReminderCalls.clearDelivered($0) }) {
         self.app = app
         self.audio = audio ?? .shared
@@ -101,6 +106,8 @@ final class GuestReminderCalls: ObservableObject {
         self.now = now
         self.isActive = isActive
         self.isOnPhone = isOnPhone ?? { GuestReminderCalls.callObserver.calls.contains { !$0.hasEnded } }
+        self.isCovered = isCovered
+        self.retryDelay = retryDelay
         self.clearNotifications = clearNotifications
     }
 
@@ -154,8 +161,10 @@ final class GuestReminderCalls: ObservableObject {
         app.refresh()
         guard let session = app.session(ownerInbox: tap.owner),
               let ring = make(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, session: session) else { return false }
-        if let current = self.ring, current.id == ring.id, current.guest == ring.guest {
-            // Already up, or answered already: a second tap asks nothing again.
+        let isUp = self.ring?.id == ring.id && self.ring?.guest == ring.guest
+        // Already up, or answered already: a second tap asks nothing again. One that couldn't be
+        // answered (the owner out of reach, another call on) is tried again.
+        if isUp, isBusy || !answer || isSettled(ring.id, tap.owner) {
             if answer { self.answer() }
             return true
         }
@@ -166,6 +175,8 @@ final class GuestReminderCalls: ObservableObject {
             return true
         }
         begin(ring, answer ? .answering(asked: false) : .ringing)
+        // Its screen is there already, so it won't say again that it's up.
+        if isUp { shown() }
         return true
     }
 
@@ -177,13 +188,23 @@ final class GuestReminderCalls: ObservableObject {
               session.access.bots.contains(where: { $0.id == tap.bot }) else { return }
         if ring?.id == tap.ring.id, ring?.guest.owner == tap.owner { close() }
         settle(tap.ring.id, tap.owner)
-        _ = try? await session.settleRing(id: tap.ring.id, answer: false)
+        await tellDeclined(tap.ring.id, until: tap.ring.until, session)
+    }
+
+    /// Decline on one that can't be read yet (the Keychain, just after a launch): tried again for a few seconds.
+    func decline(delay: TimeInterval = GuestApp.tapReadDelay, tries: Int = GuestApp.tapReadTries,
+                 read: @MainActor () -> GuestRingTap?) async {
+        for _ in 0..<tries {
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            if let tap = read() { return await decline(tap) }
+        }
     }
 
     // MARK: - On its screen
 
     /// The screen is up. Nothing rings or speaks without one to stop it on.
     func shown() {
+        guard !isCovered() else { return }
         switch phase {
         // Up only as its minute ended: missed, not a last short ring.
         case .ringing where ring.map { now() >= $0.until } ?? true: finish(.notSaid(missed))
@@ -197,7 +218,8 @@ final class GuestReminderCalls: ObservableObject {
         guard ring != nil, phase == .ringing else { return }
         sound.stop()
         phase = .answering(asked: false)
-        ask()
+        // Answered on its notification with the sign-in over its screen: asked once that's back.
+        if !isCovered() { ask() }
     }
 
     func decline() {
@@ -205,7 +227,31 @@ final class GuestReminderCalls: ObservableObject {
         let session = app.sharing(ring.guest)?.session
         close()
         settle(ring.id, ring.guest.owner)
-        Task { _ = try? await session?.settleRing(id: ring.id, answer: false) }
+        guard let session else { return }
+        Task { await tellDeclined(ring.id, until: ring.until, session) }
+    }
+
+    /// Returns after the first try, for a notification's button has little time. One the owner's Hermes
+    /// didn't hear is said again while it still rings elsewhere.
+    private func tellDeclined(_ id: String, until: Date, _ session: GuestSession) async {
+        guard await !isHeard(id, session) else { return }
+        Task { [now, retryDelay] in
+            for _ in 0..<5 {
+                try? await Task.sleep(for: .seconds(retryDelay))
+                guard session.isLive, now() < until else { return }
+                if await isHeard(id, session) { return }
+            }
+        }
+    }
+
+    /// Whether the owner's Hermes has the decline, or has no use for it any more.
+    private func isHeard(_ id: String, _ session: GuestSession) async -> Bool {
+        do {
+            _ = try await session.settleRing(id: id, answer: false)
+            return true
+        } catch {
+            return ["taken", "over", "gone", "revoked", "not_yours"].contains((error as? GuestRequestError)?.code ?? "")
+        }
     }
 
     /// Done, or Stop while it's being read.
@@ -219,6 +265,15 @@ final class GuestReminderCalls: ObservableObject {
     /// Conduit left the screen: the ring stops, and its notification still offers Answer.
     func left() {
         if phase == .ringing { sound.stop() }
+    }
+
+    /// A dashboard's sign-in came over its screen: it falls silent, and what's left is there to read after.
+    func covered() {
+        switch phase {
+        case .ringing: sound.stop()
+        case .speaking: finish(.said(cut: true))
+        default: break
+        }
     }
 
     // MARK: - Parts
@@ -323,6 +378,8 @@ final class GuestReminderCalls: ObservableObject {
         guard let (session, _) = app.sharing(ring.guest) else { return close() }
         self.ring?.text = words
         guard lease != nil, !isOnPhone() else { return finish(.notSaid(Self.soundTaken)) }
+        // The sign-in came up while the owner's Hermes was asked.
+        guard !isCovered() else { return finish(.said(cut: true)) }
         phase = .speaking
         let cut: Bool
         do { cut = try await readout.say(words) } catch { cut = true }
@@ -383,7 +440,7 @@ extension GuestApp {
     func openRingTapped(answer: Bool, with calls: GuestReminderCalls? = nil, delay: TimeInterval = GuestApp.tapReadDelay, tries: Int = GuestApp.tapReadTries,
                         read: @escaping @MainActor () -> GuestRingTap?, opened: @escaping @MainActor () -> Void = {},
                         otherwise: @escaping @MainActor () -> Void) {
-        waitingTap?.cancel()
+        dropWaitingTap()
         let calls = calls ?? reminderCalls
         waitingTap = Task {
             for _ in 1..<max(tries, 2) {

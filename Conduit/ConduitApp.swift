@@ -205,8 +205,9 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             let answers = action == GuestRingNotifications.answerActionIdentifier
             if answers || tap.ring.isRinging(at: Date()) {
                 Task { @MainActor in
-                    // An older dashboard's tap mustn't open over it later, as for any guest's.
+                    // An older tap, a dashboard's or a guest's, mustn't open over it later. An open chat stays.
                     PushNotificationService.shared.standDownWaitingTap { HermesNativeCalls.shared.isAnswered($0) }
+                    GuestApp.shared.dropWaitingTap()
                     if !GuestApp.shared.reminderCalls.open(tap, answer: answers) {
                         GuestApp.shared.open(GuestRoute(owner: tap.owner, bot: nil, chat: nil))
                     }
@@ -215,9 +216,14 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 return
             }
         }
-        // Decline on one that can't be read any more has nothing to decline, and is no dashboard's either.
+        // Decline on one that can't be read: tried again in case it's only too early. It opens nothing, and
+        // is no dashboard's either.
         if response.actionIdentifier == GuestRingNotifications.declineActionIdentifier {
-            completionHandler()
+            let userInfo = request.content.userInfo
+            Task { @MainActor in
+                await GuestApp.shared.reminderCalls.decline { GuestNotifications.ringTap(userInfo: userInfo) }
+                completionHandler()
+            }
             return
         }
         // A guest's notification (guest access stage 3) opens the guest chat it's for, never a
