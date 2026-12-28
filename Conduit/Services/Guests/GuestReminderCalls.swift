@@ -166,7 +166,11 @@ final class GuestReminderCalls: ObservableObject {
         // An answer that failed leaves its words up to read.
         var isUnread = false
         if case .notSaid = phase { isUnread = true }
-        guard isWaiting || (isUnread && outcome == "withdrawn") else { return }
+        guard isWaiting || (isUnread && outcome == "withdrawn") else {
+            // Its answer is on the way: should that fail, they don't come back.
+            if outcome == "withdrawn", case .answering = phase { self.ring?.text = "" }
+            return
+        }
         // Taken back: its words aren't shown any more either.
         if outcome == "withdrawn" { self.ring?.text = "" }
         finish(.notSaid(GuestRingNotifications.overText(outcome)))

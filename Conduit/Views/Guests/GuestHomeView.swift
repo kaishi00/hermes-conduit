@@ -68,7 +68,8 @@ struct GuestHomeView: View {
         .onChange(of: opened) { _, open in
             guard isTapScreen else { return }
             app.tapScreenOpen = open?.id
-            app.tapScreenChat = open.map { app.bound(GuestRoute(owner: $0.ownerInbox, bot: $0.bot.id, chat: $0.chat)) }
+            app.tapScreenShown = open.map { app.bound(GuestRoute(owner: $0.ownerInbox, bot: $0.bot.id, chat: $0.chat)) }
+            app.tapScreenChat = app.tapScreenShown
         }
         // Here, outside the List: a destination inside its lazy rows breaks the section's layout
         // (SwiftUI's "navigation destination inside a lazy container").

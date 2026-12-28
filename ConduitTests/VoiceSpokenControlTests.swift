@@ -300,6 +300,15 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
             leaving.modelEnds(at: 25, open: open)
             XCTAssertEqual(leaving.takesBack(piece, at: 25.5, endPhrases: ends), takesBack, open + piece)
         }
+        // One said first doesn't cover what they say after it.
+        leaving.start(at: 26)
+        leaving.modelEnds(at: 26)
+        XCTAssertFalse(leaving.takesBack("Goodbye.", at: 26.2, endPhrases: ends))
+        XCTAssertTrue(leaving.takesBack(" Wait, don't hang up.", at: 26.4, endPhrases: ends))
+        leaving.modelEnds(at: 26)
+        XCTAssertFalse(leaving.takesBack("Goodbye.", at: 26.2, endPhrases: ends))
+        XCTAssertFalse(leaving.takesBack(finished: "Goodbye.", at: 26.3, endPhrases: ends))
+        XCTAssertTrue(leaving.takesBack("Wait, one more thing.", at: 26.5, endPhrases: ends))
         // "Goodbye" counts whatever their list holds, whole or in pieces.
         leaving.start(at: 27)
         leaving.modelEnds(at: 27)

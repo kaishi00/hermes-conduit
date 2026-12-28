@@ -106,8 +106,8 @@ extension GuestApp {
         waitingTap?.cancel()
         waitingTap = nil
         openRoute = nil
-        // Not open yet in the tap's screen: put away and shown again, that stays on the home.
-        if tapScreenOpen == nil { tapScreenChat = nil }
+        // Its chat isn't open yet in the tap's screen: put away and shown again, that's on what is, or the home.
+        tapScreenChat = tapScreenShown
         tapRefused = false
         tapOrder += 1
     }
@@ -123,6 +123,7 @@ extension GuestApp {
     func closeTapScreen() {
         openRoute = nil
         tapScreenChat = nil
+        tapScreenShown = nil
         tapScreenOpen = nil
         if tapScreen != nil { tapScreen = nil }
     }
@@ -161,8 +162,12 @@ extension GuestApp {
     /// The new chat open in the tap's screen has its id: put away and shown again, it's back on that chat,
     /// under the sign-in and sharing it was started with.
     func tapScreenChatNamed(_ chat: String, open: UUID) {
-        guard tapScreenOpen == open, let shown = tapScreenChat, shown.chat == nil else { return }
-        tapScreenChat?.chat = chat
+        guard tapScreenOpen == open, var shown = tapScreenShown, shown.chat == nil else { return }
+        // Not another one being opened over it.
+        let isNext = tapScreenChat == shown
+        shown.chat = chat
+        tapScreenShown = shown
+        if isNext { tapScreenChat = shown }
     }
 
     /// The bot a tapped chat is with, by the owner's current list and nothing else: never another bot in

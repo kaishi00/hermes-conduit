@@ -151,10 +151,11 @@ enum VoiceSpokenCommands {
 
     /// Whether words say goodbye, also inside a longer sentence ("Okay,
     /// goodbye then, talk to you soon."). Asking to hang up has to be all
-    /// they say: "Wait, don't hang up" is no goodbye.
+    /// they say: "Goodbye. Wait, don't hang up" is no goodbye.
     static func saysGoodbye(_ words: String, endPhrases: [String]) -> Bool {
         if asksToEndCall(words, endPhrases: endPhrases) { return true }
         let said = commandWords(words).joined(separator: " ")
+        guard !hangUpPhrases.contains(where: { " \(said) ".contains(" \($0) ") }) else { return false }
         return (endPhrases + alwaysGoodbye).contains { phrase in
             let key = commandWords(phrase).joined(separator: " ")
             guard !key.isEmpty else { return false }
@@ -397,8 +398,10 @@ struct LiveLeaveTaking {
 
     /// The same once their turn is written out. One whose words were all
     /// there before the model closed the call is what it closed it on.
-    func takesBack(finished turn: String, at time: TimeInterval, endPhrases: [String]) -> Bool {
+    /// The next turn is read by itself.
+    mutating func takesBack(finished turn: String, at time: TimeInterval, endPhrases: [String]) -> Bool {
         guard isTail(at: time) else { return true }
+        defer { (late, begun) = ("", "") }
         return !late.isEmpty && ![late, turn].contains { VoiceSpokenCommands.saysGoodbye($0, endPhrases: endPhrases) }
     }
 
