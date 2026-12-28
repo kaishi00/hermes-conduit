@@ -3929,7 +3929,9 @@ search, Delete and every combined dashboard's pages
 its versions, Reload and All Live Pages; `::page` cards in replies
 (`desktop/src/renderer/src/state/media.ts`); and `window.hermes.storage`
 answered over the page frame's messages (`desktop/src/main/pages.ts`),
-read-only for a version a reply named or an older one; a card whose read
+read-only for a version a reply named or an older one; `window.hermes.openFile(path)`, on a click or
+key press, opens a file the page's profile lists in Artifacts at that exact path
+(desktop#2646, `desktop/src/renderer/src/components/PagePreview.tsx`); a card whose read
 failed says why and offers Try Again (desktop#1489); the chat list's search
 lists the pages whose title matches under In messages (desktop#1499,
 `desktop/src/renderer/src/components/ChatList.tsx`). A card in a chat docked
