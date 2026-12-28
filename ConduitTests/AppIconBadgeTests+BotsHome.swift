@@ -38,6 +38,25 @@ extension NotificationCopyTests {
         return (appState, defaults)
     }
 
+    /// The Chats list's Group Chats (desktop#2649) wear Bots Home's dot,
+    /// and its Mark all as read clears it.
+    @MainActor
+    func testTheChatsListsGroupChatsWearTheDotUntilMarkedRead() {
+        let (appState, _) = unreadAppState("ChatsListGroupChats")
+        appState.groupChatPhase = .available
+        appState.groupRoomsListed = true
+        appState.groupRooms = [unreadRoom(latestSeq: 5)]
+        appState.seedBotsHomeReadBaselines(bots: [], rooms: appState.groupRooms)
+        XCTAssertEqual(appState.chatListGroupChats(openRoomID: "room-1").map(\.isUnread), [false])
+        XCTAssertEqual(appState.chatListGroupChats(openRoomID: "room-1").map(\.isOpen), [true])
+
+        appState.groupRooms = [unreadRoom(latestSeq: 8)]
+        XCTAssertEqual(appState.chatListGroupChats(openRoomID: nil).map(\.isUnread), [true])
+        appState.markChatListGroupChatsRead()
+        XCTAssertEqual(appState.chatListGroupChats(openRoomID: nil).map(\.isUnread), [false])
+        XCTAssertFalse(appState.isGroupRoomUnread(appState.groupRooms[0]), "Bots Home's dot goes with it")
+    }
+
     @MainActor
     func testABotChatStartsReadThenWearsTheDotForANewerReplyUntilOpened() {
         let (appState, defaults) = unreadAppState("BotsHomeUnreadBot")
