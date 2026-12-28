@@ -211,6 +211,7 @@ final class HermesInboxAppStateTests: XCTestCase {
 
         XCTAssertFalse(done)
         XCTAssertFalse(asked)
+        XCTAssertNotNil(appState.pinSyncNotice)
     }
 
     func testADeletedReportGoesToTheProfileAndDashboardThatListedIt() {

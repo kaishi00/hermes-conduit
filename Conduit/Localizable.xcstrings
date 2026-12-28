@@ -211527,6 +211527,88 @@
         }
       }
     },
+    "This scheduled run is still in progress. You can delete it once it finishes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser geplante Lauf läuft noch. Du kannst ihn löschen, sobald er abgeschlossen ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta ejecución programada sigue en curso. Podrás eliminarla cuando termine."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette exécution planifiée est toujours en cours. Vous pourrez la supprimer une fois terminée."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tugas terjadwal ini masih berjalan. Anda dapat menghapusnya setelah selesai."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa esecuzione programmata è ancora in corso. Potrai eliminarla al termine."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このスケジュール実行はまだ進行中です。完了後に削除できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 예약 실행이 아직 진행 중입니다. 완료된 후 삭제할 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To zaplanowane uruchomienie wciąż trwa. Możesz je usunąć po jego zakończeniu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta execução agendada ainda está em andamento. Você poderá excluí-la quando terminar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот запланированный запуск ещё выполняется. Удалить его можно будет после завершения."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu zamanlanmış çalıştırma hâlâ devam ediyor. Tamamlandığında silebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此定时运行仍在进行中。完成后即可删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此排程執行仍在進行中。完成後即可刪除。"
+          }
+        }
+      }
+    },
     "This scheduled run is still in progress. You can reply once it finishes." : {
       "localizations" : {
         "de" : {

@@ -313,6 +313,7 @@ extension AppState {
         // Hermes is still writing a run that runs, whatever the row said
         // when its menu opened.
         guard !item.running, !shownRuntime.hermesInbox.items.contains(where: { $0.id == item.id && $0.running }) else {
+            showSessionMutationNotice(AppLocalization.string("This scheduled run is still in progress. You can delete it once it finishes."))
             return false
         }
         let runtime = shownRuntime

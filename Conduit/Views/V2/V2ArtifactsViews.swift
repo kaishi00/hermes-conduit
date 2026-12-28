@@ -201,9 +201,11 @@ enum V2DayTitle {
         if calendar.isDateInToday(day) { return AppLocalization.string("Today", table: .chat) }
         if calendar.isDateInYesterday(day) { return AppLocalization.string("Yesterday", table: .chat) }
         let sameYear = calendar.isDate(day, equalTo: Date(), toGranularity: .year)
-        return day.formatted(sameYear
+        let style: Date.FormatStyle = sameYear
             ? .dateTime.weekday(.wide).month(.wide).day()
-            : .dateTime.month(.wide).day().year())
+            : .dateTime.month(.wide).day().year()
+        // In Conduit's language, as Today and Yesterday are.
+        return day.formatted(style.locale(AppLocalization.formattingLocale))
     }
 }
 
