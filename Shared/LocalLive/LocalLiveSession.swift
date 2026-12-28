@@ -121,6 +121,13 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     private var readinessCheck: (id: UUID, marker: String)?
     /// The check's own response hasn't finished: its events aren't the call's.
     private var readinessResponseOpen = false
+    /// A response started since the check was asked (the check's own, once
+    /// its ask came): the next one to start is the call's.
+    private var readinessResponseStarted = false
+    /// A response ended with the check's ask not here yet: how long the ask
+    /// may still take.
+    private let readinessAskGrace: Duration
+    private var readinessAskGraceTask: Task<Void, Never>?
     /// The frame that just ended the check's response: its turn end, decoded
     /// from the same response.done, isn't the call's either.
     private var readinessResponseEnding = false
@@ -164,6 +171,7 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
         openSocket: @escaping @MainActor (URLRequest) -> GeminiLiveSocket = { URLSessionGeminiLiveSocket(request: $0) },
         setupTimeout: Duration = .seconds(15),
         readinessTimeout: Duration = LocalLiveProtocol.readinessTimeout,
+        readinessAskGrace: Duration = LocalLiveProtocol.readinessAskGrace,
         keepaliveInterval: Duration = LocalLiveProtocol.keepaliveInterval,
         heldTurnLimit: Duration = .seconds(10),
         reconnectDelay: @escaping @MainActor @Sendable (Int) async throws -> Void = { attempt in
@@ -174,6 +182,7 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
         self.openSocket = openSocket
         self.setupTimeout = setupTimeout
         self.readinessTimeout = readinessTimeout
+        self.readinessAskGrace = readinessAskGrace
         self.keepaliveInterval = keepaliveInterval
         self.heldTurnLimit = heldTurnLimit
         self.reconnectDelay = reconnectDelay
@@ -662,21 +671,31 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
             if let onTrace { onTrace(turnTrace.speechStopped()) }
         case .responseStarted:
             serverResponseActive = true
-            if readinessResponseOpen { return }
+            if readinessResponseOpen {
+                // Once the check is answered, a response after its own is the
+                // call's: it plays though the server never ended the check's
+                // (notifier issue 2085).
+                guard readinessCheck == nil, readinessResponseStarted else {
+                    readinessResponseStarted = true
+                    return
+                }
+                readinessResponseOpen = false
+            }
             onTrace?("Reply started")
             responseHadTranscript = false
         case .responseDone:
+            if readinessResponseOpen, readinessCheck?.id == id {
+                // Not the check's, if its ask is still coming: one the server
+                // started by itself (a line of its own as the call connects).
+                readinessResponseStarted = false
+                awaitReadinessAsk(on: id)
+                return
+            }
             // Its end lets the next asked turn go, whoever's response it was.
             defer { if id == connectionID { serverResponseEnded() } }
             guard readinessResponseOpen else { return }
             readinessResponseOpen = false
             readinessResponseEnding = true
-            // The check's response ended without its ask reaching this
-            // call: the server's model address isn't this profile's plugin.
-            if readinessCheck?.id == id {
-                localLiveLogger.error("The speech server answered the readiness check without asking Hermes")
-                fail(LocalLiveProtocol.answeredWithoutHermesReason)
-            }
         case .acceptedFunctions:
             break
         case .outputTranscriptDone(let text):
@@ -716,6 +735,9 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
         // ready, it never reaches Hermes.
         answeredMarkers.insert(marker)
         readinessResponseOpen = true
+        readinessResponseStarted = false
+        readinessAskGraceTask?.cancel()
+        readinessAskGraceTask = nil
         enqueue([frame], onSent: nil, onFailure: nil)
         let timeout = readinessTimeout
         setupTimeoutTask = Task { @MainActor [weak self] in
@@ -726,8 +748,24 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
         }
     }
 
+    /// A response ended before the check's ask reached this call. No ask
+    /// soon after means the check itself was answered without Hermes: the
+    /// server's model address isn't this profile's plugin.
+    private func awaitReadinessAsk(on id: UUID) {
+        guard readinessAskGraceTask == nil else { return }
+        let grace = readinessAskGrace
+        readinessAskGraceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: grace)
+            guard !Task.isCancelled, let self, self.readinessCheck?.id == id else { return }
+            localLiveLogger.error("The speech server answered the readiness check without asking Hermes")
+            self.fail(LocalLiveProtocol.answeredWithoutHermesReason)
+        }
+    }
+
     private func becomeReady() {
         readinessCheck = nil
+        readinessAskGraceTask?.cancel()
+        readinessAskGraceTask = nil
         setupTimeoutTask?.cancel()
         setupTimeoutTask = nil
         if readinessResponseOpen {
