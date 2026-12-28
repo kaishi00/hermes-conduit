@@ -14,10 +14,11 @@ import UIKit
 import UniformTypeIdentifiers
 
 class ReturnKeyTextView: UITextView {
-    /// The text size and column `font` was last set for
+    /// The text size, column and chat text size `font` was last set for
     /// (ReturnKeyTextEditor).
     var fontSizeCategory: ContentSizeCategory?
     var fontColumnText: ColumnText?
+    var fontChatTextSize: ChatTextSize?
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
@@ -144,9 +145,20 @@ class ReturnKeyTextView: UITextView {
     /// Whether the text is taller than the field may be, as last measured.
     private var scrollsWanted = false
 
+    /// Told when the text becomes taller than the field may be, or fits again.
+    var onScrollsChange: ((Bool) -> Void)?
+    private var reportedScrolls: Bool?
+
     /// Taken up after the layout that measured it, the latest answer winning.
     func setScrolls(_ wanted: Bool) {
         scrollsWanted = wanted
+        if onScrollsChange != nil, reportedScrolls != wanted {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.reportedScrolls != self.scrollsWanted else { return }
+                self.reportedScrolls = self.scrollsWanted
+                self.onScrollsChange?(self.scrollsWanted)
+            }
+        }
         guard isScrollEnabled != wanted else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isScrollEnabled != self.scrollsWanted else { return }
@@ -877,11 +889,17 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var accessibilityIdentifier: String?
     var textInsets: UIEdgeInsets = .zero
     var maxLines: Int?
+    /// The height it stops at before `maxLines`, where very large words
+    /// would fill the screen.
+    var maxHeight: CGFloat?
+    /// Whether the text is taller than the field (`ReturnKeyTextView`).
+    var onScrollsChange: ((Bool) -> Void)? = nil
     /// The most the field holds after a paste (`ReturnKeyTextView`).
     var fieldLimit = PastedText.fieldLimit
     @AppStorage(ComposerReturnKey.preferenceKey) private var returnKeySends = ComposerReturnKey.sendsByDefault
     @Environment(\.sizeCategory) private var sizeCategory
     @Environment(\.columnText) private var columnText
+    @Environment(\.chatTextSize) private var chatTextSize
     /// Whether the composer's Send (or dictation's Stop in its place) can
     /// act now; Return falls back to a newline when it can't.
     var canSubmitFromReturn: Bool
@@ -928,19 +946,22 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         uiView.canSubmitFromReturn = false
         uiView.onLongTextPaste = nil
         uiView.onDropLoading = nil
+        uiView.onScrollsChange = nil
         uiView.suggestionKeys = nil
         uiView.onFocusTakenWhileOff = nil
     }
 
     private func configure(_ view: ReturnKeyTextView, context: Context) {
         // Body text at the environment's size, which a wide window's chat
-        // column steps up (`readableChatColumn`), set on each change rather
-        // than adjusted by UIKit, which would undo a Mac's point-size growth
-        // (`UIFont.preferredFont(forTextStyle:in:)`).
-        if view.fontSizeCategory != sizeCategory || view.fontColumnText != columnText {
+        // column steps up (`readableChatColumn`), and at Chat text size, set
+        // on each change rather than adjusted by UIKit, which would undo
+        // both (`ChatTypography.typedFont`).
+        if view.fontSizeCategory != sizeCategory || view.fontColumnText != columnText
+            || view.fontChatTextSize != chatTextSize.size {
             view.fontSizeCategory = sizeCategory
             view.fontColumnText = columnText
-            view.font = .preferredFont(forTextStyle: .body, in: sizeCategory, from: columnText)
+            view.fontChatTextSize = chatTextSize.size
+            view.font = ChatTypography.typedFont(.body, in: sizeCategory, from: columnText, chatSize: chatTextSize.size)
         }
         view.setTyping(enabled)
         view.accessibilityLabel = accessibilityLabel
@@ -950,6 +971,7 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         view.onSubmitFromReturn = onSubmitFromReturn
         view.onLongTextPaste = onLongTextPaste
         view.onDropLoading = onDropLoading
+        view.onScrollsChange = onScrollsChange
         view.fieldLimit = fieldLimit
         view.suggestionKeys = suggestionKeys
         view.onFocusTakenWhileOff = { [weak coordinator = context.coordinator] in
@@ -968,7 +990,11 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         // which says nothing of the field on screen: it used to stop
         // scrolling there, the cursor out of sight (issue 5402).
         guard width > 0, width.isFinite else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
-        let cap = ceil(font.lineHeight * CGFloat(maxLines) + insets)
+        // Chat text size makes the words larger, not the field's share of
+        // the screen: past the default it holds fewer lines.
+        let lines = ceil(font.lineHeight * CGFloat(maxLines) / max(1, chatTextSize.size.scale) + insets)
+        // One line at least, however little room there is.
+        let cap = max(ceil(font.lineHeight + insets), min(lines, maxHeight ?? .infinity))
         // Asked on every key: a long text's height is only measured whole
         // when its start leaves room (issue 5402).
         let fitting = Self.startOverfills(cap, uiView, width: width, font: font)

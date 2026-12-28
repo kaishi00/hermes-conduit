@@ -215,6 +215,8 @@ struct RoomCopyDelete: ViewModifier {
 struct RoomCopyBottomBar: View {
     let copy: RoomCopy
     let members: [GroupMember]
+    /// For its composer (`GroupRoomComposer.visibleHeight`).
+    var visibleHeight: CGFloat?
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     /// Where each card's answer stands, by approval.
@@ -265,7 +267,7 @@ struct RoomCopyBottomBar: View {
                 .padding(.bottom, takesPosts ? 0 : 8)
             }
             if takesPosts {
-                GroupRoomComposer(members: members)
+                GroupRoomComposer(members: members, visibleHeight: visibleHeight)
             }
         }
         // One answered elsewhere drops its card, and its answer with it.

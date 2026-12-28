@@ -24,7 +24,8 @@
 //  Dynamic Type fonts.
 //
 //  Only readable message/transcript content resolves fonts through this
-//  type. Interface chrome — timestamps, identity labels, copy/branch/
+//  type, with the words the user types and the ones waiting in the queue
+//  (`typedFont`, issue desktop 2528). Interface chrome — timestamps, identity labels, copy/branch/
 //  read-aloud buttons, navigation, Settings, composer controls, selection
 //  chrome, tool/status cards — keeps its existing typography. (A wide
 //  window's chat column steps both up together: chrome through Dynamic
@@ -350,6 +351,19 @@ enum ChatTypography {
         return resolved.withSize(resolved.pointSize * appearance.widthScale)
     }
 
+    /// The words being typed or waiting to be sent: `style` as the view's
+    /// surroundings size it (Dynamic Type and a wide column's growth) times
+    /// Chat text size, so body text is the size it's sent at. The size alone:
+    /// the chat text style is the transcript's.
+    static func typedFont(
+        _ style: UIFont.TextStyle,
+        in sizeCategory: ContentSizeCategory,
+        from column: ColumnText?,
+        chatSize: ChatTextSize
+    ) -> UIFont {
+        scaledFont(.preferredFont(forTextStyle: style, in: sizeCategory, from: column), chatSize: chatSize)
+    }
+
     /// `font(for:appearance:)` for a view that resolves against its
     /// environment's text size, which a wide window's column has already
     /// stepped up (`readableChatColumn`): it resolves at the system's size
@@ -472,6 +486,50 @@ extension EnvironmentValues {
     var chatTextSize: ChatTextAppearance {
         get { self[ChatTextSizeEnvironmentKey.self] }
         set { self[ChatTextSizeEnvironmentKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// SwiftUI text the user typed, queued or is about to type over, at
+    /// Chat text size (`ChatTypography.typedFont`). At the default size it
+    /// keeps `font`, or with none the font it already had.
+    func typedTextFont(_ style: UIFont.TextStyle = .body, default font: ScaledFont? = nil) -> some View {
+        modifier(TypedTextFont(style: style, font: font))
+    }
+
+    /// Chat text size for a chat drawn outside `ChatView`, which sets its
+    /// own: the pane beside it, a chat window, the Work panel and Studio's
+    /// Room.
+    func chatTextSizeFromSettings() -> some View {
+        modifier(ChatTextSizeFromSettings())
+    }
+}
+
+private struct TypedTextFont: ViewModifier {
+    let style: UIFont.TextStyle
+    let font: ScaledFont?
+    @Environment(\.chatTextSize) private var chatTextSize
+    @Environment(\.sizeCategory) private var sizeCategory
+    @Environment(\.columnText) private var columnText
+    @Environment(\.font) private var inherited
+
+    func body(content: Content) -> some View {
+        content.font(resolved)
+    }
+
+    private var resolved: Font? {
+        guard chatTextSize.size == .default else {
+            return Font(ChatTypography.typedFont(style, in: sizeCategory, from: columnText, chatSize: chatTextSize.size))
+        }
+        return font?.font(in: columnText) ?? inherited
+    }
+}
+
+private struct ChatTextSizeFromSettings: ViewModifier {
+    @AppStorage(ChatTypography.preferenceKey) private var chatTextSizeRaw = ChatTypography.defaultSize.rawValue
+
+    func body(content: Content) -> some View {
+        content.environment(\.chatTextSize, ChatTextAppearance(size: ChatTypography.resolve(rawValue: chatTextSizeRaw)))
     }
 }
 

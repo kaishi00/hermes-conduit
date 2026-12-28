@@ -14975,6 +14975,94 @@
         }
       }
     },
+    "Conversation text only: messages, lists, tables and code, and the words you type or have waiting. Buttons, timestamps and the rest of the interface keep their size, and iOS Dynamic Type still applies on top." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur der Text der Unterhaltung: Nachrichten, Listen, Tabellen und Code sowie das, was du schreibst oder was noch wartet. Tasten, Zeitstempel und der Rest der Oberfläche behalten ihre Größe, und die dynamische Schriftgröße von iOS gilt zusätzlich."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversation text only: messages, lists, tables and code, and the words you type or have waiting. Buttons, timestamps and the rest of the interface keep their size, and iOS Dynamic Type still applies on top."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo el texto de la conversación: mensajes, listas, tablas y código, y lo que escribes o tienes en espera. Los botones, las marcas de tiempo y el resto de la interfaz mantienen su tamaño, y el texto dinámico de iOS sigue aplicándose encima."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uniquement le texte des conversations : messages, listes, tableaux et code, ainsi que ce que vous écrivez ou avez en attente. Les boutons, les horodatages et le reste de l'interface gardent leur taille, et le Dynamic Type d'iOS s'applique toujours en plus."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hanya teks percakapan: pesan, daftar, tabel, dan kode, serta kata-kata yang Anda ketik atau yang masih menunggu. Tombol, stempel waktu, dan bagian antarmuka lainnya tetap berukuran sama, dan Dynamic Type iOS tetap berlaku di atasnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo il testo delle conversazioni: messaggi, elenchi, tabelle e codice, e ciò che scrivi o hai in attesa. Pulsanti, orari e il resto dell'interfaccia mantengono la loro dimensione, e Testo dinamico di iOS continua ad applicarsi in aggiunta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットの文字のみが対象です（メッセージ、リスト、表、コードと、入力中や送信待ちの文章）。ボタンやタイムスタンプなど、その他のインターフェイスのサイズは変わりません。iOSのDynamic Typeも引き続き適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화의 글자에만 적용돼요: 메시지, 목록, 표, 코드, 그리고 입력 중이거나 대기 중인 글. 버튼, 타임스탬프 등 나머지 인터페이스의 크기는 그대로이며, iOS Dynamic Type도 계속 적용돼요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko tekst rozmowy: wiadomości, listy, tabele i kod oraz to, co piszesz lub co czeka na wysłanie. Przyciski, znaczniki czasu i reszta interfejsu zachowują swój rozmiar, a ustawienie rozmiaru tekstu w iOS (Dynamic Type) nadal działa dodatkowo."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apenas o texto da conversa: mensagens, listas, tabelas e código, e o que você digita ou tem em espera. Botões, horários e o restante da interface mantêm o tamanho, e o Texto Dinâmico do iOS continua valendo por cima."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только текст разговора: сообщения, списки, таблицы и код, а также то, что вы набираете или что ждёт отправки. Кнопки, метки времени и остальной интерфейс сохраняют свой размер, а «Динамический шрифт» iOS по-прежнему применяется поверх."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca konuşma metni: mesajlar, listeler, tablolar ve kod ile yazdığınız veya bekleyen sözler. Düğmeler, zaman damgaları ve arayüzün geri kalanı boyutunu korur; iOS Dinamik Yazı da bunun üzerine uygulanmaya devam eder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅调整对话文字：消息、列表、表格与代码，以及正在输入和等待发送的内容。按钮、时间戳等其余界面保持大小不变，iOS 动态字体仍在此基础上生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只調整對話文字：訊息、列表、表格和程式碼，以及正在輸入和等待傳送的內容。按鈕、時間戳記和介面的其他部分維持原本大小，iOS 動態字體仍會在此之上套用。"
+          }
+        }
+      }
+    },
     "Image attachments" : {
       "localizations" : {
         "de" : {

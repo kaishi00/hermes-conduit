@@ -1589,7 +1589,10 @@ final class ChatScrollHostedTests: XCTestCase {
 
     /// A room of twelve messages on GroupChatView, open and settled.
     /// `inScene` as in `mount`.
-    private func mountRoom(inScene: Bool = false) throws -> (mounted: Mounted, gateway: RoomGateway) {
+    private func mountRoom(
+        inScene: Bool = false, composerRests: Bool = false,
+        sizeCategory: ContentSizeCategory = DormancyHarnessEnvironment.pinnedSizeCategory
+    ) throws -> (mounted: Mounted, gateway: RoomGateway) {
         let suiteName = "chat-scroll-hosted-room"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
@@ -1660,7 +1663,8 @@ final class ChatScrollHostedTests: XCTestCase {
         )
 
         let host = UIHostingController(rootView: DormancyHarnessEnvironment.applying(
-            GroupChatView().environmentObject(appState)
+            GroupChatView().environment(\.v2ComposerRests, composerRests).environmentObject(appState),
+            sizeCategory: sizeCategory
         ))
         try show(host, appState: appState, inScene: inScene)
         var collectionView: TranscriptCollectionView?
@@ -1679,6 +1683,83 @@ final class ChatScrollHostedTests: XCTestCase {
             scroller: controller.scroller, setTextSize: { _ in }
         )
         return (mounted, gateway)
+    }
+
+    /// At the largest system size, Chat text size at its largest made a short
+    /// draft taller than the height the field was given, and it ran over the
+    /// To row and the buttons. What's under the field is the buttons, whose
+    /// size is capped, so it stays the same however tall the words are.
+    func testARoomsDraftStaysClearOfItsButtonsAtTheLargestSizes() throws {
+        func find(_ view: UIView) -> ReturnKeyTextView? {
+            (view as? ReturnKeyTextView) ?? view.subviews.lazy.compactMap { find($0) }.first
+        }
+        defer { UserDefaults.standard.removeObject(forKey: ChatTypography.preferenceKey) }
+        for composerRests in [false, true] {
+            UserDefaults.standard.removeObject(forKey: ChatTypography.preferenceKey)
+            let (mounted, gateway) = try mountRoom(inScene: true, composerRests: composerRests, sizeCategory: .accessibilityExtraExtraExtraLarge)
+            defer {
+                gateway.land()
+                mounted.appState.closeGroupRoom()
+            }
+            let view: UIView = mounted.host.view
+            func under() -> CGFloat {
+                guard let field = find(view) else { return -1 }
+                return view.bounds.maxY - field.convert(field.bounds, to: view).maxY
+            }
+            XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: view) { find(view) != nil })
+            find(view)?.insertText("A draft")
+            settle(view)
+            let short = under()
+            let height = find(view)?.bounds.height ?? 0
+            let width = find(view)?.bounds.width ?? 0
+            XCTAssertGreaterThan(short, 40, "the buttons are under it")
+
+            find(view)?.insertText(" for the room, longer than one line.")
+            UserDefaults.standard.set(ChatTextSize.largest.rawValue, forKey: ChatTypography.preferenceKey)
+            XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: view) { (find(view)?.bounds.height ?? 0) > height * 2 }, "the draft grew")
+            settle(view)
+            XCTAssertEqual(under(), short, accuracy: 1, "rests: \(composerRests)")
+
+            // With a keyboard's height gone those few words scroll, and the
+            // full editor's button takes its 32 pt beside them.
+            mounted.host.additionalSafeAreaInsets.bottom = 336
+            XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: view, cap: 5) {
+                find(view)?.isScrollEnabled == true && abs((find(view)?.bounds.width ?? 0) - (width - 32)) < 1
+            }, "the full editor is in reach, rests: \(composerRests)")
+
+            // A long draft with a keyboard's height gone, then a navigation
+            // bar's too: it scrolls, a line of it shows, and the buttons
+            // stay above the keyboard.
+            find(view)?.insertText(String(repeating: " More of the draft.", count: 20))
+            for bar: CGFloat in [0, 96] {
+                mounted.host.additionalSafeAreaInsets = UIEdgeInsets(top: bar, left: 0, bottom: 336, right: 0)
+                // The field shrinks over a few passes as the room's height
+                // comes in, so its last place counts.
+                PerformanceFixtureWait.eventually(pumpingLayoutOf: view, cap: 5) { abs(under() - short - 336) <= 1 }
+                settle(view)
+                let place = "bar \(bar), rests: \(composerRests)"
+                XCTAssertEqual(find(view)?.isScrollEnabled, true, place)
+                XCTAssertLessThanOrEqual(find(view)?.bounds.height ?? 0, ComposerPasteTextView.tallest, place)
+                XCTAssertGreaterThanOrEqual(find(view)?.bounds.height ?? 0, find(view)?.font?.lineHeight ?? .infinity, place)
+                XCTAssertEqual(under(), short + 336, accuracy: 1, "keyboard, \(place)")
+            }
+        }
+    }
+
+    func testARoomOffersTheFullEditorForWhatItsFieldCantShow() {
+        XCTAssertFalse(GroupRoomComposer.showsExpand(draft: "A\nB\nC", fieldScrolls: false))
+        XCTAssertTrue(GroupRoomComposer.showsExpand(draft: "A\nB\nC", fieldScrolls: true))
+        XCTAssertTrue(GroupRoomComposer.showsExpand(draft: "A\nB\nC\nD", fieldScrolls: false))
+        XCTAssertTrue(GroupRoomComposer.showsExpand(draft: String(repeating: "a", count: 241), fieldScrolls: false))
+    }
+
+    func testARoomsFieldTakesAChatsHeightOrLessOfAShortRoom() {
+        XCTAssertEqual(GroupRoomComposer.fieldMaximum(visibleHeight: nil), ComposerPasteTextView.tallest)
+        XCTAssertEqual(GroupRoomComposer.fieldMaximum(visibleHeight: 750), ComposerPasteTextView.tallest)
+        XCTAssertEqual(GroupRoomComposer.fieldMaximum(visibleHeight: 400), 160)
+        // The smallest iPhone, its keyboard up: six lines at the default size.
+        let line = UIFont.preferredFont(forTextStyle: .body, in: .large, from: nil).lineHeight
+        XCTAssertGreaterThanOrEqual(GroupRoomComposer.fieldMaximum(visibleHeight: 340), ceil(line * 6))
     }
 
     /// A group room draws on the same transcript (#1533): GroupChatView's

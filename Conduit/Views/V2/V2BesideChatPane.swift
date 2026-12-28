@@ -49,6 +49,7 @@ struct V2BesideChatPane: View {
             appState: appState
         )
         .equatable()
+        .chatTextSizeFromSettings()
     }
 
     /// Accessibility label spoken by VoiceOver for a beside-pane or chat-window

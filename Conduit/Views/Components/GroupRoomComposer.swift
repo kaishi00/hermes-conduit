@@ -20,6 +20,8 @@ struct GroupRoomComposer: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let members: [GroupMember]
+    /// The room's height between its bars and the keyboard, once known.
+    var visibleHeight: CGFloat?
 
     @State private var draft = ""
     /// A whole room message quoted with the next one (its Quote button).
@@ -57,6 +59,9 @@ struct GroupRoomComposer: View {
     @State private var showDocumentPicker = false
     @State private var showCamera = false
     @State private var isShowingFullEditor = false
+    /// The draft is taller than the field, which a short room or large
+    /// words make of a few lines.
+    @State private var fieldScrolls = false
     /// A send from the full editor that keeps focus: the field takes it
     /// once the sheet has gone, as in a chat.
     @State private var focusesAfterFullEditor = false
@@ -496,8 +501,12 @@ struct GroupRoomComposer: View {
         AppLocalization.string("Rooms don’t run slash commands, so this goes to the bots as written.", table: .rooms)
     }
 
-    private var showsExpand: Bool {
-        draft.count > 240 || draft.filter({ $0 == "\n" }).count >= 3
+    private var showsExpand: Bool { Self.showsExpand(draft: draft, fieldScrolls: fieldScrolls) }
+
+    /// A long draft, or any the field can't show whole. The button takes some
+    /// of the field's width, so a draft that scrolls without it does with it.
+    static func showsExpand(draft: String, fieldScrolls: Bool) -> Bool {
+        fieldScrolls || draft.count > 240 || draft.filter({ $0 == "\n" }).count >= 3
     }
 
     private func notice(_ text: String, color: Color) -> some View {
@@ -510,6 +519,14 @@ struct GroupRoomComposer: View {
             .padding(.top, 10)
     }
 
+    /// The most the field takes: a chat's, or less of a room short of space
+    /// (a keyboard up), where the To row and the buttons need the rest. Six
+    /// lines at the default size fit it on every iPhone held upright.
+    static func fieldMaximum(visibleHeight: CGFloat?) -> CGFloat {
+        guard let visibleHeight, visibleHeight > 0 else { return ComposerPasteTextView.tallest }
+        return min(ComposerPasteTextView.tallest, floor(visibleHeight * 0.4))
+    }
+
     private var field: some View {
         ReturnKeyTextEditor(
             text: $draft,
@@ -517,6 +534,8 @@ struct GroupRoomComposer: View {
             accessibilityLabel: AppLocalization.string("Message the room", table: .rooms),
             accessibilityIdentifier: "room.composer.field",
             maxLines: 6,
+            maxHeight: Self.fieldMaximum(visibleHeight: visibleHeight),
+            onScrollsChange: { fieldScrolls = $0 },
             canSubmitFromReturn: canSubmitFromReturn,
             onSubmitFromReturn: { submitFromReturnKey() },
             onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
@@ -535,6 +554,10 @@ struct GroupRoomComposer: View {
             .padding(.trailing, showsExpand ? 44 : 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            // As tall as its words, up to its cap: with a least height alone the
+            // frame takes less when the screen is short, and large words ran
+            // over the To row and the buttons.
+            .fixedSize(horizontal: false, vertical: true)
             .overlay(alignment: .topTrailing) {
                 if showsExpand {
                     Button {
