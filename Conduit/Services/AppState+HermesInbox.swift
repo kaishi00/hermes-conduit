@@ -303,6 +303,25 @@ extension AppState {
         }
     }
 
+    /// Deletes a finished run's conversation, with any replies in it, as
+    /// Delete does on its row in Chats: in the profile, and on the combined
+    /// dashboard, that listed it. The job and its other reports stay (issue
+    /// 5336). The row goes once Hermes has deleted it; a refusal says why
+    /// and keeps it.
+    @discardableResult
+    func deleteHermesInboxItem(_ item: HermesInboxItem) async -> Bool {
+        // Hermes is still writing a run that runs, whatever the row said
+        // when its menu opened.
+        guard !item.running, !shownRuntime.hermesInbox.items.contains(where: { $0.id == item.id && $0.running }) else {
+            return false
+        }
+        let runtime = shownRuntime
+        let scope = hermesInboxScopeKey
+        guard await deleteSession(item.sessionRow) else { return false }
+        runtime.hermesInbox.forget(item, inScope: scope)
+        return true
+    }
+
     /// Opens an Inbox item's run session and marks it read if it was unread.
     /// The chat's screen comes forward as a list row's does: the shell
     /// pushes it when the list stops covering it (`showSidebar`), and an
@@ -360,5 +379,23 @@ extension AppState {
             }
         }
         requestOpenSession(item.sessionID)
+    }
+}
+
+extension HermesInboxItem {
+    /// The run as a row of Chats, for what acts on a chat's row (Delete).
+    var sessionRow: SessionSummary {
+        SessionSummary(
+            id: sessionID,
+            alternateIds: [],
+            title: displayName,
+            model: "",
+            updatedLabel: "",
+            profile: profile,
+            source: .cron,
+            isActive: false,
+            isArchived: false,
+            combinedDashboardID: dashboardID
+        )
     }
 }

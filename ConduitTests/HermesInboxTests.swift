@@ -582,4 +582,43 @@ final class HermesInboxTests: XCTestCase {
         XCTAssertEqual(HermesInboxListResponse.merging([(profile: "a", response: big), (profile: "b", response: one)]).unreadCount, Int.max)
         XCTAssertEqual(HermesInboxListResponse.merging([(profile: "a", response: one), (profile: "b", response: one)]).unreadCount, 2)
     }
+
+    // MARK: - By day, and a report deleted (issues 5309, 5336)
+
+    private func dated(_ id: String, _ date: Date, unread: Bool = false, running: Bool = false) -> HermesInboxItem {
+        HermesInboxItem(sessionID: id, jobID: "j", jobName: "Brief", deliveredAt: date, preview: "", unread: unread, running: running)
+    }
+
+    func testRunsGroupByTheDayTheyArrivedInTheListsOrder() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        func at(_ day: Int, _ hour: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour)) ?? .distantPast
+        }
+        let days = HermesInboxDay.grouping([
+            dated("a", at(28, 8)), dated("b", at(28, 0)), dated("c", at(27, 23)), dated("d", Date(timeIntervalSince1970: 0))
+        ], calendar: calendar)
+
+        XCTAssertEqual(days.map { $0.items.map(\.sessionID) }, [["a", "b"], ["c"], ["d"]])
+        XCTAssertEqual(days.map(\.day), [at(28, 0), at(27, 0), nil])
+    }
+
+    func testAForgottenRunTakesItsUnreadAndDropsAListAskedForBefore() {
+        var state = HermesInboxState()
+        let scope = HermesInboxState.scopeKey(dashboardID: nil, profile: "default")
+        state.enterScope(scope)
+        let gone = dated("a", Date(), unread: true)
+        let list = HermesInboxListResponse(items: [gone, dated("b", Date())], unreadCount: 3)
+        state.applyList(list, inScope: scope)
+        let asked = state.readStateEpoch
+
+        state.forget(gone, inScope: "another")
+        XCTAssertEqual(state.items.count, 2)
+        state.forget(gone, inScope: scope)
+
+        XCTAssertEqual(state.items.map(\.sessionID), ["b"])
+        XCTAssertEqual(state.unreadCount, 2)
+        XCTAssertFalse(state.applyList(list, inScope: scope, fetchedAtEpoch: asked))
+        XCTAssertEqual(state.items.map(\.sessionID), ["b"])
+    }
 }

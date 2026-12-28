@@ -193,6 +193,20 @@ struct ChatArtifactsSheet: View {
 }
 
 /// Search, kind chips and the list itself, paged from the host.
+/// A day over its rows, in Artifacts and the Inbox: Today, Yesterday, then
+/// its weekday and date, with the year once it's another.
+enum V2DayTitle {
+    static func text(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return AppLocalization.string("Today", table: .chat) }
+        if calendar.isDateInYesterday(day) { return AppLocalization.string("Yesterday", table: .chat) }
+        let sameYear = calendar.isDate(day, equalTo: Date(), toGranularity: .year)
+        return day.formatted(sameYear
+            ? .dateTime.weekday(.wide).month(.wide).day()
+            : .dateTime.month(.wide).day().year())
+    }
+}
+
 private struct ArtifactsList: View {
     /// AppState through held updates: the Artifacts tab's
     /// (`V2ArtifactsPageHost`), or AppState's own passed straight on
@@ -854,7 +868,7 @@ private struct ArtifactsList: View {
 
     @ViewBuilder
     private func section(_ day: Date, items: [ArtifactItem]) -> some View {
-        Text(Self.dayTitle(day))
+        Text(verbatim: V2DayTitle.text(day))
             .scaledFont(.footnote.weight(.bold))
             .textCase(.uppercase)
             .foregroundStyle(.secondary)
@@ -875,16 +889,6 @@ private struct ArtifactsList: View {
                 row(item)
             }
         }
-    }
-
-    static func dayTitle(_ day: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(day) { return AppLocalization.string("Today", table: .chat) }
-        if calendar.isDateInYesterday(day) { return AppLocalization.string("Yesterday", table: .chat) }
-        let sameYear = calendar.isDate(day, equalTo: Date(), toGranularity: .year)
-        return day.formatted(sameYear
-            ? .dateTime.weekday(.wide).month(.wide).day()
-            : .dateTime.month(.wide).day().year())
     }
 
     // MARK: - Items

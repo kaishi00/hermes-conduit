@@ -95,6 +95,8 @@ struct V2InboxPage: View {
     private var appState: AppState { updates.appState }
     @State private var refreshing = false
     @State private var creatingFeed = false
+    /// The run Delete Report asks about.
+    @State private var pendingDeletion: HermesInboxItem?
     /// Only the scheduled jobs' runs, pushed from the mailbox.
     var jobsOnly = false
 
@@ -143,6 +145,20 @@ struct V2InboxPage: View {
         }
         .task(id: appState.hermesInboxScopeKey) {
             await appState.refreshHermesInbox()
+        }
+        // Asked over the runs of one dashboard and profile: a switch takes it along.
+        .onChange(of: appState.hermesInboxScopeKey) { pendingDeletion = nil }
+        .alert(AppLocalization.string("Delete this report?"), isPresented: Binding(
+            get: { pendingDeletion != nil },
+            set: { if !$0 { pendingDeletion = nil } }
+        ), presenting: pendingDeletion) { item in
+            Button(AppLocalization.string("Delete Report"), role: .destructive) {
+                pendingDeletion = nil
+                Task { Haptics.mutationCompleted(await appState.deleteHermesInboxItem(item)) }
+            }
+            Button("Cancel", role: .cancel) { pendingDeletion = nil }
+        } message: { item in
+            Text(verbatim: item.displayName + "\n\n" + AppLocalization.string("This permanently deletes the conversation from this run, with any replies in it. The scheduled job and its other reports stay."))
         }
         .sheet(isPresented: $creatingFeed) {
             V2FeedCreateSheet(appState: appState, model: appState.feedsList)
@@ -240,45 +256,19 @@ struct V2InboxPage: View {
             VStack(spacing: 0) {
                 refreshBanner
                 List {
-                    ForEach(items) { item in
-                        V2InboxRow(item: item, profileLabel: appState.hermesInboxProfileLabel(item)) {
-                            Haptics.selection()
-                            appState.openHermesInboxItem(item)
+                    ForEach(HermesInboxDay.grouping(items)) { group in
+                        // A row, not a section's header: that one would
+                        // stand over the rows with nothing behind it.
+                        if let day = group.day {
+                            Text(verbatim: V2DayTitle.text(day))
+                                .scaledFont(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityAddTraits(.isHeader)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: 12, leading: 34, bottom: 2, trailing: 16))
                         }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparatorTint(.primary.opacity(0.08))
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            Button {
-                                toggleRead(item)
-                            } label: {
-                                Label(
-                                    item.unread
-                                        ? AppLocalization.string("Mark as Read")
-                                        : AppLocalization.string("Mark as Unread"),
-                                    systemImage: item.unread ? "envelope.open" : "envelope.badge"
-                                )
-                            }
-                            .tint(.conduitAccent)
-                        }
-                        .contextMenu {
-                            Button {
-                                Haptics.selection()
-                                appState.openHermesInboxItem(item)
-                            } label: {
-                                Label(AppLocalization.string("Open"), systemImage: "bubble.left")
-                            }
-                            Button {
-                                toggleRead(item)
-                            } label: {
-                                Label(
-                                    item.unread
-                                        ? AppLocalization.string("Mark as Read")
-                                        : AppLocalization.string("Mark as Unread"),
-                                    systemImage: item.unread ? "envelope.open" : "envelope.badge"
-                                )
-                            }
-                        }
+                        ForEach(group.items) { row($0) }
                     }
                 }
                 .listStyle(.plain)
@@ -288,6 +278,64 @@ struct V2InboxPage: View {
                 }
             }
         }
+    }
+
+    private func row(_ item: HermesInboxItem) -> some View {
+        V2InboxRow(item: item, profileLabel: appState.hermesInboxProfileLabel(item)) {
+            Haptics.selection()
+            appState.openHermesInboxItem(item)
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparatorTint(.primary.opacity(0.08))
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            readButton(item)
+                .tint(.conduitAccent)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if !item.running {
+                // Not a destructive role: that removes the row before the
+                // confirmation is answered (#1364).
+                deleteButton(item, role: nil)
+                    .tint(.red)
+            }
+        }
+        .contextMenu {
+            Button {
+                Haptics.selection()
+                appState.openHermesInboxItem(item)
+            } label: {
+                Label(AppLocalization.string("Open"), systemImage: "bubble.left")
+            }
+            readButton(item)
+            // Hermes is still writing a run that runs.
+            if !item.running {
+                deleteButton(item, role: .destructive)
+            }
+        }
+    }
+
+    private func readButton(_ item: HermesInboxItem) -> some View {
+        Button {
+            toggleRead(item)
+        } label: {
+            Label(
+                item.unread
+                    ? AppLocalization.string("Mark as Read")
+                    : AppLocalization.string("Mark as Unread"),
+                systemImage: item.unread ? "envelope.open" : "envelope.badge"
+            )
+        }
+    }
+
+    private func deleteButton(_ item: HermesInboxItem, role: ButtonRole?) -> some View {
+        Button(role: role) {
+            Haptics.warning()
+            pendingDeletion = item
+        } label: {
+            Label(AppLocalization.string("Delete Report"), systemImage: "trash")
+        }
+        .disabled(!appState.isConnected || appState.isSessionMutationInFlight)
     }
 
     /// Why the last refresh failed, over the rows it kept (empty or not).
@@ -353,8 +401,9 @@ private struct V2InboxRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(item.displayName)
                             .scaledFont(.subheadline.weight(item.unread ? .semibold : .medium))
-                            .foregroundStyle(item.unread ? .primary : .secondary)
-                            .lineLimit(1)
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
 
                         if let profileLabel {
                             Text(profileLabel)
@@ -375,7 +424,7 @@ private struct V2InboxRow: View {
                         Spacer(minLength: 8)
 
                         if item.deliveredAt.timeIntervalSince1970 > 0 {
-                            Text(item.deliveredAt, format: .relative(presentation: .named))
+                            Text(item.deliveredAt, format: .dateTime.hour().minute())
                                 .scaledFont(.caption2)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()

@@ -145,6 +145,83 @@ final class HermesInboxAppStateTests: XCTestCase {
         let outcome = await markTask.value
         XCTAssertEqual(outcome, .unchanged, "a failure after switching scope must return .unchanged, not .failed")
     }
+
+    // Delete Report (issue 5336).
+
+    private func inboxRun(_ id: String, unread: Bool = false, running: Bool = false) -> HermesInboxItem {
+        HermesInboxItem(sessionID: id, jobID: "job1", jobName: "Brief", deliveredAt: Date(), preview: "Ready",
+                        unread: unread, running: running)
+    }
+
+    private func listing(_ items: [HermesInboxItem], in appState: AppState) {
+        let scope = appState.hermesInboxScopeKey
+        appState.hermesInbox.enterScope(scope)
+        appState.hermesInbox.applyList(
+            HermesInboxListResponse(items: items, unreadCount: items.filter(\.unread).count), inScope: scope
+        )
+    }
+
+    func testDeletingAReportTakesOnlyItsRowOnceHermesHasDeletedIt() async {
+        let appState = AppState(loadSavedConnection: false)
+        listing([inboxRun("run_a", unread: true), inboxRun("run_b", unread: true)], in: appState)
+        var deleted: [String] = []
+        var listedAsHermesAnswered: [String] = []
+        appState.widgetSessionMutationRequestOverride = { path, method, _ in
+            if method == "GET" { return ["runtime_revision": 3, "runtime_generation": 1] }
+            deleted.append("\(method) \(path.prefix { $0 != "?" })")
+            listedAsHermesAnswered = appState.inboxItems.map(\.sessionID)
+            return ["ok": true]
+        }
+
+        let done = await appState.deleteHermesInboxItem(inboxRun("run_a", unread: true))
+
+        XCTAssertTrue(done)
+        XCTAssertEqual(deleted, ["DELETE /api/sessions/run_a"])
+        XCTAssertEqual(listedAsHermesAnswered, ["run_a", "run_b"])
+        XCTAssertEqual(appState.inboxItems.map(\.sessionID), ["run_b"])
+        XCTAssertEqual(appState.hermesInbox.unreadCount, 1)
+    }
+
+    func testARefusedReportDeleteKeepsItsRowAndSaysWhy() async {
+        let appState = AppState(loadSavedConnection: false)
+        listing([inboxRun("run_a")], in: appState)
+        appState.widgetSessionMutationRequestOverride = { _, method, _ in
+            if method == "GET" { return ["runtime_revision": 3, "runtime_generation": 1] }
+            throw DashboardTicketBridgeError.http(status: 403, detail: "permission_denied")
+        }
+
+        let done = await appState.deleteHermesInboxItem(inboxRun("run_a"))
+
+        XCTAssertFalse(done)
+        XCTAssertEqual(appState.inboxItems.map(\.sessionID), ["run_a"])
+        XCTAssertNotNil(appState.pinSyncNotice)
+    }
+
+    func testAReportStillRunningIsNeverDeleted() async {
+        let appState = AppState(loadSavedConnection: false)
+        listing([inboxRun("run_a", running: true)], in: appState)
+        var asked = false
+        appState.widgetSessionMutationRequestOverride = { _, _, _ in
+            asked = true
+            return [:]
+        }
+
+        // The menu opened before the run was sent on, on a row not running yet.
+        let done = await appState.deleteHermesInboxItem(inboxRun("run_a"))
+
+        XCTAssertFalse(done)
+        XCTAssertFalse(asked)
+    }
+
+    func testADeletedReportGoesToTheProfileAndDashboardThatListedIt() {
+        var run = inboxRun("run_a")
+        run.profile = "rei"
+        run.dashboardID = UUID()
+
+        XCTAssertEqual(run.sessionRow.id, "run_a")
+        XCTAssertEqual(run.sessionRow.profile, "rei")
+        XCTAssertEqual(run.sessionRow.combinedDashboardID, run.dashboardID)
+    }
 }
 
 private final class InboxHangingTransport: HermesWebSocketTransport, @unchecked Sendable {
