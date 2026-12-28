@@ -1135,7 +1135,7 @@ struct SelectableTextView: UIViewRepresentable {
                 if let openURL {
                     openURL(url)
                 } else {
-                    UIApplication.shared.open(url)
+                    GmailAppLink.open(url)
                 }
                 return false
             case .preview, .presentActions:
