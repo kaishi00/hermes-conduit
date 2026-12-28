@@ -81,10 +81,13 @@ final class CarPlayGuestCoordinator {
     private(set) var template: CPVoiceControlTemplate?
     private var templateControls: CarPlayVoiceControls?
     /// The voice screen on the car while its replacement is on the way.
-    private var replaced: (template: CPVoiceControlTemplate, controls: CarPlayVoiceControls?)?
+    private var replaced: (template: CPVoiceControlTemplate, controls: CarPlayVoiceControls?, screen: UInt64)?
     private(set) var isTemplatePresented = false
-    /// Rotated by every voice screen asked for: an older one's late answer does nothing.
+    /// Which voice screen `template` is: its Listen works, an older one's doesn't.
     private var screen: UInt64 = 0
+    private var lastScreen: UInt64 = 0
+    /// The screen a refused one was to replace is on its way back.
+    private var restoring: UUID?
     private(set) var shownState: CarPlayVoiceState = .processing
     /// The call to start once the voice screen is on the car: CarPlay lets a
     /// voice app record only alongside it.
@@ -304,6 +307,7 @@ final class CarPlayGuestCoordinator {
         template = nil
         templateControls = nil
         replaced = nil
+        restoring = nil
         isTemplatePresented = false
         cancelResume()
         isHeld = false
@@ -362,7 +366,7 @@ final class CarPlayGuestCoordinator {
         call.resume(model)
     }
 
-    /// Stops the reply being read, or the turn still running; the car listens next.
+    /// Stops the reply being read, or the turn still running; the car listens next, unless Mute was tapped for that.
     func stopReply() {
         guard let call, let model else { return }
         if call.phase == .speaking {
@@ -483,13 +487,16 @@ final class CarPlayGuestCoordinator {
         guard let interfacing else { return }
         let controls = controls
         let opening = shownState
-        if isTemplatePresented, let template { replaced = (template, templateControls) }
+        // One on its way back is still what a refusal goes back to.
+        if isTemplatePresented || restoring != nil, let template { replaced = (template, templateControls, screen) }
+        restoring = nil
+        lastScreen &+= 1
+        screen = lastScreen
         let template = CarPlayVoiceTemplateFactory.makeTemplate(
             controls: controls, presenting: opening, scale: interfacing.carDisplayScale, handlers: handlers())
         self.template = template
         templateControls = controls
         isTemplatePresented = false
-        screen &+= 1
         interfacing.setRootTemplate(template, animated: false) { [weak self] success, error in
             if !success || error != nil {
                 carPlayGuestLogger.error("guest voice screen presentation failed: \(LogRedaction.describing(error), privacy: .public)")
@@ -511,6 +518,7 @@ final class CarPlayGuestCoordinator {
             replaced = nil
             self.template = previous.template
             templateControls = previous.controls
+            screen = previous.screen
             // It shows a muted call, without Mute: an open microphone closes, as it says.
             if previous.controls?.isMicrophoneMuted == true { call?.mute() }
             stateActivator(previous.template, shownState)
@@ -535,15 +543,16 @@ final class CarPlayGuestCoordinator {
     private func restoreVoice(_ template: CPVoiceControlTemplate) {
         guard let interfacing else { return showList() }
         isTemplatePresented = false
-        screen &+= 1
-        let screen = screen
+        let ask = UUID()
+        restoring = ask
         interfacing.setRootTemplate(template, animated: false) { [weak self] success, error in
             let shown = success && error == nil
             if !shown {
                 carPlayGuestLogger.error("guest voice screen restore failed: \(LogRedaction.describing(error), privacy: .public)")
             }
             Task { @MainActor [weak self] in
-                guard let self, self.surface == .voice, self.screen == screen, self.template === template else { return }
+                guard let self, self.surface == .voice, self.restoring == ask else { return }
+                self.restoring = nil
                 guard shown else { return self.showList() }
                 self.isTemplatePresented = true
                 self.stateActivator(template, self.shownState)
@@ -566,9 +575,14 @@ final class CarPlayGuestCoordinator {
                 action(self)
             }
         }
-        let mute = fenced { $0.mute() }, unmute = fenced { $0.unmute() }
+        // Only the screen on the car opens the microphone: an older one's Listen may come after a newer Mute.
+        let screen = screen
+        func opens(_ action: @escaping (CarPlayGuestCoordinator) -> Void) -> () -> Void {
+            fenced { if $0.isTemplatePresented, $0.screen == screen { action($0) } }
+        }
+        let mute = fenced { $0.mute() }, unmute = opens { $0.unmute() }
         return CarPlayVoiceActionHandlers(
-            startListening: fenced { $0.listen() }, showHome: fenced { $0.end() },
+            startListening: opens { $0.listen() }, showHome: fenced { $0.end() },
             setMicrophoneMuted: { muted in (muted ? mute : unmute)() }, endConversation: fenced { $0.end() },
             stopReply: fenced { $0.stopReply() })
     }

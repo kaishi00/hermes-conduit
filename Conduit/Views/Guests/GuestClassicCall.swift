@@ -32,7 +32,8 @@ final class GuestClassicCall: ObservableObject {
     var isSoundTaken: @MainActor () -> Bool = { false }
     /// The reply landed while it was taken, also when the sound is back by the time the call gets to it.
     private var unread = false
-    /// Mute came while the microphone was closed: the next turn begins muted, without opening it.
+    /// Mute came while the microphone was closed: a reply is still read, and the next turn begins muted without
+    /// opening it, also when Stop cuts the reply short. `listen` takes it, so the work under way goes on.
     private(set) var mutesNext = false
 
     init(makeCapture: @escaping @MainActor () -> AudioCaptureService = { AVAudioCaptureService() },

@@ -805,6 +805,53 @@ extension GuestAccessTests {
         }
     }
 
+    /// A Listen from an earlier muted screen comes after a newer Mute, or while the old screen is still being put back:
+    /// it opens nothing. A Mute tapped then doesn't cost the call either, and Listen works once a screen is there.
+    @MainActor
+    func testOnlyTheScreenOnTheCarOpensTheMicrophone() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening && car.guest.isTemplatePresented }
+        let first = car.guest.template
+        car.tap(.mute)
+        try await waitUntil { car.guest.isTemplatePresented && car.guest.template !== first }
+        let old = car.guest.handlers()
+        let muted = car.guest.template
+        car.tap(.resume)
+        try await waitUntil { car.live == 1 && car.guest.isTemplatePresented && car.guest.template !== muted }
+        let shown = car.guest.template
+
+        car.spy.completesImmediately = false
+        car.tap(.mute)
+        try await waitUntil { car.spy.parkedInstallCount == 1 }
+        car.spy.completeParkedInstall(success: false)
+        try await waitUntil { car.spy.parkedInstallCount == 1 && car.guest.template === shown }
+        car.tap(.resume, of: old)
+        car.tap(.listen, of: old)
+        car.tap(.resume)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(car.live, 0)
+        car.tap(.mute)
+        try await waitUntil { car.spy.parkedInstallCount == 2 }
+        car.spy.completeParkedInstall(success: false)
+        try await waitUntil { car.spy.parkedInstallCount == 1 && car.guest.template === shown }
+        XCTAssertEqual(car.guest.surface, .voice)
+        car.spy.completesImmediately = true
+        car.spy.completeParkedInstall()
+        try await waitUntil { car.guest.isTemplatePresented }
+        car.tap(.resume, of: old)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(car.guest.call?.phase, .muted)
+        XCTAssertEqual(car.live, 0)
+        XCTAssertEqual(car.captures.count, 2)
+
+        car.tap(.mute)
+        try await waitUntil { car.guest.isTemplatePresented && car.guest.template !== shown }
+        car.tap(.resume)
+        try await waitUntil { car.guest.call?.phase == .listening && car.live == 1 }
+    }
+
     /// The old screen refused only after End and another pick: that pick's call goes on.
     @MainActor
     func testALateRefusalLeavesTheNextCallAlone() async throws {
