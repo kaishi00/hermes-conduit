@@ -175,12 +175,30 @@ extension AppState {
     func retryChatUpdateCheck() {
         guard let sessionID = activeSessionId, !sessionID.isEmpty,
               !chatOnScreenIsBusy, !activeChatRepliesElsewhere else { return }
-        // A far chat reads on its own dashboard's runtime, as its Refresh does.
+        // A far chat is read whole, on its own dashboard's runtime, as its
+        // Refresh does; not over a turn begun elsewhere, whose stream the
+        // resume would take.
         guard chatOnScreenIsInScope, turnState == .idle else {
-            Task { await refreshActiveSession() }
+            Task { @MainActor in
+                if await onChatRuntime(unreachable: (), { await self.refreshIfIdleOnServer(sessionID) }) == nil {
+                    await refreshIfIdleOnServer(sessionID)
+                }
+            }
             return
         }
         guard openChatSyncRead == nil, reconciliation == nil, !isChatRefreshing else { return }
         readOpenChatAgain(sessionID: sessionID)
+    }
+
+    func refreshIfIdleOnServer(_ sessionID: String) async {
+        let end = beginChatUpdateCheck()
+        defer { end() }
+        guard await openChatIsIdleOnServer(sessionID) else { return }
+        await refreshActiveSession()
+    }
+
+    /// Whether the chat drawn is being refreshed or resumed, whatever for.
+    var chatOnScreenIsBeingRead: Bool {
+        onChatRuntimeValue(unreachable: false) { isChatRefreshing || reconciliation != nil }
     }
 }

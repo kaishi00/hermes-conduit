@@ -3397,6 +3397,37 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertTrue(app.chatOnScreen.chatUpdateChecks.isEmpty)
     }
 
+    /// A refresh that read the chat while the last try was out is newer.
+    func testABotChatsLateFailureSaysNothingOverANewerRead() async throws {
+        let failing = Flag()
+        let clock = TestClock()
+        var app: AppState!
+        var readsMeanwhile = false
+        app = try await openBotChat { sessionID in
+            if failing.isOn {
+                if readsMeanwhile { app.transcriptFreshnessIsStale = false }
+                return .failed(URLError(.timedOut))
+            }
+            return self.tailPagePayload(
+                sessionId: sessionID,
+                rows: [self.transcriptRow(1, role: "user", content: "Start the example job")],
+                offset: 0
+            )
+        }
+        app.chatSyncNow = { clock.now }
+        failing.isOn = true
+        app.handleStreamEvent(.sessionsChanged)
+        for attempt in 1...BotChatTailRead.maximumFailures {
+            if attempt > 1 {
+                clock.now += BotChatTailRead.retryInterval
+                await app.openChatSyncTick()
+            }
+            readsMeanwhile = attempt == BotChatTailRead.maximumFailures
+            try await XCTUnwrap(app.openChatSyncRead).value
+        }
+        XCTAssertFalse(app.chatOnScreen.chatUpdateFailed)
+    }
+
     /// Load earlier moves the window while the last try runs: the failure
     /// is still the chat's.
     func testABotChatsLastFailureShowsThoughItsWindowMoved() async throws {

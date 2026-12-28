@@ -194,8 +194,15 @@ final class ChatState {
     /// convergence: an unchanged bounded verdict, an advancement merge, or a
     /// resume/reconcile hydration (`applyChatResume`).
     var transcriptFreshnessIsStale = false {
-        didSet { if !transcriptFreshnessIsStale, chatUpdateFailed { chatUpdateFailed = false } }
+        didSet {
+            guard !transcriptFreshnessIsStale else { return }
+            chatUpdatesRead += 1
+            if chatUpdateFailed { chatUpdateFailed = false }
+        }
     }
+    /// How many reads have made this chat's rows current, so an older read
+    /// that fails late says nothing about them.
+    @ObservationIgnored private(set) var chatUpdatesRead = 0
     /// A read of this chat's messages failed and none has worked since: the
     /// chat says so, with a Retry. Not every stale transcript is that (a
     /// compaction under a running turn marks one too, with no read made).

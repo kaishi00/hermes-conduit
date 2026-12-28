@@ -143,7 +143,7 @@ struct ChatView: View {
         return ChatUpdateFacts(
             chat: .init(dashboard: appState.composerOwnerDashboardID, conversation: conversation),
             // Under a warning a refresh is its retry: the button waits for it.
-            checking: appState.chatUpdateIsChecking(conversation: conversation) || (failed && appState.isChatRefreshing),
+            checking: appState.chatUpdateIsChecking(conversation: conversation) || (failed && appState.chatOnScreenIsBeingRead),
             failed: failed
         )
     }

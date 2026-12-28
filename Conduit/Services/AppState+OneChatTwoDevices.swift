@@ -515,9 +515,11 @@ extension AppState {
             /// The next check tries again; after the last try nothing
             /// would, so the chat says it, whatever its rows did meanwhile
             /// (Load earlier moves the window under this read).
+            let readsBefore = appState.shownChat.chatUpdatesRead
             @MainActor func noteFailed() {
                 let gaveUp = appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
-                guard gaveUp, appState.chatOnScreenIsInScope, appState.activeDashboardID == dashboardID,
+                // A refresh that read the chat meanwhile is newer than this.
+                guard gaveUp, appState.shownChat.chatUpdatesRead == readsBefore, appState.chatOnScreenIsInScope, appState.activeDashboardID == dashboardID,
                       appState.client === client, appState.chatShownOnScreen == sessionID,
                       appState.activeBotChatProfile == profile else { return }
                 appState.shownChat.chatUpdateFailed = true
@@ -605,6 +607,7 @@ extension AppState {
                 return
             }
             appState.botChatTailRead.noteRead(generation: generation)
+            appState.shownChat.chatUpdateFailed = false
             var answers = appState.messages
             guard !rows.isEmpty || AppState.answerShownCalls(&answers, from: transcript) else { return }
             appState.applyPersistedForegroundAdvancement(
@@ -921,7 +924,7 @@ extension AppState {
     }
 
     /// A fresh registry read: nothing of the open chat runs or starts.
-    private func openChatIsIdleOnServer(_ sessionID: String) async -> Bool {
+    func openChatIsIdleOnServer(_ sessionID: String) async -> Bool {
         guard let client else { return false }
         // A send here during the read changes the local turn; the idle
         // answer is then stale, and a resume would take the new turn's stream.
