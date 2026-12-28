@@ -3,28 +3,42 @@
 //  Conduit
 //
 //  Gmail on iOS registers no Universal Link for mail.google.com, so a web
-//  link to a Gmail thread always opens Safari. Keeping the https URL in the
-//  reply preserves Copy Link and macOS browser behavior; at tap time on iOS
-//  we rewrite hex thread links that name an account into Gmail's custom
-//  scheme when the Gmail app is installed, and fall back to https otherwise.
+//  link to a Gmail thread always opens the browser. With Settings > Chat >
+//  Gmail on (off until chosen), a tap on a hex thread link that names one
+//  account opens it in the Gmail app when that is installed. The link itself
+//  stays https, so Copy Link, previews and a long press keep the web address,
+//  and anything unsure or refused opens as it always did.
+//
+//  Google doesn't document the conversation address. iOS says only whether an
+//  app took it, so a conversation Gmail itself can't find gets no fallback.
 //
 
-import Foundation
-#if canImport(UIKit)
 import UIKit
-#endif
 
 enum GmailAppLink {
     /// Custom URL scheme registered by the Gmail iOS app (also declared in
     /// Info.plist under LSApplicationQueriesSchemes).
     static let scheme = "googlegmail"
 
+    /// Settings > Chat > Gmail: kept on this device, as the app is, and off
+    /// until the person turns it on.
+    static let preferenceKey = "conduit.chat.opensGmailApp"
+
+    static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: preferenceKey)
+    }
+
+    /// A Mac runs no Gmail app, so the setting isn't offered there.
+    static func isAvailable(onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac) -> Bool {
+        !onMac
+    }
+
     private static let gmailHost = "mail.google.com"
 
     /// Single-segment Gmail web views whose fragment is `#<view>/<hex-id>`.
     private static let singleLevelViews: Set<String> = [
         "all", "inbox", "sent", "drafts", "starred", "snoozed",
-        "imp", "scheduled", "spam", "trash", "chats"
+        "imp", "scheduled", "spam", "trash"
     ]
 
     /// Multi-segment Gmail web views whose fragment is `#<view>/<name...>/<hex-id>`.
@@ -40,13 +54,13 @@ enum GmailAppLink {
 
     /// Converts a Gmail web conversation URL with a hex thread id and account
     /// email into a `googlegmail://conversation/` deep link. Returns `nil` for
-    /// non-Gmail links, opaque `FMfcg...` web aliases, links without an
-    /// account address, or non-conversation views.
+    /// non-Gmail links, opaque `FMfcg...` web aliases, links that name no
+    /// account address or more than one, or non-conversation views.
     static func appURL(for url: URL) -> URL? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let urlScheme = components.scheme?.lowercased(),
-              urlScheme == "https" || urlScheme == "http",
-              components.host?.lowercased() == gmailHost else {
+              components.scheme?.lowercased() == "https",
+              components.host?.lowercased() == gmailHost,
+              components.user == nil, components.password == nil, components.port == nil else {
             return nil
         }
 
@@ -65,7 +79,9 @@ enum GmailAppLink {
             return nil
         }
 
-        guard let rawFragment = components.fragment,
+        // Split while still encoded: a label's own "/" or "?" (`Work%2FSub`)
+        // isn't a separator.
+        guard let rawFragment = components.percentEncodedFragment,
               !rawFragment.isEmpty,
               !rawFragment.contains("?"),
               let hexToken = threadToken(fromFragment: rawFragment),
@@ -81,60 +97,59 @@ enum GmailAppLink {
             URLQueryItem(name: "conversationID", value: "thread-f:\(decimalID)"),
             URLQueryItem(name: "account", value: account)
         ]
+        // A plain "+" in a query can be read as a space (me+work@…).
+        out.percentEncodedQuery = out.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return out.url
     }
 
-    /// Returns the Gmail app URL when running on iOS (never on macOS /
-    /// `isiOSAppOnMac`) and the device reports it can open `googlegmail://`.
+    /// The Gmail app's address for a tap on `url`: only with the setting on,
+    /// never on a Mac, and only when this device can open it.
     static func resolvedAppURL(
         for url: URL,
+        enabled: Bool,
         onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac,
         canOpen: (URL) -> Bool
     ) -> URL? {
-        guard !onMac, let candidate = appURL(for: url), canOpen(candidate) else {
+        guard enabled, isAvailable(onMac: onMac), let candidate = appURL(for: url), canOpen(candidate) else {
             return nil
         }
         return candidate
     }
 
-#if canImport(UIKit)
+    /// Opens a tapped Gmail conversation in the Gmail app, or `url` itself
+    /// if the app doesn't take it. Returns `false` without opening anything
+    /// for every other link, so callers open those as before.
     @MainActor
-    static func resolvedAppURL(
-        for url: URL,
-        onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac
-    ) -> URL? {
-        resolvedAppURL(for: url, onMac: onMac) { UIApplication.shared.canOpenURL($0) }
-    }
-
-    /// Attempts to open a Gmail thread link in the Gmail app on iOS, falling
-    /// back to the original https URL if the hand-off fails. Returns `false`
-    /// without opening anything when the URL does not qualify or Gmail is not
-    /// installed, so callers can return `.systemAction` unchanged.
-    @MainActor
-    static func openIfApplicable(_ url: URL) -> Bool {
-        guard let candidate = resolvedAppURL(for: url) else {
+    static func openIfApplicable(
+        _ url: URL,
+        enabled: Bool = isEnabled(),
+        onMac: Bool = ProcessInfo.processInfo.isiOSAppOnMac,
+        canOpen: @MainActor (URL) -> Bool = { UIApplication.shared.canOpenURL($0) },
+        open: @escaping @MainActor (URL, @escaping @MainActor (Bool) -> Void) -> Void = { url, done in
+            UIApplication.shared.open(url) { done($0) }
+        }
+    ) -> Bool {
+        guard let candidate = resolvedAppURL(for: url, enabled: enabled, onMac: onMac, canOpen: canOpen) else {
             return false
         }
-        UIApplication.shared.open(candidate) { opened in
+        open(candidate) { opened in
             guard !opened else { return }
-            UIApplication.shared.open(url)
+            open(url) { _ in }
         }
         return true
     }
 
-    /// Opens `url`, routing qualifying Gmail conversation links through the
-    /// Gmail app on iOS with automatic fallback to `url`.
+    /// Opens a tapped link where no view's `openURL` does it.
     @MainActor
     static func open(_ url: URL) {
         if !openIfApplicable(url) {
             UIApplication.shared.open(url)
         }
     }
-#endif
 
     // MARK: - Parsing helpers
 
-    /// Validates the `/mail[/ca][/u/<index-or-email>][/]` path shape.
+    /// Validates the `/mail[/ca][/u[/<index-or-email>]][/]` path shape.
     /// Returns `.some(nil)` when valid with no email in the path,
     /// `.some(email)` when `/u/<email>` carries a valid email, or `nil` when
     /// the path is not a Gmail web mailbox path.
@@ -153,9 +168,11 @@ enum GmailAppLink {
             return .some(nil)
         }
 
-        guard segments[index].lowercased() == "u", index + 2 == segments.count else {
-            return nil
+        guard segments[index].lowercased() == "u" else { return nil }
+        if index + 1 == segments.count {
+            return .some(nil)
         }
+        guard index + 2 == segments.count else { return nil }
 
         let userSegment = segments[index + 1]
         if !userSegment.isEmpty, userSegment.allSatisfy({ $0.isASCII && $0.isNumber }) {
@@ -167,14 +184,15 @@ enum GmailAppLink {
         return nil
     }
 
+    /// The one account the link names. An `authuser` that isn't an address
+    /// (`authuser=1`), or addresses that differ, leave it unsure: nil.
     private static func resolvedAccount(queryItems: [URLQueryItem], pathAccount: String?) -> String? {
-        for item in queryItems where item.name.lowercased() == "authuser" {
-            if let value = item.value?.trimmingCharacters(in: .whitespacesAndNewlines),
-               isValidEmail(value) {
-                return value
-            }
+        var named = queryItems.filter { $0.name.lowercased() == "authuser" }.map { $0.value ?? "" }
+        if let pathAccount { named.append(pathAccount) }
+        guard let account = named.first, named.allSatisfy({ isValidEmail($0) && $0.lowercased() == account.lowercased() }) else {
+            return nil
         }
-        return pathAccount
+        return account
     }
 
     private static func threadToken(fromFragment fragment: String) -> String? {
@@ -211,19 +229,9 @@ enum GmailAppLink {
     }
 
     private static func isValidEmail(_ value: String) -> Bool {
-        guard !value.isEmpty,
-              value.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value < 0x7F }) else {
-            return false
-        }
-        let parts = value.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2,
-              !parts[0].isEmpty,
-              !parts[1].isEmpty,
-              parts[1].contains("."),
-              !parts[1].hasPrefix("."),
-              !parts[1].hasSuffix(".") else {
-            return false
-        }
-        return true
+        value.range(
+            of: #"\A[A-Za-z0-9._+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z"#,
+            options: .regularExpression
+        ) != nil
     }
 }

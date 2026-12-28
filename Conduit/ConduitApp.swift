@@ -594,11 +594,19 @@ struct ConduitApp: App {
         }
     }
 
+    /// Links in a chat window go to the system, but for a Gmail
+    /// conversation with its setting on. One action, kept: a new one each
+    /// time would redraw every view that reads it.
+    @MainActor private static let chatWindowOpenURL = OpenURLAction { url in
+        GmailAppLink.openIfApplicable(url) ? .handled : .systemAction
+    }
+
     /// A chat window's view, with what the main window's root gives every
     /// view under it: the app's state, language, theme and accent.
     private func chatWindowContent(_ key: String?) -> some View {
         V2ChatWindow(key: key)
             .environmentObject(appState)
+            .environment(\.openURL, Self.chatWindowOpenURL)
             .environment(\.conduitBackgroundOwner, ConduitBackgroundOwner(dashboard: appState.activeDashboardID, profile: appState.activeProfile))
             .environment(\.locale, appLanguage.resolvedLocale)
             .preferredColorScheme(appState.themePreference.colorScheme)
@@ -711,6 +719,7 @@ struct ConduitApp: App {
                     // The scheme is registered, so the system would hand a
                     // conduit link Conduit can't read straight back to it.
                     if url.scheme?.lowercased() == ConduitAppLink.scheme { return .discarded }
+                    // Settings > Chat > Gmail.
                     if GmailAppLink.openIfApplicable(url) { return .handled }
                     return .systemAction
                 }

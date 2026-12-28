@@ -37,6 +37,7 @@ extension SettingsSearch {
         Card(page: .chat, title: .key("Chat text size"), within: [], rows: []),
         Card(page: .chat, title: .key("Chat text style"), within: [], rows: [.key("Chat text style")]),
         Card(page: .chat, title: .key("Long replies", .settings), within: [], rows: [.key("Stop at the start of long replies")]),
+        Card(page: .chat, title: .key("Gmail", .settings), within: [], rows: [.key("Open conversations in the Gmail app", .settings)]),
         Card(page: .chat, title: .key("Keyboard"), within: [], rows: [.key("Return key sends")]),
         Card(page: .chat, title: .key("Attachments", .settings), within: [], rows: [.key("Maximum file size")]),
         Card(page: .chat, title: .key("Chats open on your computer", .settings), within: [], rows: [.key("Take over automatically")]),

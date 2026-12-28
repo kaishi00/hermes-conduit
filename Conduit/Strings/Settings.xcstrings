@@ -51562,6 +51562,270 @@
           }
         }
       }
+    },
+    "Gmail" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        }
+      }
+    },
+    "Open conversations in the Gmail app" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konversationen in der Gmail-App öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open conversations in the Gmail app"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir las conversaciones en la app Gmail"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir les conversations dans l'app Gmail"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka percakapan di aplikasi Gmail"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri le conversazioni nell'app Gmail"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話をGmailアプリで開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail 앱에서 대화 열기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwieraj rozmowy w aplikacji Gmail"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir conversas no app Gmail"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открывать переписку в приложении Gmail"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Görüşmeleri Gmail uygulamasında aç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Gmail App 中打开对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Gmail App 中打開對話"
+          }
+        }
+      }
+    },
+    "When you tap a link to a Gmail conversation, it opens in the Gmail app instead of your browser. The app has to be installed, and the link has to name the account. Other links open as usual, and copying a link still gives its web address." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du auf einen Link zu einer Gmail-Konversation tippst, öffnet sie sich in der Gmail-App statt in deinem Browser. Die App muss installiert sein, und der Link muss das Konto nennen. Andere Links öffnen sich wie gewohnt, und beim Kopieren eines Links erhältst du weiterhin die Webadresse."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you tap a link to a Gmail conversation, it opens in the Gmail app instead of your browser. The app has to be installed, and the link has to name the account. Other links open as usual, and copying a link still gives its web address."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al tocar un enlace a una conversación de Gmail, se abre en la app Gmail en lugar de en tu navegador. La app tiene que estar instalada y el enlace tiene que indicar la cuenta. Los demás enlaces se abren como siempre y, al copiar un enlace, se sigue copiando su dirección web."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand vous touchez un lien vers une conversation Gmail, elle s'ouvre dans l'app Gmail plutôt que dans votre navigateur. L'app doit être installée et le lien doit indiquer le compte. Les autres liens s'ouvrent comme d'habitude, et copier un lien donne toujours son adresse web."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat Anda mengetuk tautan ke percakapan Gmail, percakapan itu terbuka di aplikasi Gmail, bukan di browser. Aplikasinya harus terpasang, dan tautannya harus menyebutkan akunnya. Tautan lain terbuka seperti biasa, dan menyalin tautan tetap memberikan alamat webnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando tocchi un link a una conversazione di Gmail, si apre nell'app Gmail anziché nel browser. L'app deve essere installata e il link deve indicare l'account. Gli altri link si aprono come sempre e copiando un link ottieni ancora il suo indirizzo web."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmailの会話へのリンクをタップすると、ブラウザではなくGmailアプリで開きます。アプリがインストールされていて、リンクにアカウントが示されている必要があります。ほかのリンクはこれまでどおり開き、リンクをコピーすると引き続きウェブアドレスがコピーされます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail 대화 링크를 탭하면 브라우저 대신 Gmail 앱에서 열립니다. 앱이 설치되어 있어야 하고 링크에 계정이 표시되어 있어야 합니다. 다른 링크는 평소처럼 열리며, 링크를 복사하면 여전히 웹 주소가 복사됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy stukniesz link do rozmowy w Gmailu, otworzy się ona w aplikacji Gmail zamiast w przeglądarce. Aplikacja musi być zainstalowana, a link musi wskazywać konto. Inne linki otwierają się jak zwykle, a skopiowanie linku nadal daje jego adres internetowy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ao tocar em um link para uma conversa do Gmail, ela abre no app Gmail em vez de no navegador. O app precisa estar instalado, e o link precisa indicar a conta. Os outros links abrem como sempre, e copiar um link ainda fornece o endereço da web."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если коснуться ссылки на переписку в Gmail, она откроется в приложении Gmail, а не в браузере. Приложение должно быть установлено, а в ссылке должен быть указан аккаунт. Остальные ссылки открываются как обычно, а при копировании ссылки по-прежнему копируется её веб-адрес."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir Gmail görüşmesinin bağlantısına dokunduğunuzda görüşme, tarayıcınız yerine Gmail uygulamasında açılır. Uygulamanın yüklü olması ve bağlantının hesabı belirtmesi gerekir. Diğer bağlantılar her zamanki gibi açılır ve bir bağlantıyı kopyaladığınızda yine web adresini alırsınız."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点指向 Gmail 对话的链接时，会在 Gmail App 中打开，而不是在浏览器中打开。需要已安装该 App，并且链接中注明了账户。其他链接照常打开，拷贝链接时得到的仍是网页地址。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下指向 Gmail 對話的連結時，會在 Gmail App 中打開，而不是在瀏覽器中打開。需要已安裝該 App，且連結中註明了帳號。其他連結照常打開，拷貝連結時得到的仍是網頁位址。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
