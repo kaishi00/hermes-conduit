@@ -755,7 +755,7 @@ struct SessionList: View {
                         Haptics.light()
                         selectedProject = project
                     } label: {
-                        ProjectRow(project: project, isUnread: unreadProjects.contains(project.listID))
+                        ProjectRow(project: project, chatCount: appState.shownChatCount(of: project), isUnread: unreadProjects.contains(project.listID))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -816,7 +816,7 @@ struct SessionList: View {
         guard !query.isEmpty else { return projects }
         return projects.filter { project in
             project.title.matchesChatSearch(query)
-                || project.previewSessions.contains { $0.title.matchesChatSearch(query) }
+                || appState.shownPreviews(of: project).contains { $0.title.matchesChatSearch(query) }
         }
     }
 
@@ -984,7 +984,7 @@ struct SessionList: View {
                 liveStatus: nest?.liveStatus ?? appState.sessionLiveStatus(session),
                 isVoiceJob: appState.isVoiceJobSession(session),
                 category: appState.sessionCategory(for: session),
-                detail: appState.voiceSessionDetail(for: session),
+                detail: appState.guestStarterDetail(for: session),
                 showsDisclosureIndicator: nest?.showsDisclosureIndicator ?? true
             )
             .contentShape(Rectangle())
@@ -1276,7 +1276,7 @@ struct ArchivedSessionsSheet: View {
                                     session: session,
                                     isVoiceJob: appState.isVoiceJobSession(session),
                                     category: appState.sessionCategory(for: session),
-                                    detail: appState.voiceSessionDetail(for: session),
+                                    detail: appState.guestStarterDetail(for: session),
                                     showsDisclosureIndicator: false
                                 )
 
@@ -1342,8 +1342,9 @@ struct ArchivedSessionsSheet: View {
 
     private var displayedSessions: [SessionSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return appState.archivedSessions }
-        return appState.archivedSessions.filter { session in
+        let archived = appState.shownArchivedSessions
+        guard !query.isEmpty else { return archived }
+        return archived.filter { session in
             [session.title, session.model, session.id, appState.sessionCategory(for: session).label]
                 .contains { $0.matchesChatSearch(query) }
         }
@@ -1955,6 +1956,8 @@ struct MoveToProjectMenu: View {
 
 private struct ProjectRow: View {
     let project: ProjectSummary
+    /// Nil where it would count a Private guest's chats.
+    let chatCount: Int?
     /// A chat in the project has a reply the user hasn't seen (issue 1496).
     var isUnread = false
 
@@ -1979,9 +1982,11 @@ private struct ProjectRow: View {
                 Text(project.title)
                     .scaledFont(.subheadline.weight(.medium))
                     .lineLimit(1)
-                Text("\(project.sessionCount) conversations")
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                if let chatCount {
+                    Text("\(chatCount) conversations")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Spacer(minLength: 0)
@@ -2084,7 +2089,7 @@ private struct ProjectSessionsSheet: View {
                                             liveStatus: appState.sessionLiveStatus(session),
                                             isVoiceJob: appState.isVoiceJobSession(session),
                                             category: appState.sessionCategory(for: session),
-                                            detail: appState.voiceSessionDetail(for: session)
+                                            detail: appState.guestStarterDetail(for: session)
                                         )
                                             .contentShape(Rectangle())
                                     }
@@ -3389,7 +3394,7 @@ struct RenameSheet: View {
             title: AppLocalization.string("Rename"),
             placeholder: AppLocalization.string("Conversation title", table: .chat),
             initialText: session.title,
-            normalize: { SessionRenameOperation.normalizedTitle($0, currentTitle: session.title) },
+            normalize: { SessionRenameOperation.normalizedTitle($0, for: session) },
             onRename: onRename
         )
     }

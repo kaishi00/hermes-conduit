@@ -110,7 +110,7 @@ struct HermesCallsSettingsPage: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             if ringsTestCall {
                 HermesTestCallSection(profile: model.profile)
                     // A pending ring answers to the section that asked.
@@ -360,6 +360,7 @@ struct HermesCallSettingsSection: View {
             Text(AppLocalization.string("Ringtone", table: .voice)).foregroundStyle(.secondary)
         }
         .accessibilityIdentifier("hermesCalls.ringtone")
+        SettingsRowScopeLine("Ringtone", in: "Calls from Hermes")
         // A call that names no profile has no bot to give its own.
         if HermesRingtoneStore.bot(model.profile) != nil {
             ConduitMenuPicker(
@@ -375,6 +376,7 @@ struct HermesCallSettingsSection: View {
                 Text(AppLocalization.string("Ringtone for \(model.botName)", table: .voice)).foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("hermesCalls.ringtoneOwn")
+            SettingsScopeLine(.profileOnDevice)
         }
         Text(AppLocalization.string("Each bot can ring with its own tone. iOS shares only its default ringtone with apps, so the others are Conduit's own.", table: .voice))
             .scaledFont(.caption)
@@ -399,6 +401,7 @@ struct HermesCallSettingsSection: View {
         Text(AppLocalization.string("Calls from \(model.botName) connect on their own after the wait, on the speaker unless headphones or a car are connected. Decline while it rings to stop it. A call never answers while you're on another call, or when a Focus silences it.", table: .voice))
             .scaledFont(.caption)
             .foregroundStyle(.secondary)
+        SettingsRowScopeLine("Answer automatically", in: "Calls from Hermes")
     }
 
     /// "Start on the speaker": an answered call moves off the earpiece
@@ -417,6 +420,7 @@ struct HermesCallSettingsSection: View {
             Text(AppLocalization.string("A call you answer starts on the speaker instead of the earpiece, unless headphones or a car are connected. Calls you start in Conduit already use the speaker. For every bot, on this iPhone.", table: .voice))
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
+            SettingsRowScopeLine("Start on the speaker", in: "Calls from Hermes")
         }
     }
 
@@ -445,6 +449,7 @@ struct HermesCallSettingsSection: View {
                         Text("On this iPhone and your Apple Watch. Off, a “Hermes wants to talk” notification comes instead: tap Talk to answer.")
                             .scaledFont(.caption)
                             .foregroundStyle(.secondary)
+                        SettingsRowScopeLine("Ring like a phone call", in: "Calls from Hermes")
                         if ringsLikeCall, notifications.watchRingsForAnotherIPhone {
                             // With a pairing per device (issue 2758) pairing adds this
                             // iPhone; removing the other one moves the Watch's ring.

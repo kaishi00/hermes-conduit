@@ -445,11 +445,20 @@ final class WorkstreamsGuideTests: XCTestCase {
         let guides = DiscoveryGuides.shared
         let appState = try mountChat(work: [row("W1")])
         appState.prefillComposer("Half a thought")
+        // Filled in, the box has focus and brings the keyboard, which has the
+        // guide's room for as long as it's up. The draft waits without it.
+        wait(10) { self.find(ReturnKeyTextView.self, in: self.window).map { $0.isFirstResponder && $0.text == "Half a thought" } ?? false }
+        let filled = try XCTUnwrap(find(ReturnKeyTextView.self, in: window))
+        XCTAssertEqual(filled.text, "Half a thought")
+        XCTAssertTrue(filled.isFirstResponder, "the box has focus once it's filled in")
+        filled.resignFirstResponder()
+        keyboard(UIResponder.keyboardWillHideNotification)
         wait(1)
         guides.ask()
         wait(10) { guides.showsDrawing }
         XCTAssertTrue(guides.showsDrawing, "asked for, it shows over a draft")
         let field = try XCTUnwrap(find(ReturnKeyTextView.self, in: window))
+        XCTAssertFalse(field.isFirstResponder, "the draft waits on its own")
         field.becomeFirstResponder()
         wait(0.3)
         keyboard(UIResponder.keyboardWillShowNotification)
@@ -529,6 +538,45 @@ final class WorkstreamsGuideTests: XCTestCase {
         appState.workBeside = nil
     }
 
+    /// In the chat's place it counts once its messages are there.
+    func testAWorkstreamInTheChatsPlaceCountsOnceItsMessagesAreThere() throws {
+        let appState = try mountChat(work: [row("W2", ["session_id": "herta-chat"])])
+        XCTAssertEqual(appState.workstreamOnScreenRef?.ref, "W2")
+        let messages = appState.messages
+        appState.messages = []
+        XCTAssertNil(appState.workstreamOnScreenRef, "it may yet fail to load")
+        appState.messages = messages
+        XCTAssertEqual(appState.workstreamOnScreenRef?.ref, "W2")
+    }
+
+    /// Two begun before the guide could move on (the bot still answering): being in one of them is the end of the try too.
+    func testAWorkstreamOpenedBeforeTheGuideMovedOnCounts() throws {
+        let items = try snapshot([row("W1"), row("W2"), row("W3")]).items
+        var kept = progress(.ask)
+        kept.known = ["W1"]
+        XCTAssertEqual(WorkstreamsGuideRules.opened("W2", in: kept, items: items).step, .done)
+        XCTAssertEqual(WorkstreamsGuideRules.opened("W2", in: kept, items: items.filter { $0.ref != "W3" }).step, .ask)
+    }
+
+    /// The second one started with the first open beside the chat: the try is over without opening one again.
+    func testASecondStartedWithTheFirstBesideEndsTheTry() throws {
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat(work: [row("W1"), row("W2")])
+        guides.finish()
+        var kept = progress(.askAgain)
+        kept.tried = ["W2"]
+        kept.dashboardID = appState.activeDashboardID
+        guides.keep(kept)
+        let item = try XCTUnwrap(appState.botWork.snapshot("herta")?.items.first { $0.ref == "W2" })
+        appState.workBeside = WorkBesideChat(ids: ["s-W2"], owner: nil, botProfile: "herta", item: item, farDashboardID: nil, isOpening: false)
+        defer { appState.workBeside = nil }
+        wait(1)
+        XCTAssertEqual(guides.progress?.step, .askAgain)
+        appState.botWork.set(try snapshot([row("W1"), row("W2"), row("W3")]))
+        wait(5) { guides.progress?.step == .done }
+        XCTAssertEqual(guides.progress?.step, .done)
+    }
+
     /// The bot's work comes in after the try began, then the try's own.
     func testATryInTheChatCountsFromTheFirstListRead() throws {
         let guides = DiscoveryGuides.shared
@@ -583,9 +631,13 @@ final class WorkstreamsGuideTests: XCTestCase {
         appState.botWork.set(try snapshot([row("W1"), row("W4")]))
         wait(5) { guides.progress?.step == .open }
         XCTAssertEqual(guides.progress?.step, .open)
+        // Each list in a frame of its own: SwiftUI drops a second change to
+        // one value within a frame, and real reads are further apart.
+        wait(0.5)
         appState.botWork.set(try snapshot([row("W1")]))
         wait(5) { !isOpen() }
         XCTAssertFalse(isOpen())
+        wait(0.5)
         appState.botWork.set(try snapshot([row("W1"), row("W5")]))
         wait(5) { isOpen() }
         XCTAssertTrue(isOpen(), "back by itself with the next")

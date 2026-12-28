@@ -183,6 +183,27 @@ targets:
       - path: Conduit/Views/Components/TranscriptDirectives.swift
       # HTML a reply writes, which the same names read as a page.
       - path: Conduit/Views/Components/ReplyHTML.swift
+      # Guest access (WatchGuests): the iPhone's own session, join, mailbox
+      # and chat, with the Watch's keys. WatchGuestSupport.swift stands in
+      # for what they call from the iPhone app.
+      - path: Conduit/Services/Guests/GuestAccessStore.swift
+      - path: Conduit/Services/Guests/GuestDownloads.swift
+      - path: Conduit/Services/Guests/GuestFilesProtocol.swift
+      - path: Conduit/Services/Guests/GuestHeardWords.swift
+      - path: Conduit/Services/Guests/GuestJSON.swift
+      - path: Conduit/Services/Guests/GuestJoin.swift
+      - path: Conduit/Services/Guests/GuestMailbox.swift
+      - path: Conduit/Services/Guests/GuestReminders.swift
+      - path: Conduit/Services/Guests/GuestSession.swift
+      - path: Conduit/Services/Guests/GuestTranscript.swift
+      - path: Conduit/Services/Guests/GuestUploads.swift
+      - path: Conduit/Services/Guests/RoomEnvelope.swift
+      - path: Conduit/Services/MailboxRequestSigner.swift
+      - path: Conduit/Models/ProfileTimeZone.swift
+      - path: Conduit/Views/Guests/GuestChatModel.swift
+      # Their strings, from the iPhone's Rooms table.
+      - path: Conduit/Strings/Rooms.xcstrings
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.milim.relay.watchkitapp

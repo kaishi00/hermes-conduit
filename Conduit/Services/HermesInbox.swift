@@ -165,6 +165,34 @@ struct HermesInboxItem: Identifiable, Equatable, Sendable {
     }
 }
 
+/// The runs that arrived on one day, as the Inbox groups them (issue 5309).
+struct HermesInboxDay: Identifiable, Equatable, Sendable {
+    /// The day's start; nil for runs Hermes gave no delivery time.
+    let day: Date?
+    var items: [HermesInboxItem]
+    /// How many groups of this day come before it: a list out of order can
+    /// hold one day twice.
+    var repetition = 0
+
+    /// The day's, not a run's: one that comes or goes leaves the day's other
+    /// rows as they are.
+    var id: String { "\(day?.timeIntervalSince1970 ?? 0)#\(repetition)" }
+
+    /// The runs by day, in the list's order.
+    static func grouping(_ items: [HermesInboxItem], calendar: Calendar = .current) -> [HermesInboxDay] {
+        var days: [HermesInboxDay] = []
+        for item in items {
+            let day = item.deliveredAt.timeIntervalSince1970 > 0 ? calendar.startOfDay(for: item.deliveredAt) : nil
+            if let last = days.last, last.day == day {
+                days[days.count - 1].items.append(item)
+            } else {
+                days.append(HermesInboxDay(day: day, items: [item], repetition: days.filter { $0.day == day }.count))
+            }
+        }
+        return days
+    }
+}
+
 /// Decoded payload of Hermes' `inbox.list` RPC.
 struct HermesInboxListResponse: Equatable, Sendable {
     let items: [HermesInboxItem]
@@ -537,6 +565,20 @@ struct HermesInboxState: Equatable {
               items[index].unread != unread else { return }
         items[index].unread = unread
         unreadCount = Self.stepped(unreadCount, up: unread)
+    }
+
+    /// Takes a run Hermes deleted off the list, and its unread off the count
+    /// (issue 5336). A list asked for before that would bring the row back,
+    /// so it's dropped and read again, as after a read-state write.
+    mutating func forget(_ item: HermesInboxItem, inScope targetScope: String) {
+        guard scope == targetScope else { return }
+        readStateEpoch &+= 1
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        if items[index].unread { unreadCount = Self.stepped(unreadCount, up: false) }
+        items.remove(at: index)
+        pendingWrites.removeValue(forKey: item.sessionID)
+        pendingBaselines.removeValue(forKey: item.sessionID)
+        pendingWriteTokens.removeValue(forKey: item.sessionID)
     }
 
     /// True if `sessionID` is a known Inbox item that is still running on the server.

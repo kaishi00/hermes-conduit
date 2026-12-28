@@ -30,7 +30,9 @@ extension AppState {
         // and which of them is its Pulse's, which All leaves out.
         let far = $combinedDashboardChats.map { _ in () }.merge(with: $combinedDashboardPulse.map { _ in () },
                                                                 $combinedDashboardBots.map { _ in () },
-                                                                $combinedDashboardRooms.map { _ in () })
+                                                                $combinedDashboardRooms.map { _ in () },
+                                                                // Its workstreams, which its chats leave out.
+                                                                $combinedDashboardBotWork.map { _ in () })
         // Bots Home's rooms, whose unread dots it counts (issue 4349).
         let rooms = $runtimeOnScreen.map { $0.$groupRooms.map { _ in () } }.switchToLatest()
         // Which chat is Pulse's, which the list leaves out: the feed's here
@@ -69,6 +71,8 @@ extension AppState {
         appIconBadgeRefresh = Task.detached { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
+            // The tabs' dots come from the same chats and waits (issue 5543).
+            self?.refreshTabMarks()
             await self?.refreshAppIconBadge()
         }
     }
@@ -120,9 +124,34 @@ extension AppState {
         }
         await persistAppIconBadgeLedger(AppIconBadge.Ledger(known: known, cleared: cleared))
         await setAppIconBadge(
-            AppIconBadge.count(known: known, delivered: counted, cleared: cleared, mode: mode),
+            AppIconBadge.count(known: known, delivered: counted, cleared: cleared,
+                               pulseDue: AppIconBadge.pulseDue().values.reduce(0, +), mode: mode),
             center: center
         )
+    }
+
+    /// What a dashboard's Pulse feed says is urgent or due, for Urgent and
+    /// due only (notifier issue 2086); nil from a plugin that doesn't say,
+    /// or for one with no Pulse. One Hermes saved as two dashboards has one
+    /// count.
+    func notePulseDue(_ count: Int?, dashboardID: UUID?) {
+        var changed = AppIconBadge.notePulseDue(count, dashboardID: dashboardID?.uuidString)
+        if count != nil {
+            for twin in combinedHermesTwins(of: dashboardID) {
+                changed = AppIconBadge.notePulseDue(nil, dashboardID: twin.uuidString) || changed
+            }
+        }
+        // Counted again under Urgent and due only even so: a push shown over
+        // Conduit already noted its count, without moving the icon.
+        if changed || (count != nil && AppIconBadge.mode == .urgent) { scheduleAppIconBadgeRefresh() }
+    }
+
+    /// Under Urgent and due only, reads Pulse's feed for its count on tabs
+    /// that don't read it, and the other combined dashboards'.
+    func readPulseDueForBadge() async {
+        guard AppIconBadge.mode == .urgent else { return }
+        if showsPulseScreen, !pulseFeedIsFresh(within: Self.combinedDashboardPulseMaxAge) { await refreshPulseFeed() }
+        await readOtherCombinedDashboardsPulse()
     }
 
     private func setAppIconBadge(_ count: Int, center: UNUserNotificationCenter) async {
@@ -157,8 +186,8 @@ extension AppState {
     }
 
     /// The chats this device knows wait on the user: what the Chats list's
-    /// Unread lists and what wears the unread dot on Bots Home (not under
-    /// Needs you only), and what Needs you lists, and nothing else, so the
+    /// Unread lists and what wears the unread dot on Bots Home (under Unread
+    /// chats alone), and what Needs you lists, and nothing else, so the
     /// number never counts a chat nothing shows (issue 4295): not a
     /// workstream's or a hidden bot's row, nor one Filter ▸ Projects or
     /// Sources leaves out. Bot Chats and rooms count once Bots Home shows
@@ -216,6 +245,10 @@ extension AppState {
         // A dashboard this phone keeps no list of, and a push it can't place, stay counted.
         switch ownership {
         case .route:
+            // Pulse's chat shows as its cards: a push with no end-to-end
+            // encryption has no Pulse mark, so its chat says so.
+            if showsPulseScreen, let home = pulseHomeChat, chat.shares([home]),
+               target.profile.map({ profilesMatch($0, pulseHomeProfile) }) ?? true { return true }
             // A held dot isn't a read: its reply's notification stays.
             if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map {
                 (Self.ids($0), hasUnseenActivity($0))
@@ -233,6 +266,10 @@ extension AppState {
                 deliveredAt: deliveredAt
             )
         case .switchFirst(let dashboardID):
+            let farPulseProfile = combinedDashboardPulse[dashboardID]?.profile
+                ?? pulseRememberedProfiles[dashboardID.uuidString] ?? Self.pulseDefaultProfile
+            if chat.shares(Array(farPulseHomes(in: dashboardID))),
+               target.profile.map({ profilesMatch($0, farPulseProfile) }) ?? true { return true }
             let farRows = (combinedDashboardChats[dashboardID]?.sessions ?? []).map {
                 (Self.ids($0), isFarSessionUnread($0, in: dashboardID))
             }
@@ -327,6 +364,7 @@ extension AppIconBadge.Mode {
     var title: String {
         switch self {
         case .chats: return AppLocalization.string("Unread chats", table: .settings)
+        case .urgent: return AppLocalization.string("Urgent and due only", table: .settings)
         case .needsYou: return AppLocalization.string("Needs you only", table: .settings)
         case .off: return AppLocalization.string("Off")
         }
@@ -336,6 +374,8 @@ extension AppIconBadge.Mode {
         switch self {
         case .chats:
             return AppLocalization.string("Counts the chats with a reply you haven't seen or an approval or question waiting on you.", table: .settings)
+        case .urgent:
+            return AppLocalization.string("Counts the chats with an approval or question waiting on you, and the things Pulse brought up that are urgent, due today or overdue.", table: .settings)
         case .needsYou:
             return AppLocalization.string("Counts the chats with an approval or question waiting on you.", table: .settings)
         case .off:

@@ -20,7 +20,25 @@ struct WatchHomeView: View {
     }
 
     var body: some View {
-        ScrollView {
+        WatchHomeList(guests: link.guests) { ownHermes }
+            .navigationTitle("Conduit")
+            .watchBackdrop()
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        WatchSettingsView()
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel(Text("Settings"))
+                }
+            }
+    }
+
+    /// Calls to the wearer's own Hermes. None with guest access only: there's no Hermes of theirs to call.
+    @ViewBuilder
+    private var ownHermes: some View {
+        if !link.guests.guestOnly {
             VStack(spacing: 10) {
                 if let agents = link.phoneContext?.agents, agents.count > 1 {
                     agentList(agents)
@@ -68,19 +86,6 @@ struct WatchHomeView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-            }
-            .padding(.horizontal, 4)
-        }
-        .navigationTitle("Conduit")
-        .watchBackdrop()
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    WatchSettingsView()
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel(Text("Settings"))
             }
         }
     }
@@ -155,6 +160,26 @@ struct WatchHomeView: View {
         } else {
             button
         }
+    }
+}
+
+/// Home's scroll: the wearer's own Hermes, then the bots shared with them.
+private struct WatchHomeList<Own: View>: View {
+    @ObservedObject var guests: WatchGuests
+    @ViewBuilder let own: Own
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                own
+                if guests.locked || !guests.offers.isEmpty || !guests.joined.isEmpty {
+                    WatchGuestSection(guests: guests)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .alert(guests.ended.map { String(localized: "\($0.name)'s bots are no longer shared with this Watch.") } ?? "",
+               isPresented: Binding(get: { guests.ended != nil }, set: { if !$0 { guests.ended = nil } })) {}
     }
 }
 

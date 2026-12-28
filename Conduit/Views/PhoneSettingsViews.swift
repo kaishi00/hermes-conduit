@@ -68,7 +68,7 @@ struct PhoneSettingsPage: View {
     @State private var newShortcutNote = ""
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(title: AppLocalization.string("Calendar & phone for Hermes", table: .phone), symbol: "calendar", tint: .red) {
                 Text("Share your calendar, reminders, Focus and phone status with Hermes so your agent can plan around your day, keep your reminders and pick good moments to reach you. It goes straight from this iPhone to your Hermes host, sealed end to end, and never through Conduit's notification relay.")
                     .scaledFont(.caption)

@@ -76,7 +76,8 @@ extension AppState {
                 reference: widgetReference,
                 title: session.title,
                 isPinned: isSessionPinned(session),
-                recency: session.lastActivityAt ?? 0
+                recency: session.lastActivityAt ?? 0,
+                isUntitled: session.isUntitled
             )
         }
 
@@ -212,6 +213,8 @@ extension AppState {
             }
             return true
         }
+        // An untitled chat's shown title is its first message, which can say anything.
+        func ownTitle(_ choice: WidgetConversationChoice) -> String? { choice.isUntitled == true ? nil : choice.title }
         var botsHome = profiles.first { profilesMatch($0, botsProfile) } ?? profiles.first
         if roster.isEmpty { botsHome = nil }
         return profiles.compactMap { profile -> WidgetWorkspaceSnapshot? in
@@ -221,7 +224,7 @@ extension AppState {
             // The last chat carries no title: the stored choice for it does.
             let lastConversation = before?.lastConversation.flatMap { last in
                 let title = ChatScrollIdentityNormalization.sessionID(last.sessionID).flatMap { id in
-                    before?.choices.first { ChatScrollIdentityNormalization.sessionID($0.reference.sessionID) == id }?.title
+                    before?.choices.first { ChatScrollIdentityNormalization.sessionID($0.reference.sessionID) == id }.flatMap(ownTitle)
                 }
                 return offers(last, title: title) ? last : nil
             }
@@ -229,7 +232,7 @@ extension AppState {
             // widgets stored stands, rather than an empty list over it,
             // less a bot hidden there since.
             if unreadProfiles.contains(profile), let before {
-                let choices = before.choices.filter { offers($0.reference, title: $0.title) }
+                let choices = before.choices.filter { offers($0.reference, title: ownTitle($0)) }
                 guard lastConversation != before.lastConversation || choices.count != before.choices.count else { return before }
                 return WidgetWorkspaceSnapshot(
                     id: id, dashboardLabel: before.dashboardLabel, profileLabel: before.profileLabel,
@@ -249,7 +252,8 @@ extension AppState {
                     reference: reference,
                     title: session.title,
                     isPinned: session.isPinned ?? pinnedBefore.contains(sessionID),
-                    recency: session.lastActivityAt ?? 0
+                    recency: session.lastActivityAt ?? 0,
+                    isUntitled: session.isUntitled
                 )
             }
             if profile == botsHome {

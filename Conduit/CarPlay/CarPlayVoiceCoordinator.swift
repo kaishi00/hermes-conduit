@@ -227,7 +227,7 @@ final class CarPlayVoiceCoordinator {
     private var tabOrderObservation: AnyCancellable?
     /// What the Talk and Voice tabs show, so an unchanged tab isn't sent to
     /// the car again.
-    private var shownTalk: (chat: CarPlayChatRow?, shortcuts: [CarPlayShortcut])?
+    private var shownTalk: (chat: CarPlayChatRow?, shortcuts: [CarPlayShortcut], sharesBots: Bool)?
     private var shownVoice: (modes: [CarPlayModeRow], agents: [CarPlayOptionRow])?
     /// The Chats tab, kept current as the chats arrive and change: on a
     /// car that launched or woke Conduit the tab is up before the chats
@@ -367,6 +367,15 @@ final class CarPlayVoiceCoordinator {
     var hermesCallVoiceRunning: @MainActor () -> Bool = { HermesNativeCalls.shared.isCallVoiceRunning }
     private var interruptionObservers: [NSObjectProtocol] = []
 
+    // Bots others share with this device, which CarPlayGuestCoordinator
+    // shows in place of the tabs (set by CarPlaySceneRouter).
+    var showSharedBots: (@MainActor () -> Void)?
+    var hasSharedBots: @MainActor () -> Bool = { false }
+    /// Told before this side puts a template on the car: a guest call there ends.
+    var takesScreen: (@MainActor () -> Void)?
+    /// The shared bots are on the car instead of the tabs.
+    var isScreenShared: @MainActor () -> Bool = { false }
+
     internal init() {}
 
     // MARK: - Scene lifecycle
@@ -374,8 +383,10 @@ final class CarPlayVoiceCoordinator {
     /// `CPTemplateApplicationSceneDelegate` connect. Installs the root
     /// template synchronously (before returning from the scene callback),
     /// binds the shared AppState, and starts async Voice establishment under
-    /// the current generation.
-    func handleConnect(_ interfacing: any CarPlayInterfacing) {
+    /// the current generation. `establishes` false leaves Voice to the
+    /// driver's Listen: a sign-in on the phone put this side on a car
+    /// already connected.
+    func handleConnect(_ interfacing: any CarPlayInterfacing, establishes: Bool = true) {
         observeAudioInterruptions()
         connectionGeneration &+= 1
         let generation = connectionGeneration
@@ -446,7 +457,7 @@ final class CarPlayVoiceCoordinator {
         )
         .sink { [weak self] _ in self?.scheduleChatTitleRefresh() }
 
-        if autoEstablishOnConnect {
+        if autoEstablishOnConnect, establishes {
             Task { @MainActor [weak self] in
                 await self?.establishOnConnect(generation: generation)
             }
@@ -551,7 +562,7 @@ final class CarPlayVoiceCoordinator {
     func audioInterruptionEnded() {
         // In the car: a conversation the phone's screen is showing is the
         // phone's to restart, with a tap, as before.
-        guard isConnected, !phoneScreenProvider() else { return }
+        guard isConnected, !phoneScreenProvider(), !isScreenShared() else { return }
         let appState = lastBoundAppState ?? appStateProvider()
         guard CarPlayVoiceMode.current(in: appState) == .classic else { return }
         let controller = appState.voiceConversationController
@@ -656,6 +667,7 @@ final class CarPlayVoiceCoordinator {
         replacing previous: PresentedTemplate? = nil
     ) {
         guard let interfacing else { return }
+        takesScreen?()
         let generation = connectionGeneration
         let builtControls = controls
         let template = CarPlayVoiceTemplateFactory.makeTemplate(
@@ -1166,7 +1178,8 @@ final class CarPlayVoiceCoordinator {
             replayJob: fenced { $0.replayJob($1) },
             runShortcut: fenced { $0.runShortcut($1) },
             selectMode: fenced { $0.selectVoiceMode($1) },
-            selectAgent: fenced { $0.selectAgent(at: $1) }
+            selectAgent: fenced { $0.selectAgent(at: $1) },
+            openSharedBots: fencedAction { $0.openSharedBots() }
         )
     }
 
@@ -1332,13 +1345,48 @@ final class CarPlayVoiceCoordinator {
         let listed = (shownChats?.pinned ?? []) + (shownChats?.recent ?? [])
         let chat = chosenChat ?? listed.first { $0.matches(attached) }
         let shortcuts = preferencesProvider().shortcuts
-        if let shownTalk, shownTalk.chat == chat, shownTalk.shortcuts == shortcuts { return }
-        shownTalk = (chat, shortcuts)
+        let sharesBots = hasSharedBots()
+        if let shownTalk, shownTalk.chat == chat, shownTalk.shortcuts == shortcuts, shownTalk.sharesBots == sharesBots { return }
+        shownTalk = (chat, shortcuts, sharesBots)
         talk.updateSections(CarPlayBrowseTemplateFactory.talkSections(
             continuing: chat,
             shortcuts: shortcuts,
+            sharesBots: sharesBots,
             handlers: makeBrowseHandlers()
         ))
+    }
+
+    /// Bots shared with this device came or went.
+    func sharedBotsChanged() {
+        guard isConnected, home != nil else { return }
+        refreshTalkTab(in: lastBoundAppState ?? appStateProvider())
+    }
+
+    /// Talk's Shared with you. Only from the tabs, and never over a conversation.
+    private func openSharedBots() {
+        guard isConnected, isBrowsing else { return }
+        let appState = lastBoundAppState ?? appStateProvider()
+        if Self.hasRunningConversation(in: appState) || appState.isCallHoldingAudio {
+            // One that failed or rests at Ready is over for the driver, but would still hold a guest's call off.
+            if let shown = shownState, shown != .ready, shown != .error { return }
+            endConversation()
+        }
+        // A pick still opening its chat doesn't start a call over the shared bots.
+        voiceStartRequest &+= 1
+        chatOpenRequest &+= 1
+        driverStartRequestAtLastEnd = driverStartRequest
+        showSharedBots?()
+    }
+
+    /// Back from the shared bots: the tabs again, where they were left.
+    func showHomeAfterSharedBots() {
+        guard isConnected, isBrowsing, let home, let interfacing else { return }
+        let generation = connectionGeneration
+        interfacing.setRootTemplate(home.tabBar, animated: false) { [weak self] success, error in
+            Task { @MainActor [weak self] in
+                self?.homeShown(generation: generation, success: success, error: error)
+            }
+        }
     }
 
     /// Voice: the voice modes, with the one in use marked, and the agents.
@@ -1924,15 +1972,21 @@ final class CarPlayVoiceCoordinator {
     func performRunShortcut(_ shortcut: CarPlayShortcut, generation: UInt64) async {
         guard isCurrent(generation), isConnected else { return }
         let appState = lastBoundAppState ?? appStateProvider()
-        // A refused job (too many running) has no outcome to wait for, so
-        // the car shows Error instead of opening a conversation.
+        // A refused job (too many running), or one taken back while it was
+        // starting, has no outcome to wait for, so the car shows Error
+        // instead of opening a conversation.
         let created = CreatedJobBox()
+        let startRequest = voiceStartRequest
+        let driverRequest = driverStartRequest
         _ = await appState.voiceBackgroundJobSupervisor.startJob(
             instructions: shortcut.prompt,
             onJobCreated: { created.id = $0 }
         )
-        guard isCurrent(generation), isConnected else { return }
-        guard created.id != nil else {
+        // After End, or a newer start, the car is no longer this one's.
+        guard isCurrent(generation), isConnected, voiceStartRequest == startRequest,
+              driverStartRequest == driverRequest else { return }
+        let takenBack = appState.voiceBackgroundJobSupervisor.jobs.contains { $0.id == created.id && $0.status == .cancelled }
+        guard created.id != nil, !takenBack else {
             handleControllerState(.failed(""))
             return
         }

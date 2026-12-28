@@ -13,6 +13,14 @@ import OSLog
 import UIKit
 import WebKit
 
+/// A screen's read on its way (`AppState.screenReadsOut`).
+struct ScreenReadOut {
+    let id = UUID()
+    let dashboardID: UUID
+    let profile: String
+    let route: String
+}
+
 extension AppState {
     // MARK: - Answers kept for screens to open on
 
@@ -329,6 +337,9 @@ extension AppState {
             },
             keep: { [weak self] route, writes, read in
                 guard let self, let owner else { return try await read() }
+                let out = owner.dashboardID.map { ScreenReadOut(dashboardID: $0, profile: profile, route: route) }
+                if let out { self.screenReadsOut.append(out) }
+                defer { self.screenReadsOut.removeAll { $0.id == out?.id } }
                 return try await self.keepingAnswer(profile: profile, owner: owner, keptAs: { _ in route }, writes: writes, read)
             },
             noteWrite: { [weak self] route in

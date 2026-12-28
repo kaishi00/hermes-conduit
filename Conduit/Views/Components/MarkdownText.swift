@@ -690,6 +690,32 @@ struct MarkdownQuoteLine: Equatable {
     let text: String
 }
 
+extension MarkdownBlock {
+    /// Whether this is `other` before the rest of it was written, for the
+    /// blocks that make up a reply drawn as one text.
+    func isStart(of other: MarkdownBlock) -> Bool {
+        func starts(_ items: [String], _ whole: [String]) -> Bool {
+            guard let last = items.last else { return true }
+            return items.count <= whole.count && zip(items.dropLast(), whole).allSatisfy(==)
+                && whole[items.count - 1].hasPrefix(last)
+        }
+        switch (self, other) {
+        case (.heading(let level, let text), .heading(let otherLevel, let whole)):
+            return level == otherLevel && whole.hasPrefix(text)
+        case (.paragraph(let text), .paragraph(let whole)):
+            return whole.hasPrefix(text)
+        case (.quote(let lines), .quote(let whole)):
+            return starts(lines.map(\.text), whole.map(\.text)) && zip(lines, whole).allSatisfy { $0.depth == $1.depth }
+        case (.unorderedList(let items, let depth), .unorderedList(let whole, let otherDepth)):
+            return depth == otherDepth && starts(items, whole)
+        case (.orderedList(let items, let start, let depth), .orderedList(let whole, let otherStart, let otherDepth)):
+            return start == otherStart && depth == otherDepth && starts(items, whole)
+        default:
+            return self == other
+        }
+    }
+}
+
 /// A streaming reply's blocks as formatted so far. Each few characters that
 /// come out change only its last block or two; the rest were formatted again
 /// every time, which grew with the reply (issue 1723). Holds only what the
@@ -716,10 +742,20 @@ final class MarkdownStreamedSegments {
     }
 
     /// Whether these are `other`'s blocks, but for the last, which was still
-    /// growing.
+    /// growing: that one is how `other`'s at its place starts. So a reply
+    /// that only opens as another one does isn't taken for it (issue 5527).
     func isPart(of other: [MarkdownBlock]) -> Bool {
-        !blocks.isEmpty && blocks.count <= other.count && sharedBlocks(with: other) >= max(1, blocks.count - 1)
+        guard let last = blocks.last, blocks.count <= other.count else { return false }
+        return sharedBlocks(with: other) >= blocks.count - 1 && last.isStart(of: other[blocks.count - 1])
     }
+
+    #if DEBUG
+    /// Blocks formatted so far, for a test of `isPart`.
+    convenience init(blocksForTesting blocks: [MarkdownBlock]) {
+        self.init(style: [], references: .empty)
+        for (index, block) in blocks.enumerated() { _ = segment(at: index, for: block) { nil } }
+    }
+    #endif
 
     /// `block`'s text at `index`, from before or made now by `format`.
     func segment(at index: Int, for block: MarkdownBlock, format: () -> NSAttributedString?) -> NSAttributedString? {
@@ -3345,12 +3381,6 @@ private struct GatewayMediaFileCard: View {
         return data.map(ChatAudioClipPlayer.LoadResult.loaded) ?? .unavailable
     }
 
-    private enum OpenOutcome {
-        case presented
-        case tooLarge
-        case failed
-    }
-
     private func open() {
         guard !loading, gatewayMediaFiles != nil || gatewayMediaDataURL != nil else { return }
         loading = true
@@ -3359,11 +3389,18 @@ private struct GatewayMediaFileCard: View {
         // Cancelled on disappear, so a slow fetch can't pop a preview over
         // whatever screen the user moved on to.
         openTask = Task {
-            let outcome = await fetchAndPresent()
+            let outcome = await HostFileOpener(path: path, name: displayName, kind: kind,
+                                               dataURL: gatewayMediaDataURL, files: gatewayMediaFiles).open()
             guard !Task.isCancelled else { return }
             loading = false
-            failed = outcome != .presented
-            tooLarge = outcome == .tooLarge
+            switch outcome {
+            case .presented: break
+            case .document(let document): markdown = document
+            case .tooLarge:
+                failed = true
+                tooLarge = true
+            case .failed: failed = true
+            }
             openTask = nil
         }
     }
@@ -3385,7 +3422,13 @@ private struct GatewayMediaFileCard: View {
         }
     }
 
-    private func fetchAndSave() async -> OpenOutcome {
+    private enum SaveOutcome {
+        case presented
+        case tooLarge
+        case failed
+    }
+
+    private func fetchAndSave() async -> SaveOutcome {
         if let gatewayMediaFiles {
             switch await gatewayMediaFiles.file(for: path) {
             case .downloaded(let download):
@@ -3399,103 +3442,6 @@ private struct GatewayMediaFileCard: View {
         guard !Task.isCancelled, let gatewayMediaDataURL,
               let dataURL = await gatewayMediaDataURL(path), !Task.isCancelled else { return .failed }
         return await MediaPreviewPresenter.shared.presentSaveToFiles(dataURL: dataURL, filename: path) ? .presented : .failed
-    }
-
-    /// The file itself, downloaded to disk, so a video over the 16 MB data
-    /// URL ceiling still opens (#569); the data URL when the download is
-    /// unavailable (an older Hermes, or no sign-in yet).
-    private func fetchAndPresent() async -> OpenOutcome {
-        let fileKind = WorkspaceFileKind(name: AppState.workspaceName(path))
-        let hermesText = kind == .document && (fileKind == .text || fileKind == .markdown)
-            && gatewayMediaFiles?.source == .hermes && !GroupRoomFilesClient.isStoredFile(at: path)
-        var resolvedPath: String?
-        if hermesText, !WorkspaceDocumentPolicy.isEnvironmentFile(path) {
-            resolvedPath = await gatewayMediaFiles?.resolvedDocumentPath(for: path)
-            guard resolvedPath != nil, !Task.isCancelled else { return .failed }
-        }
-        if gatewayMediaFiles?.source == .hermes,
-           WorkspaceDocumentPolicy.isEnvironmentFile(path, resolvedPath: resolvedPath) {
-            markdown = MarkdownDocument(name: displayName, path: path, text: "", gatewayMediaDataURL: nil,
-                                        gatewayMediaFiles: nil, resolvedPath: resolvedPath)
-            return .presented
-        }
-        if kind == .document, let document = await textDocument(resolvedPath: resolvedPath) {
-            guard !Task.isCancelled else { return .failed }
-            markdown = document
-            return .presented
-        }
-        guard !Task.isCancelled else { return .failed }
-        if kind == .document, gatewayMediaFiles?.source == .hermes,
-           WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath) {
-            markdown = MarkdownDocument(name: displayName, path: path, text: "",
-                                        gatewayMediaDataURL: nil, gatewayMediaFiles: nil, resolvedPath: resolvedPath,
-                                        revealFallback: { await fetchAndPresentAsFile() == .presented })
-            return .presented
-        }
-        return await fetchAndPresentAsFile()
-    }
-
-    private func fetchAndPresentAsFile() async -> OpenOutcome {
-        if let gatewayMediaFiles {
-            // A video or a sound plays as it arrives, never downloaded whole first.
-            if await gatewayMediaFiles.openStreamed(path) { return Task.isCancelled ? .failed : .presented }
-            guard !Task.isCancelled else { return .failed }
-            switch await gatewayMediaFiles.file(for: path) {
-            case .downloaded(let download):
-                let table = await DelimitedDocument.read(fileAt: download.file, name: displayName, filename: path)
-                guard !Task.isCancelled else {
-                    MediaPreviewPresenter.removeDirectory(download.directory)
-                    return .failed
-                }
-                if let table {
-                    MediaPreviewPresenter.removeDirectory(download.directory)
-                    markdown = table
-                    return .presented
-                }
-                return MediaPreviewPresenter.shared.present(downloaded: download) ? .presented : .failed
-            case .tooLarge:
-                return .tooLarge
-            case .unavailable:
-                break
-            }
-        }
-        guard !Task.isCancelled, let gatewayMediaDataURL,
-              let dataURL = await gatewayMediaDataURL(path), !Task.isCancelled else { return .failed }
-        if let table = await DelimitedDocument.read(dataURL: dataURL, name: displayName, filename: path) {
-            markdown = table
-            return .presented
-        }
-        guard !Task.isCancelled else { return .failed }
-        return await MediaPreviewPresenter.shared.present(dataURL: dataURL, filename: path) ? .presented : .failed
-    }
-
-    /// The file's text for the document sheet, or nil for the usual viewer.
-    private func textDocument(resolvedPath: String?) async -> MarkdownDocument? {
-        let files = gatewayMediaFiles
-        var read = gatewayMediaDataURL
-        if read == nil, let files {
-            read = { path in await files.dataURL(for: path) }
-        }
-        guard let read else { return nil }
-        let formatted = MarkdownArtifact.isMarkdown(path)
-        let plain = WorkspaceFileKind(name: AppState.workspaceName(path)) == .text
-        let editor = formatted || plain ? files?.documentEditor(for: path) : nil
-        let readOriginal = { (path: String) in
-            if let editor { return await editor.dataURL() }
-            return await read(path)
-        }
-        let text: String?
-        if formatted {
-            text = await MarkdownArtifact.load(path: path, allowEmpty: editor != nil, dataURL: readOriginal)
-        } else if plain && files?.source == .hermes && (editor != nil || WorkspaceDocumentPolicy.isConfiguration(path, resolvedPath: resolvedPath)) {
-            text = await MarkdownArtifact.loadPlainText(path: path, dataURL: readOriginal)
-        } else {
-            return nil
-        }
-        guard let text else { return nil }
-        return MarkdownDocument(name: displayName, path: path, text: text,
-                                gatewayMediaDataURL: formatted ? read : nil,
-                                gatewayMediaFiles: formatted ? files : nil, editor: editor, resolvedPath: resolvedPath)
     }
 }
 

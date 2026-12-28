@@ -117,7 +117,9 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // iOS's daily usage and hang reports, kept on this device for
         // Diagnostics & logs. Subscribes on its own background queue.
         MetricKitReports.shared.start()
-        if let payload = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
+        // A guest's is opened by its tap (didReceive), never as a dashboard's. Read without using it up.
+        if let payload = launchOptions?[.remoteNotification] as? [AnyHashable: Any],
+           case .other = GuestNotifications.tap(userInfo: payload, guests: GuestNotifications.guestRecords(), seen: E2ESeenStore(url: nil)) {
             Task { @MainActor in
                 PushNotificationService.shared.receiveNotificationPayload(payload)
             }
@@ -219,16 +221,47 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A guest's notification (guest access stage 3) opens the guest chat it's for, never a
         // dashboard: no launch dashboard pick, and no dashboard routing.
         if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier {
-            // One sealed for a guest key since removed (Leave, revoke, off) opens the guest home.
-            let route = GuestNotifications.route(userInfo: request.content.userInfo)
-                ?? (GuestNotifications.isRetiredGuestPush(request.content.userInfo) ? GuestNotifications.guestHome : nil)
-            if let route {
+            let userInfo = request.content.userInfo
+            let tap = GuestNotifications.tap(userInfo: userInfo, guests: GuestNotifications.guestRecords())
+            // Only a plain tap or a ring's Answer waits for the Keychain: a
+            // dashboard's Approve or Quiet for today has little time.
+            let opensHere: Bool
+            switch tap {
+            case .guest: opensHere = true
+            case .unreadable:
+                opensHere = [UNNotificationDefaultActionIdentifier, GuestRingNotifications.answerActionIdentifier].contains(response.actionIdentifier)
+            case .other: opensHere = false
+            }
+            if opensHere {
                 Task { @MainActor in
-                    GuestApp.shared.open(route)
+                    GuestApp.shared.openTapped(
+                        first: tap,
+                        read: { GuestNotifications.tap(userInfo: userInfo, guests: GuestNotifications.guestRecords()) },
+                        guest: { PushNotificationService.shared.standDownWaitingTap { HermesNativeCalls.shared.isAnswered($0) } },
+                        other: {
+                            // A dashboard's after all: as its tap below.
+                            let appState = AppStateRuntimeRegistry.shared.appState
+                            appState.releaseLaunchDashboardChoice(for: "a notification")
+                            guard AppState.isPhoneChangesPush(userInfo) else {
+                                PushNotificationService.shared.receiveNotificationPayload(userInfo)
+                                return
+                            }
+                            PushNotificationService.shared.standDownWaitingCallTap { HermesNativeCalls.shared.isAnswered($0) }
+                            Task { await appState.handlePhoneChangesPush(userInfo) }
+                        })
                     completionHandler()
                 }
                 return
             }
+        }
+        // Something of a dashboard's was tapped after a guest's: that one wins. Not for a button done in
+        // the background, or a tap that shows nothing here.
+        if response.actionIdentifier != UNNotificationDismissActionIdentifier,
+           response.actionIdentifier != PulseNotifications.quietTodayActionIdentifier,
+           !ApprovalNotifications.isAnswerAction(response.actionIdentifier),
+           request.identifier != MapsNavigator.notificationIdentifier,
+           !request.identifier.hasPrefix(ShareDraftInbox.notificationIdentifierPrefix) {
+            Task { @MainActor in GuestApp.shared.standDownTap() }
         }
         // Ask Which Dashboard at Launch (#1908): whatever a tapped
         // notification or its button does next needs Hermes, so a launch
@@ -442,7 +475,14 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A push while Conduit is open may be a wait in another chat: the
         // Needs you list reads now, and its banner shows instead (#1705).
         if notification.request.trigger is UNPushNotificationTrigger {
-            Task { @MainActor in AppStateRuntimeRegistry.shared.appState.noteNeedsYouPush() }
+            // A Pulse push's urgent and due count is noted already, but iOS
+            // leaves the icon alone for a push it doesn't show.
+            let isPulse = AppIconBadge.isPulse(userInfo: notification.request.content.userInfo)
+            Task { @MainActor in
+                let appState = AppStateRuntimeRegistry.shared.appState
+                appState.noteNeedsYouPush()
+                if isPulse, AppIconBadge.mode == .urgent { appState.scheduleAppIconBadgeRefresh() }
+            }
         }
         // An approval one of your agents waits for in a room someone else
         // hosts has no chat to show in, so it shows here too, once the

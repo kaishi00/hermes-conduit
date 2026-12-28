@@ -4,6 +4,7 @@
 //  Guest access stage 5: a reminder that calls. One ring, spoken only on the owner's ok, on one device.
 
 import Foundation
+import SwiftUI
 import UserNotifications
 import XCTest
 @testable import Conduit
@@ -397,5 +398,223 @@ extension GuestAccessTests {
         let row = try XCTUnwrap(GuestReminderRow(json: Self.reminderRow(how: "call")))
         XCTAssertEqual(row.how, .call)
         XCTAssertEqual(GuestReminders.howText(row.how, language: .source), "Rings and reads aloud")
+    }
+}
+
+// MARK: - Beside a bot's ask to read this device (stage 6) and a tapped notification
+
+@MainActor
+private final class RingPhone: GuestPhoneReading {
+    private(set) var reads = 0
+    func isAllowed(_ kind: GuestPhoneKind) -> Bool { true }
+    func requestAccess(_ kind: GuestPhoneKind) async -> Bool { true }
+    func read(_ ask: GuestPhoneAsk) async -> GuestJSON? {
+        reads += 1
+        return .obj(["location": .obj([:])])
+    }
+}
+
+/// The three sheets as RootView has them.
+private struct RingBesideAsk: View {
+    let appState: AppState
+    let app: GuestApp
+    let calls: GuestReminderCalls
+    let desk: GuestPhoneDesk
+
+    var body: some View {
+        Color.clear
+            .modifier(GuestTapHost(appState: appState, guestApp: app, isPrimaryWindow: true, rootIsHome: false))
+            .modifier(GuestPhoneAskHost(appState: appState, desk: desk, isPrimaryWindow: true))
+            .modifier(GuestRingHost(appState: appState, calls: calls, isPrimaryWindow: true))
+    }
+}
+
+@MainActor
+private struct AskRig {
+    let ring: RingRig
+    let desk: GuestPhoneDesk
+    let phone: RingPhone
+    let window: UIWindow
+
+    /// Sheets on screen, one over the other.
+    var sheets: Int {
+        var count = 0, top = window.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { count += 1; top = next }
+        return count
+    }
+    var answers: [GuestJSON] { ring.mailbox.bodies("guest.phone.answer") }
+}
+
+extension GuestAccessTests {
+    /// Both sheets on screen for real, for one guest whose bot may ask for the location.
+    @MainActor
+    private func askRig() throws -> AskRig {
+        let rig = try ringRig()
+        rig.mailbox.respond = { opened in
+            switch opened.kind {
+            case "guest.ring": return Self.ok(opened, .obj(["text": .string("Pick up the kids"), "bot": .string("furina"), "due": .int(1_798_322_400)]))
+            case "guest.phone.answer": return Self.ok(opened, .obj([:]))
+            default: return []
+            }
+        }
+        let grant = String(repeating: "a", count: 64)
+        XCTAssertTrue(rig.session.update { access in
+            access.featureList = ["reminders", "phone"]
+            access.phoneChoices = ["furina": GuestPhoneChoices(grant: grant, share: access.botShares?["furina"], kinds: [.location])]
+            access.openTurns = [GuestOpenTurn(turn: "t_phone_0001", chat: "c_1", bot: "furina", text: "Where am I?", lastContiguous: -1,
+                                              sentAt: rig.clock.now, retryOf: nil, share: access.botShares?["furina"])]
+        })
+        let phone = RingPhone()
+        let desk = GuestPhoneDesk(reader: phone, defaults: makeScratchDefaults("RingBesideAsk"), now: { rig.clock.now }, place: { .front })
+        desk.attach(rig.session)
+        let appState = AppState(defaults: makeScratchDefaults("RingBesideAskApp"), loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: RingBesideAsk(appState: appState, app: rig.app, calls: rig.calls, desk: desk)
+                                                            .environmentObject(appState))
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            rig.app.standDownTap()
+            window.rootViewController?.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        return AskRig(ring: rig, desk: desk, phone: phone, window: window)
+    }
+
+    @MainActor
+    private func putAsk(_ rig: AskRig, ends: TimeInterval = 600) throws {
+        let ask = try XCTUnwrap(GuestPhoneAsk(json: .obj([
+            "ask": .string("ask-1"), "turn": .string("t_phone_0001"), "chat": .string("c_1"), "bot": .string("furina"),
+            "grant": .string(String(repeating: "a", count: 64)), "kind": .string("location"), "audience": .string("private"),
+            "until": .int(Int(rig.ring.clock.now.addingTimeInterval(ends).timeIntervalSince1970))])))
+        rig.ring.session.onPhoneAsk?(ask)
+    }
+
+    @MainActor
+    private func holds(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ check: () -> Bool) async {
+        for _ in 0..<400 where !check() { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(check(), what, file: file, line: line)
+    }
+
+    /// The ask is still up, still unanswered, a while after what the ring just did.
+    @MainActor
+    private func staysAsked(_ rig: AskRig, file: StaticString = #filePath, line: UInt = #line) async {
+        try? await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(rig.desk.question?.id, "ask-1", file: file, line: line)
+        XCTAssertTrue(rig.answers.isEmpty, "a ring answered the ask", file: file, line: line)
+        XCTAssertEqual(rig.phone.reads, 0, file: file, line: line)
+        await holds("the ask is on screen", file: file, line: line) { rig.sheets == 1 }
+    }
+
+    /// The ask came over a ring, which then ends: iOS takes the ask's sheet down with it, and it comes back unanswered.
+    @MainActor
+    func testARingEndingUnderAPhoneAskLeavesTheAskToTheGuest() async throws {
+        let rig = try askRig()
+        offer(rig.ring, seconds: 600)
+        await holds("the ring is on screen") { rig.sheets == 1 }
+        try putAsk(rig)
+        await holds("the ask is over it") { rig.sheets == 2 }
+        rig.ring.calls.decline()
+        await staysAsked(rig)
+        XCTAssertNil(rig.ring.calls.ring)
+        rig.desk.choose(.once, for: "ask-1")
+        await holds("the guest's own answer counts") { rig.answers.count == 1 }
+        XCTAssertEqual(rig.answers.first?["ok"]?.bool, true)
+        XCTAssertEqual(rig.phone.reads, 1)
+        XCTAssertEqual(Self.asked(rig.ring.mailbox), ["decline"])
+    }
+
+    /// A ring over an ask: Answer and Done are the ring's alone.
+    @MainActor
+    func testAnsweringARingOverAPhoneAskAnswersOnlyTheRing() async throws {
+        let rig = try askRig()
+        try putAsk(rig)
+        await holds("the ask is on screen") { rig.sheets == 1 }
+        offer(rig.ring, seconds: 600)
+        await holds("the ring is over it") { rig.sheets == 2 }
+        rig.ring.calls.answer()
+        await settles(rig.ring, .said(cut: false))
+        XCTAssertEqual(rig.desk.question?.id, "ask-1")
+        rig.ring.calls.close()
+        await staysAsked(rig)
+        XCTAssertEqual(Self.asked(rig.ring.mailbox), ["answer"])
+        rig.desk.choose(.deny, for: "ask-1")
+        await holds("the guest's own no counts") { rig.answers.count == 1 }
+        XCTAssertEqual(rig.answers.first?["code"]?.string, "denied")
+    }
+
+    /// The other way round: an ask running out under a ring neither answers nor ends the ring.
+    @MainActor
+    func testAPhoneAskRunningOutUnderARingLeavesItRinging() async throws {
+        let rig = try askRig()
+        try putAsk(rig, ends: 60)
+        await holds("the ask is on screen") { rig.sheets == 1 }
+        offer(rig.ring, seconds: 600)
+        await holds("the ring is over it") { rig.sheets == 2 }
+        rig.ring.clock.advance(120)
+        await holds("the ask is over") { rig.desk.question == nil }
+        try? await Task.sleep(for: .seconds(2))
+        await holds("the ring is back on screen") { rig.sheets == 1 }
+        XCTAssertEqual(rig.ring.calls.ring?.id, Self.ringID)
+        XCTAssertEqual(rig.ring.calls.phase, .ringing)
+        XCTAssertTrue(Self.asked(rig.ring.mailbox).isEmpty)
+        XCTAssertEqual(rig.phone.reads, 0)
+    }
+
+    /// A chat tapped open over both: neither is answered, by its opening or its closing.
+    @MainActor
+    func testATappedChatOverARingAndAPhoneAskAnswersNeither() async throws {
+        let rig = try askRig()
+        try putAsk(rig)
+        await holds("the ask is on screen") { rig.sheets == 1 }
+        offer(rig.ring, seconds: 600)
+        await holds("the ring is over it") { rig.sheets == 2 }
+        let app = rig.ring.app
+        let route = GuestRoute(owner: rig.ring.session.access.ownerInbox, bot: "furina", chat: "c_1")
+        app.open(route)
+        await holds("the chat is over both") { rig.sheets == 3 && app.tapScreenChat == app.bound(route) }
+        for step in ["opened", "closed"] {
+            try? await Task.sleep(for: .seconds(2))
+            XCTAssertEqual(rig.desk.question?.id, "ask-1", step)
+            XCTAssertTrue(rig.answers.isEmpty, step)
+            XCTAssertEqual(rig.phone.reads, 0, step)
+            XCTAssertEqual(rig.ring.calls.ring?.id, Self.ringID, step)
+            XCTAssertEqual(rig.ring.calls.phase, .ringing, step)
+            XCTAssertTrue(Self.asked(rig.ring.mailbox).isEmpty, step)
+            guard step == "opened" else { break }
+            app.closeTapScreen()
+            await holds("both are back") { rig.sheets == 2 }
+        }
+        rig.ring.calls.decline()
+        await staysAsked(rig)
+        XCTAssertNil(app.tapScreen, "a declined ring opens no chat")
+    }
+
+    /// A ring, then an ask, over a tapped chat: answering them leaves that chat the one that's open.
+    @MainActor
+    func testARingAndAPhoneAskOverATappedChatLeaveItOpen() async throws {
+        let rig = try askRig()
+        let app = rig.ring.app
+        let route = GuestRoute(owner: rig.ring.session.access.ownerInbox, bot: "furina", chat: "c_1")
+        app.open(route)
+        await holds("the chat is on screen") { rig.sheets == 1 && app.tapScreenChat == app.bound(route) }
+        let screen = app.tapScreen
+        offer(rig.ring, seconds: 600)
+        await holds("the ring is over it") { rig.sheets == 2 }
+        rig.ring.calls.answer()
+        await settles(rig.ring, .said(cut: false))
+        rig.ring.calls.close()
+        await holds("the ring is gone") { rig.sheets == 1 }
+        try putAsk(rig)
+        await holds("the ask is over the chat") { rig.sheets == 2 }
+        XCTAssertTrue(rig.answers.isEmpty)
+        rig.desk.choose(.once, for: "ask-1")
+        await holds("the guest's own answer counts") { rig.answers.count == 1 && rig.sheets == 1 }
+        XCTAssertEqual(rig.answers.first?["ok"]?.bool, true)
+        XCTAssertEqual(rig.phone.reads, 1)
+        XCTAssertEqual(Self.asked(rig.ring.mailbox), ["answer"])
+        XCTAssertEqual(app.tapScreen, screen)
+        XCTAssertEqual(app.tapScreenChat, app.bound(route), "the later answers went nowhere else")
     }
 }

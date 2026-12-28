@@ -94,14 +94,43 @@ enum HistoryPage {
 
     /// Whether a failed read should go to Hermes' own route instead: the
     /// plugin's route answered with a refusal of its own (an older Hermes, a
-    /// profile that turned the plugin off). The link's own trouble (no
-    /// answer, a timeout, a busy proxy) fails the read as Hermes' route would
-    /// have, without a second wait on the same link.
+    /// profile that turned the plugin off), or couldn't run for the profile.
+    /// A gateway that serves several profiles runs each other profile's
+    /// plugin in a process of its own, and answers 502 when that can't start
+    /// and 504 when it hangs, while Hermes' own route reads the chat fine
+    /// (issue 5559). The link's own trouble (no answer, a timeout, too many
+    /// requests) fails the read as Hermes' route would have, without a second
+    /// wait on the same link.
     static func readsHermesRouteInstead(after error: Error) -> Bool {
         guard case let DashboardTicketBridgeError.http(status, _) = error else { return false }
         switch status {
-        case 0, 408, 429, 502, 503, 504: return false
+        case 0, 408, 429: return false
         default: return true
+        }
+    }
+
+    /// How long a profile's reads go straight to Hermes' route after the
+    /// plugin's couldn't run or never answered.
+    static let pause: TimeInterval = 5 * 60
+
+    /// A read that waited this long without an answer ran out of time (a
+    /// request gets 12 seconds), told by the wait since the error's words
+    /// follow the phone's language.
+    static let unansweredWait: TimeInterval = 10
+
+    /// Whether the profile's next reads leave the plugin's route alone for a
+    /// while: its process couldn't run (502, 503, 504), or the read ran out
+    /// of time. Hermes gives a stuck plugin process longer than Conduit
+    /// waits, so without this Retry would wait on the same process again.
+    static func pausesScope(after error: Error, waited: TimeInterval) -> Bool {
+        switch error {
+        case DashboardTicketBridgeError.http(let status, _) where [502, 503, 504].contains(status):
+            return true
+        case DashboardTicketBridgeError.http(status: 0, detail: _), DashboardTicketBridgeError.http(status: 408, detail: _),
+             DashboardTicketBridgeError.notReady, is URLError:
+            return waited >= unansweredWait
+        default:
+            return false
         }
     }
 }

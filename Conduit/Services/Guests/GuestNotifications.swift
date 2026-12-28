@@ -5,7 +5,12 @@ import Foundation
 struct GuestRoute: Equatable, Sendable {
     let owner: String
     let bot: String?
-    let chat: String?
+    var chat: String?
+    /// The sign-in and the sharing of the bot this device had when it was tapped (`GuestApp.open`):
+    /// one that waits never opens under a later one.
+    /// `share` is empty for a listed bot whose sharing has no id, nil for a bot not listed then.
+    var device: String? = nil
+    var share: String? = nil
 }
 
 /// What turning a guest's notifications on needs of the push service (a fake in tests).
@@ -164,10 +169,23 @@ enum GuestNotifications {
     }
 
     /// The saved guest records, read from the Keychain without the main-actor store (a tap can arrive off it).
-    nonisolated static func guestRecords() -> [GuestAccess] {
-        guard case .data(let data) = KeychainHelper.readGuestAccess(),
-              let records = try? JSONDecoder().decode([GuestAccess].self, from: data) else { return [] }
-        return records
+    /// nil when they can't be read now, which is never the same as having none.
+    nonisolated static func guestRecords() -> [GuestAccess]? {
+        switch KeychainHelper.readGuestAccess() {
+        case .empty: return []
+        case .unreadable: return nil
+        case .data(let data): return try? JSONDecoder().decode([GuestAccess].self, from: data)
+        }
+    }
+
+    /// What a tapped push is, as far as this device's keys and guest records say now.
+    enum Tap: Equatable, Sendable {
+        case guest(GuestRoute)
+        /// Not a guest's: a dashboard's, as before.
+        case other
+        /// The keys or the records can't be read now. `isGuests`: it opened with a key here and
+        /// names a guest inbox, so whatever becomes of it, it's never a dashboard's.
+        case unreadable(isGuests: Bool)
     }
 
     /// The home-only place: the guest app's home, closing whatever chat was open, never a dashboard.
@@ -199,25 +217,38 @@ enum GuestNotifications {
     /// the payload alone; a replayed push opens only the guest home.
     nonisolated static func route(userInfo: [AnyHashable: Any], store: E2EKeyStoring = KeychainE2EKeyStore(),
                                   guests: [GuestAccess]? = nil, seen: E2ESeenStore = .shared) -> GuestRoute? {
-        let guests = guests ?? guestRecords()
+        guard case .guest(let route) = tap(userInfo: userInfo, store: store, guests: guests ?? guestRecords(), seen: seen) else { return nil }
+        return route
+    }
+
+    /// `route`, telling a push that isn't a guest's from one that can't be read yet. `guests` nil: unreadable.
+    nonisolated static func tap(userInfo: [AnyHashable: Any], store: E2EKeyStoring = KeychainE2EKeyStore(),
+                                guests: [GuestAccess]?, seen: E2ESeenStore = .shared) -> Tap {
+        // Every guest push is sealed, and the extension keeps the key id of one it couldn't open.
+        guard let kid = NotificationE2E.guestHomeKid(userInfo) ?? NotificationE2E.envelopeKid(userInfo) else { return .other }
+        let keys = store.readRecords()
         let evaluation = NotificationE2E.evaluate(
             userInfo,
-            records: store.records(),
+            records: keys ?? [],
             knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
             keysProvisioned: NotificationSharedSettings.keysProvisioned
         )
         if case .verified(let verified) = evaluation {
-            guard let bound = boundRoute(record: verified.record, payload: verified.routingPayload, guests: guests) else { return nil }
+            let isGuests = verified.routingPayload["guest"] is String
+            guard let guests else { return isGuests ? .unreadable(isGuests: true) : .other }
+            guard let bound = boundRoute(record: verified.record, payload: verified.routingPayload, guests: guests) else {
+                // A guest's, for a pairing this device doesn't have any more: the home, never a dashboard.
+                return isGuests ? .guest(guestHome) : .other
+            }
             // A sealed message routes once: a replay of it opens only the guest home.
-            guard seen.insert(verified.envelope.replayKey, namespace: "guest") else { return guestHome }
-            return bound
+            guard seen.insert(verified.envelope.replayKey, namespace: "guest") else { return .guest(guestHome) }
+            return .guest(bound)
         }
-        // A guest push whose key was removed, or is current but the push expired: the extension keeps
-        // the key id, and a known guest key (retired or current) opens the guest home, never a dashboard.
-        if let kid = NotificationE2E.guestHomeKid(userInfo) ?? NotificationE2E.envelopeKid(userInfo),
-           isRetiredGuestKid(kid) || guests.contains(where: { $0.pushKid == kid }) {
-            return guestHome
-        }
-        return nil
+        // A guest push whose key was removed, or is current but the push expired: a known guest key
+        // (retired or current) opens the guest home, never a dashboard.
+        if isRetiredGuestKid(kid) { return .guest(guestHome) }
+        let isGuests = guests?.contains { $0.pushKid == kid } ?? false
+        guard keys != nil, guests != nil else { return .unreadable(isGuests: isGuests) }
+        return isGuests ? .guest(guestHome) : .other
     }
 }

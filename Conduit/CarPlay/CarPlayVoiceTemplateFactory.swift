@@ -33,6 +33,9 @@ struct CarPlayVoiceActionHandlers {
     var showHome: () -> Void
     /// Mute or unmute the microphone of the running conversation.
     var toggleMicrophone: () -> Void
+    /// Set, it takes the toggle's place: what the button says, true for Mute and false for Listen. The car can
+    /// send a tap again, or late, from a screen whose microphone has changed since, and a toggle would undo it.
+    var setMicrophoneMuted: ((Bool) -> Void)?
     /// End the conversation through the authoritative Close teardown.
     var endConversation: () -> Void
     /// Stop Hermes' spoken reply and listen (Stop).
@@ -42,12 +45,14 @@ struct CarPlayVoiceActionHandlers {
         startListening: @escaping () -> Void,
         showHome: @escaping () -> Void = {},
         toggleMicrophone: @escaping () -> Void = {},
+        setMicrophoneMuted: ((Bool) -> Void)? = nil,
         endConversation: @escaping () -> Void,
         stopReply: @escaping () -> Void = {}
     ) {
         self.startListening = startListening
         self.showHome = showHome
         self.toggleMicrophone = toggleMicrophone
+        self.setMicrophoneMuted = setMicrophoneMuted
         self.endConversation = endConversation
         self.stopReply = stopReply
     }
@@ -76,6 +81,8 @@ struct CarPlayVoiceControls: Equatable {
     /// (`CarPlayVoiceArtwork`); nil shows the orb. Icons are as fixed as
     /// titles, so another agent's picture also needs a new template.
     var picture: CarPlayVoicePicture? = nil
+    /// Set for a guest's call with a shared bot (CarPlayGuestCoordinator).
+    var guest: CarPlayGuestTexts? = nil
 
     static let initial = CarPlayVoiceControls(isClassic: true, isMicrophoneMuted: false)
 }
@@ -116,6 +123,10 @@ enum CarPlayVoiceButton: Equatable {
             // The microphone is closed while Hermes speaks in the car, so
             // the useful button is the one that stops it.
             return [.stop, .end]
+        // A guest's call has no microphone open while the bot works, and
+        // nothing to stop until its turn runs.
+        case .processing where controls.guest != nil:
+            return controls.guest?.canStop == true ? [.stop, .end] : [.end]
         case .listening, .processing, .responding:
             guard controls.isMicrophoneMuted else { return [.mute, .end] }
             // The classic microphone also pauses itself after a long
@@ -224,15 +235,19 @@ enum CarPlayVoiceTemplateFactory {
         handlers: CarPlayVoiceActionHandlers
     ) -> [CPButton] {
         CarPlayVoiceButton.buttons(for: state, controls: controls).map { button in
-            makeButton(title: button.title, symbol: button.symbol) { _ in
-                switch button {
-                case .listen: handlers.startListening()
-                case .home: handlers.showHome()
-                case .mute, .unmute, .resume: handlers.toggleMicrophone()
-                case .stop: handlers.stopReply()
-                case .end: handlers.endConversation()
-                }
-            }
+            makeButton(title: button.title, symbol: button.symbol) { _ in tapped(button, handlers: handlers) }
+        }
+    }
+
+    /// What a tap on `button` does.
+    static func tapped(_ button: CarPlayVoiceButton, handlers: CarPlayVoiceActionHandlers) {
+        switch button {
+        case .listen: handlers.startListening()
+        case .home: handlers.showHome()
+        case .mute, .unmute, .resume:
+            if let set = handlers.setMicrophoneMuted { set(button == .mute) } else { handlers.toggleMicrophone() }
+        case .stop: handlers.stopReply()
+        case .end: handlers.endConversation()
         }
     }
 

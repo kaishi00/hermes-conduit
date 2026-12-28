@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Conduit
 
@@ -1924,5 +1925,71 @@ extension CodeTerminalTests {
         try host.saveCommands([])
         XCTAssertNil(defaults.object(forKey: note))
         try host.saveCommands([])
+    }
+}
+
+/// The Code tab itself, on screen: what makes its terminal page start over.
+extension CodeTerminalTests {
+    /// A page keeps the folder and the sign-in it was made for, so one that
+    /// outlived either could only say "Disconnected" (issue 5519).
+    @MainActor
+    func testTheTabsPageStartsOverForAnotherFolderAndForAnotherSignIn() async throws {
+        let name = "CodeTabPage." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = AppState(defaults: defaults, loadSavedConnection: false)
+        let saved = SavedDashboard(id: UUID(), label: "Home", normalizedURL: "https://code.invalid", username: "one")
+        app.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: saved.id, dashboards: [saved])
+        app.activeSessionId = "test-chat"
+        app.showLogin = false
+        CodeAccounts(defaults: defaults).connected(saved.id, passwordUser: "one")
+        func chatIn(_ folder: String) {
+            var runtime = app.runtime
+            runtime.cwd = folder
+            app.setRuntime(runtime)
+        }
+        chatIn("/first")
+        let held = HeldDashboardRequests(baseURL: saved.normalizedURL, dashboardID: saved.id)
+        defer { held.shutdown() }
+        app.installDashboardTicketBridgeForTesting(held.bridge)
+        app.isConnected = true
+        app.setNotifierPluginStateForTesting(.reported(version: "1.1.0", capabilities: ["terminals"]))
+
+        // A window outside a scene draws nothing.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 700)
+        window.rootViewController = UIHostingController(
+            rootView: CodeTab(appState: app, chooseWorkspace: {}).environment(\.scenePhase, .active))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        /// The folder of each list a page asked the host for, oldest first.
+        func listed() -> [String] {
+            held.sent.filter { $0.method == "GET" && $0.path.hasSuffix("/terminals") }.compactMap { sent in
+                URLComponents(string: "?" + (sent.query ?? ""))?.queryItems?.first { $0.name == "root" }?.value
+            }
+        }
+        /// Waits for the page's next list and answers it, so the page is at
+        /// rest with no shell before the next change.
+        func expect(_ folders: [String], _ why: String) async throws {
+            for _ in 0..<1_000 where listed().count < folders.count { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(listed(), folders, why)
+            try await held.answer(["ok": true, "available": true, "reason": NSNull(), "enabled": true, "terminals": []],
+                                  toPathEnding: "/terminals")
+        }
+
+        try await expect(["/first"], "The page lists its chat's folder")
+        chatIn("/second")
+        try await expect(["/first", "/second"], "A chat in another folder gets a page of its own")
+        app.prepareInteractiveSignIn(dashboardID: saved.id)
+        CodeAccounts(defaults: defaults).connected(saved.id, passwordUser: "two")
+        app.objectWillChange.send()
+        try await expect(["/first", "/second", "/second"], "Another sign-in gets a page of its own in the same folder")
+        chatIn("/first")
+        try await expect(["/first", "/second", "/second", "/first"], "And the first folder one again")
     }
 }

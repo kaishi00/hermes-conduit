@@ -315,6 +315,15 @@ extension AppState {
         dashboardRequiresBiometricLock(activeDashboardID)
     }
 
+    /// Face ID for the dashboard on screen hasn't passed yet: a tapped guest notification waits behind it.
+    /// A sign-in screen without it doesn't hold one back. The chat is another person's Hermes, and this
+    /// dashboard can be out of reach for hours.
+    var guestTapsWait: Bool {
+        guard showLogin, let id = savedDashboardRegistry.activeDashboardID,
+              let credentials = savedSignInCredentials(dashboardID: id), credentials.requiresFaceID else { return false }
+        return !faceIDUnlockHolds(for: id, credentials)
+    }
+
     /// Whether the visible floating live card belongs to a biometric-protected
     /// dashboard, so app-switcher snapshots shield it even after switching to
     /// an unprotected dashboard.

@@ -99,9 +99,13 @@ struct WidgetConversationChoice: Codable, Hashable {
     let title: String
     let isPinned: Bool
     let recency: Double
+    /// True when Hermes has no title for the chat and `title` is its first
+    /// message, so those words never tell a Bot Chat. Nil in older files.
+    let isUntitled: Bool?
 
-    init(reference: WidgetConversationReference, title: String, isPinned: Bool, recency: Double) {
+    init(reference: WidgetConversationReference, title: String, isPinned: Bool, recency: Double, isUntitled: Bool? = nil) {
         self.reference = reference
+        self.isUntitled = isUntitled
         self.title = title
         self.isPinned = isPinned
         self.recency = recency

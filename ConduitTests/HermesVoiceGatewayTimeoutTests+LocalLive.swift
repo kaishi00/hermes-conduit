@@ -138,6 +138,7 @@ extension HermesVoiceGatewayTimeoutTests {
 
     private func makeLocalLiveSession(
         readinessTimeout: Duration = .seconds(3_600),
+        readinessAskGrace: Duration = .seconds(3_600),
         heldTurnLimit: Duration = .seconds(3_600)
     ) -> (LocalLiveSession, () -> [FakeGeminiLiveSocket]) {
         var sockets: [FakeGeminiLiveSocket] = []
@@ -149,6 +150,7 @@ extension HermesVoiceGatewayTimeoutTests {
                 return socket
             },
             readinessTimeout: readinessTimeout,
+            readinessAskGrace: readinessAskGrace,
             keepaliveInterval: .seconds(3_600),
             heldTurnLimit: heldTurnLimit,
             reconnectDelay: { _ in }
@@ -481,8 +483,56 @@ extension HermesVoiceGatewayTimeoutTests {
         session.stop()
     }
 
-    func testLocalLiveSessionFailsWhenTheServerAnswersWithoutAskingHermes() async throws {
+    /// Notifier issue 2085: a server that says a line of its own as the call
+    /// connects ends that response before it asks Hermes for the check.
+    func testLocalLiveSessionWaitsForTheChecksAskPastALineOfTheServersOwn() async throws {
         let (session, sockets) = makeLocalLiveSession()
+        var events: [GeminiLiveProtocol.ServerEvent] = []
+        session.onEvent = { events.append($0) }
+        session.start()
+        await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
+        let socket = try XCTUnwrap(sockets().first)
+        socket.deliver(["type": "session.updated"])
+        let marker = try await localLiveReadinessMarker(socket)
+        socket.deliver(["type": "response.created"])
+        socket.deliver(["type": "response.output_audio_transcript.delta", "delta": "Welcome."])
+        socket.deliver(["type": "response.done"])
+        socket.deliver(["type": "response.created"])
+        socket.deliver(["type": "conduit.turn", "turn_id": "ready", "text": marker])
+        await localLiveSettle(until: { session.state != .connecting })
+        XCTAssertEqual(session.state, .ready)
+
+        // The check's response never ends: the call's first one still plays.
+        socket.deliver(["type": "response.output_audio_transcript.delta", "delta": "stray"])
+        socket.deliver(["type": "response.created"])
+        socket.deliver(["type": "response.output_audio_transcript.delta", "delta": "Hello"])
+        await localLiveSettle(until: { !events.isEmpty })
+        XCTAssertEqual(events, [.outputTranscription("Hello")])
+        session.stop()
+    }
+
+    func testLocalLiveSessionGivesTheChecksOwnResponseTheFullTimeoutToAsk() async throws {
+        let (session, sockets) = makeLocalLiveSession(readinessAskGrace: .milliseconds(20))
+        session.start()
+        await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
+        let socket = try XCTUnwrap(sockets().first)
+        socket.deliver(["type": "session.updated"])
+        let marker = try await localLiveReadinessMarker(socket)
+        // The server's own line ends, and the check's response starts: a
+        // cold model may ask long after the grace.
+        socket.deliver(["type": "response.created"])
+        socket.deliver(["type": "response.done"])
+        socket.deliver(["type": "response.created"])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(session.state, .connecting)
+        socket.deliver(["type": "conduit.turn", "turn_id": "ready", "text": marker])
+        await localLiveSettle(until: { session.state != .connecting })
+        XCTAssertEqual(session.state, .ready)
+        session.stop()
+    }
+
+    func testLocalLiveSessionFailsWhenTheServerAnswersWithoutAskingHermes() async throws {
+        let (session, sockets) = makeLocalLiveSession(readinessAskGrace: .milliseconds(20))
         session.start()
         await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
         let socket = try XCTUnwrap(sockets().first)

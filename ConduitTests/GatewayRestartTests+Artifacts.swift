@@ -394,6 +394,11 @@ extension GatewayRestartTests {
         let elsewhere = ArtifactsListKey(dashboard: UUID(), profile: "default", sources: sources, filter: .all,
                                          query: "", showMissing: false)
         XCTAssertNil(ArtifactsShownFeeds.feed(for: elsewhere))
+        // Read before a removal there: it may still list what went, so it isn't kept.
+        let early = ArtifactsShownFeeds.mark(for: elsewhere.dashboard)
+        ArtifactsShownFeeds.forget(dashboard: elsewhere.dashboard)
+        ArtifactsShownFeeds.keep(feed, for: elsewhere, mark: early)
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: elsewhere))
         // A change on one dashboard leaves what another's lists showed.
         ArtifactsShownFeeds.keep(feed, for: elsewhere)
         ArtifactsShownFeeds.forget(dashboard: elsewhere.dashboard)
@@ -406,6 +411,28 @@ extension GatewayRestartTests {
         XCTAssertNil(ArtifactsShownFeeds.feed(for: key), "only the lists shown last are kept")
         ArtifactsShownFeeds.keep(feed, for: key)
         ArtifactsShownFeeds.forgetAll()
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
+
+        // A read that began before a removal may still have the row: it
+        // isn't what the next list opens on. Another dashboard's change, or
+        // a read begun after it, is no reason not to keep one (#5521).
+        let before = ArtifactsShownFeeds.mark(for: key.dashboard)
+        ArtifactsShownFeeds.forget(dashboard: elsewhere.dashboard)
+        ArtifactsShownFeeds.keep(feed, for: key, mark: before)
+        XCTAssertNotNil(ArtifactsShownFeeds.feed(for: key))
+        ArtifactsShownFeeds.forget(dashboard: key.dashboard)
+        ArtifactsShownFeeds.keep(feed, for: key, mark: before)
+        XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
+        ArtifactsShownFeeds.keep(feed, for: key, mark: ArtifactsShownFeeds.mark(for: key.dashboard))
+        XCTAssertNotNil(ArtifactsShownFeeds.feed(for: key))
+
+        // The list a removal was made in follows it, unless another list's
+        // came before: its rows still have what that one took.
+        let current = ArtifactsShownFeeds.mark(for: key.dashboard)
+        let own = ArtifactsShownFeeds.forget(dashboard: key.dashboard, mark: current)
+        XCTAssertEqual(own, ArtifactsShownFeeds.mark(for: key.dashboard))
+        XCTAssertEqual(ArtifactsShownFeeds.forget(dashboard: key.dashboard, mark: current), current)
+        ArtifactsShownFeeds.keep(feed, for: key, mark: current)
         XCTAssertNil(ArtifactsShownFeeds.feed(for: key))
     }
 

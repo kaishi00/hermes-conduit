@@ -32,7 +32,7 @@ struct SavedDashboardsSettingsDetail: View {
     @AppStorage(AppState.asksWhichDashboardAtLaunchKey) private var asksWhichDashboardAtLaunch = false
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(
                 title: AppLocalization.string("Saved Dashboards"),
                 symbol: "server.rack",
@@ -62,6 +62,8 @@ struct SavedDashboardsSettingsDetail: View {
                 }
                 .conduitGlassControl(cornerRadius: 16, tint: .conduitAccent.opacity(0.12))
                 .accessibilityIdentifier("settings.add-dashboard")
+                // An added address reaches the other devices; its sign-in doesn't.
+                SettingsScopeLine(.synced)
                 // Only with a choice to make.
                 if rows.count > 1 {
                     Toggle(isOn: $asksWhichDashboardAtLaunch) {

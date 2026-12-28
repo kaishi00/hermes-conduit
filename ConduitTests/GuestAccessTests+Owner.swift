@@ -86,9 +86,8 @@ extension GuestAccessTests {
                 return ["url": GuestInvite.prefix + "abc", "invite": ["id": "inv_1", "name": "Mei", "bots": ["furina"], "mode": "shared",
                                                                    "expires_at": 1_797_686_400]]
             case ("GET", GuestsClient.path):
-                return ["guests": [Self.guestRow], "private_sessions": ["20261219_private"]]
-            case ("GET", _) where path.hasPrefix("\(GuestsClient.path)/chat-authors?ids="):
-                return ["c_1": ["guest": "g_mei", "name": "Mei"]]
+                return ["guests": [Self.guestRow], "private_sessions": ["20261219_private"],
+                        "shared_sessions": [["id": "20261219_shared", "bot": "furina", "guest": "g_mei", "name": "Mei"]]]
             case ("PATCH", "\(GuestsClient.path)/g_mei"), ("DELETE", "\(GuestsClient.path)/g_mei/allowed?bot=furina&pattern=web_search"):
                 return ["ok": true, "guest": Self.guestRow]
             case ("DELETE", "\(GuestsClient.path)/g_mei?delete_chats=1"), ("DELETE", "\(GuestsClient.path)/g_mei/devices/dev_mei_iphone"):
@@ -105,6 +104,7 @@ extension GuestAccessTests {
         XCTAssertEqual(stub.calls.last?.body, ["name": "Mei", "mode": "shared", "bots": ["furina"], "owner": "Eric"] as NSDictionary)
         let list = try await client.list()
         XCTAssertEqual(list.privateSessions, ["20261219_private"])
+        XCTAssertEqual(list.starters, ["20261219_shared": GuestChatStarter(bot: "furina", name: "Mei", guest: "g_mei")])
         let mei = try XCTUnwrap(list.guests.first)
         XCTAssertEqual(mei.name, "Mei")
         XCTAssertEqual(mei.bots, ["furina", "zhongli"])
@@ -114,8 +114,6 @@ extension GuestAccessTests {
         XCTAssertEqual(mei.turnsToday, 2)
         XCTAssertEqual(mei.devices.first?.lastSeen, Date(timeIntervalSince1970: 1_797_600_000))
         XCTAssertEqual(mei.allowed, [OwnerGuest.Allowed(bot: "furina", pattern: "web_search")])
-        let authors = try await client.chatAuthors(ids: ["c_1", "c_2"])
-        XCTAssertEqual(authors, ["c_1": "Mei"])
         _ = try await client.update("g_mei", capPerDay: .some(nil), commands: true)
         XCTAssertEqual(stub.calls.last?.body, ["cap_per_day": NSNull(), "commands": true] as NSDictionary)
         _ = try await client.update("g_mei", capPerDay: .some(25))
@@ -535,6 +533,61 @@ extension GuestAccessTests {
         XCTAssertTrue(appState.chatListSessions.map(\.id).contains("plain"))
     }
 
+    /// Archived reads who the Private guests are before its rows show, and leaves their chats out.
+    /// When that read fails it says so and keeps the rows it had. A project's row leaves them out too.
+    @MainActor
+    func testArchivedLeavesOutPrivateGuestChats() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        state.setActiveProfileForTesting("default")
+        let held = HeldDashboardRequests(baseURL: "https://conduit.example.test", dashboardID: id)
+        state.installDashboardTicketBridgeForTesting(held.bridge)
+        addTeardownBlock { @MainActor in held.releaseAll() }
+        state.applyNotifierPluginReport(["ok": true, "version": "0.350.0", "capabilities": [GuestsClient.capability]])
+        let offline = GuestToggle(false)
+        let client = GuestsClient(dashboardID: id) { _, _, _, _ in
+            if offline.value { throw DashboardTicketBridgeError.notReady }
+            return ["guests": [], "private_sessions": ["mei_private"]]
+        }
+        func archived(_ ids: [String]) -> [String: Any] {
+            ["sessions": ids.map { ["id": $0, "title": "Chat", "message_count": 3, "profile": "default"] as [String: Any] }]
+        }
+
+        let load = Task { await state.loadArchivedSessions(guests: client) }
+        try await held.answer(archived(["mei_private", "plain"]), toQueryContaining: "archived=only")
+        await load.value
+        XCTAssertEqual(state.shownArchivedSessions.map(\.id), ["plain"])
+        XCTAssertNil(state.errorMessage)
+
+        offline.value = true
+        let again = Task { await state.loadArchivedSessions(guests: client) }
+        try await held.answer(archived(["mei_new_private", "plain"]), toQueryContaining: "archived=only")
+        await again.value
+        XCTAssertEqual(state.shownArchivedSessions.map(\.id), ["plain"], "a chat nobody could check isn't shown")
+        XCTAssertNotNil(state.errorMessage)
+
+        let project = ProjectSummary(id: "p", title: "Site", isHome: false, sessionCount: 2, previewSessions: state.archivedSessions)
+        XCTAssertEqual(state.shownPreviews(of: project).map(\.id), ["plain"])
+        XCTAssertNil(state.shownChatCount(of: project), "Hermes' number counts a Private guest's")
+
+        // Unread in a Private guest's chat gives the project no dot; in another chat it does.
+        func dotted(_ id: String) -> Set<String> {
+            var chat = SessionSummary(id: id, storedSessionId: nil, alternateIds: [], title: "Chat", model: "Hermes",
+                                      updatedLabel: "now", lastActivityAt: 1, profile: "default", source: .chat,
+                                      isActive: false, isArchived: false, lineageRootId: nil)
+            chat.isUnread = true
+            return state.projectsWithUnread(in: [ProjectSummary(id: "p", title: "Site", isHome: false, sessionCount: 1, previewSessions: [chat])])
+        }
+        XCTAssertEqual(dotted("mei_private"), [])
+        XCTAssertEqual(dotted("plain"), ["p"])
+    }
+
     /// A new All profiles catalog waits for exclusions read after it: a failed read keeps the one
     /// shown, whatever Settings read before (issue 5195).
     @MainActor
@@ -601,6 +654,195 @@ extension GuestAccessTests {
         let kept = try XCTUnwrap(appState.withoutGuestPrivateLanes(detail))
         XCTAssertEqual(kept.lanes.map(\.id), ["l1"])
         XCTAssertEqual(kept.lanes.first?.sessions.map(\.id), ["plain"])
+    }
+
+    /// "Mei started this" comes from the plugin's record alone: matched on dashboard, bot and chat, never a Private
+    /// chat's, and never guessed for one it doesn't know.
+    @MainActor
+    func testChatRowsSayWhichGuestStartedASharedChat() throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        state.setActiveProfileForTesting("default")
+        let far = UUID()
+        func row(_ id: String, _ profile: String?, alternates: [String] = [], on dashboard: UUID? = nil) -> SessionSummary {
+            var row = SessionSummary(id: id, alternateIds: alternates, title: "Mei started this", model: "Hermes", updatedLabel: "now",
+                                     profile: profile, source: .chat, isActive: false, isArchived: false, lineageRootId: nil)
+            row.preview = "Plans"
+            row.combinedDashboardID = dashboard
+            return row
+        }
+        let shared: [[String: Any]] = [
+            ["id": "shared", "bot": "atlas", "guest": "g_mei", "name": "Mei"],
+            ["id": "own", "bot": "default", "guest": "g_mei", "name": "Mei"],
+            ["id": "gone", "bot": "atlas", "guest": "g_x", "name": NSNull()],
+            ["id": "private", "bot": "atlas", "guest": "g_ben", "name": "Ben"],
+            ["id": 7]
+        ]
+        let answer: [String: Any] = ["shared_sessions": shared]
+        state.acceptGuestPrivateSessions(["private"], starters: GuestsClient.starters(answer), for: try XCTUnwrap(state.beginGuestPrivateRead(on: id)))
+
+        XCTAssertEqual(state.guestStarterLine(for: row("shared", "atlas")), "Mei started this")
+        XCTAssertEqual(state.v2RowPreview(for: row("shared", "atlas")), "Mei started this · Plans")
+        XCTAssertEqual(state.guestStarterLine(for: row("tip", "atlas", alternates: ["shared"])), "Mei started this")
+        var compacted = row("tip", "atlas")
+        compacted.lineageRootId = "shared"
+        XCTAssertEqual(state.guestStarterLine(for: compacted), "Mei started this")
+        XCTAssertEqual(state.guestStarterDetail(for: row("shared", "atlas")), "Mei started this · Hermes")
+        XCTAssertNil(state.guestStarterDetail(for: row("unknown", "atlas")), "the row shows its model as before")
+        XCTAssertEqual(state.guestStarterLine(for: row("own", nil)), "Mei started this", "a row naming no bot is the active one's")
+        XCTAssertEqual(state.guestStarterLine(for: row("gone", "atlas")), "A guest started this")
+        XCTAssertNil(state.guestStarterLine(for: row("shared", "default")), "another bot's chat with the same id")
+        XCTAssertNil(state.guestStarterLine(for: row("private", "atlas")))
+        XCTAssertNil(state.guestStarterLine(for: row("unknown", "atlas")))
+        XCTAssertEqual(state.v2RowPreview(for: row("unknown", "atlas")), "Plans")
+        XCTAssertNil(state.guestStarterLine(for: row("shared", "atlas", on: far)), "a second dashboard's same-named bot")
+        state.applyGuestPrivateSessions([], starters: ["shared": GuestChatStarter(bot: "atlas", name: "Ben")], dashboard: far, generation: 1)
+        XCTAssertEqual(state.guestStarterLine(for: row("shared", "atlas", on: far)), "Ben started this")
+        XCTAssertNil(state.guestStarterLine(for: row("shared", nil, on: far)), "no bot named there: not guessed")
+        let hit = SessionContentSearchHit(sessionID: "tip", lineageRootID: "shared", title: "", snippet: SessionSearchSnippet(runs: []),
+                                          lastActive: nil, isArchived: false, profile: "atlas")
+        XCTAssertEqual(state.guestStarterLine(for: hit), "Mei started this")
+
+        // An older plugin says nothing, so nothing stays labelled.
+        state.acceptGuestPrivateSessions([], starters: GuestsClient.starters(["guests": [], "private_sessions": [String]()]),
+                                         for: try XCTUnwrap(state.beginGuestPrivateRead(on: id)))
+        XCTAssertNil(state.guestStarterLine(for: row("shared", "atlas")))
+    }
+
+    /// A rename and a removal reach the chat rows at once, and a list read that began earlier can't bring the old name back.
+    @MainActor
+    func testChatRowsFollowARenamedAndARemovedGuest() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        var name: String? = "Mei"
+        let client = GuestsClient(dashboardID: id) { _, method, body, _ in
+            var row = Self.guestRow
+            if method == "PATCH" { name = body?["name"] as? String }
+            if method == "DELETE" { name = nil; return ["ok": true] }
+            row["name"] = name ?? ""
+            if method == "PATCH" { return ["ok": true, "guest": row] }
+            let starter: [String: Any] = ["id": "shared", "bot": "atlas", "guest": "g_mei", "name": name.map { $0 as Any } ?? NSNull()]
+            return ["guests": name == nil ? [[String: Any]]() : [row], "private_sessions": [String](), "shared_sessions": [starter]]
+        }
+        let model = OwnerGuestsModel(client: client)
+        model.privacyState = state
+        await model.load()
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei")
+        let earlier = try XCTUnwrap(state.beginGuestPrivateRead(on: id))
+        await model.setName("g_mei", "Mei Lin")
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei Lin")
+        state.acceptGuestPrivateSessions([], starters: ["shared": GuestChatStarter(bot: "atlas", name: "Mei")], for: earlier)
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei Lin")
+        let removed = await model.revoke("g_mei", deletePrivateChats: true)
+        XCTAssertTrue(removed)
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"], GuestChatStarter(bot: "atlas", name: nil, guest: "g_mei"))
+    }
+
+    /// A rename answered only after its guest was removed leaves their chats without a name.
+    @MainActor
+    func testALateRenameDoesntNameARemovedGuest() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        let offline = GuestToggle(false), waiting = GuestToggle(false), release = GuestToggle(false)
+        let client = GuestsClient(dashboardID: id) { _, method, body, _ in
+            if method == "DELETE" { return ["ok": true] }
+            if method == "PATCH" {
+                waiting.value = true
+                while !release.value { try await Task.sleep(nanoseconds: 10_000_000) }
+                var row = Self.guestRow
+                row["name"] = body?["name"] as? String
+                return ["ok": true, "guest": row]
+            }
+            if offline.value { throw URLError(.notConnectedToInternet) }
+            return ["guests": [Self.guestRow], "private_sessions": [String](),
+                    "shared_sessions": [["id": "shared", "bot": "atlas", "guest": "g_mei", "name": "Mei"]]]
+        }
+        let model = OwnerGuestsModel(client: client)
+        model.privacyState = state
+        await model.load()
+        offline.value = true
+        let rename = Task { await model.setName("g_mei", "Mei Lin") }
+        defer { rename.cancel() }
+        try await waitUntil { waiting.value }
+        // Settings opened again meanwhile: the screen that sent the rename still lists the guest.
+        let reopened = OwnerGuestsModel(client: client)
+        reopened.privacyState = state
+        let removed = await reopened.revoke("g_mei", deletePrivateChats: false)
+        XCTAssertTrue(removed)
+        release.value = true
+        await rename.value
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"], GuestChatStarter(bot: "atlas", name: nil, guest: "g_mei"))
+    }
+
+    /// The rows follow a rename and a removal the host confirmed also when the read after it fails; a refused rename changes nothing.
+    @MainActor
+    func testChatRowsFollowARenameWhoseReadFails() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        var offline = false, refuses = false
+        let client = GuestsClient(dashboardID: id) { _, method, body, _ in
+            if method == "GET" {
+                if offline { throw URLError(.notConnectedToInternet) }
+                return ["guests": [Self.guestRow], "private_sessions": [String](),
+                        "shared_sessions": [["id": "shared", "bot": "atlas", "guest": "g_mei", "name": "Mei"],
+                                            ["id": "bens", "bot": "atlas", "guest": "g_ben", "name": "Ben"]]]
+            }
+            if refuses { throw URLError(.notConnectedToInternet) }
+            var row = Self.guestRow
+            if let name = body?["name"] { row["name"] = name }
+            return ["ok": true, "guest": row]
+        }
+        let model = OwnerGuestsModel(client: client)
+        model.privacyState = state
+        await model.load()
+        offline = true
+        refuses = true
+        await model.setName("g_mei", "Mei Lin")
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei")
+        // The chats heard of a newer name than Settings has: a refused rename doesn't take it back.
+        state.renameGuestStarter("g_mei", to: "Mei L", on: id)
+        await model.setName("g_mei", "Mei Lin")
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei L")
+        refuses = false
+        await model.setName("g_mei", "Mei Lin")
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei Lin")
+        // A read begun before the rename answers late: its Private chats count, its old names don't.
+        let begun = (state.guestPrivateReadGeneration[id] ?? 0) + 1
+        state.guestPrivateReadGeneration[id] = begun
+        state.renameGuestStarter("g_mei", to: "Mei Lin", on: id)
+        state.applyGuestPrivateSessions(["hers"], starters: ["shared": GuestChatStarter(bot: "atlas", name: "Mei", guest: "g_mei")],
+                                        dashboard: id, generation: begun)
+        XCTAssertEqual(state.guestPrivateSessions[id], ["hers"])
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei Lin")
+        XCTAssertEqual(state.guestChatStarters[id]?["bens"]?.name, "Ben")
+        let removed = await model.revoke("g_mei", deletePrivateChats: false)
+        XCTAssertTrue(removed)
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"], GuestChatStarter(bot: "atlas", name: nil, guest: "g_mei"))
+        XCTAssertEqual(state.guestChatStarters[id]?["bens"]?.name, "Ben")
     }
 
     /// A content search hit in a Private guest's chat stays out of the owner's results.
@@ -687,6 +929,9 @@ extension GuestAccessTests {
         XCTAssertTrue(GuestsClient.isPrivate(row("runtime_1", stored: "20261219_private"), in: hidden))
         XCTAssertTrue(GuestsClient.isPrivate(row("runtime_2", alternates: ["20261219_private"]), in: hidden))
         XCTAssertFalse(GuestsClient.isPrivate(row("20261219_mine"), in: hidden))
+        var compacted = row("20261220_tip")
+        compacted.lineageRootId = "20261219_private"
+        XCTAssertTrue(GuestsClient.isPrivate(compacted, in: hidden), "a host that names only its first session")
     }
 
     func testOwnerGuestRowSummary() throws {

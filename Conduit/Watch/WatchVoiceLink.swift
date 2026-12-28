@@ -130,8 +130,40 @@ final class WatchVoiceLink: ObservableObject {
     /// which the Watch reads whenever it runs next. Sent once the session
     /// is up and the Watch app installed.
     func share(_ context: WatchPhoneContext) {
+        var context = context
+        context.guests = guests ?? lastSent?.guests
         self.context = context
         contextSync.setContext(context)
+        sendContext()
+    }
+
+    /// The owners a guest turned the Watch on for; nil until this launch has read them.
+    private var guests: [WatchGuestOffer]?
+
+    /// What the Watch was last sent, from an earlier launch too.
+    private var lastSent: WatchPhoneContext? {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return nil }
+        return WatchPhoneContext.decode(WCSession.default.applicationContext)
+    }
+
+    /// Guest access changed. The rest of the context stays as it was.
+    func shareGuests(_ offers: [WatchGuestOffer]) {
+        guard guests != offers else { return }
+        guests = offers
+        resendGuests()
+    }
+
+    /// What the Watch was last told of this iPhone having guest access only.
+    var saidGuestOnly: Bool? { (context ?? lastSent)?.guestOnly }
+
+    private func resendGuests() {
+        // What an earlier launch sent can't be read before the session is up, and an empty one in its
+        // place would take the Watch's bots and guest-only state away: it goes then, or with the first one shared.
+        guard context != nil || isActivated else { return }
+        guard let guests, var next = context ?? lastSent ?? (guests.isEmpty ? nil : WatchPhoneContext()) else { return }
+        next.guests = guests
+        context = next
+        contextSync.setContext(next)
         sendContext()
     }
 
@@ -173,7 +205,11 @@ final class WatchVoiceLink: ObservableObject {
         if activation {
             log.note("linkActivated", ["paired": session.isPaired, "watchAppInstalled": session.isWatchAppInstalled])
         }
-        sendContext()
+        if isActivated, let context, case let waiting = context.keepingGuestOnly(from: lastSent), waiting != context {
+            self.context = waiting
+            contextSync.setContext(waiting)
+        }
+        if isActivated, context == nil { resendGuests() } else { sendContext() }
         if isActivated {
             let tickets = unsentConfirmations
             unsentConfirmations = []
@@ -203,6 +239,14 @@ final class WatchVoiceLink: ObservableObject {
             // Not started just for this: the next connect checks.
             AppStateRuntimeRegistry.shared.existing?.watchCallTokenChanged()
             reply?([:])
+        case .guestInvite(let owner, let epoch):
+            // Only its answer carries the invite, so one nobody waits for makes none.
+            guard let reply else { return }
+            let end = BackgroundTaskHold.begin("conduit.guestWatch.invite")
+            Task {
+                reply(WatchVoiceWire.encode(await GuestApp.shared.answerWatch(owner: owner, epoch: epoch)))
+                end()
+            }
         default:
             reply?([:])
         }

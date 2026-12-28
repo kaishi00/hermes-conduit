@@ -2839,6 +2839,7 @@ struct V2ChatsView: View {
                 title: row.title,
                 time: contentMatchTime(row),
                 snippet: row.hit.snippet,
+                starter: row.session.flatMap { appState.guestStarterLine(for: $0) } ?? appState.guestStarterLine(for: row.hit),
                 isUnread: row.session.map { appState.isSessionUnread($0) } ?? false,
                 isStarred: row.session.map { appState.isSessionStarred($0) } ?? false,
                 isDone: row.session.map { appState.isSessionDone($0) } ?? false,
@@ -3149,7 +3150,7 @@ struct V2ChatsView: View {
         guard !query.isEmpty else { return projects }
         return projects.filter { project in
             project.title.matchesChatSearch(query)
-                || project.previewSessions.contains { $0.title.matchesChatSearch(query) }
+                || appState.shownPreviews(of: project).contains { $0.title.matchesChatSearch(query) }
         }
     }
 
@@ -3364,7 +3365,7 @@ struct V2ChatsView: View {
 
     private func projectRow(_ project: ProjectSummary, isUnread: Bool, shown: [ProjectSummary]) -> some View {
         NavigationLink(value: V2Route.project(project)) {
-            V2ProjectRow(project: project, runningCount: runningCount(project), isUnread: isUnread,
+            V2ProjectRow(project: project, chatCount: appState.shownChatCount(of: project), runningCount: runningCount(project), isUnread: isUnread,
                          profiles: appState.isAllProfilesChatsOn ? project.listedProfiles : nil)
         }
         .accessibilityHint(appState.isProjectEditable(project)
@@ -3427,7 +3428,7 @@ struct V2ChatsView: View {
 
     /// Running conversations among the ones the project tree lists.
     private func runningCount(_ project: ProjectSummary) -> Int {
-        project.previewSessions.filter { appState.sessionLiveStatus($0) == .working }.count
+        appState.shownPreviews(of: project).filter { appState.sessionLiveStatus($0) == .working }.count
     }
 }
 
@@ -4112,6 +4113,8 @@ private struct V2SessionTrailingSwipes: View {
 /// says a chat in it has a reply the user hasn't seen, apart from Running.
 struct V2ProjectRow: View {
     let project: ProjectSummary
+    /// Nil where it would count a Private guest's chats.
+    let chatCount: Int?
     let runningCount: Int
     var isUnread = false
     /// Under All, the profiles that have the project, on a line of their own.
@@ -4162,9 +4165,11 @@ struct V2ProjectRow: View {
                 }
             }
             Spacer(minLength: 6)
-            Text(String(project.sessionCount))
-                .scaledFont(.subheadline.monospacedDigit())
-                .foregroundStyle(Color.primary.opacity(0.45))
+            if let chatCount {
+                Text(String(chatCount))
+                    .scaledFont(.subheadline.monospacedDigit())
+                    .foregroundStyle(Color.primary.opacity(0.45))
+            }
         }
         .padding(.vertical, 12)
         .contentShape(Rectangle())
@@ -4176,7 +4181,7 @@ struct V2ProjectRow: View {
     private var accessibilityValue: String {
         [
             isUnread ? AppLocalization.string("Unread") : nil,
-            AppLocalization.string("\(project.sessionCount) conversations"),
+            chatCount.map { count in AppLocalization.string("\(count) conversations") },
         ]
         .compactMap { $0 }
         .joined(separator: ", ")
