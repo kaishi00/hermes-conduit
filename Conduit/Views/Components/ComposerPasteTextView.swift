@@ -462,7 +462,8 @@ final class ImagePasteTextView: ReturnKeyTextView {
     var onContentHeightChange: ((CGFloat) -> Void)?
     var editorIdentity: UUID?
     var minimumReportedHeight: CGFloat = 44
-    /// The Text Size and column the height bounds were last read at.
+    /// The Text Size, column and Chat text size the font and the height
+    /// bounds were last read at.
     var boundsContentSizeCategory: UIContentSizeCategory?
     var boundsColumnText: ColumnText?
     var boundsChatTextSize: ChatTextSize?

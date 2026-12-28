@@ -769,7 +769,8 @@ struct QuotedPartsCards: View {
                     }
                     if !part.comment.isEmpty {
                         Text(part.comment)
-                            .scaledFont(.subheadline)
+                            // As its field does while it's typed.
+                            .typedTextFont(.subheadline, default: .subheadline)
                             .foregroundStyle(onAccentSurface ? Color.white : Color.primary)
                             .padding(.leading, 24)
                             .fixedSize(horizontal: false, vertical: true)

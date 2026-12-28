@@ -351,9 +351,9 @@ enum ChatTypography {
         return resolved.withSize(resolved.pointSize * appearance.widthScale)
     }
 
-    /// The words being typed or waiting to be sent, at the size they're
-    /// sent at: `style` as the view's surroundings size it (Dynamic Type
-    /// and a wide column's growth) times Chat text size. The size alone:
+    /// The words being typed or waiting to be sent: `style` as the view's
+    /// surroundings size it (Dynamic Type and a wide column's growth) times
+    /// Chat text size, so body text is the size it's sent at. The size alone:
     /// the chat text style is the transcript's.
     static func typedFont(
         _ style: UIFont.TextStyle,

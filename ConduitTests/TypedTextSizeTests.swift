@@ -190,6 +190,29 @@ final class TypedTextSizeTests: XCTestCase {
         XCTAssertLessThan(rowHeight(size), plain)
     }
 
+    /// A quote's comment grows with the setting in its field, so it must in
+    /// the sent card too.
+    func testASentQuotesCommentFollowsTheSetting() {
+        let size = Size()
+        func height(comment: String) -> CGFloat {
+            UIHostingController(rootView: Sized(size: size) {
+                QuotedPartsCards(parts: [QuotedPartsEnvelope.Part(quote: "Quoted", comment: comment)])
+            }).sizeThatFits(in: CGSize(width: 300, height: 2000)).height
+        }
+        // The card's own height out of it: only the comment's words count.
+        func words() -> CGFloat { height(comment: "One\nTwo\nThree\nFour") - height(comment: "One") }
+        let plain = words()
+        let three = UIHostingController(rootView: Text(verbatim: "One\nTwo\nThree\nFour").scaledFont(.subheadline))
+            .sizeThatFits(in: CGSize(width: 300, height: 2000)).height
+            - UIHostingController(rootView: Text(verbatim: "One").scaledFont(.subheadline))
+            .sizeThatFits(in: CGSize(width: 300, height: 2000)).height
+        XCTAssertEqual(plain, three, accuracy: 1)
+        size.chat = ChatTextAppearance(size: .largest)
+        XCTAssertGreaterThan(words(), plain * 1.1)
+        size.chat = .default
+        XCTAssertEqual(words(), plain, accuracy: 1)
+    }
+
     // MARK: - Chats drawn outside the chat screen
 
     /// The pane beside a chat, a chat window, the Work panel and Studio's
