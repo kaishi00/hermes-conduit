@@ -131,15 +131,20 @@ struct ChatView: View {
               !appState.chatScreenAwaitsAnotherChat || appState.chatOnItsWayShowsItsCopy,
               !appState.chatRowsOnScreen.isEmpty,
               // The header, the offline banner, the restore pill, an error
-              // line, the turn's own line and an opening push's pill.
+              // line, the turn's own line (another device's too) and an
+              // opening push's pill.
               appState.chatIsConnected, !showsOfflineBanner, !appState.showsChatRestorePill,
               !(appState.savedCopyIsTheOpenChats && appState.openChatOpenFailed),
-              !appState.chatOnScreenIsBusy, !appState.isOpeningNotificationSession,
+              (appState.errorMessage ?? "").isEmpty,
+              !appState.chatOnScreenIsBusy, !appState.activeChatRepliesElsewhere,
+              !appState.isOpeningNotificationSession,
               let conversation = drawnScrollSessionKey else { return ChatUpdateFacts() }
+        let failed = appState.savedCopyScrollSessionKey == nil && appState.chatOnScreen.chatUpdateFailed
         return ChatUpdateFacts(
             chat: .init(dashboard: appState.composerOwnerDashboardID, conversation: conversation),
-            checking: appState.chatUpdateIsChecking(conversation: conversation),
-            failed: appState.savedCopyScrollSessionKey == nil && appState.chatOnScreen.chatUpdateFailed
+            // Under a warning a refresh is its retry: the button waits for it.
+            checking: appState.chatUpdateIsChecking(conversation: conversation) || (failed && appState.isChatRefreshing),
+            failed: failed
         )
     }
 

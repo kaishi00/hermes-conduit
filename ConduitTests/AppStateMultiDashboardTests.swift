@@ -5492,6 +5492,29 @@ extension AppStateMultiDashboardTests {
     /// #5258's review: another combined dashboard's chat, open in place, has
     /// its files on that dashboard: found and read there, never on the one
     /// on screen.
+    /// A far chat's reads run on its own dashboard's connection, and its
+    /// screen asks about them from outside that scope.
+    func testAFarChatsSlowReadIsSeenFromItsScreen() throws {
+        let (appState, _, vps) = heldSwitchFixture()
+        let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")
+        let farHeld = HeldDashboardRequests(baseURL: vps.normalizedURL)
+        addTeardownBlock { @MainActor in farHeld.releaseAll() }
+        let kept = KeptDashboardRuntime(client: HermesClient(connection: connection, profile: "default"),
+                                        bridge: farHeld.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[vps.id] = kept
+        appState.farChat = FarChatOwner(dashboardID: vps.id, profile: "default")
+        addTeardownBlock { @MainActor in appState.farChat = nil }
+        let (key, end) = appState.act(onRuntime: kept.runtime) { () -> (ChatScrollSessionKey?, @MainActor @Sendable () -> Void) in
+            appState.isConnected = true
+            appState.activeSessionId = "far-chat-1"
+            return (appState.activeChatScrollSessionIdentity.canonicalSessionKey, appState.beginChatUpdateCheck())
+        }
+        let conversation = try XCTUnwrap(key)
+        XCTAssertTrue(appState.chatUpdateIsChecking(conversation: conversation))
+        end()
+        XCTAssertFalse(appState.chatUpdateIsChecking(conversation: conversation))
+    }
+
     func testAFarChatsFilesAreReadFromItsOwnDashboard() async throws {
         let (appState, held, vps) = heldSwitchFixture()
         let connection = HermesConnection(baseUrl: vps.normalizedURL, ticket: "held")

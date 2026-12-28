@@ -105,6 +105,11 @@ extension AppState {
     /// Whether the chat drawn is being read now. A connection coming back
     /// isn't that: the header says Reconnecting, and the read after it counts.
     func chatUpdateIsChecking(conversation: ChatScrollSessionKey?) -> Bool {
+        // A far chat's reads carry its own dashboard's connection.
+        onChatRuntimeValue(unreachable: false) { isCheckingChatOnScreen(conversation: conversation) }
+    }
+
+    private func isCheckingChatOnScreen(conversation: ChatScrollSessionKey?) -> Bool {
         guard let conversation,
               conversation == (savedCopyScrollSessionKey ?? activeChatScrollSessionIdentity.canonicalSessionKey) else { return false }
         let copy = showsOfflineChatCopy ? offlineChatPresentation : nil
@@ -168,7 +173,8 @@ extension AppState {
     /// says nothing runs in it. Nothing is sent, and a draft or a waiting
     /// message stays as it is.
     func retryChatUpdateCheck() {
-        guard let sessionID = activeSessionId, !sessionID.isEmpty, !chatOnScreenIsBusy else { return }
+        guard let sessionID = activeSessionId, !sessionID.isEmpty,
+              !chatOnScreenIsBusy, !activeChatRepliesElsewhere else { return }
         // A far chat reads on its own dashboard's runtime, as its Refresh does.
         guard chatOnScreenIsInScope, turnState == .idle else {
             Task { await refreshActiveSession() }

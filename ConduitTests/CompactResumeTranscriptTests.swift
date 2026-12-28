@@ -757,6 +757,10 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.persistedTranscriptWindow?.nextOffset, 2)
         XCTAssertEqual(harness.appState.persistedTranscriptWindow?.canLoadEarlier, true)
         XCTAssertFalse(harness.appState.transcriptFreshnessIsStale)
+        XCTAssertFalse(harness.appState.chatOnScreen.chatUpdateFailed)
+        harness.appState.chatOnScreen.chatUpdateFailed = true
+        await harness.appState.syncSession(purpose: .preserveCurrent, using: nil, automaticWorkToken: nil)
+        XCTAssertTrue(harness.appState.chatOnScreen.chatUpdateFailed, "No rows came, so an earlier failure stands")
 
         history = .foreign
         await harness.appState.syncSession(purpose: .preserveCurrent, using: nil, automaticWorkToken: nil)
@@ -3391,6 +3395,38 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(app.composerPrefillText, "Half a message")
         XCTAssertEqual(app.turnState, .idle)
         XCTAssertTrue(app.chatOnScreen.chatUpdateChecks.isEmpty)
+    }
+
+    /// Load earlier moves the window while the last try runs: the failure
+    /// is still the chat's.
+    func testABotChatsLastFailureShowsThoughItsWindowMoved() async throws {
+        let failing = Flag()
+        let clock = TestClock()
+        var app: AppState!
+        var movesWindow = false
+        app = try await openBotChat { sessionID in
+            if failing.isOn {
+                if movesWindow { app.persistedTranscriptWindow?.isLoadingEarlier = true }
+                return .failed(URLError(.timedOut))
+            }
+            return self.tailPagePayload(
+                sessionId: sessionID,
+                rows: [self.transcriptRow(1, role: "user", content: "Start the example job")],
+                offset: 0
+            )
+        }
+        app.chatSyncNow = { clock.now }
+        failing.isOn = true
+        app.handleStreamEvent(.sessionsChanged)
+        for attempt in 1...BotChatTailRead.maximumFailures {
+            if attempt > 1 {
+                clock.now += BotChatTailRead.retryInterval
+                await app.openChatSyncTick()
+            }
+            movesWindow = attempt == BotChatTailRead.maximumFailures
+            try await XCTUnwrap(app.openChatSyncRead).value
+        }
+        XCTAssertTrue(app.chatOnScreen.chatUpdateFailed)
     }
 
     func testBotChatTailReadKeepsANewerChangeAndGivesUpAfterThreeFailures() {

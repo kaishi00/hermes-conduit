@@ -512,6 +512,16 @@ extension AppState {
                     && appState.turnState == .idle && appState.reconciliation == nil && !appState.isChatRefreshing
                     && !Task.isCancelled
             }
+            /// The next check tries again; after the last try nothing
+            /// would, so the chat says it, whatever its rows did meanwhile
+            /// (Load earlier moves the window under this read).
+            @MainActor func noteFailed() {
+                let gaveUp = appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
+                guard gaveUp, appState.chatOnScreenIsInScope, appState.activeDashboardID == dashboardID,
+                      appState.client === client, appState.chatShownOnScreen == sessionID,
+                      appState.activeBotChatProfile == profile else { return }
+                appState.shownChat.chatUpdateFailed = true
+            }
             guard isCurrent() else { return }
             let frontier = appState.shownChat.durablePersistedRowIDs
             let messageIDs = Set(appState.messages.map(\.id))
@@ -530,10 +540,8 @@ extension AppState {
             let outcome = await appState.readChatUpdateTail(sessionId: storedID, profile: profile, using: bridge)
             switch outcome {
             case .failed:
-                // Transient (timeout, 429/5xx): the next check tries again.
-                // After the last one nothing would, so the chat says it.
-                let gaveUp = appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
-                if gaveUp, isCurrent() { appState.shownChat.chatUpdateFailed = true }
+                // Transient (timeout, 429/5xx).
+                noteFailed()
                 return
             case .unavailable, .unsupportedTailContract:
                 // No bounded tail on this host: Back and a pull to refresh
@@ -587,12 +595,13 @@ extension AppState {
                 // again (#3425). A page of hidden rows only proves nothing
                 // and is asked again like any unproven one.
                 appState.botChatTailRead.noteRead(generation: generation)
+                appState.shownChat.chatUpdateFailed = false
                 return
             default:
                 // No ordering proof yet (the tail not anchored, or the
                 // anchor past the newest page): asked again like a failed
                 // read, and given up with it.
-                appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
+                noteFailed()
                 return
             }
             appState.botChatTailRead.noteRead(generation: generation)
@@ -923,7 +932,8 @@ extension AppState {
             if let probeActiveSessions = chatResumeLifecycleOperations.probeActiveSessions {
                 rows = try await probeActiveSessions(client)
             } else {
-                rows = try await client.activeSessions()
+                // A Bot Chat's turns are in its bot's registry, not the workspace's.
+                rows = try await client.activeSessions(inProfile: activeBotChatProfile)
             }
         } catch {
             return false
