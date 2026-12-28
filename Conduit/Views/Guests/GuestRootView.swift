@@ -76,7 +76,7 @@ struct GuestRootView: View {
             app.refresh()
         }
         .onDisappear {
-            if !isTapScreen { app.homesOnScreen = max(0, app.homesOnScreen - 1) }
+            if !isTapScreen { app.homeLeft() }
         }
     }
 

@@ -78,6 +78,7 @@ struct GuestSettingsView: View {
                             set: { on in setWatch(on, for: access) }
                         )) { Text(verbatim: "Apple Watch") }
                         .disabled(turningWatch.contains(access.ownerInbox) || app.session(ownerInbox: access.ownerInbox) == nil)
+                        .accessibilityLabel(Text(verbatim: GuestWatchText.label(access, of: app.joined.filter(\.takesWatch).count)))
                         .accessibilityIdentifier("guest.watch")
                     } header: {
                         if app.joined.filter(\.takesWatch).count > 1 { Text(verbatim: access.ownerName) }
@@ -176,7 +177,9 @@ struct GuestSettingsView: View {
         }
         turningWatch.insert(owner)
         Task {
-            do { try await session.turnWatchOff() } catch { watchError[owner] = GuestWatchText.offFailed(access) }
+            do { try await session.turnWatchOff() } catch {
+                watchError[owner] = GuestWatchText.offFailed(access, code: (error as? GuestRequestError)?.code)
+            }
             turningWatch.remove(owner)
         }
     }
