@@ -64,7 +64,7 @@ final class DevicePhoneStatusSource: PhoneStatusSource {
         var value: [String: Any] = [
             "at": PhoneDates.format(Date()),
             "low_power": ProcessInfo.processInfo.isLowPowerModeEnabled,
-            "carplay": CarPlayVoiceCoordinator.shared.isConnected,
+            "carplay": CarPlaySceneRouter.shared.isConnected,
             "audio_route": Self.audioRoute(),
             "network": network,
         ]
