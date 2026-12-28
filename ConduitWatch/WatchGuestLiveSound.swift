@@ -28,6 +28,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     private var activatingSince: TimeInterval?
     private var activating: Bool { activatingSince.map { now - $0 < Owner.reactivationTimeout } ?? false }
     private var lastActivation: TimeInterval = 0
+    private var resumes = 0
     /// A tenth of a second goes at a time.
     private var microphone = WatchGuestMicrophone(sampleRate: WatchBridgeCallModel.captureRate,
                                                   batch: Int(WatchBridgeCallModel.captureRate * WatchBridgeCallModel.flushInterval))
@@ -49,7 +50,10 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
             return "no_sound"
         }
         guard on else { return "no_sound" }
-        audio.onCapture = { [weak self] samples, at in self?.captured(samples, endingAt: at) }
+        audio.onCapture = { [weak self] samples, _ in
+            guard let self else { return }
+            self.captured(samples, endingAt: self.audio.recordedUntil)
+        }
         audio.onDrained = { [weak self] in self?.playbackEnded = self?.now }
         audio.onInterruption = { [weak self] began in self?.interrupted(began) }
         do {
@@ -147,9 +151,13 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
 
     func resume() {
         guard running, !activating else { return }
+        resumes += 1
+        let mine = resumes
         Task {
             let on = await activate()
             guard running else { return letGo() }
+            // One that hung and came back late: a later one has the microphone and the speaker.
+            guard resumes == mine else { return }
             // Still taken: the tap that brings it back stays on screen.
             guard on, (try? audio.start(options: WatchAudio.Options(activatesSession: false), playbackRate: Owner.playbackRate)) != nil else { return }
             onPaused?(false)

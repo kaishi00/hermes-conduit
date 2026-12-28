@@ -248,6 +248,22 @@ extension GuestAccessTests {
         XCTAssertEqual(Self.sentUp(parts.line), (1...6).flatMap { Self.sound($0) })
     }
 
+    /// A buffer handed over late still counts from when it was recorded.
+    func testALateBufferCountsFromWhenItWasRecorded() {
+        var microphone = WatchGuestMicrophone(sampleRate: 16_000, batch: 800)
+        microphone.forget(at: 102)
+        // Recorded while muted, handed over 200 ms after the unmute.
+        let late = WatchGuestMicrophone.recordedUntil(handedOver: 102.2, start: 101.94, lasting: 0.05)
+        XCTAssertEqual(late, 101.99, accuracy: 0.0001)
+        XCTAssertNil(microphone.heard(Self.sound(90), endingAt: late))
+        let clean = WatchGuestMicrophone.recordedUntil(handedOver: 102.4, start: 102.05, lasting: 0.05)
+        XCTAssertEqual(microphone.heard(Self.sound(1), endingAt: clean), Self.sound(1))
+        // No time of its own, or one that can't be right: the hand-over.
+        for start in [nil, 200, 5] as [TimeInterval?] {
+            XCTAssertEqual(WatchGuestMicrophone.recordedUntil(handedOver: 102.2, start: start, lasting: 0.05), 102.2)
+        }
+    }
+
     /// Said while the link was down, or on its way when the new one started: not sent on it. After that, whole and once.
     @MainActor
     func testNothingSaidWhileAwayGoesOutOnTheNewLink() async throws {

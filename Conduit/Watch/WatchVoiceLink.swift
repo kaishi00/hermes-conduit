@@ -205,6 +205,12 @@ final class WatchVoiceLink: ObservableObject {
         if activation {
             log.note("linkActivated", ["paired": session.isPaired, "watchAppInstalled": session.isWatchAppInstalled])
         }
+        // Shared before an earlier launch's word could be read, with guest records locked too: that word stands.
+        if isActivated, var waiting = context, waiting.guestOnly == nil, let said = lastSent?.guestOnly {
+            waiting.guestOnly = said
+            context = waiting
+            contextSync.setContext(waiting)
+        }
         if isActivated, context == nil { resendGuests() } else { sendContext() }
         if isActivated {
             let tickets = unsentConfirmations

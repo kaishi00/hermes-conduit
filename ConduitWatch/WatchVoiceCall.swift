@@ -133,8 +133,8 @@ final class WatchVoiceCall: ObservableObject {
     static let startsOnOpenKey = "watchStartsCallOnOpen"
     /// Whether coming to the front is an open that starts a call.
     private var callOnOpen = WatchCallOnOpen()
-    /// Each open that may start a call, and each tap that takes one back while it waits.
-    private var opens = 0
+    /// Calls asked for before it's known whether there's a Hermes to call.
+    private var deferred = WatchDeferredStarts()
     /// The tapped notification the Watch says is the iPhone's, over
     /// whatever screen is up, until the user has read it (issue 5409).
     @Published private(set) var tappedNotification: WatchCallOnOpen.Tap?
@@ -261,6 +261,16 @@ final class WatchVoiceCall: ObservableObject {
         // Whatever asked: with guest access only there's no Hermes of the wearer's to call.
         guard ring != nil || !WatchLink.shared.guests.guestOnly else {
             WatchCallLog.shared.note("callRefusedGuestOnly")
+            return
+        }
+        deferred.started()
+        // A tap on Home before the iPhone's word was read: a moment later, or not at all.
+        if ring == nil, !WatchLink.shared.guests.modeRead {
+            let ask = deferred.ask
+            WatchLink.shared.guests.whenModeKnown { [weak self] _ in
+                guard let self, self.deferred.counts(ask) else { return }
+                self.start(engine: chosen, agent: agent)
+            }
             return
         }
         // The wearer asked for, or answered, their own call: a guest call ends for it.
@@ -404,7 +414,9 @@ final class WatchVoiceCall: ObservableObject {
         // Said when it was tapped: old news at the next open. A reply that
         // wasn't sent is said until it's read.
         if newPhase == .background, tappedNotification == .onPhone { tappedNotification = nil }
+        if newPhase == .background { deferred.leftTheApp() }
         if newPhase == .active {
+            let openWaited = deferred.cameToTheFront()
             if let request = pendingRequest {
                 pendingRequest = nil
                 let age = Date().timeIntervalSince(request.at)
@@ -414,7 +426,7 @@ final class WatchVoiceCall: ObservableObject {
                     WatchCallLog.shared.note("callRequestExpired", ["source": request.source, "seconds": Int(age)])
                 }
             }
-            if callOnOpen.becameActive() { startOnOpenIfWanted() }
+            if callOnOpen.becameActive() || openWaited { startOnOpenIfWanted() }
         }
         // Call diagnostics only: an idle wrist raise isn't worth a line.
         guard isActive else { return }
@@ -442,9 +454,10 @@ final class WatchVoiceCall: ObservableObject {
     }
 
     private func startRequested(source: String) {
+        let ask = deferred.ask
         WatchLink.shared.guests.whenModeKnown { [weak self] guestOnly in
             // Guest access only: the shared bots are on Home, and there's no Hermes of the wearer's to call.
-            guard let self, !guestOnly else { return }
+            guard let self, !guestOnly, self.deferred.counts(ask) else { return }
             // Gone from the front while it waited: it starts when the app is back, as one asked for then.
             guard self.scenePhase == .active else {
                 self.pendingRequest = (source, Date())
@@ -467,12 +480,15 @@ final class WatchVoiceCall: ObservableObject {
     }
 
     private func startOnOpenIfWanted() {
-        opens += 1
-        let open = opens
+        let ask = deferred.ask
         WatchLink.shared.guests.whenModeKnown { [weak self] guestOnly in
-            // Another open, or a notification tapped to open this one, came meanwhile: that decides.
-            guard let self, !guestOnly, self.opens == open, self.scenePhase == .active else { return }
-            self.startOnOpenNow()
+            // Another call, or a notification tapped to open this one, came meanwhile: that decides.
+            guard let self, !guestOnly, self.deferred.openCounts(ask) else { return }
+            switch self.scenePhase {
+            case .active: self.startOnOpenNow()
+            case .inactive: self.deferred.openWaitsForTheWrist(ask)
+            default: break
+            }
         }
     }
 
@@ -507,7 +523,7 @@ final class WatchVoiceCall: ObservableObject {
         let tap = WatchCallOnOpen.tap(identifier: identifier, category: category, action: action)
         WatchCallLog.shared.note("notificationTapped", ["tap": "\(tap)", "screen": scenePhase.map { "\($0)" } ?? "launching"])
         guard tap != .call else { return }
-        opens += 1
+        deferred.notificationTapped()
         // A call the user is in goes on.
         if callOnOpen.notificationTapped(), isActive { takeBackCall() }
         tappedNotification = tap

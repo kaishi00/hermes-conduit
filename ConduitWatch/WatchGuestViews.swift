@@ -441,7 +441,7 @@ struct WatchGuestPrompt: View {
         }
         .disabled(answering)
         // Two can wait at once: each says what it's for.
-        .accessibilityHint(Text(verbatim: prompt.text))
+        .accessibilityLabel(Text(title) + Text(verbatim: ", " + prompt.text))
     }
 }
 

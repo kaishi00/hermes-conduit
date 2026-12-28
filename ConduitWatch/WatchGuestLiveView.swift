@@ -28,11 +28,13 @@ struct WatchGuestLiveView: View {
                 status
                 controls
                 // A finished request moves from the turns to the chat's saved messages.
-                ForEach(model.messages.suffix(4)) { message in
+                ForEach(shownMessages) { message in
                     Text(verbatim: message.text).font(.caption).foregroundStyle(message.role == "user" ? .secondary : .primary)
                 }
                 ForEach(shownTurns) { turn in
-                    Text(verbatim: turn.text).font(.caption).foregroundStyle(.secondary)
+                    if model.drawsWords(turn, with: shownMessages) {
+                        Text(verbatim: turn.text).font(.caption).foregroundStyle(.secondary)
+                    }
                     reply(turn)
                     if let prompt = model.openPrompt(turn.id) { WatchGuestPrompt(model: model, prompt: prompt).id(prompt.id) }
                 }
@@ -87,6 +89,8 @@ struct WatchGuestLiveView: View {
                 .disabled(model.sending || model.runningTurn != nil || model.closed)
         }
     }
+
+    private var shownMessages: [GuestMessage] { Array(model.messages.suffix(4)) }
 
     /// The newest, and any earlier one that still runs or waits for a tap.
     private var shownTurns: [GuestChatModel.Turn] {

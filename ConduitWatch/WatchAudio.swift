@@ -37,6 +37,9 @@ final class WatchAudio {
     /// Microphone audio at 16 kHz, with when its last sample was captured
     /// (system uptime).
     var onCapture: (([Int16], TimeInterval) -> Void)?
+    /// When the buffer `onCapture` hands over was recorded until, by the microphone's own clock: the time
+    /// `onCapture` gives is when it came, which can be later.
+    private(set) var recordedUntil: TimeInterval = 0
     /// Speech started playing; the time is when it should reach the ear.
     var onPlaybackStarted: ((TimeInterval) -> Void)?
     /// Everything scheduled has played out.
@@ -149,8 +152,11 @@ final class WatchAudio {
         }
         captureGeneration += 1
         let generation = captureGeneration
-        input.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { [weak self] buffer, when in
             let capturedAt = ProcessInfo.processInfo.systemUptime
+            let recordedUntil = WatchGuestMicrophone.recordedUntil(
+                handedOver: capturedAt, start: when.isHostTimeValid ? AVAudioTime.seconds(forHostTime: when.hostTime) : nil,
+                lasting: Double(buffer.frameLength) / buffer.format.sampleRate)
             // The engine reuses its buffer once this returns: copy first.
             guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return }
             copy.frameLength = buffer.frameLength
@@ -163,6 +169,7 @@ final class WatchAudio {
             }
             WatchVoiceMain.async { [weak self] in
                 guard let self, self.captureGeneration == generation else { return }
+                self.recordedUntil = recordedUntil
                 self.consume(copy, capturedAt: capturedAt)
             }
         }

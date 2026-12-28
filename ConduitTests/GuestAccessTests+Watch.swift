@@ -405,13 +405,13 @@ extension GuestAccessTests {
         let appState = AppState(defaults: defaults, loadSavedConnection: false)
         XCTAssertTrue(appState.savedDashboardRegistry.dashboards.isEmpty)
         appState.shareWatchCallVoices(guests: app)
-        XCTAssertNil(WatchVoiceLink.shared.context?.guestOnly, "neither guest access nor a dashboard")
+        XCTAssertEqual(WatchVoiceLink.shared.context?.guestOnly, false, "neither guest access nor a dashboard")
         XCTAssertTrue(app.store.save(try Self.access()))
         for _ in 0..<2 {
             appState.shareWatchCallVoices(guests: app)
             XCTAssertEqual(WatchVoiceLink.shared.context?.guestOnly, true)
         }
-        XCTAssertNil(AppState.watchGuestOnly(hasDashboard: true, guests: app, said: true), "a dashboard ends it")
+        XCTAssertEqual(AppState.watchGuestOnly(hasDashboard: true, guests: app, said: true), false, "a dashboard ends it")
     }
 
     /// Guest records behind a locked Keychain say nothing new.
@@ -424,6 +424,45 @@ extension GuestAccessTests {
         XCTAssertTrue(app.store.unreadable)
         XCTAssertEqual(AppState.watchGuestOnly(hasDashboard: false, guests: app, said: true), true)
         XCTAssertNil(AppState.watchGuestOnly(hasDashboard: false, guests: app, said: nil))
+        // An iPhone just started, locked, before it can read what it said last: that word reaches the Watch as
+        // it's encoded, and must not end guest-only there.
+        AppState(defaults: try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString)), loadSavedConnection: false)
+            .shareWatchCallVoices(guests: app)
+        let sent = try XCTUnwrap(WatchVoiceLink.shared.context)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "guest-only-" + UUID().uuidString))
+        defaults.set(true, forKey: WatchGuests.guestOnlyKey)
+        let watch = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+        var unsure = sent
+        unsure.guestOnly = nil
+        watch.phoneSaid(WatchPhoneContext.decode(unsure.encoded()))
+        XCTAssertTrue(watch.guestOnly)
+        unsure.guestOnly = false
+        watch.phoneSaid(WatchPhoneContext.decode(unsure.encoded()))
+        XCTAssertFalse(watch.guestOnly, "a definite no ends it")
+    }
+
+    /// Calls asked for while the mode isn't known: a later call or a tapped notification decides, and a lowered
+    /// wrist only holds the open up.
+    func testOnlyTheLastAskStartsACallOnceTheModeIsKnown() {
+        var starts = WatchDeferredStarts()
+        let shortcut = starts.ask, open = starts.ask
+        XCTAssertTrue(starts.counts(shortcut) && starts.openCounts(open))
+        starts.notificationTapped()
+        XCTAssertTrue(starts.counts(shortcut), "the shortcut asked for a call")
+        XCTAssertFalse(starts.openCounts(open))
+        // The wrist goes down and comes up, once.
+        let again = starts.ask
+        starts.openWaitsForTheWrist(again)
+        XCTAssertTrue(starts.cameToTheFront())
+        XCTAssertFalse(starts.cameToTheFront())
+        // Left for the watch face, or another call began: it doesn't come back.
+        starts.openWaitsForTheWrist(again)
+        starts.leftTheApp()
+        XCTAssertFalse(starts.cameToTheFront())
+        starts.openWaitsForTheWrist(again)
+        starts.started()
+        XCTAssertFalse(starts.cameToTheFront())
+        XCTAssertFalse(starts.counts(shortcut) || starts.openCounts(again), "a call that began and ended isn't started again")
     }
 
     /// The Watch opens before it has read the iPhone's word: what it last heard decides whether it may call.
@@ -481,6 +520,13 @@ extension GuestAccessTests {
             try await waitUntil { heard == [last] }
             silent.phoneSaid(nil)
             XCTAssertEqual(heard, [last], "once only")
+            let later = WatchGuests(store: GuestAccessStore(defaults: defaults), defaults: defaults)
+            later.modeWait = .milliseconds(30)
+            heard = []
+            later.whenModeKnown { heard.append($0) }
+            try await waitUntil { heard == [last] }
+            later.whenModeKnown { heard.append($0) }
+            XCTAssertEqual(heard, [last, last], "waited for once: the next one starts at once")
         }
     }
 

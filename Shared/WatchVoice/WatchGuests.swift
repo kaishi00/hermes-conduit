@@ -32,6 +32,12 @@ enum WatchGuestInviteAnswer: Equatable {
     case noAnswer
 }
 
+extension WatchPhoneContext {
+    /// Whether the iPhone has guest access only, or nil where this doesn't tell: the iPhone couldn't read its
+    /// guest records. A dashboard says no, from an iPhone app that knows nothing of guests too.
+    var saysGuestOnly: Bool? { guestOnly ?? (activeDashboardID == nil ? nil : false) }
+}
+
 /// Every owner sharing bots with this Watch, and one running `GuestSession`
 /// for each while the app is on screen.
 @MainActor
@@ -94,8 +100,8 @@ final class WatchGuests: ObservableObject {
     var guestOnly: Bool { defaults.bool(forKey: Self.guestOnlyKey) }
     static let guestOnlyKey = "watch.guest.only"
 
-    /// Whether the iPhone's last word was read this launch, there being none counted too.
-    private var modeRead = false
+    /// Whether the iPhone's last word was read this launch, or waited for long enough. None at all counts too.
+    private(set) var modeRead = false
     private var awaitingMode: [(_ guestOnly: Bool) -> Void] = []
     /// How long a call asked for at a cold start waits for that. It's read off the Watch itself, so the
     /// iPhone being away doesn't hold it up; if it never comes, what was last heard decides.
@@ -113,7 +119,9 @@ final class WatchGuests: ObservableObject {
         }
     }
 
+    /// The iPhone's word was read, or didn't come in time: from here on nothing waits for it.
     private func settleMode() {
+        modeRead = true
         let waiting = awaitingMode
         awaitingMode = []
         for act in waiting { act(guestOnly) }
@@ -121,11 +129,10 @@ final class WatchGuests: ObservableObject {
 
     /// The iPhone's context, as it's read at launch (nil: it never shared one) and each time it changes.
     func phoneSaid(_ context: WatchPhoneContext?) {
-        if let context, guestOnly != (context.guestOnly == true) {
+        if let says = context?.saysGuestOnly, guestOnly != says {
             objectWillChange.send()
-            defaults.set(context.guestOnly == true, forKey: Self.guestOnlyKey)
+            defaults.set(says, forKey: Self.guestOnlyKey)
         }
-        modeRead = true
         settleMode()
         offered(context?.guests)
     }

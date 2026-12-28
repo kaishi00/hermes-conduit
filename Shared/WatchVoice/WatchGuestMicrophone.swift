@@ -15,8 +15,7 @@ struct WatchGuestMicrophone {
     let sampleRate: Double
     /// This many samples go at a time.
     let batch: Int
-    /// A buffer's time is taken when the microphone hands it over, a little after its last sample. One
-    /// that seems to begin this soon after the boundary may have begun before it.
+    /// The clocks agree only so far: one that seems to begin this soon after the boundary may have begun before it.
     static let slack: TimeInterval = 0.03
 
     private var pending: [Int16] = []
@@ -25,6 +24,13 @@ struct WatchGuestMicrophone {
     init(sampleRate: Double, batch: Int) {
         self.sampleRate = sampleRate
         self.batch = batch
+    }
+
+    /// When a buffer's last sample was recorded: from its own start time, since it can be handed over late.
+    /// Without one, or with one that can't be right, the hand-over is all there is.
+    static func recordedUntil(handedOver: TimeInterval, start: TimeInterval?, lasting: TimeInterval) -> TimeInterval {
+        guard let start, start <= handedOver, handedOver - start < 10 + lasting else { return handedOver }
+        return min(handedOver, start + lasting)
     }
 
     /// Muted, unmuted, or on a new link: nothing heard until now goes out.
