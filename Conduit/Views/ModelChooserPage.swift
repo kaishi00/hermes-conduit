@@ -251,7 +251,7 @@ struct ModelChooserPage: View {
         if let row = pickedRow {
             let hidden = appState.modelVisibility.isHidden(model: row.model.id, provider: row.provider)
             let provider = hidden ? row.provider.title + " · " + AppLocalization.string("Hidden") : row.provider.title
-            return (row.model.label ?? row.model.id, provider)
+            return (row.provider.title(for: row.model), provider)
         }
         if pick.model.isEmpty {
             // A provider pinned without a model runs on its default one.
@@ -370,7 +370,7 @@ struct ModelChooserPage: View {
     /// A quick pick as a tile, as the Model sheet draws them.
     private func quickPickTile(_ match: ModelSearchMatch) -> some View {
         ModelQuickPickTile(
-            title: match.model.label ?? match.model.id,
+            title: match.provider.title(for: match.model),
             provider: match.provider,
             isSelected: picked(match.provider, match.model),
             isPinned: appState.modelQuickPicks.isPinned(model: match.model.id, provider: match.provider),
@@ -644,7 +644,7 @@ struct ModelChooserLinkRow: View {
         let model = row?.models.first { $0.id == pick.model }
         let value = pick.model.isEmpty
             ? VoiceJobModelSettingsSection.providerDefaultTitle(row?.title ?? pick.provider)
-            : model?.label ?? pick.model
+            : model.flatMap { row?.title(for: $0) } ?? pick.model
         let provider = pick.model.isEmpty ? nil : (row?.title ?? (pick.provider.isEmpty ? nil : pick.provider))
         let detail = [provider, reasoning].compactMap { $0 }.joined(separator: " · ")
         return (value, detail.isEmpty ? nil : detail)

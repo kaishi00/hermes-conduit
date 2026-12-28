@@ -6769,6 +6769,14 @@ struct ProviderInfo: Equatable {
         return declared.isEmpty ? allowed : declared
     }
 
+    /// What a model is called where its id isn't beside it: its label, or
+    /// its id when it has none or another model here has the same one.
+    func title(for model: ModelInfo) -> String {
+        guard let label = model.label,
+              !models.contains(where: { $0.id != model.id && $0.label == label }) else { return model.id }
+        return label
+    }
+
     private static func entry<Capability>(for model: String, in capabilities: [String: Capability]) -> Capability? {
         if let exact = capabilities[model] { return exact }
         let wanted = normalized(model)
@@ -6896,20 +6904,20 @@ extension ProviderInfo {
         // Names to show for some of the models, by id; the id stays what is
         // picked and saved.
         let labels = object["model_displays"]?.objectValue ?? [:]
-        func label(for id: String) -> String? {
-            let label = labels[id]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        func label(_ sent: AnyCodable?) -> String? {
+            let label = sent?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return label.isEmpty ? nil : label
         }
         self.models = (object["models"]?.arrayValue ?? []).compactMap { model in
             if let id = model.stringValue, !id.isEmpty {
-                return ModelInfo(id: id, label: label(for: id), reasoningCapable: false)
+                return ModelInfo(id: id, label: label(Self.entry(for: id, in: labels)), reasoningCapable: false)
             }
             let item = model.objectValue ?? [:]
             guard let id = item["id"]?.stringValue ?? item["model"]?.stringValue ?? item["name"]?.stringValue,
                   !id.isEmpty else { return nil }
             return ModelInfo(
                 id: id,
-                label: item["label"]?.stringValue ?? label(for: id),
+                label: label(item["label"]) ?? label(Self.entry(for: id, in: labels)),
                 reasoningCapable: item["reasoning"]?.boolValue ?? false
             )
         }

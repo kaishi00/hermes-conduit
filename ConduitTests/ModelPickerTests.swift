@@ -405,6 +405,36 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(modelSearchMatches(in: [row].compactMap { $0 }, query: "sol").map(\.model.id), ["cloud-gpt"])
     }
 
+    func testABlankLabelFallsBackToTheNameHermesSendsAndANamesKeyMatchesInAnyCase() {
+        let row = ProviderInfo(from: .object([
+            "slug": .string("home"),
+            "models": .array([
+                .object(["id": .string("cloud-gpt"), "label": .string(" ")]),
+                .object(["id": .string("own"), "label": .string("Own Label")]),
+                .object(["id": .string("blank"), "label": .string("")]),
+                .string("Cased-Id"),
+            ]),
+            "model_displays": .object(["cloud-gpt": .string("GPT-6.1 Sol"), "own": .string("Sent"), " cased-id ": .string("Cased")]),
+        ]))
+
+        XCTAssertEqual(row?.models.map(\.label), ["GPT-6.1 Sol", "Own Label", nil, "Cased"])
+    }
+
+    func testTwoModelsWithOneNameAreToldApartByTheirIds() {
+        let models = [
+            ModelInfo(id: "cloud-gpt", label: "GPT-6.1 Sol", reasoningCapable: false),
+            ModelInfo(id: "cloud-gpt-fast", label: "GPT-6.1 Sol", reasoningCapable: false),
+            ModelInfo(id: "other", label: "Other", reasoningCapable: false),
+            ModelInfo(id: "plain", label: nil, reasoningCapable: false),
+        ]
+        let row = ProviderInfo(name: "home", models: models)
+
+        XCTAssertEqual(models.map(row.title(for:)), ["cloud-gpt", "cloud-gpt-fast", "Other", "plain"])
+        XCTAssertEqual(modelSearchMatches(in: [row], query: "sol").map(\.model.id), ["cloud-gpt", "cloud-gpt-fast"])
+        let line = ModelChooserLinkRow.lines(pick: ModelChooserPick(provider: "home", model: "cloud-gpt-fast"), providers: [row], defaultTitle: "Default")
+        XCTAssertEqual(line.value, "cloud-gpt-fast")
+    }
+
     // MARK: - Reasoning levels
 
     func testReasoningLevelReadsTheRuntimeEffortWord() {
