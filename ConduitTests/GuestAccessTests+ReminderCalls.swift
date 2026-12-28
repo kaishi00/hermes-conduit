@@ -207,6 +207,28 @@ extension GuestAccessTests {
         XCTAssertEqual(rig.calls.phase, .notSaid("This reminder was taken back."))
         XCTAssertEqual(rig.calls.ring?.text, "")
         XCTAssertTrue(rig.session.access.arrivedReminders?.isEmpty ?? true)
+
+        // Its words were still up to read, missed.
+        let missed = try ringRig()
+        offer(missed)
+        missed.calls.shown()
+        missed.clock.advance(61)
+        await settles(missed, Self.missed)
+        missed.calls.over(id: Self.ringID, outcome: "missed", from: missed.session)
+        XCTAssertEqual(missed.calls.ring?.text, "Pick up the kids")
+        missed.calls.over(id: Self.ringID, outcome: "withdrawn", from: missed.session)
+        XCTAssertEqual(missed.calls.phase, .notSaid("This reminder was taken back."))
+        XCTAssertEqual(missed.calls.ring?.text, "")
+    }
+
+    /// Heard before its card could be saved: the card doesn't come up later.
+    @MainActor
+    func testAReminderDoneWithBeforeItsCardStaysAway() throws {
+        let rig = try ringRig()
+        XCTAssertTrue(rig.session.dismissArrivedReminder(id: Self.ringID))
+        XCTAssertTrue(rig.session.recordReminder(.obj(["id": .string(Self.ringID), "bot": .string("furina"),
+                                                       "text": .string("Pick up the kids"), "due": .int(1_798_322_400)])))
+        XCTAssertTrue(rig.session.access.arrivedReminders?.isEmpty ?? true)
     }
 
     // MARK: - Other calls
@@ -240,11 +262,50 @@ extension GuestAccessTests {
         let other = try XCTUnwrap(busy.audio.claimGuestCall {})
         offer(busy)
         XCTAssertNil(busy.calls.ring)
+        XCTAssertFalse(busy.calls.offer(tap(busy)), "its notification has to make the sound")
+        XCTAssertNil(busy.calls.ring)
         // Answered on its notification meanwhile: the words show, unread, and the other call goes on.
         XCTAssertTrue(busy.calls.open(tap(busy), answer: true))
         XCTAssertEqual(busy.calls.phase, .notSaid(GuestReminderCalls.soundTaken))
         XCTAssertTrue(busy.audio.hasGuestCall)
         busy.audio.releaseGuestCall(other)
+    }
+
+    /// One rings already: the next one's notification makes its own sound, and tapped, it opens the guest home.
+    @MainActor
+    func testASecondRingLeavesTheFirstAloneAndIsNotSwallowed() async throws {
+        let rig = try ringRig()
+        offer(rig)
+        rig.calls.shown()
+        let first = tap(rig)
+        let second = GuestRingTap(owner: first.owner, bot: first.bot, text: "Call the garage",
+                                  ring: .init(id: "fedcba9876543210.1798322400", until: first.ring.until, over: nil))
+        XCTAssertFalse(rig.calls.offer(second))
+        XCTAssertFalse(rig.calls.open(second, answer: true))
+        XCTAssertEqual(rig.calls.ring?.id, Self.ringID)
+        XCTAssertEqual(rig.calls.phase, .ringing)
+        XCTAssertTrue(rig.sound.on)
+        XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
+        XCTAssertTrue(rig.calls.offer(first), "the first one's own push stays silent")
+    }
+
+    /// A push without a sound shows its ring without one, whichever half comes first.
+    @MainActor
+    func testASilentPushRingsWithoutASound() throws {
+        for mailboxFirst in [false, true] {
+            let rig = try ringRig()
+            var silent = tap(rig)
+            silent.isSilent = true
+            if mailboxFirst {
+                offer(rig)
+                rig.calls.shown()
+                XCTAssertTrue(rig.sound.on)
+            }
+            XCTAssertTrue(rig.calls.offer(silent))
+            if !mailboxFirst { rig.calls.shown() }
+            XCTAssertEqual(rig.calls.phase, .ringing)
+            XCTAssertFalse(rig.sound.on)
+        }
     }
 
     @MainActor
@@ -622,6 +683,9 @@ extension GuestAccessTests {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "guest-reminder-ring", withExtension: "wav"))
         let size = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
         XCTAssertLessThan(Double(size - 44) / 32_000, 30)
+        // The extension sets it: iOS looks there for a notification it changed.
+        let plugIn = try XCTUnwrap(Bundle(url: Bundle.main.bundleURL.appendingPathComponent("PlugIns/ConduitNotificationService.appex")))
+        XCTAssertNotNil(plugIn.url(forResource: "guest-reminder-ring", withExtension: "wav"))
     }
 
     // MARK: - The mailbox

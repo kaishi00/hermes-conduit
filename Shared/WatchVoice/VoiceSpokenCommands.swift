@@ -146,6 +146,33 @@ enum VoiceSpokenCommands {
         }
     }
 
+    /// Whether words say goodbye, also inside a longer sentence ("Okay,
+    /// goodbye then, talk to you soon."). Asking to hang up has to be all
+    /// they say: "Wait, don't hang up" is no goodbye. "Bye" counts whatever
+    /// their list holds: a model goes by it too.
+    static func saysGoodbye(_ words: String, endPhrases: [String]) -> Bool {
+        if asksToEndCall(words, endPhrases: endPhrases) { return true }
+        let said = commandWords(words).joined(separator: " ")
+        return (endPhrases + ["goodbye", "bye"]).contains { phrase in
+            let key = commandWords(phrase).joined(separator: " ")
+            guard !key.isEmpty else { return false }
+            // Chinese and Japanese are written without spaces.
+            let unspaced = key.range(of: #"[\p{Han}\p{Hiragana}\p{Katakana}]"#, options: .regularExpression) != nil
+            return unspaced ? said.contains(key) : " \(said) ".contains(" \(key) ")
+        }
+    }
+
+    /// Whether words still being written say goodbye, or may go on to: "Good",
+    /// "Okay,", "Hang".
+    static func mayBeGoodbye(_ open: String, endPhrases: [String]) -> Bool {
+        if saysGoodbye(open, endPhrases: endPhrases) || startsAHangUp(open, endPhrases: endPhrases) { return true }
+        var words = commandWords(open)
+        stripCourtesies(&words)
+        guard !words.isEmpty else { return true }
+        let said = words.joined()
+        return leadingCourtesies.contains(words) || endPhrases.contains { commandWords($0).joined().hasPrefix(said) }
+    }
+
     /// Whether words handed over before their turn ended may still turn
     /// into a hang-up, or out of one ("Hang up… the laundry").
     static func mayGoOnToHangUp(_ open: String, endPhrases: [String]) -> Bool {
@@ -265,6 +292,8 @@ struct LiveLeaveTaking {
     private var takenBackDue: TimeInterval?
     private var paused = false
     private var modelEndedAt: TimeInterval?
+    /// What they said since.
+    private var late = ""
     /// The handoffs whose answer is still to come: one answered, or
     /// cancelled, says nothing of the others.
     private var owed: Set<String> = []
@@ -346,13 +375,34 @@ struct LiveLeaveTaking {
     }
 
     /// The model closed the call itself, and the call stays.
-    mutating func modelEnds(at time: TimeInterval) { modelEndedAt = time }
-
-    /// Whether words of theirs take the goodbye back. Right after the model
-    /// closed the call they're the goodbye it heard, written late.
-    func takesBack(at time: TimeInterval) -> Bool {
-        modelEndedAt.map { time - $0 > Self.tail } ?? true
+    mutating func modelEnds(at time: TimeInterval) {
+        modelEndedAt = time
+        late = ""
     }
+
+    /// Whether a piece of what they're saying takes the goodbye back. Right
+    /// after the model closed the call it may be the goodbye it heard,
+    /// written late; anything else ("Wait, don't hang up") keeps the call.
+    mutating func takesBack(_ piece: String, at time: TimeInterval, endPhrases: [String]) -> Bool {
+        guard isTail(at: time) else { return true }
+        late += piece
+        return !VoiceSpokenCommands.mayBeGoodbye(late, endPhrases: endPhrases)
+    }
+
+    /// The same once their turn is written out. One whose words were all
+    /// there before the model closed the call is what it closed it on.
+    func takesBack(finished turn: String, at time: TimeInterval, endPhrases: [String]) -> Bool {
+        guard isTail(at: time) else { return true }
+        return !late.isEmpty && ![late, turn].contains { VoiceSpokenCommands.saysGoodbye($0, endPhrases: endPhrases) }
+    }
+
+    private func isTail(at time: TimeInterval) -> Bool {
+        modelEndedAt.map { time - $0 <= Self.tail } ?? false
+    }
+
+    /// What they went on to say was no goodbye said again: the next one
+    /// starts the wait over.
+    mutating func wentOn() { takenBackDue = nil }
 
     /// The connection dropped again: they may say something else meanwhile.
     mutating func pause(at time: TimeInterval) {
@@ -387,7 +437,8 @@ struct LiveLeaveTaking {
     /// The model was given that one's answer.
     mutating func told(_ id: String, at time: TimeInterval) {
         settle(at: time)
-        owed.remove(id)
+        // Other work's answer changes nothing.
+        guard owed.remove(id) != nil else { return }
         // It has yet to say that answer.
         if asked, finishedAt != nil { finishedAt = time }
         wait(Self.answer, from: time)

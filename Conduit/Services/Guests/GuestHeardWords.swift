@@ -69,6 +69,14 @@ struct GuestHeardWords {
         VoiceSpokenCommands.asksToEndCall(said, endPhrases: VoiceSpokenCommandDefaults.endConversationPhrases)
     }
 
+    /// The last thing said may be the start of asking to end it: "Hang", its "up" still to come.
+    var startsHangUp: Bool {
+        VoiceSpokenCommands.startsAHangUp(said, endPhrases: VoiceSpokenCommandDefaults.endConversationPhrases)
+    }
+
+    /// Something to hand over: words, and none that end the call or start to.
+    var isRequest: Bool { !isEmpty && !hangUp && !startsHangUp }
+
     mutating func take() -> String {
         let asked = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
         lines = []

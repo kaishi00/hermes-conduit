@@ -106,6 +106,8 @@ extension GuestApp {
         waitingTap?.cancel()
         waitingTap = nil
         openRoute = nil
+        // Not open yet in the tap's screen: put away and shown again, that stays on the home.
+        if tapScreenOpen == nil { tapScreenChat = nil }
         tapRefused = false
         tapOrder += 1
     }
@@ -121,6 +123,7 @@ extension GuestApp {
     func closeTapScreen() {
         openRoute = nil
         tapScreenChat = nil
+        tapScreenOpen = nil
         if tapScreen != nil { tapScreen = nil }
     }
 

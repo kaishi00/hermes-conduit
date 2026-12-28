@@ -1055,7 +1055,7 @@ final class GPTLiveConversationController: ObservableObject {
 
     /// Answers a handoff of the goodbye itself while the call stays.
     private func holdEnd(_ id: String) {
-        _ = appendContext(LiveCallGap.notEnded, channel: .commentary, delegationID: id)
+        _ = appendContext(leaving.isWriting ? LiveCallGap.notEnded : LiveCallGap.goodbyeHeld, channel: .commentary, delegationID: id)
         leaving.told(id, at: now().timeIntervalSinceReferenceDate)
     }
 
@@ -1850,7 +1850,7 @@ final class GPTLiveConversationController: ObservableObject {
             traceFirstSpeech(of: .user, text)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
-                if leaving.takesBack(at: now().timeIntervalSinceReferenceDate) { stopLeaving() }
+                if leaving.takesBack(text, at: now().timeIntervalSinceReferenceDate, endPhrases: activeEndPhrases) { stopLeaving() }
                 handedOver.heard(at: now().timeIntervalSinceReferenceDate)
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
@@ -1925,8 +1925,10 @@ final class GPTLiveConversationController: ObservableObject {
                     let removed = turnEntries.dropFirst().filter { piece in !transcript.contains { $0.id == piece } }
                     if !removed.isEmpty { (supervisor as? VoiceBackgroundJobSupervisor)?.userTurnFolded?(removed, kept) }
                 }
-                if !(wholeTurn ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   leaving.takesBack(at: now().timeIntervalSinceReferenceDate) { stopLeaving() }
+                if let wholeTurn, !wholeTurn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if leaving.takesBack(finished: wholeTurn, at: now().timeIntervalSinceReferenceDate, endPhrases: activeEndPhrases) { stopLeaving() }
+                    if !VoiceSpokenCommands.asksToEndCall(wholeTurn, endPhrases: activeEndPhrases) { leaving.wentOn() }
+                }
                 let handledLocally = finished.map { finished in
                     finishedTurn = FinishedTurn(speaker: .user, text: finished)
                     if let target, let jobs = supervisor as? VoiceBackgroundJobSupervisor,

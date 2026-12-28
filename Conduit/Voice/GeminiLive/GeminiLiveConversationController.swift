@@ -1345,13 +1345,14 @@ final class GeminiLiveConversationController: ObservableObject {
             backgroundInactivityWatchdog.recordActivity()
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
-                if leaving.takesBack(at: now().timeIntervalSinceReferenceDate) { stopLeaving() }
+                if leaving.takesBack(text, at: now().timeIntervalSinceReferenceDate, endPhrases: activeEndPhrases) { stopLeaving() }
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
             lastUserSpeechAt = now()
             let earlier = openUserEntry
             appendTranscript(text, speaker: .user)
             if let line = transcript.last(where: { $0.id == openUserEntry }) {
+                if !VoiceSpokenCommands.mayBeGoodbye(line.text, endPhrases: activeEndPhrases) { leaving.wentOn() }
                 workClaim.heard(line.text, at: now().timeIntervalSinceReferenceDate, more: earlier == openUserEntry)
                 // A claim can come before the words it answers.
                 if workClaim.isWaiting { scheduleIdleFlush() }

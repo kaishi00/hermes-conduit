@@ -280,13 +280,58 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         leaving.modelFinished(at: 21)
         XCTAssertFalse(leaving.isUnsettled(at: 21), "settled long before")
 
-        XCTAssertTrue(leaving.takesBack(at: 21))
+        let ends = ["goodbye"]
+        XCTAssertTrue(leaving.takesBack("Goodbye", at: 21, endPhrases: ends))
         leaving.start(at: 21)
         leaving.modelEnds(at: 21)
-        XCTAssertFalse(leaving.takesBack(at: 22))
-        XCTAssertTrue(leaving.takesBack(at: 23.5))
+        XCTAssertFalse(leaving.takesBack(finished: "I have to go, talk later.", at: 21.5, endPhrases: ends), "what the model closed it on")
+        for piece in ["Okay,", " good", "bye", " then, talk to you soon."] {
+            XCTAssertFalse(leaving.takesBack(piece, at: 22, endPhrases: ends), piece)
+        }
+        XCTAssertFalse(leaving.takesBack(finished: "Okay, goodbye then, talk to you soon.", at: 22, endPhrases: ends))
+        XCTAssertTrue(leaving.takesBack("Goodbye", at: 23.5, endPhrases: ends))
         leaving.cancel()
-        XCTAssertTrue(leaving.takesBack(at: 22))
+        XCTAssertTrue(leaving.takesBack("Goodbye", at: 22, endPhrases: ends))
+
+        // Anything else keeps the call, however soon after.
+        for words in ["Wait, don't hang up.", "One more thing.", "Goo"] {
+            leaving.start(at: 30)
+            leaving.modelEnds(at: 30)
+            XCTAssertEqual(leaving.takesBack(words, at: 31, endPhrases: ends), words != "Goo", words)
+            XCTAssertTrue(leaving.takesBack(finished: words, at: 31, endPhrases: ends), words)
+        }
+    }
+
+    /// Words that were no goodbye give the next one its whole wait.
+    func testAnOldDeadlineNeverEndsANewGoodbye() {
+        var leaving = LiveLeaveTaking()
+        leaving.asks(at: 0)
+        leaving.start(at: 1)
+        leaving.cancel()
+        leaving.wentOn()
+        leaving.start(at: 15)
+        XCTAssertFalse(leaving.isDue(at: 29))
+        XCTAssertTrue(leaving.isDue(at: 30))
+    }
+
+    /// The answer to other work leaves the wait as it is.
+    func testAnotherAnswerNeverLengthensTheWait() {
+        var leaving = LiveLeaveTaking()
+        leaving.handedOver("ordinary", at: 0)
+        leaving.asks(at: 1)
+        leaving.start(at: 2)
+        leaving.modelFinished(at: 3)
+        leaving.told("ordinary", at: 5.5)
+        XCTAssertTrue(leaving.isDue(at: 6))
+    }
+
+    func testWhatMayBeAGoodbye() {
+        for words in ["Bye, talk to you soon.", "Okay, goodbye then", "Hang", "Good", "Okay", "That's", "\u{90A3}\u{5C31}\u{518D}\u{89C1}\u{5566}"] {
+            XCTAssertTrue(VoiceSpokenCommands.mayBeGoodbye(words, endPhrases: ["goodbye", "that's all", "\u{518D}\u{89C1}"]), words)
+        }
+        for words in ["Wait, don't hang up", "Good idea", "Hang the coat", "Byers"] {
+            XCTAssertFalse(VoiceSpokenCommands.mayBeGoodbye(words, endPhrases: ["goodbye", "that's all"]), words)
+        }
     }
 
     /// "On it." isn't the end of a request it handed over: its answer is, or

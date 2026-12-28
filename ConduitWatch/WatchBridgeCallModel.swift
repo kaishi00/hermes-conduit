@@ -55,7 +55,7 @@ final class WatchBridgeCallModel: ObservableObject {
 
     static let engine = WatchAudioBridgeWire.gptLive
     static let captureRate = WatchAudio.captureRate
-    static let playbackRate: Double = 24_000
+    static let playbackRate = Double(WatchAudioBridgeWire.watchOutputRate)
     static let sessionWait: TimeInterval = 30
     static let sessionRetryDelay: TimeInterval = 2
     static let flushInterval: TimeInterval = 0.1
@@ -878,7 +878,7 @@ final class WatchBridgeCallModel: ObservableObject {
             billing = confirmed
             // The host's rates are fixed for wire version 1; other rates
             // would play at the wrong speed and send mis-framed audio.
-            if info.inputRate != Int(Self.captureRate) || info.outputRate != Int(Self.playbackRate) {
+            if !info.hasWatchRates {
                 note("bridgeRateMismatch", ["input": info.inputRate, "output": info.outputRate])
                 finish(String(localized: "Hermes sends GPT-Live's audio in a format this Watch build can't play. Update Conduit and the conduit_push plugin together."))
                 return

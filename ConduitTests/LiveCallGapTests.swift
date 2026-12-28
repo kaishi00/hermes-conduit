@@ -416,6 +416,22 @@ final class LiveCallGapTests: XCTestCase {
         call.controller.stop()
     }
 
+    /// Said right after the model closed the call itself: no goodbye.
+    func testAVetoRightAfterTheModelsOwnEndKeepsTheCall() async {
+        let (call, transcriber) = await makeWritingCall()
+        call.session.onEvent?(.inputTranscription("I have to go."))
+        call.session.onEvent?(.toolCall([.init(id: "e1", name: "end_conversation", arguments: [:])]))
+        await settle(until: { !call.session.sent.isEmpty })
+        call.now += 1
+        call.session.onEvent?(.inputTranscription(" Wait, don't hang up."))
+        transcriber.answer(0, "Book a table.")
+        await settle(until: { call.controller.pendingTextTurnCountForTesting > 0 })
+        call.now += 60
+        XCTAssertFalse(call.controller.endIfLeavingIsDue())
+        XCTAssertFalse(call.controller.isEnding)
+        call.controller.stop()
+    }
+
     func testTalkingOnAfterALiveGoodbyeKeepsTheCallAndEndIsImmediate() async {
         for byHand in [false, true] {
             let (call, transcriber) = await makeWritingCall()

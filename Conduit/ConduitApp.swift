@@ -193,7 +193,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A guest's reminder that calls (stage 5): Answer and a tap open it, Decline is done from here. One
         // that's over, or whose sharing is, opens as any guest notification does.
         if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier,
-           let tap = GuestNotifications.ringTap(userInfo: request.content.userInfo) {
+           let tap = GuestNotifications.ringTap(content: request.content) {
             let action = response.actionIdentifier
             if action == GuestRingNotifications.declineActionIdentifier {
                 Task { @MainActor in
@@ -466,7 +466,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A guest's reminder that calls: Conduit in front rings itself, so no second sound, but its Answer and
         // Decline stay within reach (behind a sign-in, or once Conduit is left).
         if notification.request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier {
-            let tap = GuestNotifications.ringTap(userInfo: notification.request.content.userInfo)
+            let tap = GuestNotifications.ringTap(content: notification.request.content)
             Task { @MainActor in
                 completionHandler(GuestReminderCalls.presentation(inUse: tap.map { GuestApp.shared.reminderCalls.offer($0) } ?? false))
             }
