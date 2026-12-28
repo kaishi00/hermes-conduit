@@ -449,18 +449,10 @@ final class GeminiLiveConversationController: ObservableObject {
     /// once it's back (issue 3874).
     private let gap = LiveCallGapRecorder()
     private var gapTask: Task<Void, Never>?
-    /// What they said while it was down, given to the model or about to be,
-    /// still waits for its answer.
-    private var gapWordsUnanswered = false
-    /// When the model last finished a turn about them. "Sure." is one too:
-    /// only once it's been quiet since are they settled.
-    private var gapWordsAnsweredAt: Date?
-    /// They said goodbye after a request, in a later drop: the call ends
-    /// once the model is done with the request.
+    /// They said goodbye after a request made in a drop: the call ends once
+    /// the model is done with the request.
     private var leaving = LiveLeaveTaking()
     private var leaveTask: Task<Void, Never>?
-    /// Which delivery `gapTask` is: the last one clears it when it's done.
-    private var gapDelivery = 0
     /// Turns a reconnect's gap into words. Replaceable for tests.
     lazy var gapTranscriber: LiveCallGapTranscribing = LiveCallGapOnDeviceTranscriber()
     /// The soft cue when the connection drops. Replaceable for tests.
@@ -491,6 +483,8 @@ final class GeminiLiveConversationController: ObservableObject {
     /// the model's reply doesn't clear it, so turnComplete can still check
     /// it for an end phrase.
     private var exchangeUserEntry: UUID?
+    /// The newest drop when that line began.
+    private var exchangeDrop = 0
     private var openAssistantEntry: UUID?
     /// The user line that said to send it to Hermes (#451), so the rest of
     /// that utterance doesn't say it again.
@@ -985,7 +979,16 @@ final class GeminiLiveConversationController: ObservableObject {
     private func endIfUserSaidGoodbye(_ entryID: UUID) {
         guard endRequestedAt == nil, let entry = transcript.first(where: { $0.id == entryID }) else { return }
         guard VoiceSpokenCommands.asksToEndCall(entry.text, endPhrases: activeEndPhrases) else { return }
-        requestEnd()
+        endAfterSpokenGoodbye()
+    }
+
+    /// Ends the call, or keeps it on for what they asked for in a drop. The
+    /// same goodbye can be checked on the late transcript and again when the
+    /// model finishes: once waiting, that changes nothing.
+    private func endAfterSpokenGoodbye(awaitingReply: Bool = false) {
+        guard !leaving.isLeaving else { return }
+        guard leaving.isUnsettled(at: now().timeIntervalSinceReferenceDate) else { return requestEnd(awaitingReply: awaitingReply) }
+        leaveOnceAnswered(after: exchangeDrop)
     }
 
     private func scheduleLateEndPhraseCheck() {
@@ -1013,7 +1016,7 @@ final class GeminiLiveConversationController: ObservableObject {
               let exchangeUserEntry, let entry = transcript.first(where: { $0.id == exchangeUserEntry }),
               session?.transcribesWholeUtterances == true || Self.endsAnUtterance(entry.text),
               VoiceSpokenCommands.asksToEndCall(entry.text, endPhrases: activeEndPhrases) else { return }
-        requestEnd(awaitingReply: true)
+        endAfterSpokenGoodbye(awaitingReply: true)
     }
 
     /// Gemini closes a finished utterance's transcript with sentence
@@ -1272,10 +1275,9 @@ final class GeminiLiveConversationController: ObservableObject {
         case .reconnecting:
             if endRequestedAt == nil {
                 phase = .reconnecting
-                leaving.pause()
+                leaving.pause(at: now().timeIntervalSinceReferenceDate)
                 // Once per drop: a retry within it keeps recording.
                 if !gap.isRecording {
-                    if let gapWordsAnsweredAt, now().timeIntervalSince(gapWordsAnsweredAt) > LiveLeaveTaking.quiet { gapWordsUnanswered = false }
                     playDropCue()
                     gap.begin()
                 }
@@ -1343,8 +1345,7 @@ final class GeminiLiveConversationController: ObservableObject {
             backgroundInactivityWatchdog.recordActivity()
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
-                gapWordsUnanswered = gapNoteWaits
-                stopLeaving()
+                if leaving.takesBack(at: now().timeIntervalSinceReferenceDate) { stopLeaving() }
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
             lastUserSpeechAt = now()
@@ -1392,10 +1393,7 @@ final class GeminiLiveConversationController: ObservableObject {
             runDeferredRespeaks()
             lastModelTurnEndedAt = now()
             // A turn that ended before their words went out answered something else.
-            if !gapNoteWaits {
-                gapWordsAnsweredAt = lastModelTurnEndedAt
-                leaving.modelFinished(at: now().timeIntervalSinceReferenceDate)
-            }
+            if !gapNoteWaits { leaving.modelFinished(at: now().timeIntervalSinceReferenceDate) }
             if let exchangeUserEntry { endIfUserSaidGoodbye(exchangeUserEntry) }
             exchangeUserEntry = nil
             noteWorkClaim()
@@ -1535,10 +1533,7 @@ final class GeminiLiveConversationController: ObservableObject {
     private func deliverGap() {
         guard let audio = gap.finish(), endRequestedAt == nil else {
             // An earlier drop's words, still being written, decide it.
-            if gapTask == nil {
-                leaving.resume(at: now().timeIntervalSinceReferenceDate)
-                leaveSoonIfAnswered()
-            }
+            if gapTask == nil { goOnLeaving() }
             return
         }
         let epoch = callEpoch
@@ -1546,49 +1541,58 @@ final class GeminiLiveConversationController: ObservableObject {
         // An earlier drop's words still transcribing go first, never dropped;
         // one transcription at a time, as the recognizer is shared.
         let earlier = gapTask
-        gapDelivery += 1
-        let mine = gapDelivery
+        let drop = leaving.written()
         gapTask = Task { [weak self] in
             await earlier?.value
             let words = await LiveCallGap.words(from: audio, with: transcriber)
             guard let self, !Task.isCancelled, self.callEpoch == epoch, self.isActive, self.endRequestedAt == nil else { return }
-            if self.gapDelivery == mine { self.gapTask = nil }
+            // The last one clears it.
+            if self.leaving.drops == drop { self.gapTask = nil }
+            self.leaving.came(drop)
+            let time = self.now().timeIntervalSinceReferenceDate
+            // Dropped again while they were written: they may go on.
+            let isDown = self.phase == .reconnecting
+            // They said goodbye out loud after these words.
+            let stands = self.leaving.stands(over: drop)
+            self.hasUserSpoken = true
             guard let words else {
+                self.trace("Words said while reconnecting not transcribed")
+                if stands {
+                    // Nothing to give the model, so nothing left to wait for.
+                    guard isDown || self.leaving.isUnsettled(at: time) else { return self.requestEnd() }
+                    return self.goOnLeaving()
+                }
                 // The user spoke, but the words couldn't be had: the model
                 // hears they were lost, as on GPT-Live. Speech that passed
                 // the recorder's threshold still counts as the user speaking,
                 // so earlier calls' job notices may follow once quiet.
-                self.trace("Words said while reconnecting not transcribed")
-                self.hasUserSpoken = true
                 self.stopLeaving()
                 self.pendingTextTurns.append(LiveCallGap.lostNote)
                 self.scheduleIdleFlush()
                 return
             }
             self.trace("Words said while reconnecting sent: \(words.unicodeScalars.count) characters")
-            self.hasUserSpoken = true
+            // A goodbye said since is still to be checked; one from before
+            // these words isn't, as they went on talking.
+            let exchange = self.exchangeDrop >= drop ? self.exchangeUserEntry : nil
             self.publishFinished(self.openUserEntry)
             self.publishFinished(self.openAssistantEntry)
             self.closeOpenEntries()
+            self.exchangeUserEntry = exchange
             let entry = VoiceConversationTranscriptEntry(speaker: .user, text: words)
             self.transcript.append(entry)
             self.finishedTurn = FinishedTurn(speaker: .user, text: words)
             // They asked to hang up while it was down.
             if VoiceSpokenCommands.asksToEndCall(words, endPhrases: self.activeEndPhrases) {
-                // Dropped again while they were written: they may go on.
-                let isDown = self.phase == .reconnecting
-                guard self.gapWordsUnanswered || isDown else { return self.requestEnd() }
+                guard isDown || self.leaving.isUnsettled(at: time) else { return self.requestEnd() }
                 // After a request from an earlier drop: the model answers that first.
-                self.leaveOnceAnswered()
-                if isDown { self.leaving.pause() }
-                return self.scheduleIdleFlush()
+                return self.leaveOnceAnswered(after: drop)
             }
-            self.stopLeaving()
-            self.gapWordsUnanswered = true
-            self.gapWordsAnsweredAt = nil
-            self.workClaim.heard(words, at: self.now().timeIntervalSinceReferenceDate)
+            if !stands { self.stopLeaving() }
+            self.leaving.asks(at: time)
+            self.workClaim.heard(words, at: time)
             self.pendingTextTurns.append(LiveCallGap.note(words))
-            self.scheduleIdleFlush()
+            self.goOnLeaving()
         }
     }
 
@@ -1596,16 +1600,26 @@ final class GeminiLiveConversationController: ObservableObject {
         gap.cancel()
         gapTask?.cancel()
         gapTask = nil
-        gapWordsUnanswered = false
-        gapWordsAnsweredAt = nil
         stopLeaving()
+        leaving = LiveLeaveTaking()
+        exchangeDrop = 0
+    }
+
+    /// The goodbye stands, if there was one; the wait goes on once the call is back.
+    private func goOnLeaving() {
+        if phase != .reconnecting {
+            leaving.resume(at: now().timeIntervalSinceReferenceDate)
+            leaving.hurry(at: now().timeIntervalSinceReferenceDate)
+        }
+        scheduleIdleFlush()
     }
 
     /// Closes the call once the model is done with what they asked for
     /// before their goodbye.
-    private func leaveOnceAnswered() {
-        leaving.start(at: now().timeIntervalSinceReferenceDate)
-        leaveSoonIfAnswered()
+    private func leaveOnceAnswered(after drop: Int? = nil) {
+        leaving.start(at: now().timeIntervalSinceReferenceDate, after: drop)
+        if phase == .reconnecting { leaving.pause(at: now().timeIntervalSinceReferenceDate) }
+        scheduleIdleFlush()
         leaveTask?.cancel()
         leaveTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -1628,13 +1642,6 @@ final class GeminiLiveConversationController: ObservableObject {
         }
         requestEnd()
         return true
-    }
-
-    /// Nothing asked is left for the model to start on: only quiet is
-    /// waited for.
-    private func leaveSoonIfAnswered() {
-        guard !gapNoteWaits, !gapWordsUnanswered || gapWordsAnsweredAt != nil else { return }
-        leaving.modelFinished(at: now().timeIntervalSinceReferenceDate)
     }
 
     private func sendGapNoteNow() {
@@ -1844,7 +1851,22 @@ final class GeminiLiveConversationController: ObservableObject {
             case .contextWhenIdle(let text):
                 pendingContextNotes.append(text)
             case .endConversation:
-                requestEnd()
+                // Not before the words of a drop.
+                guard let answering, leaving.isWriting || gapNoteWaits else {
+                    requestEnd()
+                    continue
+                }
+                leaveOnceAnswered()
+                leaving.modelEnds(at: now().timeIntervalSinceReferenceDate)
+                leaving.told(answering, at: now().timeIntervalSinceReferenceDate)
+                if session?.isReady == true, !unanswerable.contains(answering) {
+                    session?.send(.toolResponse(
+                        id: answering,
+                        name: GeminiLiveToolBridge.Tool.endConversation.rawValue,
+                        result: ["status": "not_ended", "message": LiveCallGap.notEnded],
+                        scheduling: .whenIdle
+                    ), onSent: nil, onFailure: nil)
+                }
             }
         }
         if hasPendingIdleSends { scheduleIdleFlush() }
@@ -2273,6 +2295,7 @@ final class GeminiLiveConversationController: ObservableObject {
             rawUserText[entry.id] = opening
             openUserEntry = entry.id
             exchangeUserEntry = entry.id
+            exchangeDrop = leaving.drops
             // The user speaking starts a new exchange.
             openAssistantEntry = nil
         } else {

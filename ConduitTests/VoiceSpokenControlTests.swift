@@ -186,16 +186,172 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         XCTAssertFalse(leaving.isDue(at: 60, holding: true))
         XCTAssertTrue(leaving.isDue(at: 61, holding: true))
         // Down again: it waits to hear whether they say something else.
-        leaving.pause()
+        leaving.pause(at: 61)
         XCTAssertFalse(leaving.isDue(at: 1_000))
         leaving.resume(at: 1_000)
         XCTAssertFalse(leaving.isDue(at: 1_014))
         XCTAssertTrue(leaving.isDue(at: 1_015))
-        leaving.pause()
+        leaving.pause(at: 1_015)
         leaving.cancel()
         XCTAssertFalse(leaving.isDue(at: 1_000))
         leaving.resume(at: 1_000)
         XCTAssertFalse(leaving.isDue(at: 2_000), "nothing to resume")
+    }
+
+    /// Said out loud once the call is back, a goodbye waits for what they
+    /// asked for in the drop: while it's written, and until the model is done
+    /// with it (issue 5552).
+    func testAGoodbyeOutLoudWaitsForTheWordsOfADrop() {
+        var leaving = LiveLeaveTaking()
+        XCTAssertFalse(leaving.isUnsettled(at: 0), "any other call ends at once")
+        let drop = leaving.written()
+        XCTAssertTrue(leaving.isUnsettled(at: 0))
+        leaving.start(at: 0)
+        // The model answers the goodbye before it has the words.
+        leaving.modelFinished(at: 1)
+        XCTAssertFalse(leaving.isDue(at: 60), "never while they're being written")
+        leaving.came(drop)
+        XCTAssertTrue(leaving.stands(over: drop))
+        leaving.asks(at: 4)
+        XCTAssertFalse(leaving.isDue(at: 18.9))
+        leaving.modelFinished(at: 6)
+        XCTAssertFalse(leaving.isDue(at: 8.9))
+        XCTAssertTrue(leaving.isDue(at: 9))
+        // Said again after the words went, before and right after the answer.
+        leaving.asks(at: 20)
+        leaving.cancel()
+        XCTAssertTrue(leaving.isUnsettled(at: 60), "not answered yet")
+        leaving.modelFinished(at: 60)
+        XCTAssertTrue(leaving.isUnsettled(at: 62))
+        leaving.start(at: 62)
+        XCTAssertTrue(leaving.isDue(at: 65), "answered: only quiet is waited for")
+        leaving.cancel()
+        XCTAssertFalse(leaving.isUnsettled(at: 64), "settled long enough")
+    }
+
+    /// The words of a later drop take a goodbye back; those of an earlier one,
+    /// still being written, don't.
+    func testAGoodbyeStandsOnlyOverWhatWasSaidBeforeIt() {
+        var leaving = LiveLeaveTaking()
+        let first = leaving.written()
+        XCTAssertFalse(leaving.stands(over: first), "no goodbye yet")
+        leaving.start(at: 0)
+        leaving.pause(at: 1)
+        let second = leaving.written()
+        leaving.came(first)
+        XCTAssertTrue(leaving.stands(over: first))
+        XCTAssertFalse(leaving.stands(over: second))
+        XCTAssertTrue(leaving.isWriting)
+        leaving.came(second)
+        XCTAssertFalse(leaving.isDue(at: 100), "still down")
+        leaving.resume(at: 100)
+        XCTAssertFalse(leaving.isDue(at: 114))
+        XCTAssertTrue(leaving.isDue(at: 115))
+    }
+
+    /// The goodbye of the first drop never covers what was said in the second,
+    /// however late it is checked.
+    func testAGoodbyeCheckedLateNeverCoversLaterWords() {
+        var leaving = LiveLeaveTaking()
+        let first = leaving.written()
+        leaving.start(at: 0)
+        leaving.pause(at: 1)
+        let second = leaving.written()
+        leaving.came(first)
+        leaving.start(at: 2, after: first)
+        XCTAssertFalse(leaving.stands(over: second))
+        leaving.start(at: 3)
+        XCTAssertTrue(leaving.stands(over: second))
+        leaving.start(at: 4, after: first)
+        XCTAssertTrue(leaving.stands(over: second), "said again since")
+    }
+
+    /// The model going on is not quiet, and its own end keeps the late words
+    /// of the goodbye it heard from taking it back.
+    func testTheModelGoingOnAndItsOwnEnd() {
+        var leaving = LiveLeaveTaking()
+        leaving.asks(at: 0)
+        leaving.modelFinished(at: 1)
+        leaving.modelSpeaks(at: 2)
+        leaving.modelFinished(at: 6)
+        XCTAssertTrue(leaving.isUnsettled(at: 7), "quiet for one second")
+        XCTAssertFalse(leaving.isUnsettled(at: 9.5))
+        leaving.modelSpeaks(at: 20)
+        leaving.modelFinished(at: 21)
+        XCTAssertFalse(leaving.isUnsettled(at: 21), "settled long before")
+
+        XCTAssertTrue(leaving.takesBack(at: 21))
+        leaving.start(at: 21)
+        leaving.modelEnds(at: 21)
+        XCTAssertFalse(leaving.takesBack(at: 22))
+        XCTAssertTrue(leaving.takesBack(at: 23.5))
+        leaving.cancel()
+        XCTAssertTrue(leaving.takesBack(at: 22))
+    }
+
+    /// "On it." isn't the end of a request it handed over: its answer is, or
+    /// the longest wait. A later drop's request doesn't make that forgotten,
+    /// and work from before any drop never holds the call.
+    func testAnUnansweredHandoffKeepsTheRequestUnsettled() {
+        var leaving = LiveLeaveTaking()
+        leaving.handedOver("ordinary", at: 0)
+        leaving.asks(at: 1)
+        leaving.modelFinished(at: 2)
+        XCTAssertFalse(leaving.isUnsettled(at: 5.5), "work from before the drop")
+
+        leaving.asks(at: 10)
+        leaving.handedOver("first", at: 10)
+        leaving.modelFinished(at: 11)
+        XCTAssertTrue(leaving.isUnsettled(at: 20))
+        XCTAssertFalse(leaving.isUnsettled(at: 26.5), "never long")
+        leaving.asks(at: 20)
+        leaving.modelFinished(at: 21)
+        XCTAssertTrue(leaving.isUnsettled(at: 30), "the first is still owed")
+        leaving.told("first", at: 30)
+        XCTAssertTrue(leaving.isUnsettled(at: 32), "it has yet to say it")
+        XCTAssertFalse(leaving.isUnsettled(at: 33.5))
+    }
+
+    /// Saying goodbye again never puts the end off; the model at work does.
+    func testAGoodbyeSaidAgainKeepsTheFirstDeadline() {
+        var leaving = LiveLeaveTaking()
+        leaving.asks(at: 0)
+        leaving.start(at: 1)
+        for time in [5.0, 10, 15] {
+            leaving.cancel()
+            leaving.cancel()
+            leaving.start(at: time)
+        }
+        XCTAssertFalse(leaving.isDue(at: 15.5))
+        XCTAssertTrue(leaving.isDue(at: 16))
+        leaving.cancel()
+        leaving.modelSpeaks(at: 16)
+        leaving.start(at: 17)
+        XCTAssertFalse(leaving.isDue(at: 31))
+        XCTAssertTrue(leaving.isDue(at: 32))
+    }
+
+    /// Dropped right after "Sure.", the request isn't settled however long the
+    /// call is down; settled before the drop, it is. Work handed over keeps
+    /// its wait when the goodbye comes after it.
+    func testADropRightAfterTheModelsFirstWordLeavesTheRequestUnsettled() {
+        for (quiet, unsettled) in [(1.0, true), (10, false)] {
+            var leaving = LiveLeaveTaking()
+            leaving.asks(at: 0)
+            leaving.modelFinished(at: 1)
+            leaving.pause(at: 1 + quiet)
+            leaving.pause(at: 40)
+            XCTAssertEqual(leaving.isUnsettled(at: 60), unsettled)
+        }
+        var leaving = LiveLeaveTaking()
+        leaving.asks(at: 0)
+        leaving.handedOver("a", at: 1)
+        leaving.modelFinished(at: 2)
+        leaving.start(at: 3)
+        XCTAssertFalse(leaving.isDue(at: 17), "the answer is still to come")
+        leaving.told("a", at: 10)
+        leaving.modelFinished(at: 12)
+        XCTAssertTrue(leaving.isDue(at: 15))
     }
 
     /// The wait the iPhone's and the Watch's GPT-Live calls share.
