@@ -438,7 +438,14 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A push while Conduit is open may be a wait in another chat: the
         // Needs you list reads now, and its banner shows instead (#1705).
         if notification.request.trigger is UNPushNotificationTrigger {
-            Task { @MainActor in AppStateRuntimeRegistry.shared.appState.noteNeedsYouPush() }
+            // A Pulse push's urgent and due count is noted already, but iOS
+            // leaves the icon alone for a push it doesn't show.
+            let isPulse = AppIconBadge.isPulse(userInfo: notification.request.content.userInfo)
+            Task { @MainActor in
+                let appState = AppStateRuntimeRegistry.shared.appState
+                appState.noteNeedsYouPush()
+                if isPulse, AppIconBadge.mode == .urgent { appState.scheduleAppIconBadgeRefresh() }
+            }
         }
         // An approval one of your agents waits for in a room someone else
         // hosts has no chat to show in, so it shows here too, once the

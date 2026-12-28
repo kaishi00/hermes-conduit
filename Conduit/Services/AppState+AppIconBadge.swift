@@ -245,6 +245,9 @@ extension AppState {
         // A dashboard this phone keeps no list of, and a push it can't place, stay counted.
         switch ownership {
         case .route:
+            // Pulse's chat shows as its cards: a push with no end-to-end
+            // encryption has no Pulse mark, so its chat says so.
+            if showsPulseScreen, let home = pulseHomeChat, chat.shares([home]) { return true }
             // A held dot isn't a read: its reply's notification stays.
             if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map {
                 (Self.ids($0), hasUnseenActivity($0))
@@ -262,6 +265,7 @@ extension AppState {
                 deliveredAt: deliveredAt
             )
         case .switchFirst(let dashboardID):
+            if chat.shares(Array(farPulseHomes(in: dashboardID))) { return true }
             let farRows = (combinedDashboardChats[dashboardID]?.sessions ?? []).map {
                 (Self.ids($0), isFarSessionUnread($0, in: dashboardID))
             }

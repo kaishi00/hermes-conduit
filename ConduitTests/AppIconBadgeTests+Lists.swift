@@ -124,6 +124,30 @@ extension NotificationCopyTests {
         XCTAssertEqual(badgeIDs(appState.appIconBadgeKnownChats(mode: .chats, defaults: defaults)), ["chat"])
     }
 
+    /// A Pulse push with no end-to-end encryption carries no Pulse mark, so
+    /// its chat, here or on another combined dashboard, leaves it out.
+    @MainActor
+    func testTheBadgeLeavesOutAKeylessPulsePush() {
+        let appState = AppState(defaults: makeScratchDefaults("BadgeKeylessPulse"), loadSavedConnection: false)
+        let home = UUID(), far = UUID()
+        appState.savedDashboardRegistry = SavedDashboardRegistry(activeDashboardID: home, dashboards: [
+            SavedDashboard(id: home, label: "Home", normalizedURL: "https://home.example"),
+            SavedDashboard(id: far, label: "Work", normalizedURL: "https://work.example"),
+        ])
+        appState.pulseHomeChatID = "pulse"
+        appState.combinedDashboardPulse[far] = CombinedDashboardPulse(
+            bridge: ObjectIdentifier(appState), unseen: 0, homeChatID: "far-pulse", profile: nil, at: Date())
+        func done(_ id: String, on dashboard: UUID) -> Bool {
+            appState.appIconBadgeKnowsDone(
+                AppIconBadge.Chat(ids: [id], waits: false),
+                target: ConduitNotificationTarget(profile: nil, sessionId: id, dashboardID: dashboard, type: "response.ready"))
+        }
+        XCTAssertTrue(done("pulse", on: home))
+        XCTAssertTrue(done("far-pulse", on: far))
+        XCTAssertFalse(done("chat", on: home))
+        XCTAssertFalse(done("pulse", on: far), "another dashboard's chat of that id")
+    }
+
     /// What changes which chat is Pulse's counts the number again: the feed's, the chat
     /// remembered across launches (no `pulseHomeChatID` change to follow
     /// then) and another combined dashboard's Pulse, which All leaves out.
