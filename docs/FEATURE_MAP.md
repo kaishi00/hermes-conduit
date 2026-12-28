@@ -2182,7 +2182,7 @@ answered.
 **Siblings:** CallKit on the phone (unlocked, locked, in another app) ·
 CarPlay · the Apple Watch (every voice, Local Live included) · each voice mode that answers (Classic, Gemini,
 Qwen, Grok, GPT-Live, Local Live agent mode; Local Live otherwise opens Classic) · the missed-call notification ·
-Bot Chat calls · the call trace · the notifier's call tool and skill ·
+Bot Chat calls · the call trace · the descriptions and results of the notifier's call and call watch tools, and its skill ·
 Pulse (it may call only once the user opts in) · moving to a new iPhone
 (Settings > Notifications' Pair button, the Watch's ring that follows the
 pairing, Hermes call settings' notice, the relay's registrations, the host's
