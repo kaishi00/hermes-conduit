@@ -955,7 +955,7 @@ final class GuestChatModel: ObservableObject {
     /// them is that turn's own.
     func drawsWords(_ turn: Turn, with shown: [GuestMessage]) -> Bool {
         guard turn.wordsOnPage else { return true }
-        guard let row = matchedRows[turn.id] else { return false }
+        guard let row = matchedRows[turn.id] else { return !shown.contains { $0.role == "user" && $0.text == turn.text } }
         return !shown.contains { $0.id == row }
     }
 
