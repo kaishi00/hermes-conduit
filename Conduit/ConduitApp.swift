@@ -401,10 +401,12 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             completionHandler([.banner, .list, .sound])
             return
         }
-        // A guest's reminder that calls: Conduit rings itself, so no second sound, but its Answer and
+        // A guest's reminder that calls: Conduit in front rings itself, so no second sound, but its Answer and
         // Decline stay within reach (behind a sign-in, or once Conduit is left).
         if notification.request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier {
-            completionHandler([.banner, .list])
+            Task { @MainActor in
+                completionHandler(GuestReminderCalls.presentation(inUse: GuestReminderCalls.isInUse))
+            }
             return
         }
         // Quiet for today, or an approval's answer, that couldn't be done in

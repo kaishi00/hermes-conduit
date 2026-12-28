@@ -202,6 +202,16 @@ extension GuestAccessTests {
 
     // MARK: - Other calls
 
+    /// CarPlay's screen keeps the app active with the phone locked: the notification rings then, not a sheet nobody sees.
+    @MainActor
+    func testWithOnlyCarPlayInFrontItsNotificationRings() {
+        XCTAssertFalse(GuestReminderCalls.isInUse(active: true, onPhone: false))
+        XCTAssertFalse(GuestReminderCalls.isInUse(active: false, onPhone: true))
+        XCTAssertTrue(GuestReminderCalls.isInUse(active: true, onPhone: true))
+        XCTAssertTrue(GuestReminderCalls.presentation(inUse: false).contains(.sound))
+        XCTAssertFalse(GuestReminderCalls.presentation(inUse: true).contains(.sound))
+    }
+
     @MainActor
     func testItNeverRingsOverAnotherCallOrInTheBackground() async throws {
         let phone = try ringRig(onPhone: true)

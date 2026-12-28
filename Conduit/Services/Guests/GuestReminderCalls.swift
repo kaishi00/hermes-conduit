@@ -87,7 +87,7 @@ final class GuestReminderCalls: ObservableObject {
 
     init(app: GuestApp, audio: VoiceAudioSessionCoordinator? = nil, sound: GuestRingSounding? = nil,
          readout: GuestReadout? = nil, now: @escaping () -> Date = Date.init,
-         isActive: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active },
+         isActive: @escaping @MainActor () -> Bool = { GuestReminderCalls.isInUse },
          isOnPhone: (@MainActor () -> Bool)? = nil,
          clearNotification: @escaping @MainActor (String) -> Void = GuestReminderCalls.clearDelivered) {
         self.app = app
@@ -101,6 +101,15 @@ final class GuestReminderCalls: ObservableObject {
     }
 
     // MARK: - From the owner's Hermes
+
+    /// Conduit is in front on the device itself, where a ring can be seen and answered.
+    static var isInUse: Bool { isInUse(active: UIApplication.shared.applicationState == .active, onPhone: PhoneScenePresence.isInForeground) }
+
+    /// `onPhone`: the phone's own window. CarPlay's keeps the app active with the phone locked or on another app.
+    static func isInUse(active: Bool, onPhone: Bool) -> Bool { active && onPhone }
+
+    /// How a ring's notification shows while the app is active: without its sound only where Conduit rings itself.
+    static func presentation(inUse: Bool) -> UNNotificationPresentationOptions { inUse ? [.banner, .list] : [.banner, .list, .sound] }
 
     /// A `guest.reminder` with `ring`. Rings only on a Conduit that's in use, and never over another call or
     /// ring: its notification and its card on the guest home are there either way.
