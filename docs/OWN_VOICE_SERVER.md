@@ -231,6 +231,19 @@ from Hermes opens Local Live and the fast model says it.
   works ("let me look that up") plays from plugin 0.134.8, and Hermes'
   answer follows once it ends. Talking over it or Interrupt stops it like
   the reply.
+- **A cough or background noise cuts the reply off**: on a server that only
+  reads text aloud, or with **Hermes answers** on, update the plugin: a noise
+  then pauses the reply, which goes on from the sentence you were hearing
+  unless you said something. A noise your transcriber turns into words (small
+  Whisper models hear "Thank you" in a sneeze) still counts as you talking: use
+  a larger one. On any other server, the server itself decides
+  when you've cut in: look for its voice detection threshold.
+- **Your server says a line of its own when a call connects**: say it as a
+  response of its own, once Conduit's check is answered (the first
+  `response.create`, whose text starts with `conduit-ready-`). Conduit plays
+  nothing the server says before that, nor in the check's own response unless
+  your greeting is on. A server that answers by itself asks the model address
+  for the check, as for any turn.
 
 The full API reference (routes, frames and close codes) is in the Conduit
 plugin's README, under "Your own speech server" and "Local Live".

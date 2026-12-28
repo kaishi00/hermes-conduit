@@ -36,6 +36,10 @@ enum LocalLiveProtocol {
     /// take a while to warm up; the call shows connecting meanwhile.
     static let readinessTimeout: Duration = .seconds(90)
 
+    /// How long the check's ask may still come after a response ended without
+    /// it: a server may say a line of its own first (notifier issue 2085).
+    static let readinessAskGrace: Duration = .seconds(3)
+
     static var pluginMissingReason: String {
         AppLocalization.string("Update the Conduit plugin on your Hermes host to use Local Live.")
     }
