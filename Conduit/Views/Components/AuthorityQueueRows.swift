@@ -103,6 +103,9 @@ struct AuthorityQueueRows: View {
                     .foregroundStyle(row.automated ? .secondary : .primary)
                     .lineLimit(2)
             }
+            // Clear of the pill's edge once the words wrap or grow; one line
+            // at the default size still fits beside the 44 pt menu.
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             if store.working.contains(row.admissionID) {
