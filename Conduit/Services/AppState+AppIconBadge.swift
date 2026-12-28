@@ -109,7 +109,7 @@ extension AppState {
         guard !Task.isCancelled else { return }
         let records = PushNotificationService.e2eKeyStore.records()
         let deliveredChats = delivered.compactMap { notification in
-            AppIconBadge.chat(userInfo: notification.request.content.userInfo, mode: mode).map { ($0, notification.date) }
+            AppIconBadge.chat(userInfo: notification.request.content.userInfo, mode: mode).map { (chat: $0, at: notification.date) }
         }
         var counted: [AppIconBadge.Chat] = []
         var cleared: [[String]] = []
@@ -121,7 +121,7 @@ extension AppState {
                 chat,
                 target: PushNotificationService.readChatTarget(from: userInfo, records: records),
                 deliveredAt: notification.date,
-                newestDeliveredAt: deliveredChats.filter { $0.0.shares(chat.ids) }.map { $0.1 }.max()
+                newestDeliveredAt: AppIconBadge.newestDelivery(of: chat, in: deliveredChats)
             ) {
                 cleared.append(chat.ids)
             }
@@ -219,8 +219,8 @@ extension AppState {
     /// `allProfilesCatalog.sessions`, so their completion is checked against
     /// bot roster / kept bot chats / the read ledger's Bot Chat seen watermarks
     /// (#4366).
-    /// `newestDeliveredAt`: its chat's newest one's, as a group chat done by
-    /// one of its notifications is left out whole.
+    /// `newestDeliveredAt`: its chat's newest one's, as a Bot Chat or group
+    /// chat done by one of its notifications is left out whole.
     func appIconBadgeKnowsDone(
         _ chat: AppIconBadge.Chat,
         target: ConduitNotificationTarget?,
@@ -228,6 +228,7 @@ extension AppState {
         newestDeliveredAt: Date? = nil
     ) -> Bool {
         guard let target else { return false }
+        let deliveredAt = newestDeliveredAt ?? deliveredAt
         let ownership = NotificationDashboardOwnership.resolve(
             targetDashboardID: target.dashboardID,
             hasMalformedDashboardID: target.hasMalformedDashboardID,
@@ -263,7 +264,7 @@ extension AppState {
                 return true
             }
             if appIconBadgeRoomIsRead(chat, rooms: groupRooms, askedAt: shownRuntime.groupRoomsAskedAt,
-                                      readState: chatReadState, deliveredAt: newestDeliveredAt ?? deliveredAt) { return true }
+                                      readState: chatReadState, deliveredAt: deliveredAt) { return true }
             return appIconBadgeBotChatIsDone(
                 chat,
                 dashboardID: activeDashboardID,
@@ -289,7 +290,7 @@ extension AppState {
             let farReadState = farRuntime?.chatReadState ?? ChatReadState(ledger: storedChatReadLedger(dashboardID: dashboardID))
             let farRooms = combinedDashboardRooms[dashboardID]
             if appIconBadgeRoomIsRead(chat, rooms: farRooms?.rooms ?? [], askedAt: farRooms?.roomsAskedAt,
-                                      readState: farReadState, deliveredAt: newestDeliveredAt ?? deliveredAt) { return true }
+                                      readState: farReadState, deliveredAt: deliveredAt) { return true }
             return appIconBadgeBotChatIsDone(
                 chat,
                 dashboardID: dashboardID,
