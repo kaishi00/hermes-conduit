@@ -102,6 +102,20 @@ final class HeldDashboardRequests {
                                     file: file, line: line)
     }
 
+    /// Waits until `count` requests with `method` to `path` have been sent in
+    /// all, and returns them, oldest first: the same chat can send another
+    /// request of that kind elsewhere, and either can come first.
+    func requests(_ count: Int, method: String, path: String,
+                  file: StaticString = #filePath, line: UInt = #line) async throws -> [Sent] {
+        func found() -> [Sent] { matching(method).filter { $0.path == path } }
+        for _ in 0..<1_000 where found().count < count {
+            if isShutDown { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(found().count, count, "\(method) requests to \(path)", file: file, line: line)
+        return found()
+    }
+
     /// The requests sent with `method`, oldest first.
     func requests(method: String) -> [Sent] { matching(method) }
 
