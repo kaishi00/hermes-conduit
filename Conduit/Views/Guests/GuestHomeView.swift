@@ -28,16 +28,22 @@ struct GuestHomeView: View {
 
     private var openedByGuest: Binding<GuestChatOpen?> {
         Binding(get: { opened }, set: { next in
-            if next != opened { moves += 1 }
+            if next != opened { moved() }
             opened = next
         })
     }
 
     private var remindersByGuest: Binding<GuestRemindersOpen?> {
         Binding(get: { remindersOpen }, set: { next in
-            if next != remindersOpen { moves += 1 }
+            if next != remindersOpen { moved() }
             remindersOpen = next
         })
+    }
+
+    /// Whatever they do after a tap was taken, closing this home then doesn't bring its chat back.
+    private func moved() {
+        moves += 1
+        app.takenTap = nil
     }
 
     var body: some View {
