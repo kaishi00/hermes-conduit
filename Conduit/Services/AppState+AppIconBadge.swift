@@ -109,7 +109,7 @@ extension AppState {
         guard !Task.isCancelled else { return }
         let records = PushNotificationService.e2eKeyStore.records()
         let deliveredChats = delivered.compactMap { notification in
-            AppIconBadge.chat(userInfo: notification.request.content.userInfo, mode: mode).map { ($0, notification.date) }
+            AppIconBadge.chat(userInfo: notification.request.content.userInfo, mode: mode).map { (chat: $0, at: notification.date) }
         }
         var counted: [AppIconBadge.Chat] = []
         var cleared: [[String]] = []
@@ -121,7 +121,7 @@ extension AppState {
                 chat,
                 target: PushNotificationService.readChatTarget(from: userInfo, records: records),
                 deliveredAt: notification.date,
-                newestDeliveredAt: deliveredChats.filter { $0.0.shares(chat.ids) }.map { $0.1 }.max()
+                newestDeliveredAt: AppIconBadge.newestDelivery(of: chat, in: deliveredChats)
             ) {
                 cleared.append(chat.ids)
             }

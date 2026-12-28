@@ -227,6 +227,17 @@ extension NotificationCopyTests {
         XCTAssertFalse(done(newest: 120))
     }
 
+    /// Two notifications of a resumed chat share no id but a third's.
+    func testTheNewestNotificationOfAChatIsFoundThroughTheOnesBetween() {
+        func chat(_ ids: String...) -> AppIconBadge.Chat { AppIconBadge.Chat(ids: ids, waits: false) }
+        let delivered = [(chat: chat("live-a"), at: Date(timeIntervalSince1970: 100)),
+                         (chat: chat("live-a", "stored"), at: Date(timeIntervalSince1970: 110)),
+                         (chat: chat("live-b", "stored"), at: Date(timeIntervalSince1970: 120)),
+                         (chat: chat("other"), at: Date(timeIntervalSince1970: 130))]
+        XCTAssertEqual(AppIconBadge.newestDelivery(of: chat("live-a"), in: delivered), Date(timeIntervalSince1970: 120))
+        XCTAssertNil(AppIconBadge.newestDelivery(of: chat("gone"), in: delivered))
+    }
+
     /// A room read elsewhere leaves the app icon's number, its notification
     /// here included, once a list asked for since says nothing is newer.
     @MainActor
