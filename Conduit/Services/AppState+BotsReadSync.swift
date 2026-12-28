@@ -21,6 +21,8 @@ final class BotsReadSync {
     /// runs, noted read at every listing, doesn't send each time.
     static let sendGap: TimeInterval = 5
 
+    /// The dashboard what's below is about: a switch refills the runtime.
+    private var dashboardID: UUID?
     /// The exchange on its way; another asked for meanwhile follows it.
     fileprivate var running = false
     fileprivate var again = false
@@ -30,6 +32,13 @@ final class BotsReadSync {
     fileprivate var notedRooms: [String: Int] = [:]
     /// When the host last answered.
     fileprivate(set) var answeredAt: Date?
+
+    /// Starts over on another dashboard than the last exchange's.
+    fileprivate func take(_ dashboardID: UUID?) {
+        guard self.dashboardID != dashboardID else { return }
+        self.dashboardID = dashboardID
+        (lastAt, answeredAt, notedRooms) = (nil, nil, [:])
+    }
 
     /// What the host keeps: when each Bot Chat was read (the host's clock)
     /// by its bot's lowercased profile name, and each room's newest event
@@ -69,7 +78,7 @@ extension AppState {
     /// The user read this hosted room up to `seq`, in the ledger of the
     /// dashboard acted on.
     func noteRoomRead(_ roomID: String, seq: Int) {
-        shownRuntime.botsReadSync.notedRooms[roomID] = seq
+        botsReadSync(of: shownRuntime).notedRooms[roomID] = seq
         updateChatReadState {
             $0.markRoomSeen(roomID: roomID, seq: seq)
             $0.keepUnsentRoomRead(roomID, seq: seq)
@@ -82,14 +91,14 @@ extension AppState {
     /// other devices don't know of. Once per launch at each event.
     func isRoomReadNew(_ roomID: String, seq: Int) -> Bool {
         seq > chatReadState.roomSeenSeq(roomID) ?? Int.min
-            || seq > shownRuntime.botsReadSync.notedRooms[roomID] ?? Int.min
+            || seq > botsReadSync(of: shownRuntime).notedRooms[roomID] ?? Int.min
     }
 
     /// Sends what was just read on the dashboard acted on: at once, or once
     /// `BotsReadSync.sendGap` since its last exchange has passed.
     func sendBotsReadSoon() {
         let runtime = shownRuntime
-        let sync = runtime.botsReadSync
+        let sync = botsReadSync(of: runtime)
         guard botsReadBridge(for: runtime) != nil, sync.scheduled == nil else { return }
         let wait = sync.lastAt.map { min(BotsReadSync.sendGap, BotsReadSync.sendGap - Date().timeIntervalSince($0)) } ?? 0
         // Off the scope this runs in: the exchange names its runtime itself.
@@ -111,7 +120,7 @@ extension AppState {
         let others = keptDashboardRuntimes.filter { isInCombinedGroup($0.key) && $0.key != dashboardIDOnScreen }
         for id in others.keys { ensureKeptPluginReport(for: id) }
         for runtime in [runtimeOnScreen] + others.values.map(\.runtime) {
-            if let at = runtime.botsReadSync.answeredAt, maxAge > 0, Date().timeIntervalSince(at) < maxAge { continue }
+            if let at = botsReadSync(of: runtime).answeredAt, maxAge > 0, Date().timeIntervalSince(at) < maxAge { continue }
             await syncBotsRead(on: runtime)
         }
     }
@@ -120,7 +129,7 @@ extension AppState {
     /// takes up what it keeps. A failure leaves the reads waiting, saved
     /// with the ledger, for the next exchange.
     func syncBotsRead(on runtime: DashboardRuntime) async {
-        let sync = runtime.botsReadSync
+        let sync = botsReadSync(of: runtime)
         guard !sync.running else {
             sync.again = true
             return
@@ -130,8 +139,9 @@ extension AppState {
         repeat {
             sync.again = false
             guard let bridge = botsReadBridge(for: runtime) else { return }
-            sync.lastAt = Date()
             let dashboardID = self.dashboardID(of: runtime)
+            sync.take(dashboardID)
+            sync.lastAt = Date()
             let ledger = runtime.chatReadState.ledger
             let (bots, rooms) = (ledger.unsentBotReads, ledger.unsentRoomReads)
             let sends = !bots.isEmpty || !rooms.isEmpty
@@ -154,7 +164,7 @@ extension AppState {
         let far = runtime === runtimeOnScreen ? nil : dashboardID(of: runtime)
         let state = runtime.chatReadState
         var seen: [(ids: Set<String>, at: Date)] = []
-        for bot in far.map({ farBotRoster(in: $0) }) ?? runtime.botRoster {
+        for bot in far.map({ farBotRoster(in: $0) }) ?? shownBotRoster {
             guard let at = reads.bots[bot.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] else { continue }
             let ids = botChatReadIDs(bot, dashboardID: far)
             guard let known = state.botChatSeenTime(for: ids), known < at else { continue }
@@ -170,6 +180,11 @@ extension AppState {
         }
         // Another dashboard's dots publish nothing of their own on screen.
         if far != nil, !seen.isEmpty || !rooms.isEmpty { objectWillChange.send() }
+    }
+
+    private func botsReadSync(of runtime: DashboardRuntime) -> BotsReadSync {
+        runtime.botsReadSync.take(dashboardID(of: runtime))
+        return runtime.botsReadSync
     }
 
     /// Where a dashboard's reads go: its own bridge, once its plugin says it

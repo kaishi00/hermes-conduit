@@ -255,6 +255,8 @@ extension AppState {
             }) {
                 return true
             }
+            if appIconBadgeRoomIsRead(chat, rooms: groupRooms, askedAt: shownRuntime.groupRoomsAskedAt,
+                                      readState: chatReadState, deliveredAt: deliveredAt) { return true }
             return appIconBadgeBotChatIsDone(
                 chat,
                 dashboardID: activeDashboardID,
@@ -278,6 +280,9 @@ extension AppState {
             }
             let farRuntime = keptDashboardRuntimes[dashboardID]?.runtime
             let farReadState = farRuntime?.chatReadState ?? ChatReadState(ledger: storedChatReadLedger(dashboardID: dashboardID))
+            let farRooms = combinedDashboardRooms[dashboardID]
+            if appIconBadgeRoomIsRead(chat, rooms: farRooms?.rooms ?? [], askedAt: farRooms?.at,
+                                      readState: farReadState, deliveredAt: deliveredAt) { return true }
             return appIconBadgeBotChatIsDone(
                 chat,
                 dashboardID: dashboardID,
@@ -290,6 +295,20 @@ extension AppState {
             )
         case .failClosed:
             return false
+        }
+    }
+
+    /// Whether a delivered notification is a group chat's that has been read
+    /// up to its newest message, on another device perhaps (issue 5584). Only
+    /// by a list asked for since: an older one hasn't its message.
+    private func appIconBadgeRoomIsRead(
+        _ chat: AppIconBadge.Chat, rooms: [GroupRoom], askedAt: Date?, readState: ChatReadState, deliveredAt: Date?
+    ) -> Bool {
+        guard let askedAt, let deliveredAt, deliveredAt < askedAt else { return false }
+        let its = rooms.filter { chat.shares(["room:\($0.roomID)"]) }
+        return !its.isEmpty && its.allSatisfy { room in
+            guard let latest = room.latestSeq, let seen = readState.roomSeenSeq(room.roomID) else { return false }
+            return latest <= seen
         }
     }
 

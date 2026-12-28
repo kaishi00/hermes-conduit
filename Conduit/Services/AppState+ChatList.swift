@@ -1648,7 +1648,10 @@ extension AppState {
         // Hidden Bot Chats aren't in `readStateSessions` (`hidden=1`), so record
         // their seen watermark in the read ledger (#4366).
         if let sessionID = activeSessionId, let botIDs = botChatBadgeSessionIDs(for: sessionID) {
-            noteBotChatSeen(sessionIDs: botIDs, bot: botChatBadgeOwner(of: sessionID))
+            // Under a sheet or a room it reads here, as before, but isn't
+            // said to have been read to the user's other devices.
+            let shows = chatShownOnScreen == sessionID && !shownChatIsCovered
+            noteBotChatSeen(sessionIDs: botIDs, bot: shows ? botChatBadgeOwner(of: sessionID) : nil)
         }
     }
 
@@ -1674,7 +1677,8 @@ extension AppState {
             return
         }
         if let botIDs = botChatBadgeSessionIDs(for: sessionID) {
-            noteBotChatSeen(sessionIDs: botIDs, bot: botChatBadgeOwner(of: sessionID))
+            let shown = activeRoomSurface == nil && !shownChatIsCovered
+            noteBotChatSeen(sessionIDs: botIDs, bot: shown ? botChatBadgeOwner(of: sessionID) : nil)
         }
     }
 

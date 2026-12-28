@@ -926,8 +926,10 @@ extension AppState {
                                           stayed = rooms
                                           return true
                                       }) {
+                let askedAt = Date()
                 let (rooms, nextOffset) = try await self.groupsList(client)
                 guard self.groupRoomEpoch == epoch else { throw CancellationError() }
+                self.shownRuntime.groupRoomsAskedAt = askedAt
                 if !self.groupRoomsListed {
                     self.adoptKeptGroupRoomPictures()
                     self.groupRoomsListed = true

@@ -165,6 +165,43 @@ extension NotificationCopyTests {
         XCTAssertFalse(appState.isGroupRoomUnread(appState.groupRooms[0]))
     }
 
+    /// What a sheet covers reads here as before, but isn't shared.
+    @MainActor
+    func testABotChatUnderASheetIsntShared() {
+        let (appState, _) = unreadAppState("BotsReadCovered")
+        appState.botRoster = [unreadBot(lastActive: 1_000)]
+        appState.noteBotChatSession("bot-tip", profile: "atlas")
+        appState.chatCoveredBySheet = true
+        appState.activeSessionId = "bot-tip"
+        appState.noteActiveChatSeen()
+        XCTAssertNotNil(appState.chatReadState.botChatSeenTime(for: ["bot-tip"]))
+        XCTAssertTrue(appState.chatReadState.ledger.unsentBotReads.isEmpty)
+        appState.chatCoveredBySheet = false
+        appState.noteActiveChatSeen()
+        XCTAssertEqual(Array(appState.chatReadState.ledger.unsentBotReads.keys), ["atlas"])
+    }
+
+    /// A room read elsewhere leaves the app icon's number, its notification
+    /// here included, once a list asked for since says nothing is newer.
+    @MainActor
+    func testARoomReadElsewhereLeavesTheBadge() {
+        let (appState, _) = unreadAppState("BotsReadBadge")
+        appState.groupRooms = [unreadRoom(latestSeq: 8)]
+        appState.updateChatReadState { $0.markRoomSeen(roomID: "room-1", seq: 5) }
+        appState.runtimeOnScreen.groupRoomsAskedAt = Date(timeIntervalSince1970: 2_000)
+        func done(at seconds: TimeInterval) -> Bool {
+            appState.appIconBadgeKnowsDone(
+                AppIconBadge.Chat(ids: ["room:room-1"], waits: false),
+                target: ConduitNotificationTarget(profile: nil, sessionId: "room:room-1",
+                                                  dashboardID: appState.activeDashboardID, type: "response.ready"),
+                deliveredAt: Date(timeIntervalSince1970: seconds))
+        }
+        XCTAssertFalse(done(at: 1_900))
+        appState.takeUpBotsRead(BotsReadSync.Reads(rooms: ["room-1": 8]), on: appState.runtimeOnScreen)
+        XCTAssertTrue(done(at: 1_900))
+        XCTAssertFalse(done(at: 2_100), "the list is older than this one's message")
+    }
+
     /// Another combined dashboard's bots follow its own host's reads, in its
     /// own ledger: the dashboard on screen's are left alone.
     @MainActor
