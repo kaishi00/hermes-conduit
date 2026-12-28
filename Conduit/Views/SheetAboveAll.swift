@@ -252,6 +252,8 @@ final class SheetAboveAllHost {
     /// Entries are removed only when their controller dismisses or presentation
     /// aborts.
     private var liveSheets: [UUID: LiveSheet] = [:]
+    /// Those `close()` is taking down: nobody closed them, so an item back before one has gone shows again.
+    private var letGo: Set<UUID> = []
     private(set) var shownID: AnyHashable?
 
     var trackedSheetCount: Int {
@@ -327,6 +329,9 @@ final class SheetAboveAllHost {
                 let tookDown = under.map { $0.presentingViewController == nil || $0.isBeingDismissed } ?? false
                 Self.showing.remove(key)
                 self?.unregisterLiveSheet(token: sheetToken)
+                let wasLetGo = self?.letGo.remove(sheetToken) != nil
+                // Its item came back meanwhile: where it shows is decided anew.
+                if wasLetGo, let self, self.shownID == nil, self.decided?.id == id { self.decided = nil }
                 // Gone, so the same item can show again; a newer one keeps its own.
                 // (Its controller too, so the presentation check doesn't
                 // take a quick swipe for a refusal and show it again.)
@@ -339,7 +344,7 @@ final class SheetAboveAllHost {
                 if tookDown, let coordinator = under?.transitionCoordinator {
                     coordinator.animate(alongsideTransition: nil) { _ in Task { @MainActor in closed(true) } }
                 } else {
-                    closed(tookDown)
+                    closed(tookDown || wasLetGo)
                 }
             }
         }
@@ -412,6 +417,7 @@ final class SheetAboveAllHost {
         // until the controller actually dismisses.
         if let controller, controller.presentingViewController != nil, !controller.isBeingDismissed,
            controller.presentedViewController == nil {
+            if let token = liveSheets.first(where: { $0.value.controller === controller })?.key { letGo.insert(token) }
             controller.dismiss(animated: true)
         }
         controller = nil

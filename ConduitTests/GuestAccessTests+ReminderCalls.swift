@@ -688,6 +688,26 @@ private struct RingBesideAsk: View {
     }
 }
 
+private struct SheetItem: Identifiable, Equatable {
+    let id = UUID()
+}
+
+@MainActor
+private final class SheetItems: ObservableObject {
+    @Published var under: SheetItem?
+    @Published var over: SheetItem?
+}
+
+private struct TwoSheets: View {
+    @ObservedObject var items: SheetItems
+
+    var body: some View {
+        Color.clear
+            .sheetAboveAll(item: $items.under) { _ in Text(verbatim: "under") }
+            .sheetAboveAll(item: $items.over) { _ in Text(verbatim: "over") }
+    }
+}
+
 @MainActor
 private struct AskRig {
     let ring: RingRig
@@ -822,6 +842,45 @@ extension GuestAccessTests {
         XCTAssertEqual(rig.ring.calls.phase, .ringing)
         XCTAssertTrue(Self.asked(rig.ring.mailbox).isEmpty)
         XCTAssertEqual(rig.phone.reads, 0)
+    }
+
+    /// A sign-in that comes and goes takes a ring's sheet away and wants it back before it has closed: it shows again.
+    @MainActor
+    func testASheetWantedBackWhileItClosesShowsAgain() async throws {
+        let items = SheetItems()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: TwoSheets(items: items))
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            window.rootViewController?.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func sheets() -> Int {
+            var count = 0, top = window.rootViewController
+            while let next = top?.presentedViewController, !next.isBeingDismissed { count += 1; top = next }
+            return count
+        }
+        items.under = SheetItem()
+        await holds("one is up") { sheets() == 1 }
+        let over = SheetItem()
+        items.over = over
+        await holds("the other is over it") { sheets() == 2 }
+        try await Task.sleep(for: .seconds(1))
+        items.over = nil
+        await holds("it's closing") { sheets() == 1 }
+        items.over = over
+        await holds("it's back") { sheets() == 2 }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(items.over, over)
+        XCTAssertEqual(sheets(), 2)
+        // Closed for good stays closed.
+        items.over = nil
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertNil(items.over)
+        XCTAssertEqual(sheets(), 1)
     }
 
     /// A chat tapped open over both: neither is answered, by its opening or its closing.
