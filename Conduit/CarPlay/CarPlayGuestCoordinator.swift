@@ -49,6 +49,8 @@ final class CarPlayGuestCoordinator {
     private(set) var generation: UInt64 = 0
     /// Rotated by every start and end, so a late resume leaves a newer call alone.
     private var attempt: UInt64 = 0
+    /// Rotated by every pick: a button of an earlier pick's voice screen never acts on this one's call.
+    private var pick: UInt64 = 0
 
     private(set) var picked: SharedBotListing?
     private(set) var model: GuestChatModel?
@@ -121,7 +123,7 @@ final class CarPlayGuestCoordinator {
         self.interfacing = interfacing
         CarPlayBrowseTemplateFactory.carStyle = interfacing.carUserInterfaceStyle
         readGuests()
-        observeInterruptions()
+        watchInterruptions()
         // `objectWillChange` comes before the change.
         listWatching = app.objectWillChange.sink { [weak self] _ in
             Task { @MainActor [weak self] in self?.guestsChanged() }
@@ -135,19 +137,19 @@ final class CarPlayGuestCoordinator {
         if endsDrive {
             picked = nil
             model = nil
+            if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
+            interruptionObserver = nil
+            soundTaken = false
         }
         guard surface != .hidden else { return }
         generation &+= 1
         surface = .hidden
         endCall()
-        soundTaken = false
         chatWatching = nil
         interfacing = nil
         listWatching = nil
         list = nil
         shownRows = nil
-        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
-        interruptionObserver = nil
     }
 
     /// CarPlay took the voice screen off its stack, as opposed to showing Maps over it.
@@ -271,6 +273,7 @@ final class CarPlayGuestCoordinator {
             model = chat
         }
         picked = bot
+        pick &+= 1
         prepareCall()
         chatWatching = nil
         surface = .voice
@@ -506,7 +509,10 @@ final class CarPlayGuestCoordinator {
             self.template = previous.template
             templateControls = previous.controls
             isTemplatePresented = true
-            interfacing?.setRootTemplate(previous.template, animated: false, completion: nil)
+            interfacing?.setRootTemplate(previous.template, animated: false) { success, error in
+                guard !success || error != nil else { return }
+                carPlayGuestLogger.error("guest voice screen restore failed: \(LogRedaction.describing(error), privacy: .public)")
+            }
             return stateActivator(previous.template, shownState)
         }
         replaced = nil
@@ -526,6 +532,7 @@ final class CarPlayGuestCoordinator {
     /// Fenced like the owner's: a tap queued across a reconnect or a newer screen does nothing.
     func handlers() -> CarPlayVoiceActionHandlers {
         let generation = generation
+        let pick = pick
         func fenced(_ action: @escaping (CarPlayGuestCoordinator) -> Void) -> () -> Void {
             { [weak self] in
                 guard let self, self.generation == generation else { return }
@@ -533,6 +540,7 @@ final class CarPlayGuestCoordinator {
                     if self.surface == .list, !self.isListPresented { self.presentList(again: false) }
                     return
                 }
+                guard self.pick == pick else { return }
                 action(self)
             }
         }
@@ -544,7 +552,9 @@ final class CarPlayGuestCoordinator {
 
     // MARK: - Interruptions
 
-    private func observeInterruptions() {
+    /// For the whole drive, whichever side the car shows: iOS says that an interruption began only once,
+    /// so one that began over the driver's own tabs still holds a bot picked after them.
+    func watchInterruptions() {
         guard interruptionObserver == nil else { return }
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: .audioSessionInterruption, object: nil, queue: .main
@@ -687,6 +697,7 @@ final class CarPlaySceneRouter {
         self.interfacing = interfacing
         // Before anything is shown: a car can launch Conduit with no phone screen to start the guest's sessions.
         CarPlayGuestCoordinator.read(app)
+        guest.watchInterruptions()
         guest.onIdle = { [weak self] in Task { @MainActor [weak self] in self?.follow() } }
         owner.showSharedBots = { [weak self] in self?.showSharedBots() }
         owner.hasSharedBots = { [app] in !CarPlayGuestCoordinator.shared(in: app).isEmpty }

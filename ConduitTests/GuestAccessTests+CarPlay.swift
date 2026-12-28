@@ -482,6 +482,53 @@ extension GuestAccessTests {
         }
     }
 
+    /// iOS tells of an interruption once: one that began before a look at the driver's own tabs, or during it,
+    /// still holds a bot picked after. The next drive starts without it.
+    @MainActor
+    func testAnInterruptionOutlastsTheDriversOwnTabs() async throws {
+        for beganHidden in [false, true] {
+            let car = try car()
+            car.guest.show(on: car.spy)
+            if !beganHidden { AudioSessionInterruption.began.post() }
+            car.guest.hide()
+            if beganHidden { AudioSessionInterruption.began.post() }
+            car.guest.show(on: car.spy)
+            try car.pick()
+            try await waitUntil { car.guest.shownState == .ready }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertTrue(car.captures.isEmpty)
+            AudioSessionInterruption.ended(shouldResume: true).post()
+            try await waitUntil { car.guest.shownState == .listening && car.captures.count == 1 }
+
+            AudioSessionInterruption.began.post()
+            car.guest.hide(endsDrive: true)
+            car.guest.show(on: car.spy)
+            try car.pick()
+            try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+            car.guest.hide(endsDrive: true)
+        }
+    }
+
+    /// A button of an earlier pick's screen, handled late, leaves the next pick's call alone.
+    @MainActor
+    func testAnEarlierPicksButtonsLeaveTheNextCallAlone() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        let old = car.guest.handlers()
+        car.guest.end()
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
+        let call = car.guest.call
+        old.toggleMicrophone()
+        old.endConversation()
+        XCTAssertTrue(car.guest.call === call)
+        XCTAssertEqual(car.guest.call?.phase, .listening)
+        car.guest.handlers().endConversation()
+        XCTAssertEqual(car.guest.surface, .list)
+    }
+
     /// By itself the call only goes on in its own chat: one busy with words from the phone waits for Listen.
     @MainActor
     func testAResumeNeverMovesToAnotherChat() async throws {

@@ -9,7 +9,8 @@
 //  transcript text, reasoning, or failure detail ever crosses this boundary —
 //  the associated failure message of `.failed` is deliberately dropped here.
 //  The one piece of user text is a chat's title in Ready, shortened, which
-//  says where Listen talks.
+//  says where Listen talks. A guest's call names the bot and its owner there
+//  and through the call (CarPlayGuestCoordinator).
 //  The Error state instead names what to fix (`VoiceSetupIssue`), which the
 //  coordinator works out from the app's own state.
 //
