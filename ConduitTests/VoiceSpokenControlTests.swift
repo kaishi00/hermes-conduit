@@ -293,6 +293,20 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         leaving.cancel()
         XCTAssertTrue(leaving.takesBack("Goodbye", at: 22, endPhrases: ends))
 
+        // A word cut in two by the model's end is read whole; one that was all there isn't joined to the next.
+        for (open, piece, takesBack) in [("Okay, Goodb", "ye then, talk to you soon.", false), ("Okay, goodbye", " Wait, don't hang up.", true),
+                                         ("", "ye then, talk to you soon.", true)] {
+            leaving.start(at: 25)
+            leaving.modelEnds(at: 25, open: open)
+            XCTAssertEqual(leaving.takesBack(piece, at: 25.5, endPhrases: ends), takesBack, open + piece)
+        }
+        // "Goodbye" counts whatever their list holds, whole or in pieces.
+        leaving.start(at: 27)
+        leaving.modelEnds(at: 27)
+        for piece in ["Good", "bye then, talk to you soon."] {
+            XCTAssertFalse(leaving.takesBack(piece, at: 27.5, endPhrases: ["later"]), piece)
+        }
+
         // Anything else keeps the call, however soon after.
         for words in ["Wait, don't hang up.", "One more thing.", "Goo"] {
             leaving.start(at: 30)

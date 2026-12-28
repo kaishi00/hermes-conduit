@@ -1858,7 +1858,7 @@ final class GeminiLiveConversationController: ObservableObject {
                     continue
                 }
                 leaveOnceAnswered()
-                leaving.modelEnds(at: now().timeIntervalSinceReferenceDate)
+                leaving.modelEnds(at: now().timeIntervalSinceReferenceDate, open: transcript.last { $0.id == openUserEntry }?.text ?? "")
                 leaving.told(answering, at: now().timeIntervalSinceReferenceDate)
                 if session?.isReady == true, !unanswerable.contains(answering) {
                     session?.send(.toolResponse(

@@ -497,8 +497,13 @@ extension GuestApp {
 extension GuestNotifications {
     /// The ring a shown notification is of, silent as it is.
     nonisolated static func ringTap(content: UNNotificationContent) -> GuestRingTap? {
-        var tap = ringTap(userInfo: content.userInfo)
-        tap?.isSilent = content.sound == nil
+        ringTap(userInfo: content.userInfo, isSilent: content.sound == nil)
+    }
+
+    /// The same from a kept `userInfo`, for one that couldn't be read at once.
+    nonisolated static func ringTap(userInfo: [AnyHashable: Any], isSilent: Bool) -> GuestRingTap? {
+        var tap = ringTap(userInfo: userInfo)
+        tap?.isSilent = isSilent
         return tap
     }
 

@@ -683,8 +683,9 @@ extension GuestAccessTests {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "guest-reminder-ring", withExtension: "wav"))
         let size = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int)
         XCTAssertLessThan(Double(size - 44) / 32_000, 30)
-        // The extension sets it: iOS looks there for a notification it changed.
-        let plugIn = try XCTUnwrap(Bundle(url: Bundle.main.bundleURL.appendingPathComponent("PlugIns/ConduitNotificationService.appex")))
+        // The extension sets it: iOS looks there for a notification it changed. The nightly's build has no
+        // extensions; scripts/tests/test_notification_extension_sounds.py checks what they're built from.
+        guard let plugIn = Bundle(url: Bundle.main.bundleURL.appendingPathComponent("PlugIns/ConduitNotificationService.appex")) else { return }
         XCTAssertNotNil(plugIn.url(forResource: "guest-reminder-ring", withExtension: "wav"))
     }
 

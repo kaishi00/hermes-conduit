@@ -246,6 +246,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 var waitsToRing = false
                 if case .unreadable = tap { waitsToRing = request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier }
                 let ringWaits = waitsToRing
+                let isSilent = request.content.sound == nil
                 Task { @MainActor in
                     let openChat: @MainActor (Int) -> Void = { tries in GuestApp.shared.openTapped(
                         first: tap,
@@ -266,7 +267,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                     if ringWaits {
                         GuestApp.shared.openRingTapped(
                             answer: ringAnswer,
-                            read: { GuestNotifications.ringTap(userInfo: userInfo) },
+                            read: { GuestNotifications.ringTap(userInfo: userInfo, isSilent: isSilent) },
                             opened: { PushNotificationService.shared.standDownWaitingTap { HermesNativeCalls.shared.isAnswered($0) } },
                             otherwise: { openChat(1) })
                     } else {

@@ -146,14 +146,16 @@ enum VoiceSpokenCommands {
         }
     }
 
+    /// "Bye" counts whatever their list holds: a model goes by it too.
+    private static let alwaysGoodbye = ["goodbye", "bye"]
+
     /// Whether words say goodbye, also inside a longer sentence ("Okay,
     /// goodbye then, talk to you soon."). Asking to hang up has to be all
-    /// they say: "Wait, don't hang up" is no goodbye. "Bye" counts whatever
-    /// their list holds: a model goes by it too.
+    /// they say: "Wait, don't hang up" is no goodbye.
     static func saysGoodbye(_ words: String, endPhrases: [String]) -> Bool {
         if asksToEndCall(words, endPhrases: endPhrases) { return true }
         let said = commandWords(words).joined(separator: " ")
-        return (endPhrases + ["goodbye", "bye"]).contains { phrase in
+        return (endPhrases + alwaysGoodbye).contains { phrase in
             let key = commandWords(phrase).joined(separator: " ")
             guard !key.isEmpty else { return false }
             // Chinese and Japanese are written without spaces.
@@ -170,7 +172,7 @@ enum VoiceSpokenCommands {
         stripCourtesies(&words)
         guard !words.isEmpty else { return true }
         let said = words.joined()
-        return leadingCourtesies.contains(words) || endPhrases.contains { commandWords($0).joined().hasPrefix(said) }
+        return leadingCourtesies.contains(words) || (endPhrases + alwaysGoodbye).contains { commandWords($0).joined().hasPrefix(said) }
     }
 
     /// Whether words handed over before their turn ended may still turn
@@ -292,8 +294,9 @@ struct LiveLeaveTaking {
     private var takenBackDue: TimeInterval?
     private var paused = false
     private var modelEndedAt: TimeInterval?
-    /// What they said since.
+    /// What they said since, and the word it may have cut in two.
     private var late = ""
+    private var begun = ""
     /// The handoffs whose answer is still to come: one answered, or
     /// cancelled, says nothing of the others.
     private var owed: Set<String> = []
@@ -374,10 +377,12 @@ struct LiveLeaveTaking {
         modelEndedAt = nil
     }
 
-    /// The model closed the call itself, and the call stays.
-    mutating func modelEnds(at time: TimeInterval) {
+    /// The model closed the call itself, and the call stays. `open` is what
+    /// they're saying so far: a word cut in two ("Goodb" … "ye") is read whole.
+    mutating func modelEnds(at time: TimeInterval, open: String = "") {
         modelEndedAt = time
         late = ""
+        begun = String(open.reversed().prefix(while: \.isLetter).reversed())
     }
 
     /// Whether a piece of what they're saying takes the goodbye back. Right
@@ -385,6 +390,7 @@ struct LiveLeaveTaking {
     /// written late; anything else ("Wait, don't hang up") keeps the call.
     mutating func takesBack(_ piece: String, at time: TimeInterval, endPhrases: [String]) -> Bool {
         guard isTail(at: time) else { return true }
+        if late.isEmpty, piece.first?.isLetter == true { late = begun }
         late += piece
         return !VoiceSpokenCommands.mayBeGoodbye(late, endPhrases: endPhrases)
     }

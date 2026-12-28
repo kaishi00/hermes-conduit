@@ -426,6 +426,11 @@ final class LiveCallGapTests: XCTestCase {
         call.session.onEvent?(.inputTranscription(" Wait, don't hang up."))
         transcriber.answer(0, "Book a table.")
         await settle(until: { call.controller.pendingTextTurnCountForTesting > 0 })
+        call.session.onEvent?(.turnComplete)
+        call.now += 5
+        call.controller.flushPendingTextIfIdle()
+        XCTAssertEqual(call.session.textTurns, [LiveCallGap.note("Book a table.")])
+        call.session.onEvent?(.turnComplete)
         call.now += 60
         XCTAssertFalse(call.controller.endIfLeavingIsDue())
         XCTAssertFalse(call.controller.isEnding)

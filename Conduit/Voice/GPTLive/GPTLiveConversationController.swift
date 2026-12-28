@@ -2112,7 +2112,7 @@ final class GPTLiveConversationController: ObservableObject {
             // until it has them; the goodbye itself, until it's done with them.
             let byModel = VoiceSpokenCommands.isEndCallMarker(ownWords)
             if leaving.isWriting || !byModel, staysAfterGoodbye() {
-                if byModel { leaving.modelEnds(at: now().timeIntervalSinceReferenceDate) }
+                if byModel { leaving.modelEnds(at: now().timeIntervalSinceReferenceDate, open: transcript.last { $0.id == openUserEntry }?.text ?? "") }
                 return holdEnd(id)
             }
             requestEnd()
