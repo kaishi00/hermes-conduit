@@ -1439,6 +1439,7 @@ extension AppState {
         guard !pulsePluginUnanswered, !notifierPlugin.reports(PulseClient.feedCapability) else { return }
         if pulseHomeChatID != nil { pulseHomeChatID = nil }
         rememberPulseHome(nil, profile: nil)
+        notePulseDue(nil, dashboardID: activeDashboardID)
     }
 
     /// A plugin that serves Pulse on a dashboard whose Pulse chat this phone
@@ -1475,6 +1476,7 @@ extension AppState {
             return
         }
         let dashboard = activeDashboardID
+        let started = Date()
         // Looks off: this read keeps only the counts and sources; the Pulse
         // screen's own load asks for them.
         // The one on screen's own plugin, whichever Pulse the page shows.
@@ -1482,6 +1484,8 @@ extension AppState {
               activeDashboardID == dashboard else {
             return
         }
+        // One applied since this read began (a card just marked done) knows better.
+        if let applied = pulseFeedAppliedAt, applied.dashboard == dashboard, applied.at > started { return }
         applyPulseFeed(page)
     }
 

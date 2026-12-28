@@ -132,9 +132,18 @@ extension AppState {
 
     /// What a dashboard's Pulse feed says is urgent or due, for Urgent and
     /// due only (notifier issue 2086); nil from a plugin that doesn't say,
-    /// or for one with no Pulse.
+    /// or for one with no Pulse. One Hermes saved as two dashboards has one
+    /// count.
     func notePulseDue(_ count: Int?, dashboardID: UUID?) {
-        if AppIconBadge.notePulseDue(count, dashboardID: dashboardID?.uuidString) { scheduleAppIconBadgeRefresh() }
+        var changed = AppIconBadge.notePulseDue(count, dashboardID: dashboardID?.uuidString)
+        if count != nil {
+            for twin in combinedHermesTwins(of: dashboardID) {
+                changed = AppIconBadge.notePulseDue(nil, dashboardID: twin.uuidString) || changed
+            }
+        }
+        // Counted again under Urgent and due only even so: a push shown over
+        // Conduit already noted its count, without moving the icon.
+        if changed || (count != nil && AppIconBadge.mode == .urgent) { scheduleAppIconBadgeRefresh() }
     }
 
     /// Under Urgent and due only, reads Pulse's feed for its count on tabs

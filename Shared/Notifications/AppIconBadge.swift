@@ -136,7 +136,7 @@ enum AppIconBadge {
     // MARK: Stored in the App Group
 
     private static let modeKey = "conduit.notifications.badgeMode"
-    private static let pulseDueKey = "conduit.notifications.pulseDue"
+    private static let pulseDueKeyPrefix = "conduit.notifications.pulseDue."
     private static let ledgerKey = "conduit.notifications.badgeLedger"
     private static let ledgerLock = NSLock()
     private static let ledgerQueue = DispatchQueue(label: "com.milim.relay.badge-ledger", qos: .utility)
@@ -159,9 +159,14 @@ enum AppIconBadge {
     /// How many of each dashboard's Pulse cards are urgent or due, by its id,
     /// as its plugin last said: in Pulse's feed, or in a Pulse push the
     /// extension opened. Kept in every mode, so picking Urgent and due only
-    /// has a number at once.
+    /// has a number at once. A key for each dashboard, so the app and the
+    /// extension never write over each other's.
     static func pulseDue(in defaults: UserDefaults? = NotificationSharedSettings.defaults) -> [String: Int] {
-        defaults?.dictionary(forKey: pulseDueKey) as? [String: Int] ?? [:]
+        var due: [String: Int] = [:]
+        for (key, value) in defaults?.dictionaryRepresentation() ?? [:] where key.hasPrefix(pulseDueKeyPrefix) {
+            due[String(key.dropFirst(pulseDueKeyPrefix.count))] = value as? Int
+        }
+        return due
     }
 
     /// Notes what `dashboardID`'s plugin said; nil for one that says
@@ -171,11 +176,10 @@ enum AppIconBadge {
     static func notePulseDue(
         _ count: Int?, dashboardID: String?, in defaults: UserDefaults? = NotificationSharedSettings.defaults
     ) -> Bool {
-        guard let key = dashboardID.flatMap(UUID.init(uuidString:))?.uuidString else { return false }
-        var due = pulseDue(in: defaults)
-        guard due[key] != count else { return false }
-        due[key] = count
-        defaults?.set(due, forKey: pulseDueKey)
+        guard let defaults, let id = dashboardID.flatMap(UUID.init(uuidString:))?.uuidString else { return false }
+        let key = pulseDueKeyPrefix + id
+        guard defaults.object(forKey: key) as? Int != count else { return false }
+        if let count { defaults.set(count, forKey: key) } else { defaults.removeObject(forKey: key) }
         return true
     }
 
