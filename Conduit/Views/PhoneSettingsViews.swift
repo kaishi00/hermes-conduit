@@ -47,6 +47,11 @@ struct PhoneSettingsPage: View {
     private var showsContactEdits: Bool {
         appState.notifierPlugin.reports(AppState.phoneContactEditsCapability) || choices.contactsEdit
     }
+    /// Also while one is on, so it can be turned off when the plugin went back.
+    private var showsContactDates: Bool {
+        appState.notifierPlugin.reports(AppState.phoneContactDatesCapability)
+            || engine.people.contains { $0.sharedDates != nil }
+    }
     private var showsShortcuts: Bool {
         appState.notifierPlugin.reports(AppState.phoneShortcutsCapability) || choices.shortcuts
     }
@@ -448,6 +453,17 @@ struct PhoneSettingsPage: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
             }
+            if choices.contacts, showsContactDates {
+                Text(AppLocalization.string("If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. If one is missing, pick the person again.", table: .phone))
+                    .scaledFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings.phone.contacts.dates")
+                if appState.pulseBringsUpBirthdays {
+                    Text(AppLocalization.string("Pulse brings up the ones you turn on the same way.", table: .phone))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
             if choices.contacts, showsContactEdits {
                 Toggle(isOn: binding(\.contactsEdit)) {
                     Text("Let Hermes ask to add or change contacts")
@@ -460,6 +476,15 @@ struct PhoneSettingsPage: View {
             if choices.contacts {
                 ForEach(engine.people) { person in
                     PhonePersonRow(person: person, problem: engine.peopleProblems[person.id],
+                                   dates: showsContactDates ? person.dateKinds : [],
+                                   shareDate: { kind, on in
+                                       var people = engine.people
+                                       guard let index = people.firstIndex(where: { $0.id == person.id }) else { return }
+                                       Haptics.selection()
+                                       people[index].share(kind, on)
+                                       engine.savePeople(people)
+                                       syncPeople()
+                                   },
                                    allowAccess: { showsContactAccess = true }) { relation in
                         var people = engine.people
                         guard let index = people.firstIndex(where: { $0.id == person.id }) else { return }
@@ -776,6 +801,9 @@ struct PhonePersonRow: View {
     let person: PhonePerson
     /// Why the last read from Contacts missed them, if it did.
     var problem: PhonePersonProblem?
+    /// The dates on their card to offer, each with its own switch.
+    var dates: [PhoneContactDate.Kind] = []
+    var shareDate: (PhoneContactDate.Kind, Bool) -> Void = { _, _ in }
     /// Opens limited Contacts access's picker.
     var allowAccess: () -> Void = {}
     let save: (String) -> Void
@@ -783,6 +811,31 @@ struct PhonePersonRow: View {
     @State private var relation = ""
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            card
+            ForEach(dates) { dateSwitch($0) }
+        }
+    }
+
+    private func dateSwitch(_ kind: PhoneContactDate.Kind) -> some View {
+        let days = PhoneDateWords(person: person, kind: kind)
+        return Toggle(isOn: Binding(get: { person.shares(kind) }, set: { shareDate(kind, $0) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(days.title)
+                    .scaledFont(.subheadline)
+                if let next = days.next {
+                    Text(next)
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        // VoiceOver may land on a switch without passing the name above it.
+        .accessibilityLabel(Text(verbatim: [person.name, days.title, days.next].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityIdentifier("settings.phone.contacts.date.\(kind.rawValue)")
+    }
+
+    private var card: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(person.name)
@@ -840,6 +893,31 @@ struct PhonePersonRow: View {
                 .scaledFont(.caption)
                 .foregroundStyle(.orange)
         }
+    }
+}
+
+/// What a date's switch says before anything is shared: what it is, and the
+/// day it next falls on.
+struct PhoneDateWords {
+    let title: String
+    let next: String?
+
+    init(person: PhonePerson, kind: PhoneContactDate.Kind, now: Date = Date(), timeZone: TimeZone = .current,
+         locale: Locale = AppLocalization.formattingLocale) {
+        let dates = (person.otherDates ?? []).filter { $0.kind == kind }
+        switch kind {
+        case .birthday:
+            let calendar = dates.first.flatMap { PhoneContactDate.identifier(of: $0.calendar) }
+                .flatMap { locale.localizedString(for: $0) } ?? ""
+            title = AppLocalization.string("Share birthday (\(calendar))", table: .phone)
+        case .anniversary:
+            title = AppLocalization.string("Share anniversary", table: .phone)
+        }
+        // The days are GMT's (PhoneContactDate.days).
+        let style = Date.FormatStyle(date: .long, time: .omitted, locale: locale,
+                                     calendar: Calendar(identifier: .gregorian), timeZone: PhoneContactDate.gmt)
+        let days = dates.compactMap { $0.days(after: now, in: timeZone, count: 1).first }.sorted().map { $0.formatted(style) }
+        next = days.isEmpty ? nil : AppLocalization.string("Next: \(days.formatted(.list(type: .and).locale(locale)))", table: .phone)
     }
 }
 

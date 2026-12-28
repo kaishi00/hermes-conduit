@@ -30,27 +30,6 @@ struct PhonePerson: Codable, Equatable, Identifiable {
         var label: String?
     }
 
-    /// A date of theirs that comes round every year, beside the Gregorian
-    /// birthday: an alternate birthday kept in another calendar (Chinese
-    /// lunar, Hebrew and the rest iOS knows). Sent with the days it next
-    /// falls on in the Gregorian calendar, worked out on the phone, which
-    /// knows every calendar iOS does (the host converts none).
-    struct ContactDate: Codable, Equatable {
-        /// `birthday`, `anniversary` or `other`.
-        var kind: String
-        /// Apple's calendar identifier: `chinese`, `hebrew`, `gregorian`...
-        var calendar: String
-        /// The month and day in that calendar.
-        var month: Int
-        var day: Int
-        /// The year it began, when known.
-        var year: Int?
-        /// The user's own name for it, when it has one.
-        var label: String?
-        /// A month repeated twice in the year (a leap month, 闰月).
-        var leap: Bool?
-    }
-
     /// Stable for the same contact: its identifier, hashed.
     var id: String
     var name: String
@@ -62,9 +41,13 @@ struct PhonePerson: Codable, Equatable, Identifiable {
     var emails: [Email] = []
     /// `YYYY-MM-DD`, or `--MM-DD` without a year.
     var birthday: String?
-    /// Dates that come round every year beside the Gregorian birthday: an
-    /// alternate birthday kept in another calendar, read from Contacts.
-    var dates: [ContactDate] = []
+    /// The card's birthday in another calendar and its anniversaries, for
+    /// the People rows; only what `sharedDates` names is sent. Nil when they
+    /// weren't read. Optional, like `sharedDates`, so a list saved before
+    /// Conduit read them still loads.
+    var otherDates: [PhoneContactDate]?
+    /// Which of them the user turned on for this person.
+    var sharedDates: [PhoneContactDate.Kind]?
     /// The contact's identifier on this phone, to read them again. Never
     /// sent. Nil for someone picked before Conduit kept it.
     var contactID: String?
@@ -95,10 +78,8 @@ struct PhonePerson: Codable, Equatable, Identifiable {
             }
         }
         if let birthday { value["birthday"] = birthday }
-        if !dates.isEmpty {
-            let dated = dates.compactMap { $0.json }
-            if !dated.isEmpty { value["dates"] = dated }
-        }
+        let dates = sharedDatesJSON()
+        if !dates.isEmpty { value["dates"] = dates }
         return value
     }
 
@@ -127,104 +108,6 @@ struct PhonePerson: Codable, Equatable, Identifiable {
             return String(format: "%04d-%02d-%02d", year, month, day)
         }
         return String(format: "--%02d-%02d", month, day)
-    }
-
-    /// Apple's calendar identifier, as the host takes it (`chinese`,
-    /// `hebrew`, ...).
-    static func calendarName(_ identifier: Calendar.Identifier) -> String {
-        switch identifier {
-        case .gregorian: return "gregorian"
-        case .buddhist: return "buddhist"
-        case .chinese: return "chinese"
-        case .coptic: return "coptic"
-        case .ethiopicAmeteMihret: return "ethiopic"
-        case .ethiopicAmeteAlem: return "ethiopic-amete-alem"
-        case .hebrew: return "hebrew"
-        case .iso8601: return "iso8601"
-        case .indian: return "indian"
-        case .islamic: return "islamic"
-        case .islamicCivil: return "islamic-civil"
-        case .japanese: return "japanese"
-        case .persian: return "persian"
-        case .republicOfChina: return "roc"
-        case .islamicTabular: return "islamic-tbla"
-        case .islamicUmmAlQura: return "islamic-umalqura"
-        @unknown default: return "gregorian"
-        }
-    }
-
-    /// The calendar an identifier above names; nil for one this build
-    /// doesn't know.
-    static func calendar(_ name: String) -> Calendar.Identifier? {
-        switch name {
-        case "gregorian": return .gregorian
-        case "buddhist": return .buddhist
-        case "chinese": return .chinese
-        case "coptic": return .coptic
-        case "ethiopic": return .ethiopicAmeteMihret
-        case "ethiopic-amete-alem": return .ethiopicAmeteAlem
-        case "hebrew": return .hebrew
-        case "iso8601": return .iso8601
-        case "indian": return .indian
-        case "islamic": return .islamic
-        case "islamic-civil": return .islamicCivil
-        case "japanese": return .japanese
-        case "persian": return .persian
-        case "roc": return .republicOfChina
-        case "islamic-tbla": return .islamicTabular
-        case "islamic-umalqura": return .islamicUmmAlQura
-        default: return nil
-        }
-    }
-}
-
-extension PhonePerson.ContactDate {
-    /// The days ahead the phone works out: enough for Pulse's look ahead
-    /// (two weeks) and the years after.
-    static let occurrences = 5
-
-    /// The days this date next falls on in the Gregorian calendar, soonest
-    /// first, as `YYYY-MM-DD`. None when the calendar isn't one this build
-    /// knows.
-    func days(after now: Date = Date(), count: Int = occurrences) -> [String] {
-        guard let identifier = PhonePerson.calendar(calendar) else { return [] }
-        let cal = Calendar(identifier: identifier)
-        var parts = DateComponents(month: month, day: day)
-        parts.isLeapMonth = leap ?? false
-        var found: [String] = []
-        var cursor = now
-        for _ in 0..<count {
-            guard let next = cal.nextDate(after: cursor, matching: parts,
-                                          matchingPolicy: .nextTimePreservingSmallerComponents) else { break }
-            found.append(Self.day(next))
-            // Past this one: a leap day of the same month is never the same
-            // instant.
-            cursor = next.addingTimeInterval(3600)
-        }
-        return found
-    }
-
-    /// `YYYY-MM-DD` in the Gregorian calendar, in the phone's own time zone.
-    private static func day(_ date: Date) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-    }
-
-    /// As the host takes it; nil when no day could be worked out (the
-    /// host needs at least one).
-    var json: [String: Any]? {
-        let found = days()
-        guard !found.isEmpty else { return nil }
-        var value: [String: Any] = ["kind": kind, "calendar": calendar, "month": month, "day": day,
-                                    "occurrences": found]
-        if let year, year > 0, year != NSDateComponentUndefined { value["year"] = year }
-        if let label = label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
-            value["label"] = String(label.prefix(60))
-        }
-        if leap == true { value["leap"] = true }
-        return value
     }
 }
 
@@ -261,14 +144,21 @@ extension PhonePerson {
             }.filter { $0.address.contains("@") && !$0.address.contains(" ") && $0.address.count <= 254 }.prefix(10))
         }
         if has(CNContactBirthdayKey), let parts = contact.birthday { birthday = Self.birthday(parts) }
-        if has(CNContactAlternateBirthdayKey), let parts = contact.alternateBirthday,
-           let month = parts.month, let day = parts.day, (1...12).contains(month), (1...31).contains(day) {
-            let name = parts.calendar.map { Self.calendarName($0.identifier) } ?? "gregorian"
-            let year = parts.year.flatMap { $0 > 0 && $0 != NSDateComponentUndefined ? $0 : nil }
-            let kept = Self.ContactDate(kind: "birthday", calendar: name, month: month, day: day, year: year,
-                                        label: nil, leap: parts.isLeapMonth == true ? true : nil)
-            if kept.json != nil { dates.append(kept) }
+        if has(CNContactNonGregorianBirthdayKey), has(CNContactDatesKey) { otherDates = Self.dates(on: contact) }
+    }
+
+    /// Their birthday in another calendar, and the dates under Contacts' own
+    /// Anniversary label. A label someone typed is never guessed at, and no
+    /// other date is read.
+    private static func dates(on contact: CNContact) -> [PhoneContactDate] {
+        let birthday = contact.nonGregorianBirthday.flatMap { PhoneContactDate(kind: .birthday, parts: $0) }
+        var anniversaries: [PhoneContactDate] = []
+        for value in contact.dates where value.label == CNLabelDateAnniversary {
+            guard let date = PhoneContactDate(kind: .anniversary, parts: value.value as DateComponents),
+                  !anniversaries.contains(date) else { continue }
+            anniversaries.append(date)
         }
+        return [birthday].compactMap { $0 } + anniversaries.prefix(PhoneContactDate.maximumAnniversaries)
     }
 }
 
@@ -331,7 +221,7 @@ struct SystemContactsSource: PhoneContactsSource {
         [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
             + [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactNicknameKey, CNContactOrganizationNameKey,
                CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactBirthdayKey,
-               CNContactAlternateBirthdayKey].map { $0 as CNKeyDescriptor }
+               CNContactNonGregorianBirthdayKey, CNContactDatesKey].map { $0 as CNKeyDescriptor }
     }
 
     func read(_ identifiers: [String]) async -> [String: PhoneContactRead] {
@@ -437,13 +327,14 @@ enum PhonePeopleStore {
     }
 
     /// The picked contacts added to `people`: someone picked again keeps
-    /// their relation and gets what the contact says now.
+    /// their relation and the dates turned on for them, and gets what the
+    /// contact says now.
     static func merging(_ picked: [PhonePerson], into people: [PhonePerson]) -> [PhonePerson] {
         var result = people
         for person in picked {
             if let index = result.firstIndex(where: { $0.id == person.id }) {
                 var updated = person
-                updated.relation = result[index].relation
+                updated.keepChoices(of: result[index])
                 result[index] = updated
             } else {
                 result.append(person)
@@ -452,8 +343,8 @@ enum PhonePeopleStore {
         return Array(result.prefix(PhonePerson.maximum))
     }
 
-    /// `people` with what Contacts says now, each keeping their id and
-    /// relation; someone not read keeps what Conduit last read, with why
+    /// `people` with what Contacts says now, each keeping their id, relation
+    /// and the dates turned on for them; someone not read keeps what Conduit last read, with why
     /// in `problems`. `found`: identifiers found for people picked before
     /// Conduit kept them, nil when Contacts couldn't be searched for them.
     static func refreshed(_ people: [PhonePerson], reads: [String: PhoneContactRead], found: [String: String]?,
@@ -472,7 +363,7 @@ enum PhonePeopleStore {
             case .person(var fresh)?:
                 fresh.id = person.id
                 fresh.contactID = identifier
-                fresh.relation = person.relation
+                fresh.keepChoices(of: person)
                 return fresh
             case .problem(let problem)?:
                 problems[person.id] = problem

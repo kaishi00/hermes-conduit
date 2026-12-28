@@ -1588,40 +1588,6 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(PhonePerson.isDialable("--- ..."))
     }
 
-    /// A picked person's alternate birthday (a lunar one, say) goes to the
-    /// host with the days it next falls on in the Gregorian calendar: the
-    /// phone works them out, the host converts no calendar.
-    func testAPickedPersonsAlternateBirthdayGoesWithTheDaysItNextFallsOn() throws {
-        XCTAssertEqual(PhonePerson.calendarName(.chinese), "chinese")
-        XCTAssertEqual(PhonePerson.calendarName(.hebrew), "hebrew")
-        XCTAssertEqual(PhonePerson.calendar("chinese"), .chinese)
-        XCTAssertNil(PhonePerson.calendar("martian"))
-        let lunar = PhonePerson.ContactDate(kind: "birthday", calendar: "chinese", month: 11, day: 25)
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-19T12:00:00Z"))
-        let days = lunar.days(after: now)
-        XCTAssertEqual(days.count, PhonePerson.ContactDate.occurrences)
-        XCTAssertEqual(days, days.sorted())
-        XCTAssertTrue(days.allSatisfy { $0 > "2026-12-19" && $0.count == 10 && $0.dropFirst(4).hasPrefix("-") })
-        // A year apart, give or take a leap month.
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        for (first, second) in zip(days, days.dropFirst()) {
-            let gap = try XCTUnwrap(formatter.date(from: second).flatMap { end in
-                formatter.date(from: first).map { end.timeIntervalSince($0) }
-            })
-            XCTAssertTrue((300 * 86400...400 * 86400).contains(gap))
-        }
-        let person = PhonePerson(id: "p_1", name: "Luke Zhu", dates: [lunar])
-        let sent = try XCTUnwrap((person.json["dates"] as? [[String: Any]])?.first)
-        XCTAssertEqual(sent["kind"] as? String, "birthday")
-        XCTAssertEqual(sent["calendar"] as? String, "chinese")
-        XCTAssertEqual(sent["month"] as? Int, 11)
-        XCTAssertEqual(sent["day"] as? Int, 25)
-        XCTAssertEqual((sent["occurrences"] as? [String])?.count, PhonePerson.ContactDate.occurrences)
-        // A calendar this build doesn't know sends nothing for it.
-        XCTAssertNil(PhonePerson.ContactDate(kind: "birthday", calendar: "martian", month: 1, day: 1).json)
-    }
-
     /// Issue: a contact edited in Contacts after it was picked never reached
     /// Hermes. With Contacts access each sync reads the picked people again;
     /// someone it can't read keeps their last copy and is flagged.
@@ -1668,6 +1634,50 @@ extension HermesVoiceGatewayTimeoutTests {
         // Removed in Conduit: the flag goes with them.
         engine.savePeople([])
         XCTAssertTrue(engine.peopleProblems.isEmpty)
+    }
+
+    /// A date on a picked person's card beside the birthday reaches the host
+    /// only once turned on for them, and leaves with the next sync after it's
+    /// turned off.
+    func testAPickedPersonsDateGoesOnlyWhileTurnedOn() async throws {
+        let contacts = FakePhoneContactsSource()
+        contacts.granted = .full
+        let host = FakePhoneHost()
+        let engine = makePhoneEngine(source: FakePhoneCalendarSource(), contacts: contacts)
+        var preferences = phonePreferences()
+        preferences.contacts = true
+        engine.savePreferences(preferences)
+        let id = PhonePerson.id(forContact: "C-mei")
+        engine.savePeople([PhonePerson(id: id, name: "Mei", relation: "sister", contactID: "C-mei")])
+        await engine.requestContactsAccess()
+        var card = PhonePerson(id: id, name: "Mei")
+        card.otherDates = [try XCTUnwrap(PhoneContactDate(kind: .birthday, parts: DateComponents(
+            calendar: Calendar(identifier: .chinese), month: 8, day: 15)))]
+        contacts.people["C-mei"] = .person(card)
+
+        // On the card, so the row can offer it, but not on its way.
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(engine.people.first?.dateKinds, [.birthday])
+        XCTAssertNil(try XCTUnwrap((host.batches.last?["contacts"] as? [[String: Any]])?.first)["dates"])
+
+        func turn(_ on: Bool) async throws -> [String: Any] {
+            var people = engine.people
+            people[0].share(.birthday, on)
+            engine.savePeople(people)
+            _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+            return try XCTUnwrap((host.batches.last?["contacts"] as? [[String: Any]])?.first)
+        }
+        let on = try await turn(true)
+        let sent = try XCTUnwrap((on["dates"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent["calendar"] as? String, "chinese")
+        XCTAssertEqual((sent["occurrences"] as? [String])?.count, PhoneContactDate.daysSent)
+        // Nothing changed: nothing more goes.
+        let count = host.batches.count
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(host.batches.count, count)
+        let off = try await turn(false)
+        XCTAssertNil(off["dates"])
+        XCTAssertEqual(off["relation"] as? String, "sister")
     }
 
     /// Someone picked before Conduit kept the contact's identifier is found
