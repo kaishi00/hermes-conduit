@@ -165,6 +165,11 @@ final class PageTap: NSObject, WKScriptMessageHandler {
         tappedAt = now()
     }
 
+    /// Another page is drawn: a tap in the one before opens nothing for it.
+    func forget() {
+        tappedAt = nil
+    }
+
     /// True once for a tap just made.
     func take() -> Bool {
         defer { tappedAt = nil }
@@ -190,15 +195,18 @@ final class PageStorageHandler: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
         let body = message.body
-        let storage = storage
-        let openFile = openFile
         Task { @MainActor in
-            if let call = body as? [String: Any], call["op"] as? String == "openFile" {
-                replyHandler(nil, await openFile(call["value"] as? String))
-                return
-            }
-            let answer = await storage.answer(body)
+            let answer = await self.answer(body)
             replyHandler(answer.reply, answer.error)
         }
+    }
+
+    /// `openFile` goes to the opener with its path, every other call to the page's storage.
+    @MainActor
+    func answer(_ body: Any) async -> (reply: String?, error: String?) {
+        if let call = body as? [String: Any], call["op"] as? String == "openFile" {
+            return (nil, await openFile(call["value"] as? String))
+        }
+        return await storage.answer(body)
     }
 }

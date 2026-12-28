@@ -576,6 +576,10 @@ struct PageViewerSheet: View {
                     ProgressView()
                 }
             }
+            // Another version, or a reload: a file the page before asked for
+            // doesn't open over it. Out here, where the page's own id can't
+            // start it afresh.
+            .onChange(of: "\(model.version ?? 0)|\(model.reloads)") { pageFiles.leave() }
             // A wide page can fill the phone turned sideways (issue 5184). On
             // the page, not the stack: All Live Pages pushed over it is a
             // list, which stays in portrait.

@@ -654,6 +654,9 @@ final class PagesTests: XCTestCase {
         tap.tapped()
         now += PageTap.lastsFor
         XCTAssertFalse(tap.take(), "the tap was a while ago")
+        tap.tapped()
+        tap.forget()
+        XCTAssertFalse(tap.take(), "the tap was in the page before")
     }
 
     func testAPageOpensAFileOnlyForATap() async {
@@ -666,6 +669,25 @@ final class PagesTests: XCTestCase {
         coordinator.tap.tapped()
         let tapped = await coordinator.openFile(filePath)
         XCTAssertNil(tapped)
+        XCTAssertEqual(asked, [filePath])
+    }
+
+    func testOnlyOpenFileReachesTheOpener() async {
+        let stub = PagesStub()
+        stub.answers["GET \(base)/tracker-1/data?profile=default"] = .success(["ok": true, "data": ["a": 1]])
+        stub.answers["PUT \(base)/tracker-1/data/a?profile=default"] = .success(["ok": true])
+        var asked: [String?] = []
+        let handler = PageStorageHandler(PageStorage(pageID: "tracker-1", client: stub.client())) {
+            asked.append($0)
+            return "not_listed"
+        }
+        let opened = await handler.answer(["op": "openFile", "value": filePath])
+        XCTAssertNil(opened.reply)
+        XCTAssertEqual(opened.error, "not_listed")
+        let read = await handler.answer(["op": "get", "key": "a"])
+        XCTAssertEqual(read.reply, "1")
+        let saved = await handler.answer(["op": "set", "key": "a", "value": "2"])
+        XCTAssertNil(saved.error)
         XCTAssertEqual(asked, [filePath])
     }
 
