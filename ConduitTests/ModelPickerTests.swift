@@ -392,6 +392,19 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(row?.offersUltrafast(" GPT-6.1-Sol "), true)
     }
 
+    func testProviderRowReadsTheNamesHermesSendsForItsModels() {
+        let row = ProviderInfo(from: .object([
+            "slug": .string("home"),
+            "models": .array([.string("cloud-gpt"), .string("plain"), .string("blank")]),
+            "model_displays": .object(["cloud-gpt": .string(" GPT-6.1 Sol "), "blank": .string(" ")]),
+        ]))
+
+        // The id stays what is picked and saved.
+        XCTAssertEqual(row?.models.map(\.id), ["cloud-gpt", "plain", "blank"])
+        XCTAssertEqual(row?.models.map(\.label), ["GPT-6.1 Sol", nil, nil])
+        XCTAssertEqual(modelSearchMatches(in: [row].compactMap { $0 }, query: "sol").map(\.model.id), ["cloud-gpt"])
+    }
+
     // MARK: - Reasoning levels
 
     func testReasoningLevelReadsTheRuntimeEffortWord() {

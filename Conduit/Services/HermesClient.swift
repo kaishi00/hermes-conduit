@@ -6893,16 +6893,23 @@ extension ProviderInfo {
                 ultrafast: caps["ultrafast"]?.boolValue ?? false
             )
         }
+        // Names to show for some of the models, by id; the id stays what is
+        // picked and saved.
+        let labels = object["model_displays"]?.objectValue ?? [:]
+        func label(for id: String) -> String? {
+            let label = labels[id]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return label.isEmpty ? nil : label
+        }
         self.models = (object["models"]?.arrayValue ?? []).compactMap { model in
             if let id = model.stringValue, !id.isEmpty {
-                return ModelInfo(id: id, label: nil, reasoningCapable: false)
+                return ModelInfo(id: id, label: label(for: id), reasoningCapable: false)
             }
             let item = model.objectValue ?? [:]
             guard let id = item["id"]?.stringValue ?? item["model"]?.stringValue ?? item["name"]?.stringValue,
                   !id.isEmpty else { return nil }
             return ModelInfo(
                 id: id,
-                label: item["label"]?.stringValue,
+                label: item["label"]?.stringValue ?? label(for: id),
                 reasoningCapable: item["reasoning"]?.boolValue ?? false
             )
         }

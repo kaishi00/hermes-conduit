@@ -776,6 +776,7 @@ struct ModelPickerView: View {
     private var currentModelSection: some View {
         let provider = catalog.providers.first { $0.matches(selectedProvider) }
         let model = selectedModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = provider?.models.first { $0.id == model }?.label ?? model
         return ModelPickerSection(title: AppLocalization.string("Model"), symbol: "cpu", tint: .conduitAccent, flush: true) {
             HStack(spacing: 12) {
                 // The provider's logo, as on All providers; a cube for a model on no listed provider.
@@ -792,7 +793,7 @@ struct ModelPickerView: View {
                 .background(Color.conduitAccent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: model.isEmpty ? AppLocalization.string("Default") : model)
+                    Text(verbatim: model.isEmpty ? AppLocalization.string("Default") : title)
                         .scaledFont(.headline)
                         .lineLimit(2)
                     if !selectedProvider.isEmpty {
@@ -875,7 +876,7 @@ struct ModelPickerView: View {
     private func quickPickTile(_ row: ModelSearchMatch, picks: ModelQuickPicks) -> some View {
         let model = row.model, provider = row.provider
         return ModelQuickPickTile(
-            title: model.id,
+            title: model.label ?? model.id,
             provider: provider,
             isSelected: selectedModel == model.id && provider.matches(selectedProvider),
             isSwitching: switchingRow.map { $0.model == model.id && provider.matches($0.provider) } ?? false,
@@ -1135,14 +1136,14 @@ struct ModelPickerView: View {
         } label: {
             HStack(spacing: 10) {
                 if showsProvider {
-                    ModelSearchResultText(title: model.id, detail: model.label, provider: provider.title, logo: provider)
+                    ModelSearchResultText(title: model.label ?? model.id, detail: model.label == nil ? nil : model.id, provider: provider.title, logo: provider)
                 } else {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(model.id)
+                        Text(model.label ?? model.id)
                             .scaledFont(.subheadline.weight(.medium))
                             .lineLimit(1)
-                        if let label = model.label {
-                            Text(label)
+                        if model.label != nil {
+                            Text(model.id)
                                 .scaledFont(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
