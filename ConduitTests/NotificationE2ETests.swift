@@ -110,6 +110,39 @@ final class NotificationE2ETests: XCTestCase {
         XCTAssertNil(rejected.commandSHA, "a plaintext push never names a command")
     }
 
+    /// e2e.seal_event for a confirmation's phone.changes push
+    /// (tests/test_e2e.py _confirm_event), profile coder (issue 5409).
+    private static let confirmEnvelope: [String: Any] = [
+        "v": 1,
+        "kid": kid,
+        "msg": "present:c26649912430c66f0841684b89d7d660",
+        "iat": 1_760_000_000,
+        "tok": "05f32a669b8b602d",
+        "z": 1,
+        "req": "",
+        "n": "CgoKCgoKCgoKCgoK",
+        "ct": "Tk40A856BAG11HPBBJFI0ikmPpVT95Y1yA-LOwKzN-zGm8mWrt0OxJNWm6qVudcshzVJ5S-udPef6MMbiv3BDGrKUr67y2-EjvFFxR05FWf4Fp9yK5AOPHCEa1q-emHfQxs0lXRTUXAL6IssSIApOhdWSXc0NyWtRc2fSSTlPkWU",
+    ]
+
+    func testASealedConfirmationAnswersOnceFromItsNotification() throws {
+        let push = delivered(envelope: Self.confirmEnvelope, type: "phone.changes")
+        func target(_ userInfo: [AnyHashable: Any], records: [E2EKeyRecord], seen: E2ESeenStore) -> ApprovalAnswerTarget? {
+            PushNotificationService.approvalAnswerTarget(userInfo, approve: true, records: records, knownGatewayIDs: [],
+                                                         keysProvisioned: false, seen: seen, now: now)
+        }
+        let seen = E2ESeenStore(url: nil)
+        let approved = try XCTUnwrap(target(push, records: [record], seen: seen))
+        XCTAssertEqual(approved.confirmID, "prompt-0001")
+        XCTAssertEqual(approved.profile, "coder")
+        XCTAssertEqual(approved.dashboardID, Self.dashboardID)
+        XCTAssertEqual(approved.answerPath, "/api/plugins/conduit_push/present/answer")
+        XCTAssertNil(target(push, records: [record], seen: seen), "a second tap, or a replay, answers nothing")
+        XCTAssertNil(target(push, records: [], seen: E2ESeenStore(url: nil)), "one that doesn't verify answers nothing")
+        // Plaintext never answers, whatever it carries.
+        let routing: [String: Any] = ["type": "phone.changes", "confirm": ["id": "prompt-0001", "title": "Allow?", "text": "x"]]
+        XCTAssertNil(target(["aps": ["alert": "x"], "conduit": routing], records: [], seen: E2ESeenStore(url: nil)))
+    }
+
     // MARK: Derivation and wire format
 
     func testKeyDerivationMatchesThePlugin() {

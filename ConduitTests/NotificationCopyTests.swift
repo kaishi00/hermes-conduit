@@ -281,6 +281,53 @@ final class NotificationCopyTests: XCTestCase {
                        "Conduit couldn't answer it from the notification. Tap to answer it in the chat.")
     }
 
+    func testAConfirmationOffersApproveOnlyWhenItsNotificationShowsAllOfIt() throws {
+        // Issue 5409, by the same rule as an approval's command.
+        func confirm(_ value: [String: Any], type: String = "phone.changes") -> ConfirmPush? {
+            ApprovalNotifications.confirm(type: type, content: ["confirm": value])
+        }
+        let whole = try XCTUnwrap(confirm(["id": "p1", "title": "Allow github.merge?", "text": "Repo: conduit"]))
+        XCTAssertEqual(whole.shown, ConfirmPush.Shown(title: "Allow github.merge?", text: "Repo: conduit"))
+        XCTAssertEqual(ApprovalNotifications.category(confirm: whole, showsPreviews: true), ApprovalNotifications.categoryIdentifier)
+        XCTAssertEqual(ApprovalNotifications.category(confirm: whole, showsPreviews: false),
+                       ApprovalNotifications.rejectOnlyCategoryIdentifier)
+        for partial in [["id": "p1"], ["id": "p1", "text": "Repo"], ["id": "p1", "title": "Allow?", "text": " "],
+                        ["id": "p1", "title": "Allow?", "text": String(repeating: "x", count: 601)]] {
+            let bare = try XCTUnwrap(confirm(partial))
+            XCTAssertNil(bare.shown)
+            XCTAssertEqual(ApprovalNotifications.category(confirm: bare, showsPreviews: true),
+                           ApprovalNotifications.rejectOnlyCategoryIdentifier)
+        }
+        XCTAssertNil(confirm(["title": "Allow?", "text": "x"]))
+        XCTAssertNil(confirm(["id": "p1", "title": "Allow?", "text": "x"], type: "response.ready"))
+
+        let target = ApprovalAnswerTarget(dashboardID: nil, gatewayID: nil, profile: nil, sessionID: "p1", commandSHA: nil,
+                                          confirmID: "p1")
+        XCTAssertEqual(target.body(approve: true, installationID: "install-1") as NSDictionary,
+                       ["installation_id": "install-1", "id": "p1", "outcome": "confirmed"])
+        XCTAssertEqual(target.body(approve: false, installationID: "install-1") as NSDictionary,
+                       ["installation_id": "install-1", "id": "p1", "outcome": "declined"])
+
+        // One that didn't go sends the user to its panel, not a chat.
+        let push: [AnyHashable: Any] = ["aps": ["alert": "x"], "conduit": ["type": "phone.changes"]]
+        XCTAssertEqual(ApprovalNotifications.notSentRequest(.failed, approve: true, sessionID: "p1", push: push)?.content.body,
+                       "Conduit couldn't reach Hermes in time. Tap to try again in Conduit.")
+        XCTAssertEqual(ApprovalNotifications.notSentRequest(.notWaiting, approve: false, sessionID: "p1", push: push)?.content.body,
+                       "Hermes wasn't waiting on it any more.")
+    }
+
+    func testAnAnsweredConfirmationsNotificationGoes() {
+        let note = ReadChatHint.note(["type": "phone.changes", "profile": "coder", "dashboard_id": "D-1", "confirm": ["id": "p1"]])
+        func answered(_ dashboard: String, _ profile: String, _ waiting: Set<String>) -> Bool {
+            ReadChatHint.isAnsweredConfirm([ReadChatHint.userInfoKey: note], dashboardID: dashboard, profile: profile, waiting: waiting)
+        }
+        XCTAssertTrue(answered("d-1", "Coder", ["p2"]))
+        XCTAssertFalse(answered("d-1", "coder", ["p1"]))
+        XCTAssertFalse(answered("d-1", "default", []))
+        XCTAssertFalse(answered("d-2", "coder", []))
+        XCTAssertFalse(ReadChatHint.isAnsweredConfirm([:], dashboardID: "d-1", profile: "coder", waiting: []))
+    }
+
     func testUnlabelledPushKeepsTheHostText() {
         // An older plugin, or a title that is content (a tool's prompt).
         let preview = NotificationCopy.preview(["title": "Head to the airport", "body": "Tap Go."])
