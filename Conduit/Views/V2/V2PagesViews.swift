@@ -518,6 +518,9 @@ struct PageViewerSheet: View {
     @StateObject private var model: PageViewerModel
     @State private var shareFailed = false
     @State private var presentation: PresentationDeck?
+    /// Reads the files the page opens, from the store that keeps it.
+    @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
+    @StateObject private var pageFiles = PageFiles()
     /// From a reply's card: the app whose Live Pages the viewer's All Live
     /// Pages lists, pushed in this sheet. Nil from the list itself.
     private var listsAll: AppState?
@@ -550,7 +553,8 @@ struct PageViewerSheet: View {
                         interactive: true,
                         // WebKit kept ending the page: close rather than stay blank.
                         onFailed: { dismiss() },
-                        storage: model.storage
+                        storage: model.storage,
+                        openFile: { path in await pageFiles.open(path, client: model.client, files: gatewayMediaFiles) }
                     )
                     .id("\(model.version ?? 0)|\(model.reloads)|\(model.isOlder)")
                     .ignoresSafeArea(edges: .bottom)
@@ -635,6 +639,7 @@ struct PageViewerSheet: View {
         .fullScreenCover(item: $presentation) { deck in
             PresentedLivePage(deck: deck)
         }
+        .showsPageFiles(pageFiles)
         .task { await model.load(reloading: model.isDrawn) }
         .alert(Text("Couldn't open the share sheet. Try again."), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
