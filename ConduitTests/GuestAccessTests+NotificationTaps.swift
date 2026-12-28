@@ -295,6 +295,20 @@ extension GuestAccessTests {
         XCTAssertEqual(guests, 1)
     }
 
+    /// A widget's report tapped while a guest's tap can't be read yet: that one is dropped, and never says it's a guest's.
+    @MainActor
+    func testSomethingTappedSinceStopsAWaitingGuestsTap() async throws {
+        let t = try tapped()
+        var readable = false, guests = 0
+        t.app.openTapped(delay: 0.02, tries: 5, read: { readable ? .guest(GuestNotifications.guestHome) : .unreadable(isGuests: false) },
+                         guest: { guests += 1 }, other: { XCTFail("dropped") })
+        t.app.standDownTap()
+        readable = true
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(guests, 0)
+        XCTAssertNil(t.app.openRoute)
+    }
+
     /// Tapped as Shared with you was on its way out: that home counted, and took nothing.
     @MainActor
     func testATapAsTheLastHomeClosesGetsItsOwn() throws {

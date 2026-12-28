@@ -110,7 +110,8 @@ final class OwnerGuestsModel: ObservableObject {
         await change(id, "name", { $0.name = trimmed }) {
             let after = try await self.client.update(id, name: trimmed)
             // Only once confirmed: a refused rename leaves the name the chats have, which can be newer than this screen's.
-            self.renameStarter(id, after.name)
+            // Not for a guest removed meanwhile: their chats have no name anymore.
+            if self.guest(id) != nil { self.renameStarter(id, after.name) }
             return after
         }
         await refreshStarters()

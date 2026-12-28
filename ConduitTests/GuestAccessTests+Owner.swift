@@ -750,6 +750,46 @@ extension GuestAccessTests {
         XCTAssertEqual(state.guestChatStarters[id]?["shared"], GuestChatStarter(bot: "atlas", name: nil, guest: "g_mei"))
     }
 
+    /// A rename answered only after its guest was removed leaves their chats without a name.
+    @MainActor
+    func testALateRenameDoesntNameARemovedGuest() async throws {
+        let suite = "GuestAccessTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        KeychainHelper.useBackendForTesting(InMemoryKeychainBackend())
+        addTeardownBlock { KeychainHelper.useBackendForTesting(KeychainHelper.SystemKeychainBackend()) }
+        let state = AppState(defaults: defaults, loadSavedConnection: false, dashboardRegistry: SavedDashboardRegistry())
+        let id = try XCTUnwrap(state.resolveDashboardID(forURL: "https://conduit.example.test", registerIfMissing: true))
+        state.savedDashboardRegistry.activeDashboardID = id
+        let offline = GuestToggle(false), waiting = GuestToggle(false), release = GuestToggle(false)
+        let client = GuestsClient(dashboardID: id) { _, method, body, _ in
+            if method == "DELETE" { return ["ok": true] }
+            if method == "PATCH" {
+                waiting.value = true
+                while !release.value { try await Task.sleep(nanoseconds: 10_000_000) }
+                var row = Self.guestRow
+                row["name"] = body?["name"] as? String
+                return ["ok": true, "guest": row]
+            }
+            if offline.value { throw URLError(.notConnectedToInternet) }
+            return ["guests": [Self.guestRow], "private_sessions": [String](),
+                    "shared_sessions": [["id": "shared", "bot": "atlas", "guest": "g_mei", "name": "Mei"]]]
+        }
+        let model = OwnerGuestsModel(client: client)
+        model.privacyState = state
+        await model.load()
+        offline.value = true
+        let rename = Task { await model.setName("g_mei", "Mei Lin") }
+        defer { rename.cancel() }
+        try await waitUntil { waiting.value }
+        let removed = await model.revoke("g_mei", deletePrivateChats: false)
+        XCTAssertTrue(removed)
+        release.value = true
+        await rename.value
+        XCTAssertNil(model.guest("g_mei"))
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"], GuestChatStarter(bot: "atlas", name: nil, guest: "g_mei"))
+    }
+
     /// The rows follow a rename and a removal the host confirmed also when the read after it fails; a refused rename changes nothing.
     @MainActor
     func testChatRowsFollowARenameWhoseReadFails() async throws {
