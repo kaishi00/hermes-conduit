@@ -220,10 +220,18 @@ extension AppState {
                 found.ids.formUnion(ArtifactsClient.kept(others, in: answer, for: route))
                 return nil
             }
+            // One still on its way has nothing kept to look in yet, and may
+            // have been answered before the delete: all of them are asked
+            // about then (issue 5521).
+            if screenReadsOut.contains(where: {
+                $0.dashboardID == dashboardID && $0.profile == profile && ArtifactsClient.isKeptList($0.route)
+            }) { found.ids.formUnion(others) }
             // Only what its own lists have: its host needn't hear of the rest.
             guard !found.ids.isEmpty else { continue }
             let gone = await client.gone(found.ids.sorted(), profile: profile)
             await changeKeptArtifacts(.deleted(gone), profile: profile, on: dashboardID)
+            // A list opened meanwhile may show what was kept before.
+            if !gone.isEmpty { ArtifactsShownFeeds.forget(dashboard: dashboardID) }
         }
     }
 

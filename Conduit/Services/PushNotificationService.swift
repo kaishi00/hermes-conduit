@@ -3367,6 +3367,14 @@ final class PushNotificationService: ObservableObject {
         clearPendingTarget(target)
     }
 
+    /// A guest's notification was tapped after a dashboard's still waiting for Hermes: neither its call
+    /// nor its chat opens later behind the guest's. A Reply's words go on to their chat, and so does an
+    /// answered call.
+    func standDownWaitingTap(isAnswered: (ConduitNotificationTarget) -> Bool) {
+        guard let target = pendingTarget, target.reply == nil, target.call == nil || !isAnswered(target) else { return }
+        clearPendingTarget(target)
+    }
+
     /// A call from Hermes answered with Conduit on screen opens as its
     /// notification's Talk button would (#449).
     func routeAnsweredHermesCall(_ target: ConduitNotificationTarget) {

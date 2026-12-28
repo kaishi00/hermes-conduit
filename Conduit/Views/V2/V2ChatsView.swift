@@ -2839,6 +2839,7 @@ struct V2ChatsView: View {
                 title: row.title,
                 time: contentMatchTime(row),
                 snippet: row.hit.snippet,
+                starter: row.session.flatMap { appState.guestStarterLine(for: $0) } ?? appState.guestStarterLine(for: row.hit),
                 isUnread: row.session.map { appState.isSessionUnread($0) } ?? false,
                 isStarred: row.session.map { appState.isSessionStarred($0) } ?? false,
                 isDone: row.session.map { appState.isSessionDone($0) } ?? false,
@@ -3149,7 +3150,7 @@ struct V2ChatsView: View {
         guard !query.isEmpty else { return projects }
         return projects.filter { project in
             project.title.matchesChatSearch(query)
-                || project.previewSessions.contains { $0.title.matchesChatSearch(query) }
+                || appState.shownPreviews(of: project).contains { $0.title.matchesChatSearch(query) }
         }
     }
 
@@ -3427,7 +3428,7 @@ struct V2ChatsView: View {
 
     /// Running conversations among the ones the project tree lists.
     private func runningCount(_ project: ProjectSummary) -> Int {
-        project.previewSessions.filter { appState.sessionLiveStatus($0) == .working }.count
+        appState.shownPreviews(of: project).filter { appState.sessionLiveStatus($0) == .working }.count
     }
 }
 

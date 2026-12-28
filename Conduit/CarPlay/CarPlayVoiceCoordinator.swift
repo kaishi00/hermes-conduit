@@ -1972,15 +1972,21 @@ final class CarPlayVoiceCoordinator {
     func performRunShortcut(_ shortcut: CarPlayShortcut, generation: UInt64) async {
         guard isCurrent(generation), isConnected else { return }
         let appState = lastBoundAppState ?? appStateProvider()
-        // A refused job (too many running) has no outcome to wait for, so
-        // the car shows Error instead of opening a conversation.
+        // A refused job (too many running), or one taken back while it was
+        // starting, has no outcome to wait for, so the car shows Error
+        // instead of opening a conversation.
         let created = CreatedJobBox()
+        let startRequest = voiceStartRequest
+        let driverRequest = driverStartRequest
         _ = await appState.voiceBackgroundJobSupervisor.startJob(
             instructions: shortcut.prompt,
             onJobCreated: { created.id = $0 }
         )
-        guard isCurrent(generation), isConnected else { return }
-        guard created.id != nil else {
+        // After End, or a newer start, the car is no longer this one's.
+        guard isCurrent(generation), isConnected, voiceStartRequest == startRequest,
+              driverStartRequest == driverRequest else { return }
+        let takenBack = appState.voiceBackgroundJobSupervisor.jobs.contains { $0.id == created.id && $0.status == .cancelled }
+        guard created.id != nil, !takenBack else {
             handleControllerState(.failed(""))
             return
         }

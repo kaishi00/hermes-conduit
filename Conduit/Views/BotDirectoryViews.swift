@@ -337,7 +337,7 @@ struct BotDirectorySettingsPage: View {
     private var client: BotDirectoryClient { appState.botDirectoryClient() }
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(title: AppLocalization.string("Who can find what", table: .bots), symbol: "person.2.badge.key", tint: .conduitAccent) {
                 if let policy {
                     ForEach(policy.categories) { category in

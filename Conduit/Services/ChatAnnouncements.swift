@@ -204,7 +204,8 @@ private struct ErrorAnnouncer: ViewModifier {
 struct DeckCardErrors: View {
     @EnvironmentObject private var appState: AppState
     let cardInDeck: String?
-    /// The deck's last cards, the newest last.
+    /// The deck's last cards, the newest last, and any older one whose
+    /// answer is still on its way.
     @State private var watched: [String] = []
 
     var body: some View {
@@ -218,7 +219,11 @@ struct DeckCardErrors: View {
         .accessibilityHidden(true)
         .onChange(of: cardInDeck, initial: true) { _, id in
             guard let id else { return }
-            watched = watched.filter { was in was != id && appState.messages.contains { $0.id == was } }.suffix(3) + [id]
+            let there = watched.filter { was in was != id && appState.messages.contains { $0.id == was } }
+            let recent = Set(there.suffix(3))
+            watched = there.filter { was in
+                recent.contains(was) || appState.messages.last { $0.id == was }?.isCardAnswerOnItsWay == true
+            } + [id]
         }
     }
 }
@@ -228,6 +233,12 @@ extension ChatMessage {
         /// `announcesError`'s key, as the card itself has it.
         let id: String
         let words: String?
+    }
+
+    /// An answer given on this card is still being sent, so it can yet fail.
+    var isCardAnswerOnItsWay: Bool {
+        approval?.status == .submitting || inputPrompt?.status == .submitting
+            || clarify?.questions.contains { $0.status == .submitting } == true
     }
 
     static func questionErrorKey(card: String, question: String) -> String { "\(card)|\(question)" }

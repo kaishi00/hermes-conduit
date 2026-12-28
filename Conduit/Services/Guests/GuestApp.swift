@@ -53,10 +53,26 @@ final class GuestApp: ObservableObject {
     @Published private(set) var sessions: [String: GuestSession] = [:]
     /// Each joined owner's files and bot pictures, shared by its chats (stage 3).
     @Published private(set) var downloads: [String: GuestDownloads] = [:]
-    /// A tapped notification's chat, for the guest app to open.
+    /// A tapped notification's chat, for the guest home that takes it (`takesTaps`) to open.
     @Published var openRoute: GuestRoute?
     /// Goes up for a tapped notification that opens the guest home: the home closes what's open.
-    @Published private(set) var homeGeneration = 0
+    @Published var homeGeneration = 0
+    /// Goes up for every tapped guest notification: the newest one wins (GuestTaps).
+    @Published var taps = 0
+    /// The guest home over whatever is on screen, for a tap with no guest home there to take it.
+    @Published var tapScreen: GuestTapScreen?
+    /// The chat open in it, or being opened, so one put away and shown again comes back on that chat.
+    var tapScreenChat: GuestRoute?
+    /// A tapped notification from an owner this device has nothing left of.
+    @Published var tapRefused = false
+    /// Guest homes on screen, but not the tap's own (GuestRootView): one of those on its way out takes nothing.
+    var homesOnScreen = 0
+    /// Goes up whenever something newer is tapped, a dashboard's too, before anything about it is known.
+    var tapOrder = 0
+    /// The last tap that was given its place.
+    var placedTap = 0
+    /// A tap whose keys or records couldn't be read yet.
+    var waitingTap: Task<Void, Never>?
     @Published var revokedNotice: GuestRevokedNotice?
     /// Guest settings' "Have your own Hermes?": the sign-in screen over the guest app.
     @Published var wantsOwnLogin = false
@@ -92,6 +108,9 @@ final class GuestApp: ObservableObject {
         linkedInvite = GuestLinkedInvite(id: linked.id, text: text)
     }
 
+    /// What bots may read on this device, and their asks (stage 6).
+    let phone: GuestPhoneDesk
+
     private let mailbox: (URL) -> GuestMailboxing
     /// Where fetched files and bot pictures are kept (a temp folder in tests).
     private let downloadsRoot: URL
@@ -116,8 +135,9 @@ final class GuestApp: ObservableObject {
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
          finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot,
          uploadsRoot: URL = GuestUploads.defaultRoot, shareDefaults: UserDefaults? = nil, shareInbox: ShareDraftInbox? = nil,
-         tellWatch: (([WatchGuestOffer]) -> Void)? = nil) {
+         tellWatch: (([WatchGuestOffer]) -> Void)? = nil, phone: GuestPhoneDesk? = nil) {
         self.tellWatch = tellWatch
+        self.phone = phone ?? GuestPhoneDesk()
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
@@ -163,6 +183,8 @@ final class GuestApp: ObservableObject {
         }
         // Its owner revoked or left: what was shared to their bot closes with it.
         if let open = sharedChat, sessions[open.owner] !== open.model.session { sharedChat = nil }
+        // Nobody shares with this device any more: nothing for a tap's guest home to show.
+        if tapScreen != nil, !hasAccess, !store.unreadable { closeTapScreen() }
         for access in joined where sessions[access.ownerInbox] == nil {
             let session = GuestSession(access: access, store: store, mailbox: mailbox(access.mailbox))
             session.onRevoked = { [weak self] gone in
@@ -172,6 +194,7 @@ final class GuestApp: ObservableObject {
                 self.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
                 self.forgetFiles(of: gone)
             }
+            phone.attach(session)
             sessions[access.ownerInbox] = session
             downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)
             GuestUploads(owner: access.ownerInbox, root: uploadsRoot, session: session).sweep()
@@ -302,17 +325,6 @@ final class GuestApp: ObservableObject {
         sessions.removeAll()
         revokedNotice = nil
         return true
-    }
-
-    /// A tapped notification: the chat it names, or the guest home for an owner this device no longer has.
-    func open(_ route: GuestRoute) {
-        guard store.joined.contains(where: { $0.ownerInbox == route.owner }) else {
-            // An owner left or gone: the guest home, with whatever chat was open closed.
-            openRoute = nil
-            homeGeneration += 1
-            return
-        }
-        openRoute = route
     }
 
     /// Leave or revoke: this owner's notification key, fetched files, staged uploads and waiting shares go.

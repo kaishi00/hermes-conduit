@@ -66,7 +66,7 @@ struct PulseSettingsPage: View {
     private var waiting: Bool { !KeptAnswerGate.canSave(answered: answered, saving: working) }
 
     var body: some View {
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             if let state {
                 overviewSection(state)
                 if state.homeChat == nil { homeChatSection(state) }

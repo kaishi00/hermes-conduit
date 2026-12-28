@@ -1405,6 +1405,8 @@ final class AppState: ObservableObject {
     /// Every chat Hermes waits on the user in, every profile's (issue 1705;
     /// AppState+NeedsYou). Its own observable, as `chatCards`.
     let needsYou = NeedsYouStore()
+    /// The Bots, Sessions and Tasks tabs' dots (AppState+TabMarks).
+    let tabMarks = TabMarksStore()
     var needsYouWidgetGeneration: UInt64 = 0
     /// A finished pass of this dashboard's waits, published once the other
     /// combined dashboards' reads beside it end.
@@ -1653,6 +1655,12 @@ final class AppState: ObservableObject {
             listedSessionsCache = nil
             objectWillChange.send()
         }
+    }
+    /// Who started the Shared chats guests did, by chat id, from the same read
+    /// (GET /guests' shared_sessions): the label on those rows. A chat not in
+    /// it has none.
+    var guestChatStarters: [UUID: [String: GuestChatStarter]] = [:] {
+        didSet { if guestChatStarters != oldValue { objectWillChange.send() } }
     }
     /// When each dashboard's Private guest chats were last asked for, so a chat list read asks again at most every 10 s.
     var guestPrivateReadAt: [UUID: Date] = [:]
@@ -5841,6 +5849,8 @@ final class AppState: ObservableObject {
     var keptAnswerTurnsKept: [String: Int] = [:]
     /// What changed the kept answers since a read still out was asked.
     var keptAnswerChanges = KeptAnswerChanges()
+    /// The screens' reads on their way, by where their answers will be kept.
+    var screenReadsOut: [ScreenReadOut] = []
 
     /// Bumped by each busy mode picked, so a read that was already out
     /// doesn't put the old one back.

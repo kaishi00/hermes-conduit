@@ -68,6 +68,8 @@ struct CapabilitiesView: View {
             VStack(spacing: 0) {
                 searchField
                 tabPicker
+                SettingsPageScopeLine()
+                    .padding(.bottom, 8)
                 otherTabMatches
             }
         }
@@ -120,6 +122,9 @@ struct CapabilitiesView: View {
     /// Points the store at the active dashboard and profile, and shows
     /// what the tabs showed last time there.
     private func configure() {
+        // A restart made elsewhere meanwhile: before the tab draws, or its
+        // card shows for a frame.
+        store.gatewayRestartEnded()
         let scope = self.scope
         guard configuredScope != scope else { return }
         // Its answers were the last profile's or dashboard's.

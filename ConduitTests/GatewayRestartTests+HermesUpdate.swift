@@ -87,6 +87,80 @@ extension GatewayRestartTests {
         XCTAssertEqual(host.calls.first, "POST /api/hermes/update")
     }
 
+    /// #5518: only an update that was seen to bring up a new gateway counts
+    /// as its restart, for the plugin changes that wait for one.
+    func testHermesUpdateSaysWhenItRestartedTheGateway() async {
+        func gateway(_ running: Bool, _ state: String = "running", pid: Int? = nil) -> [String: Any] {
+            var json: [String: Any] = ["gateway_running": running, "gateway_state": state]
+            if let pid { json["gateway_pid"] = pid }
+            return json
+        }
+        let running: ScriptedUpdateHost.Status = .answer(["running": true, "exit_code": NSNull(), "lines": ["Pulling…"]])
+        let done: ScriptedUpdateHost.Status = .answer(["running": false, "exit_code": 0, "lines": ["Done"]])
+        func said(_ gateways: [[String: Any]], statuses: [ScriptedUpdateHost.Status]) async -> (Int, HermesUpdateState) {
+            let host = ScriptedUpdateHost(statuses: statuses, gateways: gateways)
+            var updater = host.updater()
+            var told = 0
+            updater.gatewayRestarted = { told += 1 }
+            let outcome = await updater.run { _ in }
+            return (told, outcome)
+        }
+        let updated = HermesUpdateState.updated(version: "0.24.0")
+
+        var (told, outcome) = await said([gateway(true, pid: 1), gateway(true, pid: 1), gateway(true, pid: 2)], statuses: [running, done])
+        XCTAssertEqual(told, 1, "a new process")
+        XCTAssertEqual(outcome, updated)
+        (told, outcome) = await said([gateway(true), gateway(false, "stopped"), gateway(true)], statuses: [running, done])
+        XCTAssertEqual(told, 1, "it was seen down")
+        (told, outcome) = await said([gateway(true), gateway(false, "stopped"), gateway(true, "starting"), gateway(true)], statuses: [running, done])
+        XCTAssertEqual(told, 1, "still on its way up when the update ended")
+        XCTAssertEqual(outcome, updated)
+        (told, outcome) = await said([gateway(true, pid: 1)], statuses: [running, .down, done])
+        XCTAssertEqual(told, 0, "the dashboard restarted, the gateway didn't")
+        XCTAssertEqual(outcome, updated)
+        (told, outcome) = await said([gateway(true), gateway(false, "startup_failed")], statuses: [running, done])
+        XCTAssertEqual(told, 0, "it never came up")
+        XCTAssertEqual(outcome, updated)
+        let failed: ScriptedUpdateHost.Status = .answer(["running": false, "exit_code": 1, "lines": ["✗"]])
+        (told, outcome) = await said([gateway(true, pid: 1), gateway(true, pid: 2)], statuses: [running, failed])
+        XCTAssertEqual(told, 0, "a failed update")
+        XCTAssertEqual(outcome, .failed(detail: "✗"))
+
+        // One stopped before the update, and still, isn't waited for.
+        let host = ScriptedUpdateHost(statuses: [running, done], gateways: [gateway(false, "stopped")])
+        var updater = host.updater()
+        updater.gatewayRestarted = { XCTFail("nothing came up") }
+        outcome = await updater.run { _ in }
+        XCTAssertEqual(outcome, updated)
+        XCTAssertEqual(host.calls.filter { $0 == "GET /api/status" }.count, 3, "before, during and after")
+    }
+
+    /// Update Hermes in the app: the plugin change made before it stops
+    /// waiting for a restart, one made while it runs doesn't.
+    func testAnUpdateThatRestartedTheGatewayCountsFromWhenItWasAskedFor() async throws {
+        let suite = "HermesUpdateRestarts.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        appState.dashboardTicketBridge = DashboardTicketBridge(baseURL: "https://example.com")
+        appState.isConnected = true
+        let host = ScriptedUpdateHost(
+            statuses: [.answer(["running": false, "exit_code": 0, "lines": ["Done"]])],
+            gateways: [["gateway_running": true, "gateway_pid": 1], ["gateway_running": true, "gateway_pid": 2]])
+        appState.hermesUpdateRequest = { try host.respond(path: $0, method: $1) }
+        let before = ContinuousClock.now
+        appState.updateHermes()
+        let task = try XCTUnwrap(appState.hermesUpdateTask)
+        let during = ContinuousClock.now
+        await task.value
+        XCTAssertEqual(appState.activeHermesUpdate, .updated(version: "0.24.0"))
+        let restarted = try XCTUnwrap(appState.gatewayRestart.restarted(on: appState.activeDashboardID))
+        XCTAssertGreaterThanOrEqual(restarted, before)
+        XCTAssertLessThanOrEqual(restarted, during)
+        XCTAssertNil(appState.gatewayRestart.restarted(on: UUID()))
+        XCTAssertEqual(appState.activeGatewayRestart, .idle, "Restart Gateway has nothing to show for it")
+    }
+
     func testAnInstallTheDashboardCantUpdateSaysHow() async {
         let host = ScriptedUpdateHost(statuses: [], refusal: [
             "ok": false, "name": "hermes-update", "error": "docker",
@@ -249,6 +323,35 @@ extension GatewayRestartTests {
         XCTAssertNil(SessionControlSnapshot(.object(["error": .string("nope")])))
     }
 
+    func testAGoalPausedByAMessageSaysSo() {
+        var goal = SessionControlSnapshot.Goal(title: "Ship it", status: "active", turnsUsed: 0, maxTurns: 0, subgoals: [])
+        XCTAssertTrue(goal.isActive)
+        XCTAssertFalse(goal.isPausedByUser)
+        goal.status = "paused"
+        goal.pausedReason = "Interrupted by user. Use /goal resume to continue."
+        XCTAssertFalse(goal.isActive)
+        XCTAssertTrue(goal.isPausedByUser)
+        XCTAssertNotEqual(
+            SessionControlDock.goalCaption(goal), AppLocalization.string("Goal · paused", table: .chat),
+            "a goal a message paused says why without being opened"
+        )
+        goal.pausedReason = "turn budget exhausted"
+        XCTAssertFalse(goal.isPausedByUser)
+        XCTAssertEqual(SessionControlDock.goalCaption(goal), AppLocalization.string("Goal · paused", table: .chat))
+    }
+
+    func testOnlyWordsTheRunningTurnTakesInCanPauseTheGoal() {
+        func applies(_ action: ComposerAction, hasText: Bool = true, slash: Bool = false, authority: Bool = true) -> Bool {
+            GoalPauseNotice.applies(to: action, hasText: hasText, isSlashCommand: slash, speaksSessionAuthority: authority)
+        }
+        XCTAssertTrue(applies(.steer))
+        XCTAssertTrue(applies(.interrupt))
+        for action in [ComposerAction.queue, .send, .stop, .unavailable] { XCTAssertFalse(applies(action)) }
+        XCTAssertFalse(applies(.interrupt, hasText: false))
+        XCTAssertFalse(applies(.interrupt, slash: true), "a command runs as typed")
+        XCTAssertFalse(applies(.steer, authority: false), "hermes dashboard never pauses it")
+    }
+
     func testDockActionsUseHermesNames() {
         XCTAssertEqual(SessionControlAction.loopStop.name, "loop.stop")
         XCTAssertEqual(SessionControlAction.heartbeatResume.name, "heartbeat.resume")
@@ -282,13 +385,16 @@ private final class ScriptedUpdateHost {
     }
 
     private var statuses: [Status]
+    /// What `/api/status` says, one answer after another; the last one stays.
+    private var gateways: [[String: Any]]
     private let refusal: [String: Any]?
     private let postError: Error?
     private(set) var calls: [String] = []
     private var clock = Date(timeIntervalSince1970: 1_800_000_000)
 
-    init(statuses: [Status], refusal: [String: Any]? = nil, postError: Error? = nil) {
+    init(statuses: [Status], gateways: [[String: Any]] = [], refusal: [String: Any]? = nil, postError: Error? = nil) {
         self.statuses = statuses
+        self.gateways = gateways
         self.refusal = refusal
         self.postError = postError
     }
@@ -300,7 +406,7 @@ private final class ScriptedUpdateHost {
         return updater
     }
 
-    private func respond(path: String, method: String) throws -> [String: Any] {
+    func respond(path: String, method: String) throws -> [String: Any] {
         calls.append("\(method) \(path.split(separator: "?").first.map(String.init) ?? path)")
         if path == HermesUpdater.updatePath {
             if let postError { throw postError }
@@ -308,6 +414,10 @@ private final class ScriptedUpdateHost {
         }
         if path.hasPrefix(HermesUpdater.checkPath) {
             return ["install_method": "git", "current_version": "0.24.0", "behind": 0, "update_available": false, "can_apply": true]
+        }
+        if path == GatewayRestarter.statusPath, let first = gateways.first {
+            if gateways.count > 1 { gateways.removeFirst() }
+            return first
         }
         if path == HermesUpdater.statusPath("hermes-update") {
             guard let first = statuses.first else { throw DashboardTicketBridgeError.http(status: 0, detail: "No response from the dashboard.") }

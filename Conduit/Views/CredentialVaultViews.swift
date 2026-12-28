@@ -33,7 +33,7 @@ struct CredentialVaultSettingsPage: View {
     @State private var switching: [String: Bool] = [:]
 
     var body: some View {
-        SettingsDetailContainer(compact: true) {
+        SettingsDetailContainer(compact: true, saysScope: true) {
             Text(AppLocalization.string("For the \(appState.profileDisplayName(appState.activeProfile)) profile. Ask Hermes to sign in to a site and it asks you for the login once, on the spot, then signs in by itself. Passwords stay encrypted on the Hermes computer and go straight into the page: the model never sees them, and Conduit never shows them.", table: .connection))
                 .scaledFont(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

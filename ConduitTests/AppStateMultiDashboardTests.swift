@@ -6080,6 +6080,43 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(opensOn(vps.id), ["/w/a", "/w/b"], "The one on screen kept its own")
     }
 
+    /// Another profile's very first Artifacts read is on its way while a file
+    /// it lists is deleted: nothing of it is kept to look in yet, so its host
+    /// is asked, and the answer isn't kept with the file in it (#5521). A
+    /// profile with nothing kept and nothing out isn't asked.
+    func testAFirstArtifactsReadStillOutIsKeptWithoutAFileDeletedMeanwhile() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        let mac = try XCTUnwrap(appState.activeDashboardID)
+        let source = ArtifactSource(profile: "atlas", sessionIDs: [])
+        let route = try XCTUnwrap(ArtifactsClient.keptRoute(source, filter: .all, query: "", showMissing: false))
+        await appState.changeArtifactsKeptElsewhere(deleted: ["default": ["/w/a"]], among: ["default", "atlas"], on: mac)
+        XCTAssertTrue(held.sent.isEmpty)
+
+        var release: CheckedContinuation<Void, Never>?
+        let answers = appState.screenAnswers(profile: "atlas")
+        let first = Task { try await answers.keep(route, false) {
+            await withCheckedContinuation { release = $0 }
+            return ["ok": true, "items": ["/w/a", "/w/b"].map {
+                ["kind": "file", "source": "written", "path": $0, "session_id": "s1", "message_id": 1, "timestamp": 1_760_000_000.0]
+            }]
+        } }
+        while release == nil { await Task.yield() }
+        let change = Task {
+            await appState.changeArtifactsKeptElsewhere(deleted: ["default": ["/w/a"]], among: ["default", "atlas"], on: mac)
+        }
+        try await held.waitForRequests(1, method: "POST")
+        XCTAssertEqual(held.sent.last?.query, "profile=atlas")
+        try await held.answer(["ok": true, "files": [["id": "/w/a", "refused": "gone"]]], toMethod: "POST")
+        await change.value
+        release?.resume()
+        _ = try await first.value
+        appState.offlineChatCacheForTesting.waitForPendingWrites()
+        let kept = try XCTUnwrap(appState.offlineChatCacheForTesting.keptAnswer(route, dashboardID: mac, profile: "atlas"))
+        let rows = try XCTUnwrap(kept["items"] as? [[String: Any]])
+        XCTAssertEqual(rows.map { $0["exists"] as? Bool }, [false, nil])
+        XCTAssertTrue(appState.screenReadsOut.isEmpty)
+    }
+
     /// Capabilities' kept answers are those of the dashboard they were
     /// made for: a change that lands after a switch to another one changes
     /// that dashboard's copy, which its tabs open on when it's back, and the

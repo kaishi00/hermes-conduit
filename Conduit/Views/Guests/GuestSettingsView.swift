@@ -5,7 +5,7 @@
 //  Guest settings (Settings mockup, stage 2 rows): Appearance, who's
 //  sharing with this device, Leave, Join another invite, and connecting a
 //  Hermes of one's own. Stage 3 adds Notifications, per owner whose plugin
-//  takes them; Voice comes with stage 4.
+//  takes them; Voice comes with stage 4, What bots can see with stage 6.
 //
 
 import SwiftUI
@@ -85,6 +85,16 @@ struct GuestSettingsView: View {
                         Text(verbatim: watchError[access.ownerInbox] ?? GuestWatchText.caption(access))
                     }
                 }
+                if app.joined.contains(where: \.takesPhone) {
+                    Section {
+                        NavigationLink(AppLocalization.string("What bots can see", table: .rooms)) {
+                            GuestPhoneSettingsView(app: app, desk: app.phone)
+                        }
+                        .accessibilityIdentifier("guest.phone")
+                    } footer: {
+                        Text(AppLocalization.string("Your calendar, reminders and location, if you allow it.", table: .rooms))
+                    }
+                }
                 ForEach(app.store.all) { access in
                     Section {
                         Button(role: .destructive) { leaving = access } label: {
@@ -161,7 +171,7 @@ struct GuestSettingsView: View {
         guard let session = app.session(ownerInbox: owner), !turningWatch.contains(owner) else { return }
         watchError[owner] = nil
         guard !on else {
-            session.turnWatchOn()
+            if !session.turnWatchOn() { watchError[owner] = AppLocalization.string("Couldn't save") }
             return
         }
         turningWatch.insert(owner)
