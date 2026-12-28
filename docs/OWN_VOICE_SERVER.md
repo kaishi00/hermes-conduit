@@ -243,7 +243,7 @@ from Hermes opens Local Live and the fast model says it.
   response of its own, once Conduit's check is answered (the first
   `response.create`, whose text starts with `conduit-ready-`). Conduit plays
   nothing the server says before that, nor in the check's own response unless
-  your greeting is on. A server that answers by itself asks the model address
+  that is where it says your greeting (once, as a call you start connects). A server that answers by itself asks the model address
   for the check, as for any turn.
 
 The full API reference (routes, frames and close codes) is in the Conduit
