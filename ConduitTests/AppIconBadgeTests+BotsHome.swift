@@ -113,6 +113,115 @@ extension NotificationCopyTests {
         XCTAssertEqual(appState.chatReadState.roomSeenSeq("room-1"), 12)
     }
 
+    /// Issue 5584: a Bot Chat and a room read here are sent to the host,
+    /// and what was read on another device puts their dots out here.
+    @MainActor
+    func testReadsAreSharedWithTheUsersOtherDevices() async throws {
+        let (appState, _) = unreadAppState("BotsReadSync")
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        let clock = Date(timeIntervalSince1970: 1_200)
+        appState.chatReadStateNow = { clock }
+        appState.botRoster = [unreadBot(lastActive: 1_000)]
+        appState.groupRooms = [unreadRoom(latestSeq: 5)]
+        appState.seedBotsHomeReadBaselines(bots: appState.botRoster, rooms: appState.groupRooms)
+        XCTAssertTrue(appState.chatReadState.ledger.unsentBotReads.isEmpty, "what's only seeded isn't shared")
+        XCTAssertTrue(appState.chatReadState.ledger.unsentRoomReads.isEmpty)
+
+        // A plugin without the route is asked nothing; the read waits.
+        appState.noteBotChatSession("bot-tip", profile: "atlas")
+        appState.activeSessionId = "bot-tip"
+        appState.noteActiveChatSeen()
+        appState.activeSessionId = "other-chat"
+        XCTAssertEqual(appState.chatReadState.ledger.unsentBotReads, ["atlas": 1_200])
+        await appState.syncBotsRead(on: appState.runtimeOnScreen)
+        XCTAssertFalse(held.sent.contains { $0.path == BotsReadSync.path })
+
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [BotsReadSync.capability]))
+        appState.updateChatReadState { $0.keepUnsentRoomRead("room-1", seq: 5) }
+        let sent = Task { await appState.syncBotsRead(on: appState.runtimeOnScreen) }
+        try await held.waitForRequests(1, method: "POST")
+        let request = try XCTUnwrap(held.requests(method: "POST").first)
+        XCTAssertEqual(request.path, BotsReadSync.path)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
+        XCTAssertEqual(body["bots"] as? [String: Double], ["atlas": 0], "how long ago, not when")
+        XCTAssertEqual(body["rooms"] as? [String: Int], ["room-1": 5])
+        try await held.answer(["ok": true, "bots": ["atlas": 1_200], "rooms": ["room-1": 5]], toPathEnding: "/bots/read")
+        await sent.value
+        XCTAssertTrue(appState.chatReadState.ledger.unsentBotReads.isEmpty, "the host has them")
+        XCTAssertTrue(appState.chatReadState.ledger.unsentRoomReads.isEmpty)
+
+        // Both get something new, read on the Mac.
+        appState.botRoster = [unreadBot(lastActive: 1_300)]
+        appState.groupRooms = [unreadRoom(latestSeq: 8)]
+        XCTAssertTrue(appState.isBotChatUnread(appState.botRoster[0]))
+        XCTAssertTrue(appState.isGroupRoomUnread(appState.groupRooms[0]))
+        let read = Task { await appState.syncBotsRead(on: appState.runtimeOnScreen) }
+        try await held.answer(["ok": true, "bots": ["atlas": 1_400], "rooms": ["room-1": 8]], toPathEnding: "/bots/read")
+        await read.value
+        XCTAssertFalse(appState.isBotChatUnread(appState.botRoster[0]))
+        XCTAssertFalse(appState.isGroupRoomUnread(appState.groupRooms[0]))
+    }
+
+    /// Another combined dashboard's bots follow its own host's reads, in its
+    /// own ledger: the dashboard on screen's are left alone.
+    @MainActor
+    func testACombinedDashboardsReadsAreItsOwn() async throws {
+        let (appState, _) = unreadAppState("BotsReadFar")
+        let far = UUID()
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        let connection = HermesConnection(baseUrl: "http://127.0.0.1:1", ticket: "held")
+        let kept = KeptDashboardRuntime(client: HermesClient(connection: connection, profile: "default"),
+                                        bridge: held.bridge, connection: connection, keptAt: Date())
+        appState.keptDashboardRuntimes[far] = kept
+        kept.runtime.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [BotsReadSync.capability]))
+        appState.botRoster = [unreadBot(lastActive: 1_000)]
+        kept.runtime.botRoster = [unreadBot(lastActive: 1_000)]
+        appState.seedBotsHomeReadBaselines(bots: appState.botRoster)
+        appState.seedBotsHomeReadBaselines(bots: kept.runtime.botRoster, dashboardID: far)
+        let screens = appState.chatReadState
+        kept.runtime.botRoster = [unreadBot(lastActive: 1_300)]
+        XCTAssertTrue(appState.isBotChatUnread(kept.runtime.botRoster[0], dashboardID: far))
+
+        let read = Task { await appState.syncBotsRead(on: kept.runtime) }
+        try await held.answer(["ok": true, "bots": ["atlas": 1_400], "rooms": [String: Int]()], toPathEnding: "/bots/read")
+        await read.value
+        XCTAssertFalse(appState.isBotChatUnread(kept.runtime.botRoster[0], dashboardID: far))
+        XCTAssertEqual(appState.chatReadState, screens)
+    }
+
+    /// What the host keeps only moves a watermark forward, and one this
+    /// device hasn't seeded yet is left to its seed. A read made while its
+    /// send was out still waits.
+    @MainActor
+    func testTheHostsReadsOnlyMoveForward() {
+        let (appState, _) = unreadAppState("BotsReadForward")
+        appState.botRoster = [unreadBot(lastActive: 1_000)]
+        appState.groupRooms = [unreadRoom(latestSeq: 5)]
+        let older = BotsReadSync.Reads(bots: ["atlas": 900], rooms: ["room-1": 3])
+        appState.takeUpBotsRead(older, on: appState.runtimeOnScreen)
+        XCTAssertNil(appState.chatReadState.roomSeenSeq("room-1"))
+        XCTAssertNil(appState.chatReadState.botChatSeenTime(for: ["bot-canon"]))
+
+        appState.seedBotsHomeReadBaselines(bots: appState.botRoster, rooms: appState.groupRooms)
+        let seeded = appState.chatReadState
+        appState.takeUpBotsRead(older, on: appState.runtimeOnScreen)
+        XCTAssertEqual(appState.chatReadState, seeded, "older than what's here")
+
+        appState.updateChatReadState {
+            $0.keepUnsentBotRead("Atlas", at: Date(timeIntervalSince1970: 1_100))
+            $0.keepUnsentRoomRead("room-1", seq: 6)
+            $0.settleUnsentReads(bots: ["atlas": 1_050], rooms: ["room-1": 5])
+        }
+        XCTAssertEqual(appState.chatReadState.ledger.unsentBotReads, ["atlas": 1_100])
+        XCTAssertEqual(appState.chatReadState.ledger.unsentRoomReads, ["room-1": 6])
+        XCTAssertNil(BotsReadSync.Reads(["error": "no"]), "not the route's answer")
+    }
+
     func testTheRoomWatermarkSurvivesTheLedgersSaveAndAnOldLedgerReadsWithout() throws {
         var state = ChatReadState()
         state.markRoomSeen(roomID: "room-1", seq: 7)

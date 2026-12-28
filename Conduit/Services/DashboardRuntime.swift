@@ -375,6 +375,9 @@ final class DashboardRuntime: ObservableObject {
     @Published var liveSessionStatusAvailable: Bool = true
     /// What the user has and hasn't seen, per conversation (#454).
     @Published var chatReadState: ChatReadState = ChatReadState()
+    /// This dashboard's exchange of Bot Chat and group chat reads with its
+    /// host (AppState+BotsReadSync, issue 5584). Nothing draws from it.
+    let botsReadSync = BotsReadSync()
     /// The host the Desktop views below came from, when each profile was
     /// last asked, and the newest settled time it reported.
     var desktopViewsHost: String?

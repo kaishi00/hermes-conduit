@@ -1648,7 +1648,7 @@ extension AppState {
         // Hidden Bot Chats aren't in `readStateSessions` (`hidden=1`), so record
         // their seen watermark in the read ledger (#4366).
         if let sessionID = activeSessionId, let botIDs = botChatBadgeSessionIDs(for: sessionID) {
-            noteBotChatSeen(sessionIDs: botIDs)
+            noteBotChatSeen(sessionIDs: botIDs, bot: botChatBadgeOwner(of: sessionID))
         }
     }
 
@@ -1674,17 +1674,20 @@ extension AppState {
             return
         }
         if let botIDs = botChatBadgeSessionIDs(for: sessionID) {
-            noteBotChatSeen(sessionIDs: botIDs)
+            noteBotChatSeen(sessionIDs: botIDs, bot: botChatBadgeOwner(of: sessionID))
         }
+    }
+
+    /// The bot whose Bot Chat `sessionID` is, or nil for an ordinary chat.
+    func botChatBadgeOwner(of sessionID: String) -> String? {
+        botConversationProfile(for: sessionID) ?? botChatCopyOwner(openAs: sessionID)
     }
 
     /// All known session IDs for `sessionID` when it is a Bot Chat (its open
     /// ID, durable ID, roster canonical/resolved IDs, registry IDs, and kept
     /// Bot Chat copy IDs), or `nil` for an ordinary listed chat.
     func botChatBadgeSessionIDs(for sessionID: String) -> Set<String>? {
-        guard let bot = botConversationProfile(for: sessionID) ?? botChatCopyOwner(openAs: sessionID) else {
-            return nil
-        }
+        guard let bot = botChatBadgeOwner(of: sessionID) else { return nil }
         var ids = chatOwnSessionIDs(for: sessionID)
         ids.insert(sessionID)
         for profile in botRoster where Self.profilesMatch(profile.name, bot) {
@@ -1707,10 +1710,16 @@ extension AppState {
 
     /// Stamps `sessionIDs` as seen in the read ledger for the current dashboard
     /// so delivered Bot Chat notifications clear from the app icon badge (#4366).
-    func noteBotChatSeen(sessionIDs: Set<String>) {
+    /// `bot`, whose Bot Chat it is, reads it on the user's other devices too
+    /// (issue 5584).
+    func noteBotChatSeen(sessionIDs: Set<String>, bot: String? = nil) {
         guard !sessionIDs.isEmpty else { return }
         let now = chatReadStateNow()
-        updateChatReadState { $0.markBotChatSeen(sessionIDs: sessionIDs, at: now) }
+        updateChatReadState {
+            $0.markBotChatSeen(sessionIDs: sessionIDs, at: now)
+            if let bot { $0.keepUnsentBotRead(bot, at: now) }
+        }
+        if bot != nil { sendBotsReadSoon() }
     }
 
     /// Writes Hermes' shared read flag, which Desktop shows and clears too.
