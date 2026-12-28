@@ -1046,6 +1046,13 @@ final class GPTLiveConversationController: ObservableObject {
         return true
     }
 
+    /// The goodbye goes with no request the model hands over since. Its own
+    /// lines, not the latest: words from a drop can land behind them.
+    private func settleGoodbye(_ entries: [UUID]) {
+        settledEntries.formUnion(entries)
+        handledHere.formUnion(entries)
+    }
+
     /// Answers a handoff of the goodbye itself while the call stays.
     private func holdEnd(_ id: String) {
         _ = appendContext(LiveCallGap.notEnded, channel: .commentary, delegationID: id)
@@ -1072,15 +1079,18 @@ final class GPTLiveConversationController: ObservableObject {
         carriedGapLast = nil
         // They said goodbye out loud, or in a drop, after all of it.
         let stands = last.map { leaving.stands(over: $0.drop) } ?? leaving.isLeaving
+        // All they said was a goodbye: no request, and none to tell the model.
+        let goodbye = words.map { VoiceSpokenCommands.asksToEndCall($0, endPhrases: activeEndPhrases) } ?? false
         if let words {
             hasUserSpoken = true
             _ = admission.input(at: now().timeIntervalSinceReferenceDate)
             admission.finish()
-            transcript.append(VoiceConversationTranscriptEntry(speaker: .user, text: words))
-            workClaim.heard(words, at: now().timeIntervalSinceReferenceDate)
+            let entry = VoiceConversationTranscriptEntry(speaker: .user, text: words)
+            transcript.append(entry)
+            if goodbye { settleGoodbye([entry.id]) } else { workClaim.heard(words, at: time) }
             finishedTurn = FinishedTurn(speaker: .user, text: words)
             // They asked to hang up while it was down.
-            if VoiceSpokenCommands.asksToEndCall(words, endPhrases: activeEndPhrases) {
+            if goodbye {
                 guard leaving.isUnsettled(at: time) else { return requestEnd() }
                 // The model was cut off over an earlier request: that first.
                 leaveOnceAnswered(after: last?.drop)
@@ -1110,7 +1120,7 @@ final class GPTLiveConversationController: ObservableObject {
         } else {
             leaving.resume(at: now().timeIntervalSinceReferenceDate)
         }
-        sendRejoinNote(words.map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
+        sendRejoinNote((goodbye ? nil : words).map(Self.rejoinNote(saidMeanwhile:)) ?? Self.rejoinNote)
         // The user spoke while it reconnected: past the line, as speech on a
         // session is, so no session is told to wait for them (Muse on #4575).
         if words != nil || heardSpeech {
@@ -1791,10 +1801,9 @@ final class GPTLiveConversationController: ObservableObject {
             let waiting = self.takeHandoffsAwaitingWords()
             if VoiceSpokenCommands.asksToEndCall(self.openUserTurn, endPhrases: self.activeEndPhrases) {
                 guard self.staysAfterGoodbye() else { return self.requestEnd() }
-                for item in waiting { self.holdEnd(item.id) }
-            } else {
-                for item in waiting { self.takeDelegation(id: item.id, text: item.text, wholeTurn: true) }
+                self.settleGoodbye(self.userTurnEntries)
             }
+            for item in waiting { self.takeDelegation(id: item.id, text: item.text, wholeTurn: true) }
         }
         return true
     }
@@ -1841,7 +1850,7 @@ final class GPTLiveConversationController: ObservableObject {
             traceFirstSpeech(of: .user, text)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
-                stopLeaving()
+                if leaving.takesBack(at: now().timeIntervalSinceReferenceDate) { stopLeaving() }
                 handedOver.heard(at: now().timeIntervalSinceReferenceDate)
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
@@ -1887,14 +1896,7 @@ final class GPTLiveConversationController: ObservableObject {
                 sawUserTranscript = false
                 let deferred = deferredCardDelegations + takeHandoffsAwaitingWords()
                 deferredCardDelegations = []
-                // Said goodbye, and the call stays for a request from a drop:
-                // none of these is one.
-                var goodbyeHeld = false
-                defer {
-                    for item in deferred {
-                        if goodbyeHeld { holdEnd(item.id) } else { takeDelegation(id: item.id, text: item.text) }
-                    }
-                }
+                defer { for item in deferred { takeDelegation(id: item.id, text: item.text) } }
                 interruptedAnswer = true
                 // A turn can arrive whole, with no pieces before it.
                 traceFirstSpeech(of: .user, text)
@@ -1923,7 +1925,8 @@ final class GPTLiveConversationController: ObservableObject {
                     let removed = turnEntries.dropFirst().filter { piece in !transcript.contains { $0.id == piece } }
                     if !removed.isEmpty { (supervisor as? VoiceBackgroundJobSupervisor)?.userTurnFolded?(removed, kept) }
                 }
-                if !(wholeTurn ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { stopLeaving() }
+                if !(wholeTurn ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   leaving.takesBack(at: now().timeIntervalSinceReferenceDate) { stopLeaving() }
                 let handledLocally = finished.map { finished in
                     finishedTurn = FinishedTurn(speaker: .user, text: finished)
                     if let target, let jobs = supervisor as? VoiceBackgroundJobSupervisor,
@@ -1961,9 +1964,8 @@ final class GPTLiveConversationController: ObservableObject {
                                           channel: .speakable, delegationID: nil)
                         return true
                     }
-                    return userFinished(finished, after: before)
+                    return userFinished(finished, after: before, entries: turnEntries)
                 } ?? false
-                goodbyeHeld = handledLocally && leaving.isLeaving
                 if handledLocally {
                     workClaim.settled(at: now().timeIntervalSinceReferenceDate)
                 } else if let finished, turnEntries.first.map({ !delegatedEntries.contains($0) }) ?? true {
@@ -2047,6 +2049,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// it was sending but made none (#945).
     private func takeDelegation(id: String, text: String, wholeTurn: Bool = false) {
         if !wholeTurn, waitsForTheWholeTurn(id: id, text: text) { return }
+        // The goodbye itself, handed over while the call stays for what they
+        // asked for in a drop.
+        if leaving.isLeaving, VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) { return holdEnd(id) }
         // A lookup isn't the work the user asked for; the phone's own tools
         // ("Phone Add:") do it.
         let marked = VoiceHostTool.marked(in: text, tools: supervisor.hostTools)?.tool.name
@@ -2100,7 +2105,11 @@ final class GPTLiveConversationController: ObservableObject {
             guard !activeEndPhrases.isEmpty else { return }
             // The model closing the call waits for the words of a drop only
             // until it has them; the goodbye itself, until it's done with them.
-            if leaving.isWriting || !VoiceSpokenCommands.isEndCallMarker(ownWords), staysAfterGoodbye() { return holdEnd(id) }
+            let byModel = VoiceSpokenCommands.isEndCallMarker(ownWords)
+            if leaving.isWriting || !byModel, staysAfterGoodbye() {
+                if byModel { leaving.modelEnds(at: now().timeIntervalSinceReferenceDate) }
+                return holdEnd(id)
+            }
             requestEnd()
             return
         }
@@ -2527,12 +2536,12 @@ final class GPTLiveConversationController: ObservableObject {
     /// answered here rather than becoming Hermes jobs. Returns true for a
     /// command handled locally, which also excludes it from memory recall.
     /// `before`: the words just handed over, when `text` is that turn's end.
-    private func userFinished(_ text: String, after before: String? = nil) -> Bool {
+    /// `entries`: its lines, which a goodbye settles.
+    private func userFinished(_ text: String, after before: String? = nil, entries: [UUID]) -> Bool {
         guard endRequestedAt == nil else { return true }
         if before.map({ VoiceSpokenCommands.tailEndsCall(text, after: $0, endPhrases: activeEndPhrases) })
             ?? VoiceSpokenCommands.asksToEndCall(text, endPhrases: activeEndPhrases) {
-            // The goodbye goes with no request the model hands over since.
-            if staysAfterGoodbye() { settleLatestUserTurn() } else { requestEnd() }
+            if staysAfterGoodbye() { settleGoodbye(entries) } else { requestEnd() }
             return true
         }
         // Asked to hear the chat's last reply: Hermes' own words follow,

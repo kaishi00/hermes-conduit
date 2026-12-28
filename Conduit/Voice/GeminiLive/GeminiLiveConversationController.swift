@@ -483,6 +483,8 @@ final class GeminiLiveConversationController: ObservableObject {
     /// the model's reply doesn't clear it, so turnComplete can still check
     /// it for an end phrase.
     private var exchangeUserEntry: UUID?
+    /// The newest drop when that line began.
+    private var exchangeDrop = 0
     private var openAssistantEntry: UUID?
     /// The user line that said to send it to Hermes (#451), so the rest of
     /// that utterance doesn't say it again.
@@ -986,7 +988,7 @@ final class GeminiLiveConversationController: ObservableObject {
     private func endAfterSpokenGoodbye(awaitingReply: Bool = false) {
         guard !leaving.isLeaving else { return }
         guard leaving.isUnsettled(at: now().timeIntervalSinceReferenceDate) else { return requestEnd(awaitingReply: awaitingReply) }
-        leaveOnceAnswered()
+        leaveOnceAnswered(after: exchangeDrop)
     }
 
     private func scheduleLateEndPhraseCheck() {
@@ -1343,7 +1345,7 @@ final class GeminiLiveConversationController: ObservableObject {
             backgroundInactivityWatchdog.recordActivity()
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 hasUserSpoken = true
-                stopLeaving()
+                if leaving.takesBack(at: now().timeIntervalSinceReferenceDate) { stopLeaving() }
                 if deferredJobNoticeCheck { scheduleIdleFlush() }
             }
             lastUserSpeechAt = now()
@@ -1570,8 +1572,9 @@ final class GeminiLiveConversationController: ObservableObject {
                 return
             }
             self.trace("Words said while reconnecting sent: \(words.unicodeScalars.count) characters")
-            // A goodbye said since is still to be checked.
-            let exchange = self.exchangeUserEntry
+            // A goodbye said since is still to be checked; one from before
+            // these words isn't, as they went on talking.
+            let exchange = self.exchangeDrop >= drop ? self.exchangeUserEntry : nil
             self.publishFinished(self.openUserEntry)
             self.publishFinished(self.openAssistantEntry)
             self.closeOpenEntries()
@@ -1583,7 +1586,7 @@ final class GeminiLiveConversationController: ObservableObject {
             if VoiceSpokenCommands.asksToEndCall(words, endPhrases: self.activeEndPhrases) {
                 guard isDown || self.leaving.isUnsettled(at: time) else { return self.requestEnd() }
                 // After a request from an earlier drop: the model answers that first.
-                return self.leaveOnceAnswered(after: stands ? nil : drop)
+                return self.leaveOnceAnswered(after: drop)
             }
             if !stands { self.stopLeaving() }
             self.leaving.asks(at: time)
@@ -1599,6 +1602,7 @@ final class GeminiLiveConversationController: ObservableObject {
         gapTask = nil
         stopLeaving()
         leaving = LiveLeaveTaking()
+        exchangeDrop = 0
     }
 
     /// The goodbye stands, if there was one; the wait goes on once the call is back.
@@ -1853,6 +1857,7 @@ final class GeminiLiveConversationController: ObservableObject {
                     continue
                 }
                 leaveOnceAnswered()
+                leaving.modelEnds(at: now().timeIntervalSinceReferenceDate)
                 leaving.told(answering, at: now().timeIntervalSinceReferenceDate)
                 if session?.isReady == true, !unanswerable.contains(answering) {
                     session?.send(.toolResponse(
@@ -2290,6 +2295,7 @@ final class GeminiLiveConversationController: ObservableObject {
             rawUserText[entry.id] = opening
             openUserEntry = entry.id
             exchangeUserEntry = entry.id
+            exchangeDrop = leaving.drops
             // The user speaking starts a new exchange.
             openAssistantEntry = nil
         } else {

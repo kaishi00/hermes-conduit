@@ -364,6 +364,35 @@ final class LiveCallGapTests: XCTestCase {
         }
     }
 
+    /// A goodbye they went on from, in a drop still being written or not
+    /// checked yet when the call dropped, never ends it over the newer words.
+    func testNewerWordsTakeAnUncheckedGoodbyeBack() async {
+        let call = await makeLeavingCall()
+        let transcriber = GatedLiveCallGapTranscriber()
+        call.controller.gapTranscriber = transcriber
+        for _ in 0..<2 {
+            call.goDown()
+            call.input.onChunk?(chunk(level: 8_000))
+            call.session.becomeReady()
+        }
+        await settle(until: { transcriber.waiting == 1 })
+        call.session.onEvent?(.inputTranscription("Goodbye."))
+        call.goDown()
+        call.input.onChunk?(chunk(level: 8_000))
+        call.session.becomeReady()
+        transcriber.answer(0, "Book a table.")
+        await settle(until: { transcriber.waiting == 2 })
+        transcriber.answer(1, "For four.")
+        await settle(until: { transcriber.waiting == 3 })
+        transcriber.answer(2, "Wait, one more thing.")
+        await settle(until: { call.controller.transcript.last?.text == "Wait, one more thing." })
+        call.session.onEvent?(.turnComplete)
+        call.now += 60
+        XCTAssertFalse(call.controller.endIfLeavingIsDue())
+        XCTAssertFalse(call.controller.isEnding)
+        call.controller.stop()
+    }
+
     /// The model closing the call itself waits for the words too, and is
     /// answered so it can take them.
     func testTheModelsOwnEndWaitsForWordsStillBeingWritten() async {
@@ -372,6 +401,8 @@ final class LiveCallGapTests: XCTestCase {
         call.session.onEvent?(.toolCall([.init(id: "e1", name: "end_conversation", arguments: [:])]))
         await settle(until: { !call.session.sent.isEmpty })
         XCTAssertTrue("\(call.session.sent)".contains("not_ended"))
+        // Their goodbye is written behind it: nothing new.
+        call.session.onEvent?(.inputTranscription(" Bye, talk to you soon."))
         XCTAssertFalse(call.controller.isEnding)
         transcriber.answer(0, "Book a table.")
         await settle(until: { call.controller.pendingTextTurnCountForTesting > 0 })
