@@ -108,12 +108,15 @@ final class OwnerGuestsModel: ObservableObject {
         let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
         guard !trimmed.isEmpty, guest(id)?.name != trimmed else { return }
         await change(id, "name", { $0.name = trimmed }) { try await self.client.update(id, name: trimmed) }
-        await refreshStarters()
+        // As the host confirmed it: a refused rename leaves the name it had.
+        await refreshStarters(id, name: confirmed[id]?.name ?? guest(id)?.name)
     }
 
     /// Chats' "Mei started this" follows a new name or a removal at once. A read that began before either can't undo it.
-    private func refreshStarters() async {
-        guard let privacyState, privacyState.activeDashboardID == client.dashboardID else { return }
+    /// The name changes here first, so it's right also when the read after it fails.
+    private func refreshStarters(_ id: String, name: String?) async {
+        guard let privacyState, let dashboard = client.dashboardID, privacyState.activeDashboardID == dashboard else { return }
+        privacyState.renameGuestStarter(id, to: name, on: dashboard)
         _ = await privacyState.readGuestExclusions(using: client)
     }
 
@@ -158,7 +161,7 @@ final class OwnerGuestsModel: ObservableObject {
             stoppingAgain[id] = nil
             errors[id] = nil
             errorSetting[id] = nil
-            await refreshStarters()
+            await refreshStarters(id, name: nil)
             return true
         } catch {
             take(error, for: id, guestName: name, again: .revoke(deletePrivateChats: deletePrivateChats))

@@ -282,6 +282,58 @@ extension GuestAccessTests {
         XCTAssertEqual(t.app.homeGeneration, 1)
     }
 
+    /// Known to be a guest's: an older dashboard's tap is stood down before the retries, and once.
+    @MainActor
+    func testAGuestsTapStandsADashboardsDownBeforeItsRetries() async throws {
+        let t = try tapped()
+        var guests = 0
+        t.app.openTapped(first: .unreadable(isGuests: true), delay: 0.02, tries: 3, read: { .unreadable(isGuests: true) },
+                         guest: { guests += 1 }, other: { XCTFail("never a dashboard's") })
+        XCTAssertEqual(guests, 1)
+        XCTAssertEqual(t.app.homeGeneration, 0, "it still waits")
+        try await waitUntil(timeout: 10) { t.app.homeGeneration == 1 }
+        XCTAssertEqual(guests, 1)
+    }
+
+    /// Tapped as Shared with you was on its way out: that home counted, and took nothing.
+    @MainActor
+    func testATapAsTheLastHomeClosesGetsItsOwn() throws {
+        let t = try tapped()
+        t.app.homesOnScreen = 1
+        t.app.open(GuestRoute(owner: t.ana, bot: "furina", chat: "c1"))
+        t.app.placeTap(rootIsHome: false)
+        XCTAssertNil(t.app.tapScreen)
+        let taps = t.app.taps
+        t.app.homeLeft()
+        XCTAssertEqual(t.app.homesOnScreen, 0)
+        XCTAssertGreaterThan(t.app.taps, taps, "the host places it again")
+        t.app.placeTap(rootIsHome: false)
+        let screen = try XCTUnwrap(t.app.tapScreen)
+        t.app.placeTap(rootIsHome: false)
+        XCTAssertEqual(t.app.tapScreen, screen)
+        // Taken already: closing the home places nothing.
+        t.app.standDownTap()
+        t.app.homesOnScreen = 1
+        t.app.homeLeft()
+        t.app.placeTap(rootIsHome: false)
+        XCTAssertNil(t.app.tapScreen)
+    }
+
+    /// A new chat in the tapped screen is come back to once it has an id, under the sharing it was started with.
+    @MainActor
+    func testANewChatInTheTappedScreenIsKeptByItsID() throws {
+        let t = try tapped()
+        t.app.refresh()
+        t.app.tapScreenChat = t.app.bound(GuestRoute(owner: t.ana, bot: "furina", chat: nil))
+        t.app.tapScreenChatNamed("c9", owner: t.eric, bot: "furina")
+        XCTAssertNil(t.app.tapScreenChat?.chat, "another owner's")
+        t.app.tapScreenChatNamed("c9", owner: t.ana, bot: "furina")
+        XCTAssertEqual(t.app.tapScreenChat?.chat, "c9")
+        XCTAssertEqual(t.app.tapScreenChat?.share, "share-ana")
+        t.app.tapScreenChatNamed("c10", owner: t.ana, bot: "furina")
+        XCTAssertEqual(t.app.tapScreenChat?.chat, "c9", "a chat with an id stays that one")
+    }
+
     /// A dashboard's chat or call still waiting for Hermes doesn't open behind the guest's; a Reply's words still go.
     @MainActor
     func testAGuestsTapReplacesADashboardsStillWaiting() {
@@ -294,6 +346,12 @@ extension GuestAccessTests {
         reply.reply = "On my way"
         service.routeChatLink(reply)
         service.standDownWaitingTap { _ in false }
+        XCTAssertEqual(service.pendingTarget, reply)
+        // A report still waiting goes too, whatever chat waits beside it.
+        service.openFeedReportFromWidget(FeedReportTarget(feedID: "feed-1", reportID: "report-1"))
+        XCTAssertNotNil(service.pendingFeedReport)
+        service.standDownWaitingTap { _ in false }
+        XCTAssertNil(service.pendingFeedReport)
         XCTAssertEqual(service.pendingTarget, reply)
     }
 

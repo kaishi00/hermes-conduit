@@ -18,8 +18,12 @@ struct GuestChatView: View {
     @State private var questionAnswer = ""
 
     @State private var call: GuestCallKind?
+    /// Told a new chat's id once the owner's Hermes has made it.
+    private let named: (String) -> Void
 
-    init(model: @autoclosure @escaping () -> GuestChatModel, call: GuestCallKind? = nil) {
+    init(model: @autoclosure @escaping () -> GuestChatModel, call: GuestCallKind? = nil,
+         named: @escaping (String) -> Void = { _ in }) {
+        self.named = named
         _call = State(initialValue: call)
         _model = StateObject(wrappedValue: model())
     }
@@ -101,6 +105,9 @@ struct GuestChatView: View {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 await model.tick()
             }
+        }
+        .onChange(of: model.chat) { _, chat in
+            if let chat, chat != "new" { named(chat) }
         }
         .onChange(of: model.closed) { _, closed in
             if closed { dismiss() }

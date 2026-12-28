@@ -538,6 +538,36 @@ final class WorkstreamsGuideTests: XCTestCase {
         appState.workBeside = nil
     }
 
+    /// In the chat's place it counts once its messages are there.
+    func testAWorkstreamInTheChatsPlaceCountsOnceItsMessagesAreThere() throws {
+        let appState = try mountChat(work: [row("W2", ["session_id": "herta-chat"])])
+        XCTAssertEqual(appState.workstreamOnScreenRef?.ref, "W2")
+        let messages = appState.messages
+        appState.messages = []
+        XCTAssertNil(appState.workstreamOnScreenRef, "it may yet fail to load")
+        appState.messages = messages
+        XCTAssertEqual(appState.workstreamOnScreenRef?.ref, "W2")
+    }
+
+    /// The second one started with the first open beside the chat: the try is over without opening one again.
+    func testASecondStartedWithTheFirstBesideEndsTheTry() throws {
+        let guides = DiscoveryGuides.shared
+        let appState = try mountChat(work: [row("W1"), row("W2")])
+        guides.finish()
+        var kept = progress(.askAgain)
+        kept.tried = ["W2"]
+        kept.dashboardID = appState.activeDashboardID
+        guides.keep(kept)
+        let item = try XCTUnwrap(appState.botWork.snapshot("herta")?.items.first { $0.ref == "W2" })
+        appState.workBeside = WorkBesideChat(ids: ["s-W2"], owner: nil, botProfile: "herta", item: item, farDashboardID: nil, isOpening: false)
+        defer { appState.workBeside = nil }
+        wait(1)
+        XCTAssertEqual(guides.progress?.step, .askAgain)
+        appState.botWork.set(try snapshot([row("W1"), row("W2"), row("W3")]))
+        wait(5) { guides.progress?.step == .done }
+        XCTAssertEqual(guides.progress?.step, .done)
+    }
+
     /// The bot's work comes in after the try began, then the try's own.
     func testATryInTheChatCountsFromTheFirstListRead() throws {
         let guides = DiscoveryGuides.shared

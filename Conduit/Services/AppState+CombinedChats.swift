@@ -96,7 +96,11 @@ extension AppState {
                 retainWidgetProfiles(Set(listed), dashboardID: id)
             }
             if !force, let last = combinedDashboardChats[id], last.bridge == bridge, last.profiles == profiles,
-               now.timeIntervalSince(last.at) < Self.combinedDashboardChatsMaxAge { continue }
+               now.timeIntervalSince(last.at) < Self.combinedDashboardChatsMaxAge {
+                // Its guests' names and Private chats don't wait for the chats' minute.
+                if servesGuests(onFarDashboard: id) { await readFarGuestChats(id, runtime.bridge, now: now) }
+                continue
+            }
             var sessions: [SessionSummary] = []
             var unread: Set<String> = []
             var answered = false
@@ -179,17 +183,8 @@ extension AppState {
                 }
             }
             // Its Private guests' chats, which the merged list leaves out as
-            // the dashboard on screen does (design: Private guests). At most
-            // every 10 s; a failed read keeps what was known.
-            if guestPrivateReadAt[id].map({ now.timeIntervalSince($0) >= 10 }) ?? true {
-                guestPrivateReadAt[id] = now
-                let generation = (guestPrivateReadGeneration[id] ?? 0) + 1
-                guestPrivateReadGeneration[id] = generation
-                if let response = try? await readKeptDashboardJSON(runtime.bridge, path: GuestsClient.path),
-                   keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
-                   let listed = response["private_sessions"] as? [String] {
-                    applyGuestPrivateSessions(Set(listed), starters: GuestsClient.starters(response), dashboard: id, generation: generation)
-                }
+            // the dashboard on screen does (design: Private guests).
+            if await readFarGuestChats(id, runtime.bridge, now: now) {
                 guard keptDashboardRuntimes[id]?.bridge === runtime.bridge, activeDashboardID != id,
                       isInCombinedGroup(id),
                       !(combinedDashboardChats[id].map { $0.at > now || ($0.seededAt.map { $0 > now } ?? false) } ?? false) else {
@@ -223,6 +218,23 @@ extension AppState {
             await readFarChatCategories(dashboardID: id, bridge: runtime.bridge)
             wroteAny = true
         }
+    }
+
+    /// Another combined dashboard's Private guests' chats, and who started
+    /// its Shared ones. At most every 10 s; a failed read keeps what was
+    /// known. False when it wasn't time to ask.
+    @discardableResult
+    private func readFarGuestChats(_ id: UUID, _ bridge: DashboardTicketBridge, now: Date) async -> Bool {
+        guard guestPrivateReadAt[id].map({ now.timeIntervalSince($0) >= 10 }) ?? true else { return false }
+        guestPrivateReadAt[id] = now
+        let generation = (guestPrivateReadGeneration[id] ?? 0) + 1
+        guestPrivateReadGeneration[id] = generation
+        if let response = try? await readKeptDashboardJSON(bridge, path: GuestsClient.path),
+           keptDashboardRuntimes[id]?.bridge === bridge, activeDashboardID != id,
+           let listed = response["private_sessions"] as? [String] {
+            applyGuestPrivateSessions(Set(listed), starters: GuestsClient.starters(response), dashboard: id, generation: generation)
+        }
+        return true
     }
 
     /// The other combined dashboards' chats the Chats list merges in,

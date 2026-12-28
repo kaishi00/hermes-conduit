@@ -22,6 +22,23 @@ struct GuestHomeView: View {
     @State private var looked = false
     /// The owner's reminders screen the home asked to open.
     @State private var remindersOpen: GuestRemindersOpen?
+    /// Goes up as the guest opens or closes a chat or the reminders, so a tapped chat still being looked
+    /// for never takes the place of what they did since, one opened and closed again included.
+    @State private var moves = 0
+
+    private var openedByGuest: Binding<GuestChatOpen?> {
+        Binding(get: { opened }, set: { next in
+            if next != opened { moves += 1 }
+            opened = next
+        })
+    }
+
+    private var remindersByGuest: Binding<GuestRemindersOpen?> {
+        Binding(get: { remindersOpen }, set: { next in
+            if next != remindersOpen { moves += 1 }
+            remindersOpen = next
+        })
+    }
 
     var body: some View {
         List {
@@ -29,7 +46,7 @@ struct GuestHomeView: View {
                 if let session = app.session(ownerInbox: access.ownerInbox) {
                     GuestOwnerSection(session: session, downloads: app.downloads(for: access.ownerInbox),
                                       bot: $picked[access.ownerInbox], listed: { listed[access.ownerInbox] = $0 },
-                                      opened: $opened, remindersOpen: $remindersOpen)
+                                      opened: openedByGuest, remindersOpen: remindersByGuest)
                 }
             }
         }
@@ -53,16 +70,19 @@ struct GuestHomeView: View {
             if let open = opened, !owners.contains(open.ownerInbox) { opened = nil }
             if let open = remindersOpen, !owners.contains(open.ownerInbox) { remindersOpen = nil }
         }
-        .navigationDestination(item: $opened) { open in
+        .navigationDestination(item: openedByGuest) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestChatView(model: GuestChatModel(session: session, bot: open.bot, chat: open.chat, isShared: open.isShared,
                                                     downloads: app.downloads(for: open.ownerInbox), classic: open.call != nil),
-                              call: open.call)
+                              call: open.call,
+                              named: { chat in
+                                  if isTapScreen { app.tapScreenChatNamed(chat, owner: open.ownerInbox, bot: open.bot.id) }
+                              })
                     // Another chat opened in its place is that one, never the last one's model.
                     .id(open.id)
             }
         }
-        .navigationDestination(item: $remindersOpen) { open in
+        .navigationDestination(item: remindersByGuest) { open in
             if let session = app.session(ownerInbox: open.ownerInbox) {
                 GuestRemindersView(session: session, botName: open.botName,
                                    downloads: app.downloads(for: open.ownerInbox))
@@ -75,11 +95,11 @@ struct GuestHomeView: View {
         guard let wanted, app.takesTaps(tapScreen: isTapScreen) else { return }
         app.openRoute = nil
         if isTapScreen { app.tapScreenChat = wanted }
-        let tap = app.tapOrder, before = opened, reminders = remindersOpen
+        let tap = app.tapOrder, before = moves
         Task {
             let place = await app.destination(for: wanted)
             // A newer tap, or the guest opened something else while the owner was asked.
-            guard app.tapOrder == tap, opened == before, remindersOpen == reminders else { return }
+            guard app.tapOrder == tap, moves == before else { return }
             remindersOpen = nil
             guard let place else {
                 opened = nil

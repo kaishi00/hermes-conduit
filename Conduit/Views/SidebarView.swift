@@ -755,7 +755,7 @@ struct SessionList: View {
                         Haptics.light()
                         selectedProject = project
                     } label: {
-                        ProjectRow(project: project, isUnread: unreadProjects.contains(project.listID))
+                        ProjectRow(project: project, chatCount: appState.shownChatCount(of: project), isUnread: unreadProjects.contains(project.listID))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1956,6 +1956,8 @@ struct MoveToProjectMenu: View {
 
 private struct ProjectRow: View {
     let project: ProjectSummary
+    /// Nil where it would count a Private guest's chats.
+    let chatCount: Int?
     /// A chat in the project has a reply the user hasn't seen (issue 1496).
     var isUnread = false
 
@@ -1980,9 +1982,11 @@ private struct ProjectRow: View {
                 Text(project.title)
                     .scaledFont(.subheadline.weight(.medium))
                     .lineLimit(1)
-                Text("\(project.sessionCount) conversations")
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                if let chatCount {
+                    Text("\(chatCount) conversations")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Spacer(minLength: 0)

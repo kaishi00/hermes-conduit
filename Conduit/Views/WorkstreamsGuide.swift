@@ -49,10 +49,11 @@ extension AppState {
             && minimisedLiveVoice == nil && !messages.isEmpty
     }
 
-    /// The bot's workstream on screen, in the chat's place or beside it. One
-    /// beside it counts once its chat has opened: it may yet fail to.
+    /// The bot's workstream on screen, in the chat's place or beside it. It
+    /// counts once its chat has opened, messages and all: it may yet fail to.
     var workstreamOnScreenRef: WorkstreamOnScreen? {
         if let open = activeWorkstream {
+            guard !chatScreenAwaitsAnotherChat, onChatRuntimeValue(unreachable: false, { !messages.isEmpty }) else { return nil }
             return WorkstreamOnScreen(dashboardID: farChatDashboardID ?? activeDashboardID, profile: open.profile, ref: open.item.ref)
         }
         guard let workBeside, !workBeside.isOpening else { return nil }
@@ -101,7 +102,7 @@ struct WorkstreamsGuideDock: View {
             if let place {
                 WorkstreamsGuideView(
                     appState: appState, work: work, place: place, mayCome: mayCome, isBusy: isBusy,
-                    workIsBeside: onScreen != nil, room: room, hasWords: hasWords, chrome: chrome
+                    workBeside: onScreen, room: room, hasWords: hasWords, chrome: chrome
                 )
                 .id(place.id)
             }
@@ -156,7 +157,8 @@ private struct WorkstreamsGuideView: View {
     let place: WorkstreamsGuidePlace
     let mayCome: Bool
     let isBusy: Bool
-    let workIsBeside: Bool
+    /// One of the bot's workstreams, open beside the chat.
+    let workBeside: WorkstreamOnScreen?
     let room: WorkstreamsGuideRules.Room
     let hasWords: Bool
     @ObservedObject var chrome: TranscriptScrollChrome
@@ -267,7 +269,7 @@ private struct WorkstreamsGuideView: View {
         .onChange(of: isBusy) { _, busy in if busy { sent() } }
         .onChange(of: items) { _, _ in moveOn() }
         .onChange(of: isBusy || room != .shown) { _, waits in if !waits { moveOn() } }
-        .onChange(of: workIsBeside) { _, beside in if beside { close() } else { takeUp() } }
+        .onChange(of: workBeside != nil) { _, beside in if beside { close() } else { takeUp() } }
         .onChange(of: isOnScreen && (step == .teaser || step == .place) && !typeSize.isAccessibilitySize, initial: true) { _, shows in
             guides.showsDrawing = shows
         }
@@ -362,7 +364,12 @@ private struct WorkstreamsGuideView: View {
               let kept = guides.progress(with: place.profile, on: place.dashboardID), kept.isActive else { return }
         let known = WorkstreamsGuideRules.withWork(kept, items: items)
         if known != kept { guides.keep(known) }
-        guard !isBusy, room == .shown, !workIsBeside else { return }
+        // The second one started with the first open beside the chat: that's
+        // back in one already, with nothing left to learn once it closes.
+        if let workBeside {
+            guides.noteOpened(workBeside.ref, of: workBeside.profile, on: workBeside.dashboardID, items: items)
+        }
+        guard !isBusy, room == .shown, workBeside == nil else { return }
         let comesBack = resumes && step == nil
         resumes = false
         let next = WorkstreamsGuideRules.step(after: known, items: items)

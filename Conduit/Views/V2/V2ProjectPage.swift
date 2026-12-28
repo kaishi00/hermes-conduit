@@ -355,7 +355,7 @@ struct V2ProjectPage: View {
 
     private var header: some View {
         let runningCount = allSessions.filter { appState.sessionLiveStatus($0) == .working }.count
-        let count = detail != nil || !allSessions.isEmpty ? allSessions.count : project.sessionCount
+        let count: Int? = detail != nil || !allSessions.isEmpty ? allSessions.count : appState.shownChatCount(of: project)
         return HStack(alignment: .center, spacing: 16) {
             V2ProjectTile(project: project, size: 56)
             VStack(alignment: .leading, spacing: 3) {
@@ -375,11 +375,11 @@ struct V2ProjectPage: View {
                     // (issue 1761).
                     if ProjectProfileLabel.shows(in: appState), let headerProfile {
                         ProjectProfileLabel(profile: headerProfile)
-                        Text(verbatim: "·")
+                        if count != nil || runningCount > 0 { Text(verbatim: "·") }
                     }
-                    Text("\(count) conversations")
+                    if let count { Text("\(count) conversations") }
                     if runningCount > 0 {
-                        Text(verbatim: "·")
+                        if count != nil { Text(verbatim: "·") }
                         Text("\(runningCount) running")
                     }
                 }

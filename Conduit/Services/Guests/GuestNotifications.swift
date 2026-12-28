@@ -5,7 +5,7 @@ import Foundation
 struct GuestRoute: Equatable, Sendable {
     let owner: String
     let bot: String?
-    let chat: String?
+    var chat: String?
     /// The sign-in and the sharing of the bot this device had when it was tapped (`GuestApp.open`):
     /// one that waits never opens under a later one.
     /// `share` is empty for a listed bot whose sharing has no id, nil for a bot not listed then.
