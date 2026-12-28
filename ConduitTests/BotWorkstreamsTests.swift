@@ -139,6 +139,46 @@ extension BotModeTests {
         }
     }
 
+    /// A tap on the card's button carries the notice it showed; another
+    /// action on the same card carries none. Unanswered, it names the Bot Chat.
+    @MainActor
+    func testRetryNotificationSendsTheCardsOwnNotice() async throws {
+        let suite = "BotWorkstreamsRetryTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let appState = AppState(defaults: defaults, loadSavedConnection: false)
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        addTeardownBlock { @MainActor in held.shutdown() }
+        appState.installDashboardTicketBridgeForTesting(held.bridge)
+        appState.isConnected = true
+        var response = workResponse()
+        var rows = try XCTUnwrap(response["work"] as? [[String: Any]])
+        let index = try XCTUnwrap(rows.firstIndex { $0["ref"] as? String == "W1" })
+        rows[index].merge([
+            "status": "waiting", "assignment_state": "blocked", "report_delivery_unconfirmed": true,
+            "actions": ["send", "stop", "retry_notification"], "notification": ["state": "refused", "id": "n1"]
+        ]) { $1 }
+        response["work"] = rows
+        let snapshot = try XCTUnwrap(BotWorkSnapshot(response: response, profile: "furina"))
+        appState.botWork.set(snapshot)
+        let item = try XCTUnwrap(snapshot.items.first { $0.ref == "W1" })
+
+        for (action, sent) in [(BotWorkItem.Action.retryNotification, ["notification_id": "n1"]), (.stop, [:])] {
+            let count = held.requests(method: "POST").count
+            let tap = Task { await appState.actOnWorkstream(item, profile: "furina", action: action) }
+            try await held.waitForRequests(count + 1, method: "POST")
+            let request = try XCTUnwrap(held.requests(method: "POST").last)
+            XCTAssertTrue(request.path.hasSuffix("/W1/\(action.rawValue)"), request.path)
+            let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: String]
+            XCTAssertEqual(body, sent)
+            try await held.answer(["detail": "Gateway timeout"], status: 504, toMethod: "POST")
+            let done = await tap.value
+            XCTAssertFalse(done)
+            XCTAssertEqual(appState.botWork.refusal("furina"),
+                           AppState.workstreamActRefusal(URLError(.timedOut), action: action))
+        }
+    }
+
     private func workResponse() -> [String: Any] {
         [
             "ok": true, "policy": "strict", "bot": "Furina", "bot_chat": "botchat",
