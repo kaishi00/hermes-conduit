@@ -95,7 +95,7 @@ struct ConduitPluginSettingsDetail: View {
     var body: some View {
         let status = appState.notifierPlugin
         let update = appState.activeNotifierPluginUpdate
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             ConduitSettingsSection(title: AppLocalization.string("Conduit plugin"), symbol: "puzzlepiece.extension", tint: .conduitAura) {
                 Text("The plugin on your Hermes host serves Conduit's notifications, live voice, calls from Hermes and more. Each dashboard's host has its own copy.")
                     .scaledFont(.footnote)
@@ -177,6 +177,9 @@ struct ConduitPluginSettingsDetail: View {
                     Text("Ask to update for").foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("settings.plugin.notices")
+                // A plugin that keeps the choice follows it for the whole
+                // host, and Never can put it on the stable version too.
+                SettingsScopeLine(status.hostChannel != nil ? .host : .device)
                 Text(verbatim: noticeChannelDetail)
                     .scaledFont(.footnote)
                     .foregroundStyle(.secondary)

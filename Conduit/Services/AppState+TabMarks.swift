@@ -118,11 +118,13 @@ extension AppState {
                 // Side by side: neither waits for the other's slow answer.
                 let showsBots = shows(.bots)
                 async let bots: Void = readBotsForTabMark(shown: showsBots)
+                async let pulse: Void = readPulseDueForBadge()
                 // A Hermes without Kanban refuses each read: asked less often.
                 if shows(.tasks), Date() >= boardsAgainAt, !(await readBlockedTasks()) {
                     boardsAgainAt = Date().addingTimeInterval(PollCadence.longestPoll - 1)
                 }
                 await bots
+                await pulse
             }
             guard !Task.isCancelled else { return }
             try? await Task.sleep(for: .seconds(PollCadence.stretched(Self.tabMarksEvery, by: deviceConditions())))

@@ -70,6 +70,8 @@ final class WatchGuests: ObservableObject {
     /// The iPhone's list came this launch, an empty one too.
     private var heard = false
     private var joins: [String: Task<Void, Never>] = [:]
+    /// Owners with a Live call on, which goes on with the wrist down: how many hold each.
+    private var held: [String: Int] = [:]
     static let epochsKey = "watch.guest.epochs"
     static let spentKey = "watch.guest.spent"
 
@@ -115,7 +117,14 @@ final class WatchGuests: ObservableObject {
     /// running is asked after when the app is back.
     func wentToBackground() {
         active = false
-        for session in sessions.values { session.stop() }
+        for (owner, session) in sessions where held[owner] == nil { session.stop() }
+    }
+
+    /// A Live call needs its owner's session, in the background too.
+    func hold(_ owner: String, _ on: Bool) {
+        let count = (held[owner] ?? 0) + (on ? 1 : -1)
+        held[owner] = count > 0 ? count : nil
+        if held[owner] == nil, !active { sessions[owner]?.stop() }
     }
 
     // MARK: - Joining

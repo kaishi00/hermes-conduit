@@ -16,13 +16,16 @@ struct GuestRootView: View {
     @ObservedObject var app: GuestApp
     /// The full app's Shared with you: Done closes it, and there's no "connect your own Hermes".
     var insideFullApp = false
+    /// Opened by a tapped notification, over whatever was on screen (GuestTapHost).
+    var isTapScreen = false
     @Environment(\.dismiss) private var dismiss
     @State private var showsSettings = false
     @State private var joining = false
 
-    @MainActor init(app: GuestApp? = nil, insideFullApp: Bool = false) {
+    @MainActor init(app: GuestApp? = nil, insideFullApp: Bool = false, isTapScreen: Bool = false) {
         self.app = app ?? .shared
         self.insideFullApp = insideFullApp
+        self.isTapScreen = isTapScreen
     }
 
     var body: some View {
@@ -32,7 +35,7 @@ struct GuestRootView: View {
                 if app.joined.isEmpty {
                     waiting
                 } else {
-                    GuestHomeView(app: app)
+                    GuestHomeView(app: app, isTapScreen: isTapScreen)
                 }
             }
             .toolbar {
@@ -63,7 +66,18 @@ struct GuestRootView: View {
         .sheet(isPresented: $joining) {
             GuestJoinView(app: app)
         }
-        .onAppear { app.refresh() }
+        // A tapped notification's chat opens under Settings or Join another invite: they go, so the chat is seen.
+        .onChange(of: app.taps) { _, _ in
+            showsSettings = false
+            joining = false
+        }
+        .onAppear {
+            if !isTapScreen { app.homesOnScreen += 1 }
+            app.refresh()
+        }
+        .onDisappear {
+            if !isTapScreen { app.homeLeft() }
+        }
     }
 
     static func joinFailure(_ access: GuestAccess) -> String {

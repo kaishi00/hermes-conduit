@@ -390,6 +390,7 @@ struct VoiceSettingsView: View {
                 // what applies to every mode. Who listens and who speaks
                 // each open a page of their own (Listens with, Speaks with).
                 VStack(alignment: .leading, spacing: 24) {
+                    SettingsPageScopeLine()
                     if let callSaves, callSaves.pendingCount > 0 {
                         VoiceCallSaveStatusSection(model: callSaves)
                     }
@@ -425,7 +426,9 @@ struct VoiceSettingsView: View {
         .navigationTitle("Voice")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $providerPage) { kind in
+            // Hermes' own settings, whose cards share titles with this page's.
             providerPageView(kind)
+                .environment(\.settingsScopes, nil)
         }
         .task { await load() }
         // Back from a drop with a read Hermes didn't answer: ask again, so
@@ -947,9 +950,11 @@ struct VoiceSettingsView: View {
             providerLinkRow(.stt) {
                 SettingsLinkRow(title: AppLocalization.string("Listens with", table: .voice), value: providerChoiceTitle(.stt))
             }
+            if keptOnHermes(.stt) { SettingsRowScopeLine("Listens with", in: "Classic") }
             providerLinkRow(.tts) {
                 SettingsLinkRow(title: AppLocalization.string("Speaks with"), value: providerChoiceTitle(.tts))
             }
+            if keptOnHermes(.tts) { SettingsRowScopeLine("Speaks with", in: "Classic") }
             if let pushToTalk {
                 Toggle("Push to talk", isOn: Binding(
                     get: { pushToTalkEnabled },
@@ -1052,6 +1057,13 @@ struct VoiceSettingsView: View {
         case let id:
             return providerName(id, kind: kind)
         }
+    }
+
+    /// Whether what's picked is in Hermes' config; the iPhone's own speech
+    /// and a speech server are picked in Conduit's voice preferences.
+    private func keptOnHermes(_ kind: VoiceProviderDescriptor.Kind) -> Bool {
+        let picked = selectedProviderChoice(kind)
+        return ![Self.appleProviderID, Self.iPhoneVoiceProviderID, Self.speechServerProviderID, Self.speechServerVoiceProviderID].contains(picked)
     }
 
     // MARK: Listens with, Speaks with
@@ -1731,6 +1743,7 @@ struct VoiceSettingsView: View {
                 Text(AppLocalization.string("Experimental. Keeps the microphone open while Hermes reads its reply on the phone's speaker or in the car, with iOS echo cancellation, so you can speak over it to start a new turn. Headphones and AirPods always allow this. Turn it off if Hermes keeps cutting itself off. Shared with Qwen Live, Gemini Live, Grok Live and Local Live. Applies to the next conversation.", table: .voice) + " " + AppLocalization.string("Calls from Hermes don't use it, so their voice starts right away.", table: .voice))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
+                SettingsRowScopeLine("Talk over Hermes on the speaker", in: "Calls")
             }
             Toggle("Keep phone awake during voice conversations", isOn: $keepScreenAwake)
             Text("The screen stays on while a voice conversation is open, including the live voice modes. When off, the phone locks on its usual timer: live voice calls keep going in the background, and a classic voice conversation does too with Keep Listening When Locked on. Applies to this device.")
@@ -1795,6 +1808,7 @@ struct VoiceSettingsView: View {
             Text(AppLocalization.string("Classic voice speaks with this voice too.", table: .voice))
                 .scaledFont(.caption)
                 .foregroundStyle(.secondary)
+            SettingsRowScopeLine("Speaking voice", in: "Read Aloud", as: keptOnHermes(.tts) ? nil : .profileSynced)
         }
     }
 
@@ -2319,6 +2333,7 @@ private struct WakePhraseSettingsSection: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
+                SettingsRowScopeLine("Listen on CarPlay", in: "Wake phrase")
                 Toggle("Listen while other audio plays", isOn: Binding(
                     get: { listensOverOtherAudio },
                     set: { value in
@@ -2331,6 +2346,7 @@ private struct WakePhraseSettingsSection: View {
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
+                SettingsRowScopeLine("Listen while other audio plays", in: "Wake phrase")
                 if model.isPausedForOtherAudio {
                     Label("Paused while another app plays audio. Wake listens again when it stops.", systemImage: "pause.circle")
                         .scaledFont(.caption)

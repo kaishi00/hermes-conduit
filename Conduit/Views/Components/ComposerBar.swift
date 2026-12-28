@@ -966,6 +966,8 @@ struct ComposerBar: View {
                 composerNoticeLine(notice)
             }
 
+            goalPauseNotice
+
             UndeliveredDictationNotice(
                 inbox: dictationClips,
                 identity: dictationClipIdentity,
@@ -1273,6 +1275,8 @@ struct ComposerBar: View {
                 onDropFiles: takesAttachments ? { providers in handleDroppedFiles(providers) } : nil,
                 onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
                 attachments: {
+                    // The sheet covers the line over the field, and sends too.
+                    goalPauseNotice
                     // A drop on the editor that left files out says so here,
                     // not only behind the sheet.
                     if let composerErrorMessage, !composerErrorMessage.isEmpty {
@@ -1983,11 +1987,9 @@ struct ComposerBar: View {
         } else {
             Menu {
                 ForEach(choices) { choice in
-                    Button {
-                        submit(choice)
-                    } label: {
-                        Label(choice.title, systemImage: choice.symbol)
-                    }
+                    ComposerSendChoiceButton(
+                        store: appState.sessionControl, choice: choice, canPauseGoal: pausesGoal(choice)
+                    ) { submit(choice) }
                 }
             } label: {
                 composerActionFace
@@ -2006,7 +2008,9 @@ struct ComposerBar: View {
             }
             .accessibilityActions {
                 ForEach(choices) { choice in
-                    Button(choice.title) { submit(choice) }
+                    ComposerSendChoiceButton(
+                        store: appState.sessionControl, choice: choice, canPauseGoal: pausesGoal(choice), isSpoken: true
+                    ) { submit(choice) }
                 }
             }
         }
@@ -2500,6 +2504,35 @@ struct ComposerBar: View {
     private func restoreRequest(_ request: ComposerRestoreRequest, belongsTo key: ComposerDraftKey) -> Bool {
         guard request.key.dashboard == key.dashboard else { return false }
         return chat.composerDraftKeysAreSameChat(request.key, key)
+    }
+
+    @ViewBuilder
+    private var goalPauseNotice: some View {
+        if messagePausesGoal {
+            GoalPauseNotice(store: appState.sessionControl) { submit(.queue) }
+        }
+    }
+
+    /// Whether the typed message would go into the running turn, where
+    /// Hermes pauses the chat's goal for it (GoalPauseNotice). Only the chat
+    /// on screen has its goal here, as only it has the dock. Not while a
+    /// dictation holds Send: its Queue would cut off the words still coming.
+    private var messagePausesGoal: Bool { pausesGoal(action) }
+
+    /// The same for a way to send picked from the menu.
+    private func pausesGoal(_ choice: ComposerSendChoice) -> Bool {
+        choice.busyInputMode.map { pausesGoal($0.composerAction) } ?? false
+    }
+
+    private func pausesGoal(_ action: ComposerAction) -> Bool {
+        guard writesToChatOnScreen, attachments.isEmpty, !isStagingDrop, !dictationHoldsSendSlot else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return GoalPauseNotice.applies(
+            to: action,
+            hasText: hasText,
+            isSlashCommand: AppState.parseSlashCommand(trimmed) != nil,
+            speaksSessionAuthority: chat.composerFilesInterrupt
+        )
     }
 
     /// Why a waiting message came back, until the next edit or send.

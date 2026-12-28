@@ -434,8 +434,10 @@ extension AppState {
     ) async -> PersistedTranscriptFetchOutcome? {
         guard case .reported(_, let capabilities) = notifierPlugin.state,
               capabilities.contains(HistoryPage.capability),
-              let dashboardID = activeDashboardID,
-              !historyPageRefusedScopes.contains(HistoryPage.scopeKey(dashboardID: dashboardID, profile: profile)) else { return nil }
+              let dashboardID = activeDashboardID else { return nil }
+        let scope = HistoryPage.scopeKey(dashboardID: dashboardID, profile: profile)
+        guard !historyPageRefusedScopes.contains(scope),
+              historyPagePausedScopes[scope].map({ $0 <= Date() }) ?? true else { return nil }
         // Kept under the chat's durable id: a new chat opens by its runtime
         // id, and the same chat by its stored one after a relaunch.
         // A query the route doesn't carry reads no held rows.
@@ -457,7 +459,9 @@ extension AppState {
             // A route this host can't serve for the profile is left for the
             // run, so later opens don't pay its round trip first.
             if HistoryPage.isRefusedForScope(error) {
-                historyPageRefusedScopes.insert(HistoryPage.scopeKey(dashboardID: dashboardID, profile: profile))
+                historyPageRefusedScopes.insert(scope)
+            } else if HistoryPage.pausesScope(after: error, waited: Date().timeIntervalSince(startedAt)) {
+                historyPagePausedScopes[scope] = Date().addingTimeInterval(HistoryPage.pause)
             }
             return HistoryPage.readsHermesRouteInstead(after: error) ? nil : .failed(error)
         }

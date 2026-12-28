@@ -16,6 +16,9 @@ enum AppIconBadge {
     enum Mode: String, CaseIterable, Identifiable {
         /// Every chat with an unseen reply or a wait.
         case chats
+        /// Chats with an approval or question waiting, and Pulse's cards
+        /// that are urgent, due today or overdue (notifier issue 2086).
+        case urgent
         /// Only chats with an approval or question waiting.
         case needsYou
         case off
@@ -69,17 +72,18 @@ enum AppIconBadge {
         guard let type else { return false }
         switch mode {
         case .chats: return replyTypes.contains(type) || waitTypes.contains(type)
-        case .needsYou: return waitTypes.contains(type)
+        case .urgent, .needsYou: return waitTypes.contains(type)
         case .off: return false
         }
     }
 
     /// The chat a notification is for, from the extension's chat note
     /// (ReadChatHint) or a push's routing; nil for one that names no chat
-    /// or doesn't count under `mode`.
+    /// or doesn't count under `mode`. A Pulse push is typed as a reply but is
+    /// a card on the Pulse screen, not a chat waiting: `pulseDue` counts it.
     static func chat(note: [String: String], mode: Mode) -> Chat? {
         let type = note["type"]
-        guard counts(type: type, mode: mode) else { return nil }
+        guard note[ReadChatHint.pulseField] == nil, counts(type: type, mode: mode) else { return nil }
         let room = note["room_id"].flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : "room:\($0)" }
         let chat = Chat(
             ids: [note["session_id"], note["stored_session_id"], room].compactMap { $0 },
@@ -92,12 +96,16 @@ enum AppIconBadge {
     /// and `arriving` (a push being shown, never cleared), each chat once.
     /// Delivered notifications that share an id are one chat before
     /// `cleared` applies, so a chat read elsewhere is left out whole.
-    static func count(known: [Chat], delivered: [Chat], cleared: [[String]] = [], arriving: Chat? = nil, mode: Mode) -> Int {
+    /// `pulseDue`: how many of Pulse's cards are urgent or due, which only
+    /// `.urgent` adds.
+    static func count(
+        known: [Chat], delivered: [Chat], cleared: [[String]] = [], arriving: Chat? = nil, pulseDue: Int = 0, mode: Mode
+    ) -> Int {
         guard mode != .off else { return 0 }
         let wanted = { (chat: Chat) in mode == .chats || chat.waits }
         let kept = merged(delivered.filter(wanted)).filter { group in !cleared.contains { !group.isDisjoint(with: $0) } }
         let others = (known + (arriving.map { [$0] } ?? [])).filter(wanted).map { Set($0.ids) }
-        return merged(kept + others).count
+        return merged(kept + others).count + (mode == .urgent ? max(0, pulseDue) : 0)
     }
 
     /// Id sets that share an id, joined (a join can join groups).
@@ -128,6 +136,7 @@ enum AppIconBadge {
     // MARK: Stored in the App Group
 
     private static let modeKey = "conduit.notifications.badgeMode"
+    private static let pulseDueKeyPrefix = "conduit.notifications.pulseDue."
     private static let ledgerKey = "conduit.notifications.badgeLedger"
     private static let ledgerLock = NSLock()
     private static let ledgerQueue = DispatchQueue(label: "com.milim.relay.badge-ledger", qos: .utility)
@@ -145,6 +154,35 @@ enum AppIconBadge {
     static var mode: Mode {
         get { NotificationSharedSettings.defaults?.string(forKey: modeKey).flatMap(Mode.init(rawValue:)) ?? .chats }
         set { NotificationSharedSettings.defaults?.set(newValue.rawValue, forKey: modeKey) }
+    }
+
+    /// How many of each dashboard's Pulse cards are urgent or due, by its id,
+    /// as its plugin last said: in Pulse's feed, or in a Pulse push the
+    /// extension opened. Kept in every mode, so picking Urgent and due only
+    /// has a number at once. A key for each dashboard, so the app and the
+    /// extension never write over each other's.
+    static func pulseDue(in defaults: UserDefaults? = NotificationSharedSettings.defaults) -> [String: Int] {
+        var due: [String: Int] = [:]
+        for (key, value) in defaults?.dictionaryRepresentation() ?? [:] where key.hasPrefix(pulseDueKeyPrefix) {
+            due[String(key.dropFirst(pulseDueKeyPrefix.count))] = value as? Int
+        }
+        return due
+    }
+
+    /// Notes what `dashboardID`'s plugin said; nil for one that says
+    /// nothing (an older plugin, no Pulse, or a dashboard removed). Whether
+    /// that changed anything.
+    @discardableResult
+    static func notePulseDue(
+        _ count: Int?, dashboardID: String?, in defaults: UserDefaults? = NotificationSharedSettings.defaults
+    ) -> Bool {
+        guard let defaults, let id = dashboardID.flatMap(UUID.init(uuidString:))?.uuidString else { return false }
+        let key = pulseDueKeyPrefix + id
+        // Pulse lists a hundred cards: a number past that is a mistake.
+        let count = count.map { min(max($0, 0), 100) }
+        guard defaults.object(forKey: key) as? Int != count else { return false }
+        if let count { defaults.set(count, forKey: key) } else { defaults.removeObject(forKey: key) }
+        return true
     }
 
     static var ledger: Ledger {
@@ -241,6 +279,11 @@ enum AppIconBadge {
 }
 
 extension AppIconBadge {
+    /// Whether a notification is a Pulse push the extension opened.
+    static func isPulse(userInfo: [AnyHashable: Any]) -> Bool {
+        ReadChatHint.read(userInfo)?[ReadChatHint.pulseField] != nil
+    }
+
     /// The chat a delivered (or arriving) notification is for: the
     /// extension's chat note, else a plaintext push's own routing.
     static func chat(userInfo: [AnyHashable: Any], mode: Mode) -> Chat? {

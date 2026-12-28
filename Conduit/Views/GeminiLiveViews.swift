@@ -1014,6 +1014,7 @@ struct VoiceReplyModelSettingsSection: View {
                     symbol: helper?.symbol ?? "waveform.circle",
                     tint: .conduitAura
                 ) {
+                    SettingsScopeLine(.profile)
                     switch shown {
                     case .setting, .hidden:
                         pickers

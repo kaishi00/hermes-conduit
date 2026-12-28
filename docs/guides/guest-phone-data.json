@@ -1,0 +1,30 @@
+{
+  "title": "What bots can see on a guest's phone",
+  "level": "hint",
+  "feature": "Guest access",
+  "benefit": "Ask a bot someone shared with you about your own day: what's on your calendar, what's left on your reminders, or what's near you.",
+  "discover": "Guest settings > What bots can see, on an iPhone or iPad. A bot asked something that needs it also says where to turn it on.",
+  "needs": [
+    "An owner's Conduit plugin that offers it",
+    "Calendar, Reminders or Location allowed for Conduit in iOS"
+  ],
+  "success": "The guest turns Calendar on for a bot, asks what's on today, and the bot answers from their own calendar.",
+  "apps": {
+    "ios": {
+      "status": "available",
+      "code": [
+        "Conduit/Views/Guests/GuestPhoneSettingsView.swift#struct GuestPhoneSettingsView",
+        "Conduit/Views/Guests/GuestSettingsView.swift#guest.phone",
+        "Conduit/Views/Guests/GuestPhoneAskSheet.swift",
+        "ConduitTests/GuestAccessTests+Phone.swift"
+      ],
+      "strings": [
+        "What bots can see"
+      ]
+    },
+    "desktop": {
+      "status": "not applicable",
+      "note": "Phone data is read on an iPhone or iPad only."
+    }
+  }
+}

@@ -7,85 +7,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn du deinen Kalender teilst, sendet Conduit die von dir gewählten Ereignisse an deinen eigenen Hermes-Server, damit dein Agent Fragen zu deinem Terminplan beantworten kann, und fügt Ereignisse hinzu oder ändert sie, wenn du zustimmst. Nichts davon geht an den Entwickler von Conduit."
+            "value" : "Wenn du deinen Kalender teilst, sendet Conduit die von dir gewählten Ereignisse an deinen eigenen Hermes-Server, damit dein Agent Fragen zu deinem Terminplan beantworten kann, und fügt Ereignisse hinzu oder ändert sie, wenn du zustimmst. Nichts davon geht an den Entwickler von Conduit. Teilt jemand einen Bot mit dir und du lässt ihn das lesen, geht das Nötige stattdessen an den Computer dieser Person."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When you share your calendar, Conduit sends the events you choose to your own Hermes server so your agent can answer questions about your schedule, and adds or changes events when you approve them. Nothing goes to Conduit's developer."
+            "value" : "When you share your calendar, Conduit sends the events you choose to your own Hermes server so your agent can answer questions about your schedule, and adds or changes events when you approve them. Nothing goes to Conduit's developer. If someone shares a bot with you and you let it read this, what it needs goes to their computer instead."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cuando compartes tu calendario, Conduit envía los eventos que elijas a tu propio servidor Hermes para que tu agente pueda responder preguntas sobre tu agenda, y añade o cambia eventos cuando los apruebas. Nada se envía al desarrollador de Conduit."
+            "value" : "Cuando compartes tu calendario, Conduit envía los eventos que elijas a tu propio servidor Hermes para que tu agente pueda responder preguntas sobre tu agenda, y añade o cambia eventos cuando los apruebas. Nada se envía al desarrollador de Conduit. Si alguien comparte un bot contigo y le permites leer esto, lo necesario va al ordenador de esa persona."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lorsque vous partagez votre calendrier, Conduit envoie les événements que vous choisissez à votre propre serveur Hermes pour que votre agent puisse répondre à des questions sur votre emploi du temps, et ajoute ou modifie des événements lorsque vous les approuvez. Rien n'est envoyé au développeur de Conduit."
+            "value" : "Lorsque vous partagez votre calendrier, Conduit envoie les événements que vous choisissez à votre propre serveur Hermes pour que votre agent puisse répondre à des questions sur votre emploi du temps, et ajoute ou modifie des événements lorsque vous les approuvez. Rien n'est envoyé au développeur de Conduit. Si quelqu'un partage un bot avec vous et que vous l'autorisez à lire ces données, ce qu'il lui faut est envoyé à l'ordinateur de cette personne."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saat Anda membagikan kalender, Conduit mengirim acara yang Anda pilih ke server Hermes Anda sendiri agar agen Anda dapat menjawab pertanyaan tentang jadwal Anda, serta menambahkan atau mengubah acara saat Anda menyetujuinya. Tidak ada yang dikirim ke developer Conduit."
+            "value" : "Saat Anda membagikan kalender, Conduit mengirim acara yang Anda pilih ke server Hermes Anda sendiri agar agen Anda dapat menjawab pertanyaan tentang jadwal Anda, serta menambahkan atau mengubah acara saat Anda menyetujuinya. Tidak ada yang dikirim ke developer Conduit. Jika seseorang membagikan bot kepada Anda dan Anda mengizinkannya membaca ini, yang diperlukan dikirim ke komputer orang tersebut."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando condividi il calendario, Conduit invia gli eventi che scegli al tuo server Hermes per permettere al tuo agente di rispondere a domande sui tuoi impegni, e aggiunge o modifica eventi quando li approvi. Nulla viene inviato allo sviluppatore di Conduit."
+            "value" : "Quando condividi il calendario, Conduit invia gli eventi che scegli al tuo server Hermes per permettere al tuo agente di rispondere a domande sui tuoi impegni, e aggiunge o modifica eventi quando li approvi. Nulla viene inviato allo sviluppatore di Conduit. Se qualcuno condivide un bot con te e gli consenti di leggere questi dati, ciò che serve va invece al computer di quella persona."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "カレンダーを共有すると、Conduitは選択したイベントをあなた自身のHermesサーバに送信し、エージェントが予定に関する質問に答えられるようにします。また、あなたが承認したイベントを追加または変更します。Conduitの開発者には何も送信されません。"
+            "value" : "カレンダーを共有すると、Conduitは選択したイベントをあなた自身のHermesサーバに送信し、エージェントが予定に関する質問に答えられるようにします。また、あなたが承認したイベントを追加または変更します。Conduitの開発者には何も送信されません。誰かがあなたとボットを共有していて、そのボットに読み取りを許可した場合、必要な内容は代わりにその人のコンピュータへ送られます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "캘린더를 공유하면 Conduit이 선택한 이벤트를 사용자의 Hermes 서버로 보내 에이전트가 일정에 관한 질문에 답할 수 있게 하고, 승인한 이벤트를 추가하거나 변경해요. Conduit 개발자에게는 아무것도 전송되지 않아요."
+            "value" : "캘린더를 공유하면 Conduit이 선택한 이벤트를 사용자의 Hermes 서버로 보내 에이전트가 일정에 관한 질문에 답할 수 있게 하고, 승인한 이벤트를 추가하거나 변경해요. Conduit 개발자에게는 아무것도 전송되지 않아요. 다른 사람이 봇을 공유하고 사용자가 이 항목을 읽도록 허용하면, 필요한 내용은 대신 그 사람의 컴퓨터로 전송돼요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gdy udostępniasz kalendarz, Conduit wysyła wybrane wydarzenia na Twój własny serwer Hermes, aby agent mógł odpowiadać na pytania o Twój plan dnia, oraz dodaje lub zmienia wydarzenia, gdy je zatwierdzisz. Nic nie trafia do dewelopera Conduit."
+            "value" : "Gdy udostępniasz kalendarz, Conduit wysyła wybrane wydarzenia na Twój własny serwer Hermes, aby agent mógł odpowiadać na pytania o Twój plan dnia, oraz dodaje lub zmienia wydarzenia, gdy je zatwierdzisz. Nic nie trafia do dewelopera Conduit. Jeśli ktoś udostępnia Ci bota i pozwolisz mu to czytać, potrzebne dane trafiają zamiast tego na komputer tej osoby."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando você compartilha seu calendário, o Conduit envia os eventos que você escolher para o seu próprio servidor Hermes para que seu agente possa responder a perguntas sobre sua agenda, e adiciona ou altera eventos quando você os aprova. Nada é enviado ao desenvolvedor do Conduit."
+            "value" : "Quando você compartilha seu calendário, o Conduit envia os eventos que você escolher para o seu próprio servidor Hermes para que seu agente possa responder a perguntas sobre sua agenda, e adiciona ou altera eventos quando você os aprova. Nada é enviado ao desenvolvedor do Conduit. Se alguém compartilhar um bot com você e você permitir que ele leia isso, o necessário vai para o computador dessa pessoa."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Когда вы делитесь календарём, Conduit отправляет выбранные события на ваш собственный сервер Hermes, чтобы агент мог отвечать на вопросы о вашем расписании, а также добавляет или изменяет события, когда вы это одобряете. Разработчику Conduit ничего не передаётся."
+            "value" : "Когда вы делитесь календарём, Conduit отправляет выбранные события на ваш собственный сервер Hermes, чтобы агент мог отвечать на вопросы о вашем расписании, а также добавляет или изменяет события, когда вы это одобряете. Разработчику Conduit ничего не передаётся. Если кто-то делится с вами ботом и вы разрешили ему читать эти данные, нужное отправляется на компьютер этого человека."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Takviminizi paylaştığınızda Conduit, ajanınızın programınızla ilgili soruları yanıtlayabilmesi için seçtiğiniz etkinlikleri kendi Hermes sunucunuza gönderir ve onayladığınız etkinlikleri ekler veya değiştirir. Conduit'in geliştiricisine hiçbir şey gitmez."
+            "value" : "Takviminizi paylaştığınızda Conduit, ajanınızın programınızla ilgili soruları yanıtlayabilmesi için seçtiğiniz etkinlikleri kendi Hermes sunucunuza gönderir ve onayladığınız etkinlikleri ekler veya değiştirir. Conduit'in geliştiricisine hiçbir şey gitmez. Biri sizinle bir bot paylaşırsa ve bunu okumasına izin verirseniz, gerekenler bunun yerine o kişinin bilgisayarına gider."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当你共享日历时，Conduit 会将你选择的日程发送到你自己的 Hermes 服务器，以便你的代理回答有关你日程安排的问题，并在你批准后添加或更改日程。不会向 Conduit 的开发者发送任何内容。"
+            "value" : "当你共享日历时，Conduit 会将你选择的日程发送到你自己的 Hermes 服务器，以便你的代理回答有关你日程安排的问题，并在你批准后添加或更改日程。不会向 Conduit 的开发者发送任何内容。如果有人与你共享机器人，并且你允许它读取这些内容，所需内容会改为发送到对方的电脑。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "當你分享行事曆時，Conduit 會將你選擇的行程傳送到你自己的 Hermes 伺服器，讓你的代理能回答有關你行程安排的問題，並在你核准後加入或變更行程。不會傳送任何內容給 Conduit 的開發者。"
+            "value" : "當你分享行事曆時，Conduit 會將你選擇的行程傳送到你自己的 Hermes 伺服器，讓你的代理能回答有關你行程安排的問題，並在你核准後加入或變更行程。不會傳送任何內容給 Conduit 的開發者。如果有人與你分享機器人，並且你允許它讀取這些內容，所需內容會改為傳送到對方的電腦。"
           }
         }
       }
@@ -897,85 +897,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn du Erinnerungen teilst, sendet Conduit die von dir gewählten Listen an deinen eigenen Hermes-Server, damit dein Agent sieht, was darauf steht, und fügt Erinnerungen hinzu oder erledigt sie, wenn du zustimmst. Nichts davon geht an den Entwickler von Conduit."
+            "value" : "Wenn du Erinnerungen teilst, sendet Conduit die von dir gewählten Listen an deinen eigenen Hermes-Server, damit dein Agent sieht, was darauf steht, und fügt Erinnerungen hinzu oder erledigt sie, wenn du zustimmst. Nichts davon geht an den Entwickler von Conduit. Teilt jemand einen Bot mit dir und du lässt ihn das lesen, geht das Nötige stattdessen an den Computer dieser Person."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When you share reminders, Conduit sends the lists you choose to your own Hermes server so your agent can see what's on them, and adds or completes reminders when you approve them. Nothing goes to Conduit's developer."
+            "value" : "When you share reminders, Conduit sends the lists you choose to your own Hermes server so your agent can see what's on them, and adds or completes reminders when you approve them. Nothing goes to Conduit's developer. If someone shares a bot with you and you let it read this, what it needs goes to their computer instead."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cuando compartes recordatorios, Conduit envía las listas que elijas a tu propio servidor Hermes para que tu agente pueda ver lo que contienen, y añade o completa recordatorios cuando los apruebas. Nada se envía al desarrollador de Conduit."
+            "value" : "Cuando compartes recordatorios, Conduit envía las listas que elijas a tu propio servidor Hermes para que tu agente pueda ver lo que contienen, y añade o completa recordatorios cuando los apruebas. Nada se envía al desarrollador de Conduit. Si alguien comparte un bot contigo y le permites leer esto, lo necesario va al ordenador de esa persona."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lorsque vous partagez vos rappels, Conduit envoie les listes que vous choisissez à votre propre serveur Hermes pour que votre agent puisse voir leur contenu, et ajoute ou termine des rappels lorsque vous les approuvez. Rien n'est envoyé au développeur de Conduit."
+            "value" : "Lorsque vous partagez vos rappels, Conduit envoie les listes que vous choisissez à votre propre serveur Hermes pour que votre agent puisse voir leur contenu, et ajoute ou termine des rappels lorsque vous les approuvez. Rien n'est envoyé au développeur de Conduit. Si quelqu'un partage un bot avec vous et que vous l'autorisez à lire ces données, ce qu'il lui faut est envoyé à l'ordinateur de cette personne."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saat Anda membagikan pengingat, Conduit mengirim daftar yang Anda pilih ke server Hermes Anda sendiri agar agen Anda dapat melihat isinya, serta menambahkan atau menyelesaikan pengingat saat Anda menyetujuinya. Tidak ada yang dikirim ke developer Conduit."
+            "value" : "Saat Anda membagikan pengingat, Conduit mengirim daftar yang Anda pilih ke server Hermes Anda sendiri agar agen Anda dapat melihat isinya, serta menambahkan atau menyelesaikan pengingat saat Anda menyetujuinya. Tidak ada yang dikirim ke developer Conduit. Jika seseorang membagikan bot kepada Anda dan Anda mengizinkannya membaca ini, yang diperlukan dikirim ke komputer orang tersebut."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando condividi i promemoria, Conduit invia gli elenchi che scegli al tuo server Hermes per permettere al tuo agente di vederne il contenuto, e aggiunge o completa promemoria quando li approvi. Nulla viene inviato allo sviluppatore di Conduit."
+            "value" : "Quando condividi i promemoria, Conduit invia gli elenchi che scegli al tuo server Hermes per permettere al tuo agente di vederne il contenuto, e aggiunge o completa promemoria quando li approvi. Nulla viene inviato allo sviluppatore di Conduit. Se qualcuno condivide un bot con te e gli consenti di leggere questi dati, ciò che serve va invece al computer di quella persona."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リマインダーを共有すると、Conduitは選択したリストをあなた自身のHermesサーバに送信し、エージェントがその内容を確認できるようにします。また、あなたが承認したリマインダーを追加または完了にします。Conduitの開発者には何も送信されません。"
+            "value" : "リマインダーを共有すると、Conduitは選択したリストをあなた自身のHermesサーバに送信し、エージェントがその内容を確認できるようにします。また、あなたが承認したリマインダーを追加または完了にします。Conduitの開発者には何も送信されません。誰かがあなたとボットを共有していて、そのボットに読み取りを許可した場合、必要な内容は代わりにその人のコンピュータへ送られます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "미리 알림을 공유하면 Conduit이 선택한 목록을 사용자의 Hermes 서버로 보내 에이전트가 내용을 볼 수 있게 하고, 승인한 미리 알림을 추가하거나 완료해요. Conduit 개발자에게는 아무것도 전송되지 않아요."
+            "value" : "미리 알림을 공유하면 Conduit이 선택한 목록을 사용자의 Hermes 서버로 보내 에이전트가 내용을 볼 수 있게 하고, 승인한 미리 알림을 추가하거나 완료해요. Conduit 개발자에게는 아무것도 전송되지 않아요. 다른 사람이 봇을 공유하고 사용자가 이 항목을 읽도록 허용하면, 필요한 내용은 대신 그 사람의 컴퓨터로 전송돼요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gdy udostępniasz przypomnienia, Conduit wysyła wybrane listy na Twój własny serwer Hermes, aby agent widział, co na nich jest, oraz dodaje lub oznacza przypomnienia jako wykonane, gdy je zatwierdzisz. Nic nie trafia do dewelopera Conduit."
+            "value" : "Gdy udostępniasz przypomnienia, Conduit wysyła wybrane listy na Twój własny serwer Hermes, aby agent widział, co na nich jest, oraz dodaje lub oznacza przypomnienia jako wykonane, gdy je zatwierdzisz. Nic nie trafia do dewelopera Conduit. Jeśli ktoś udostępnia Ci bota i pozwolisz mu to czytać, potrzebne dane trafiają zamiast tego na komputer tej osoby."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando você compartilha lembretes, o Conduit envia as listas que você escolher para o seu próprio servidor Hermes para que seu agente possa ver o que há nelas, e adiciona ou conclui lembretes quando você os aprova. Nada é enviado ao desenvolvedor do Conduit."
+            "value" : "Quando você compartilha lembretes, o Conduit envia as listas que você escolher para o seu próprio servidor Hermes para que seu agente possa ver o que há nelas, e adiciona ou conclui lembretes quando você os aprova. Nada é enviado ao desenvolvedor do Conduit. Se alguém compartilhar um bot com você e você permitir que ele leia isso, o necessário vai para o computador dessa pessoa."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Когда вы делитесь напоминаниями, Conduit отправляет выбранные списки на ваш собственный сервер Hermes, чтобы агент видел их содержимое, а также добавляет или завершает напоминания, когда вы это одобряете. Разработчику Conduit ничего не передаётся."
+            "value" : "Когда вы делитесь напоминаниями, Conduit отправляет выбранные списки на ваш собственный сервер Hermes, чтобы агент видел их содержимое, а также добавляет или завершает напоминания, когда вы это одобряете. Разработчику Conduit ничего не передаётся. Если кто-то делится с вами ботом и вы разрешили ему читать эти данные, нужное отправляется на компьютер этого человека."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anımsatıcılarınızı paylaştığınızda Conduit, ajanınızın içeriklerini görebilmesi için seçtiğiniz listeleri kendi Hermes sunucunuza gönderir ve onayladığınız anımsatıcıları ekler veya tamamlar. Conduit'in geliştiricisine hiçbir şey gitmez."
+            "value" : "Anımsatıcılarınızı paylaştığınızda Conduit, ajanınızın içeriklerini görebilmesi için seçtiğiniz listeleri kendi Hermes sunucunuza gönderir ve onayladığınız anımsatıcıları ekler veya tamamlar. Conduit'in geliştiricisine hiçbir şey gitmez. Biri sizinle bir bot paylaşırsa ve bunu okumasına izin verirseniz, gerekenler bunun yerine o kişinin bilgisayarına gider."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当你共享提醒事项时，Conduit 会将你选择的列表发送到你自己的 Hermes 服务器，以便你的代理查看其中的内容，并在你批准后添加或完成提醒事项。不会向 Conduit 的开发者发送任何内容。"
+            "value" : "当你共享提醒事项时，Conduit 会将你选择的列表发送到你自己的 Hermes 服务器，以便你的代理查看其中的内容，并在你批准后添加或完成提醒事项。不会向 Conduit 的开发者发送任何内容。如果有人与你共享机器人，并且你允许它读取这些内容，所需内容会改为发送到对方的电脑。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "當你分享提醒事項時，Conduit 會將你選擇的列表傳送到你自己的 Hermes 伺服器，讓你的代理查看其中的內容，並在你核准後加入或完成提醒事項。不會傳送任何內容給 Conduit 的開發者。"
+            "value" : "當你分享提醒事項時，Conduit 會將你選擇的列表傳送到你自己的 Hermes 伺服器，讓你的代理查看其中的內容，並在你核准後加入或完成提醒事項。不會傳送任何內容給 Conduit 的開發者。如果有人與你分享機器人，並且你允許它讀取這些內容，所需內容會改為傳送到對方的電腦。"
           }
         }
       }
@@ -1253,85 +1253,85 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn du die Standortfreigabe einschaltest, sendet Conduit deinen Standort an deinen eigenen Hermes-Server, wenn du eine Nachricht sendest oder mit Hermes sprichst, damit dein Agent Fragen dazu beantworten kann, wo du bist. Nichts geht an Conduits Entwickler."
+            "value" : "Wenn du die Standortfreigabe einschaltest, sendet Conduit deinen Standort an deinen eigenen Hermes-Server, wenn du eine Nachricht sendest oder mit Hermes sprichst, damit dein Agent Fragen dazu beantworten kann, wo du bist. Nichts geht an Conduits Entwickler. Teilt jemand einen Bot mit dir und du lässt ihn das lesen, geht das Nötige stattdessen an den Computer dieser Person."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When you turn on location sharing, Conduit sends your location to your own Hermes server as you send a message or talk to Hermes, so your agent can answer questions about where you are. Nothing goes to Conduit's developer."
+            "value" : "When you turn on location sharing, Conduit sends your location to your own Hermes server as you send a message or talk to Hermes, so your agent can answer questions about where you are. Nothing goes to Conduit's developer. If someone shares a bot with you and you let it read this, what it needs goes to their computer instead."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cuando activas compartir la ubicación, Conduit envía tu ubicación a tu propio servidor de Hermes al enviar un mensaje o hablar con Hermes, para que tu agente pueda responder preguntas sobre dónde estás. Nada va al desarrollador de Conduit."
+            "value" : "Cuando activas compartir la ubicación, Conduit envía tu ubicación a tu propio servidor de Hermes al enviar un mensaje o hablar con Hermes, para que tu agente pueda responder preguntas sobre dónde estás. Nada va al desarrollador de Conduit. Si alguien comparte un bot contigo y le permites leer esto, lo necesario va al ordenador de esa persona."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quand vous activez le partage de la position, Conduit envoie votre position à votre propre serveur Hermes lorsque vous envoyez un message ou parlez à Hermes, pour que votre agent puisse répondre aux questions sur l'endroit où vous êtes. Rien n'est envoyé au développeur de Conduit."
+            "value" : "Quand vous activez le partage de la position, Conduit envoie votre position à votre propre serveur Hermes lorsque vous envoyez un message ou parlez à Hermes, pour que votre agent puisse répondre aux questions sur l'endroit où vous êtes. Rien n'est envoyé au développeur de Conduit. Si quelqu'un partage un bot avec vous et que vous l'autorisez à lire ces données, ce qu'il lui faut est envoyé à l'ordinateur de cette personne."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saat kamu menyalakan berbagi lokasi, Conduit mengirim lokasimu ke server Hermes milikmu sendiri saat kamu mengirim pesan atau berbicara dengan Hermes, agar agenmu dapat menjawab pertanyaan tentang di mana kamu berada. Tidak ada yang dikirim ke pengembang Conduit."
+            "value" : "Saat kamu menyalakan berbagi lokasi, Conduit mengirim lokasimu ke server Hermes milikmu sendiri saat kamu mengirim pesan atau berbicara dengan Hermes, agar agenmu dapat menjawab pertanyaan tentang di mana kamu berada. Tidak ada yang dikirim ke pengembang Conduit. Jika seseorang membagikan bot kepada Anda dan Anda mengizinkannya membaca ini, yang diperlukan dikirim ke komputer orang tersebut."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando attivi la condivisione della posizione, Conduit invia la tua posizione al tuo server Hermes quando invii un messaggio o parli con Hermes, così il tuo agente può rispondere a domande su dove ti trovi. Nulla va allo sviluppatore di Conduit."
+            "value" : "Quando attivi la condivisione della posizione, Conduit invia la tua posizione al tuo server Hermes quando invii un messaggio o parli con Hermes, così il tuo agente può rispondere a domande su dove ti trovi. Nulla va allo sviluppatore di Conduit. Se qualcuno condivide un bot con te e gli consenti di leggere questi dati, ciò che serve va invece al computer di quella persona."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "位置情報の共有をオンにすると、メッセージを送信したりHermesと話したりするときに、Conduitがあなた自身のHermesサーバへ位置情報を送信し、エージェントが現在地に関する質問に答えられるようになります。Conduitの開発者には何も送信されません。"
+            "value" : "位置情報の共有をオンにすると、メッセージを送信したりHermesと話したりするときに、Conduitがあなた自身のHermesサーバへ位置情報を送信し、エージェントが現在地に関する質問に答えられるようになります。Conduitの開発者には何も送信されません。誰かがあなたとボットを共有していて、そのボットに読み取りを許可した場合、必要な内容は代わりにその人のコンピュータへ送られます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "위치 공유를 켜면 메시지를 보내거나 Hermes와 대화할 때 Conduit가 사용자의 Hermes 서버로 위치를 보내, 에이전트가 사용자의 위치에 관한 질문에 답할 수 있게 합니다. Conduit 개발자에게는 아무것도 전송되지 않습니다."
+            "value" : "위치 공유를 켜면 메시지를 보내거나 Hermes와 대화할 때 Conduit가 사용자의 Hermes 서버로 위치를 보내, 에이전트가 사용자의 위치에 관한 질문에 답할 수 있게 합니다. Conduit 개발자에게는 아무것도 전송되지 않습니다. 다른 사람이 봇을 공유하고 사용자가 이 항목을 읽도록 허용하면, 필요한 내용은 대신 그 사람의 컴퓨터로 전송돼요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gdy włączysz udostępnianie lokalizacji, Conduit wysyła twoją lokalizację na twój własny serwer Hermes, gdy wysyłasz wiadomość lub rozmawiasz z Hermesem, aby agent mógł odpowiadać na pytania o to, gdzie jesteś. Nic nie trafia do twórcy Conduit."
+            "value" : "Gdy włączysz udostępnianie lokalizacji, Conduit wysyła twoją lokalizację na twój własny serwer Hermes, gdy wysyłasz wiadomość lub rozmawiasz z Hermesem, aby agent mógł odpowiadać na pytania o to, gdzie jesteś. Nic nie trafia do twórcy Conduit. Jeśli ktoś udostępnia Ci bota i pozwolisz mu to czytać, potrzebne dane trafiają zamiast tego na komputer tej osoby."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quando você ativa o compartilhamento de localização, o Conduit envia sua localização ao seu próprio servidor Hermes ao enviar uma mensagem ou falar com o Hermes, para que seu agente possa responder perguntas sobre onde você está. Nada vai para o desenvolvedor do Conduit."
+            "value" : "Quando você ativa o compartilhamento de localização, o Conduit envia sua localização ao seu próprio servidor Hermes ao enviar uma mensagem ou falar com o Hermes, para que seu agente possa responder perguntas sobre onde você está. Nada vai para o desenvolvedor do Conduit. Se alguém compartilhar um bot com você e você permitir que ele leia isso, o necessário vai para o computador dessa pessoa."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Когда вы включаете передачу геопозиции, Conduit отправляет её на ваш собственный сервер Hermes, когда вы отправляете сообщение или говорите с Hermes, чтобы агент мог отвечать на вопросы о том, где вы. Разработчику Conduit ничего не передаётся."
+            "value" : "Когда вы включаете передачу геопозиции, Conduit отправляет её на ваш собственный сервер Hermes, когда вы отправляете сообщение или говорите с Hermes, чтобы агент мог отвечать на вопросы о том, где вы. Разработчику Conduit ничего не передаётся. Если кто-то делится с вами ботом и вы разрешили ему читать эти данные, нужное отправляется на компьютер этого человека."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konum paylaşımını açtığında Conduit, mesaj gönderdiğinde veya Hermes ile konuştuğunda konumunu kendi Hermes sunucuna gönderir; böylece ajanın nerede olduğunla ilgili soruları yanıtlayabilir. Conduit'in geliştiricisine hiçbir şey gitmez."
+            "value" : "Konum paylaşımını açtığında Conduit, mesaj gönderdiğinde veya Hermes ile konuştuğunda konumunu kendi Hermes sunucuna gönderir; böylece ajanın nerede olduğunla ilgili soruları yanıtlayabilir. Conduit'in geliştiricisine hiçbir şey gitmez. Biri sizinle bir bot paylaşırsa ve bunu okumasına izin verirseniz, gerekenler bunun yerine o kişinin bilgisayarına gider."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启位置共享后，当你发送消息或与 Hermes 交谈时，Conduit 会将你的位置发送到你自己的 Hermes 服务器，让你的智能体能回答与你所在位置有关的问题。不会向 Conduit 的开发者发送任何内容。"
+            "value" : "开启位置共享后，当你发送消息或与 Hermes 交谈时，Conduit 会将你的位置发送到你自己的 Hermes 服务器，让你的智能体能回答与你所在位置有关的问题。不会向 Conduit 的开发者发送任何内容。如果有人与你共享机器人，并且你允许它读取这些内容，所需内容会改为发送到对方的电脑。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟位置分享後，當你傳送訊息或與 Hermes 交談時，Conduit 會將你的位置傳送到你自己的 Hermes 伺服器，讓你的代理能回答與你所在位置有關的問題。不會傳送任何內容給 Conduit 的開發者。"
+            "value" : "開啟位置分享後，當你傳送訊息或與 Hermes 交談時，Conduit 會將你的位置傳送到你自己的 Hermes 伺服器，讓你的代理能回答與你所在位置有關的問題。不會傳送任何內容給 Conduit 的開發者。如果有人與你分享機器人，並且你允許它讀取這些內容，所需內容會改為傳送到對方的電腦。"
           }
         }
       }

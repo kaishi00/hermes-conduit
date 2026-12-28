@@ -5,7 +5,7 @@
 //  Guest settings (Settings mockup, stage 2 rows): Appearance, who's
 //  sharing with this device, Leave, Join another invite, and connecting a
 //  Hermes of one's own. Stage 3 adds Notifications, per owner whose plugin
-//  takes them; Voice comes with stage 4.
+//  takes them; Voice comes with stage 4, What bots can see with stage 6.
 //
 
 import SwiftUI
@@ -78,11 +78,22 @@ struct GuestSettingsView: View {
                             set: { on in setWatch(on, for: access) }
                         )) { Text(verbatim: "Apple Watch") }
                         .disabled(turningWatch.contains(access.ownerInbox) || app.session(ownerInbox: access.ownerInbox) == nil)
+                        .accessibilityLabel(Text(verbatim: GuestWatchText.label(access, of: app.joined.filter(\.takesWatch).count)))
                         .accessibilityIdentifier("guest.watch")
                     } header: {
                         if app.joined.filter(\.takesWatch).count > 1 { Text(verbatim: access.ownerName) }
                     } footer: {
                         Text(verbatim: watchError[access.ownerInbox] ?? GuestWatchText.caption(access))
+                    }
+                }
+                if app.joined.contains(where: \.takesPhone) {
+                    Section {
+                        NavigationLink(AppLocalization.string("What bots can see", table: .rooms)) {
+                            GuestPhoneSettingsView(app: app, desk: app.phone)
+                        }
+                        .accessibilityIdentifier("guest.phone")
+                    } footer: {
+                        Text(AppLocalization.string("Your calendar, reminders and location, if you allow it.", table: .rooms))
                     }
                 }
                 ForEach(app.store.all) { access in
@@ -161,12 +172,14 @@ struct GuestSettingsView: View {
         guard let session = app.session(ownerInbox: owner), !turningWatch.contains(owner) else { return }
         watchError[owner] = nil
         guard !on else {
-            session.turnWatchOn()
+            if !session.turnWatchOn() { watchError[owner] = AppLocalization.string("Couldn't save") }
             return
         }
         turningWatch.insert(owner)
         Task {
-            do { try await session.turnWatchOff() } catch { watchError[owner] = GuestWatchText.offFailed(access) }
+            do { try await session.turnWatchOff() } catch {
+                watchError[owner] = GuestWatchText.offFailed(access, code: (error as? GuestRequestError)?.code)
+            }
             turningWatch.remove(owner)
         }
     }

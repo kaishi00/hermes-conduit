@@ -936,12 +936,19 @@ extension AppState {
     /// Desktop treats archived conversations as a separate, server-backed
     /// history surface. Keep it separate from the live drawer catalog so an
     /// archive operation cannot briefly reinsert a row into recents.
-    func loadArchivedSessions() async {
+    /// `guests` is for tests; the app reads this dashboard's.
+    func loadArchivedSessions(guests: GuestsClient? = nil) async {
         let profile = activeProfile
         guard let owner = currentDashboardRuntimeOwner() else { return }
         do {
             let loaded = try await dashboardArchivedSessions(profile: profile, using: owner.bridge)
             guard profile == activeProfile, ownsDashboardRuntime(owner) else { return }
+            // Private guests' chats are known before the rows show, as All profiles waits for them.
+            if canShareWithGuests {
+                let known = await readGuestExclusions(using: guests ?? guestsClient)
+                guard profile == activeProfile, ownsDashboardRuntime(owner) else { return }
+                guard known else { throw HermesError.invalidResponse }
+            }
             archivedSessions = uniqueSessions(loaded.filter { sessionBelongsToProfile($0, profile: profile) })
         } catch {
             guard profile == activeProfile, ownsDashboardRuntime(owner) else { return }
