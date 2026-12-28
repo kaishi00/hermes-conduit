@@ -805,8 +805,10 @@ extension AppState {
         let mark = botWork.mark(profile)
         var outcome = WorkstreamActOutcome.refused
         do {
+            // The notice the card showed: one sent or replaced since is refused.
+            let noticeID = action == .retryNotification ? item.retryNoticeID : nil
             let updated = try await botWorkClient(profile: profile).act(ref: item.ref, action: action, text: text,
-                                                                         requestID: requestID)
+                                                                         requestID: requestID, noticeID: noticeID)
             // A call's job stopped here is stopped for its call too, not
             // settled as finished when its session goes quiet: the stop went
             // in, even if the server changed meanwhile.

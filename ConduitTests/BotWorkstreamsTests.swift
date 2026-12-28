@@ -102,6 +102,39 @@ extension BotModeTests {
         }
     }
 
+    @MainActor
+    func testARefusedReportNoticeIsSentAgainByTheNoticeItsCardShowed() async throws {
+        let row: [String: Any] = [
+            "ref": "W1", "kind": "workstream", "session_id": "worker", "status": "waiting",
+            "assignment_state": "blocked", "report_delivery_unconfirmed": true,
+            "actions": ["send", "retry_notification"], "notification": ["state": "refused", "id": "n1"]
+        ]
+        let item = try XCTUnwrap(BotWorkItem(row: row))
+        XCTAssertEqual(item.retryNoticeID, "n1")
+        XCTAssertFalse(item.needsYou)
+        var sent: [(String, String, [String: Any]?)] = []
+        let client = BotWorkstreamsClient(profile: "test", parameter: "conduit_profile") { path, method, body in
+            sent.append((path, method, body))
+            return ["ok": true, "work": row.merging(["actions": ["send"]]) { $1 }]
+        }
+        let updated = try await client.act(ref: "W1", action: .retryNotification, noticeID: item.retryNoticeID)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.0, BotWorkstreamsClient.path + "/W1/retry_notification?conduit_profile=test")
+        XCTAssertEqual(sent.first?.1, "POST")
+        XCTAssertEqual(sent.first?.2 as? [String: String], ["notification_id": "n1"])
+        XCTAssertNotNil(updated)
+        XCTAssertNil(updated?.retryNoticeID)
+
+        // An older plugin, a notice without its id, one no longer offered, work put away, and an ask offer none.
+        let others: [[String: Any]] = [
+            ["actions": ["send"]], ["notification": ["state": "refused"]], ["notification": NSNull()],
+            ["closed": true], ["kind": "ask_out"]
+        ]
+        for change in others {
+            XCTAssertNil(try XCTUnwrap(BotWorkItem(row: row.merging(change) { $1 })).retryNoticeID)
+        }
+    }
+
     private func workResponse() -> [String: Any] {
         [
             "ok": true, "policy": "strict", "bot": "Furina", "bot_chat": "botchat",

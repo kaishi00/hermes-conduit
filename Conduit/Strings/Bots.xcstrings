@@ -76054,6 +76054,182 @@
           }
         }
       }
+    },
+    "Retry notification" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benachrichtigung erneut senden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry notification"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reenviar notificación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renvoyer la notification"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kirim ulang notifikasi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reinvia notifica"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知を再送"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 다시 보내기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyślij powiadomienie ponownie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reenviar notificação"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправить уведомление ещё раз"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimi yeniden gönder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新发送通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新傳送通知"
+          }
+        }
+      }
+    },
+    "Access to the Bot Chat was denied. Once it’s back, send the notice again. The work won’t run again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Zugriff auf den Bot-Chat wurde verweigert. Sobald er wieder möglich ist, sende den Hinweis erneut. Die Arbeit läuft nicht noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access to the Bot Chat was denied. Once it’s back, send the notice again. The work won’t run again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se denegó el acceso al chat del bot. Cuando se recupere, vuelve a enviar el aviso. El trabajo no se repetirá."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès à la discussion du bot a été refusé. Une fois rétabli, renvoyez l’avis. Le travail ne sera pas relancé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akses ke Obrolan Bot ditolak. Setelah pulih, kirim lagi pemberitahuannya. Pekerjaannya tidak akan dijalankan lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accesso alla chat del bot è stato negato. Quando torna disponibile, invia di nuovo l’avviso. Il lavoro non verrà rieseguito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボットチャットへのアクセスが拒否されました。アクセスが戻ったら、もう一度知らせてください。作業は再実行されません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "봇 채팅에 대한 접근이 거부되었습니다. 접근이 복구되면 알림을 다시 보내세요. 작업은 다시 실행되지 않습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odmówiono dostępu do czatu bota. Gdy dostęp wróci, wyślij powiadomienie ponownie. Praca nie zostanie uruchomiona drugi raz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O acesso ao chat do bot foi negado. Quando voltar, envie o aviso novamente. O trabalho não será refeito."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доступ к чату бота был запрещён. Когда он вернётся, отправьте уведомление ещё раз. Работа не запустится заново."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot sohbetine erişim reddedildi. Erişim geri geldiğinde bildirimi yeniden gönder. İş yeniden çalıştırılmaz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对机器人聊天的访问被拒绝。恢复访问后，请重新发送通知。工作不会再次运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對機器人聊天的存取遭拒。恢復存取後，請重新傳送通知。工作不會再次執行。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
