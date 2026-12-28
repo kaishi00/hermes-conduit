@@ -358,6 +358,20 @@ extension GuestAccessTests {
         XCTAssertEqual(mailbox.bodies("guest.watch").last?["do"]?.string, "remove")
     }
 
+    /// What the switch says when it didn't go off, and whose bots it's for.
+    @MainActor
+    func testTheSwitchSaysWhatFailedAndWhoseItIs() throws {
+        let (session, _, _) = try phoneFixture(epoch: "epoch-1", respond: { _ in [] })
+        defer { session.stop() }
+        let access = session.access
+        let unconfirmed = GuestWatchText.offFailed(access, code: "unreachable")
+        XCTAssertTrue(unconfirmed.contains("may still have access"), unconfirmed)
+        XCTAssertEqual(GuestWatchText.offFailed(access, code: nil), unconfirmed)
+        XCTAssertEqual(GuestWatchText.offFailed(access, code: GuestSession.watchUnsaved), "Couldn't save", "the Watch's access has ended")
+        XCTAssertEqual(GuestWatchText.label(access, of: 1), "Apple Watch")
+        XCTAssertEqual(GuestWatchText.label(access, of: 2), "Apple Watch, \(access.ownerName)")
+    }
+
     /// Records the iPhone can't read just now are never told to the Watch as "none".
     @MainActor
     func testAnUnreadableIPhoneTellsTheWatchNothing() throws {

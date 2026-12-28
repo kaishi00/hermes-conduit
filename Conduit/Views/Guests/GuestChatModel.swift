@@ -63,8 +63,11 @@ final class GuestChatModel: ObservableObject {
     let uploads: GuestUploads
     /// The owner's files and bot pictures, shared with the owner's other chats.
     let downloads: GuestDownloads?
+    /// Told a new chat's id once the owner's Hermes has made it, also when its view has gone.
+    var onNamed: ((String) -> Void)?
     @Published private(set) var chat: String? {
         didSet {
+            if oldValue == nil || oldValue == "new", let chat, chat != "new" { onNamed?(chat) }
             guard oldValue != chat, oldValue != nil || classic || session.newChatHolders[place(nil)] == holder else { return }
             uploads.move(to: draftKey(chat))
             session.moveWords(from: place(oldValue), to: place(chat))

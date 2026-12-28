@@ -137,15 +137,17 @@ extension NotificationCopyTests {
         appState.pulseHomeChatID = "pulse"
         appState.combinedDashboardPulse[far] = CombinedDashboardPulse(
             bridge: ObjectIdentifier(appState), unseen: 0, homeChatID: "far-pulse", profile: nil, at: Date())
-        func done(_ id: String, on dashboard: UUID) -> Bool {
+        func done(_ id: String, on dashboard: UUID, profile: String? = nil) -> Bool {
             appState.appIconBadgeKnowsDone(
                 AppIconBadge.Chat(ids: [id], waits: false),
-                target: ConduitNotificationTarget(profile: nil, sessionId: id, dashboardID: dashboard, type: "response.ready"))
+                target: ConduitNotificationTarget(profile: profile, sessionId: id, dashboardID: dashboard, type: "response.ready"))
         }
         XCTAssertTrue(done("pulse", on: home))
         XCTAssertTrue(done("far-pulse", on: far))
         XCTAssertFalse(done("chat", on: home))
         XCTAssertFalse(done("pulse", on: far), "another dashboard's chat of that id")
+        XCTAssertFalse(done("pulse", on: home, profile: "atlas"), "another profile's chat of that id")
+        XCTAssertFalse(done("far-pulse", on: far, profile: "atlas"))
     }
 
     /// What changes which chat is Pulse's counts the number again: the feed's, the chat

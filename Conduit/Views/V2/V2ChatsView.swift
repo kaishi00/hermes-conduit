@@ -3365,7 +3365,7 @@ struct V2ChatsView: View {
 
     private func projectRow(_ project: ProjectSummary, isUnread: Bool, shown: [ProjectSummary]) -> some View {
         NavigationLink(value: V2Route.project(project)) {
-            V2ProjectRow(project: project, runningCount: runningCount(project), isUnread: isUnread,
+            V2ProjectRow(project: project, chatCount: appState.shownChatCount(of: project), runningCount: runningCount(project), isUnread: isUnread,
                          profiles: appState.isAllProfilesChatsOn ? project.listedProfiles : nil)
         }
         .accessibilityHint(appState.isProjectEditable(project)
@@ -4113,6 +4113,8 @@ private struct V2SessionTrailingSwipes: View {
 /// says a chat in it has a reply the user hasn't seen, apart from Running.
 struct V2ProjectRow: View {
     let project: ProjectSummary
+    /// Nil where it would count a Private guest's chats.
+    let chatCount: Int?
     let runningCount: Int
     var isUnread = false
     /// Under All, the profiles that have the project, on a line of their own.
@@ -4163,9 +4165,11 @@ struct V2ProjectRow: View {
                 }
             }
             Spacer(minLength: 6)
-            Text(String(project.sessionCount))
-                .scaledFont(.subheadline.monospacedDigit())
-                .foregroundStyle(Color.primary.opacity(0.45))
+            if let chatCount {
+                Text(String(chatCount))
+                    .scaledFont(.subheadline.monospacedDigit())
+                    .foregroundStyle(Color.primary.opacity(0.45))
+            }
         }
         .padding(.vertical, 12)
         .contentShape(Rectangle())
@@ -4177,7 +4181,7 @@ struct V2ProjectRow: View {
     private var accessibilityValue: String {
         [
             isUnread ? AppLocalization.string("Unread") : nil,
-            AppLocalization.string("\(project.sessionCount) conversations"),
+            chatCount.map { count in AppLocalization.string("\(count) conversations") },
         ]
         .compactMap { $0 }
         .joined(separator: ", ")
