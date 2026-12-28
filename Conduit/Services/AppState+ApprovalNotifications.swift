@@ -57,13 +57,18 @@ extension AppState {
             let outcome = ApprovalAnswerOutcome.from(response)
             // Answered or over: its panel goes, without waiting for the next exchange.
             if let id = target.confirmID, outcome == .answered || outcome == .notWaiting {
-                let owner = target.dashboardID.flatMap(UUID.init(uuidString:))
-                presentedScreens.drop(id: id, profile: target.profile ?? "default", far: owner == activeDashboardID ? nil : owner)
+                presentedScreens.drop(id: id, profile: target.profile ?? "default", far: farDashboard(of: target))
             }
             return outcome
         } catch {
             return .failed
         }
+    }
+
+    /// The target's dashboard when it isn't the one in use.
+    private func farDashboard(of target: ApprovalAnswerTarget) -> UUID? {
+        let owner = target.dashboardID.flatMap(UUID.init(uuidString:))
+        return owner == activeDashboardID ? nil : owner
     }
 
     /// A tap on a confirmation's notification, its Review, or the notice
@@ -81,8 +86,15 @@ extension AppState {
             }
             let owner = PulseQuietTarget(dashboardID: target.dashboardID, gatewayID: target.gatewayID)
             if case .switchFirst(let id) = pulseQuietOwnership(owner),
-               !(isInCombinedGroup(id) && isInCombinedGroup(activeDashboardID)), !isCallEndingDashboardSwitch(to: id) {
+               !(isInCombinedGroup(id) && isInCombinedGroup(activeDashboardID)) {
+                guard !isCallEndingDashboardSwitch(to: id) else {
+                    showCallRefusal(AppLocalization.string("End the call to answer a request in another workspace.", table: .notifications))
+                    return
+                }
                 await switchDashboard(to: id)
+            }
+            if let id = target.confirmID {
+                presentedScreens.show(id: id, profile: target.profile ?? "default", far: farDashboard(of: target))
             }
         }
         await handlePhoneChangesPush(push)

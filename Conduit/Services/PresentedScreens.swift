@@ -231,9 +231,11 @@ struct PresentedConfirm: Identifiable, Equatable {
     /// Its panel's identity: the dashboard, the profile and the id, so a
     /// panel's typed text and timer never carry over to another profile's
     /// (or another dashboard's) of the same id.
-    var panelKey: String {
+    var panelKey: String { Self.panelKey(id: id, profile: profile, far: farDashboard) }
+
+    static func panelKey(id: String, profile: String, far: UUID?) -> String {
         let key = "\(profile.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())|\(id)"
-        return farDashboard.map { "\($0.uuidString)|\(key)" } ?? key
+        return far.map { "\($0.uuidString)|\(key)" } ?? key
     }
 
     init?(json: Any) {
@@ -757,6 +759,11 @@ final class PresentedScreensSync: ObservableObject {
     /// The user's last turn in the call when each confirmation appeared:
     /// words from before it was on screen can't confirm it.
     private(set) var userTurnWhenShown: [String: UUID] = [:]
+    /// Confirmations answered from their notification, by panelKey: an
+    /// exchange already on its way still lists them.
+    private var dropped: Set<String> = []
+    /// The one whose notification was tapped, by panelKey, until it's listed.
+    private var wanted: String?
     /// New cards from Hermes, as each exchange brings them.
     var onCards: (@MainActor (_ cards: [PresentedCard]) -> Void)?
     /// What a profile still waits on, as each exchange lists it, and when it
@@ -875,16 +882,20 @@ final class PresentedScreensSync: ObservableObject {
         setResults(results(for: scope).filter { !sentIDs.contains($0["id"] as? String ?? "") }, for: scope)
         // Answered here, still listed there until the answer lands: not again.
         let answered = Set(results(for: scope).compactMap { $0["id"] as? String }).union(sentIDs)
-        let listed = (response["prompts"] as? [Any] ?? [])
+        let waiting = (response["prompts"] as? [Any] ?? [])
             .compactMap(PresentedConfirm.init(json:))
-            .filter { !answered.contains($0.id) && !$0.isExpired() }
+            .filter { !$0.isExpired() }
+        // An answer kept to send again leaves its notification: Hermes still waits.
+        onWaiting?(dashboard, profile, Set(waiting.map(\.id)), askedAt)
+        let listed = waiting
+            .filter { !answered.contains($0.id) }
             .map { prompt -> PresentedConfirm in
                 var prompt = prompt
                 prompt.profile = profile
                 prompt.farDashboard = far
                 return prompt
             }
-        onWaiting?(dashboard, profile, Set(listed.map(\.id)), askedAt)
+            .filter { !dropped.contains($0.panelKey) }
         // This profile's list replaces its own, in place, so the one on
         // screen stays first; the other profiles' stay as they were.
         // A prompt is its profile's id: another profile's with the same id
@@ -899,6 +910,7 @@ final class PresentedScreensSync: ObservableObject {
         }
         let keptIDs = Set(kept.filter(ours).map(\.id))
         prompts = kept + listed.filter { !keptIDs.contains($0.id) }
+        showWanted()
         let stillListed = Set(prompts.map(\.panelKey))
         userTurnWhenShown = userTurnWhenShown.filter { stillListed.contains($0.key) }
         if far == nil, takesCards() { takeCards(response["cards"], profile: profile) }
@@ -954,10 +966,25 @@ final class PresentedScreensSync: ObservableObject {
     /// nothing left to report.
     /// `far` is its dashboard when that isn't the one on screen.
     func drop(id: String, profile: String, far: UUID?) {
-        guard let index = prompts.firstIndex(where: {
-            $0.id == id && $0.farDashboard == far && Self.sameProfile($0.profile, profile)
-        }) else { return }
-        userTurnWhenShown[prompts.remove(at: index).panelKey] = nil
+        let key = PresentedConfirm.panelKey(id: id, profile: profile, far: far)
+        dropped.insert(key)
+        userTurnWhenShown[key] = nil
+        if let index = prompts.firstIndex(where: { $0.panelKey == key }) { prompts.remove(at: index) }
+    }
+
+    /// Puts the confirmation whose notification was tapped on screen, ahead
+    /// of others that wait: now, or once an exchange lists it.
+    func show(id: String, profile: String, far: UUID?) {
+        wanted = PresentedConfirm.panelKey(id: id, profile: profile, far: far)
+        showWanted()
+    }
+
+    private func showWanted() {
+        guard let wanted, let index = prompts.firstIndex(where: { $0.panelKey == wanted }) else { return }
+        self.wanted = nil
+        guard index > 0 else { return }
+        let prompt = prompts[index]
+        prompts = [prompt] + prompts.filter { $0.panelKey != prompt.panelKey }
     }
 
     /// Takes confirmations whose time ran out off screen (the host counts

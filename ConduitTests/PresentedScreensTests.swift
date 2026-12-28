@@ -186,6 +186,22 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(sync.prompts.map(\.id), ["p1", "p2"])
         sync.drop(id: "p1", profile: "Default", far: nil)
         XCTAssertEqual(sync.prompts.map(\.id), ["p2"])
+        // An exchange that was already on its way still lists it: it stays gone.
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p1", "title": "Send?", "preview": "Hi", "action_label": "Send"],
+                                     ["id": "p2", "title": "Buy?", "preview": "Hi", "action_label": "Buy"],
+                                     ["id": "p3", "title": "Merge?", "preview": "Hi", "action_label": "Merge"]]]
+        }
+        XCTAssertEqual(sync.prompts.map(\.id), ["p2", "p3"])
+        // The one whose notification was tapped shows first, listed already or not yet.
+        sync.show(id: "p3", profile: "default", far: nil)
+        XCTAssertEqual(sync.current?.id, "p3")
+        sync.show(id: "p4", profile: "default", far: nil)
+        await sync.sync(dashboard: "host", profile: "default", installationID: "install-1") { _, _ in
+            ["ok": true, "prompts": [["id": "p2", "title": "Buy?", "preview": "Hi", "action_label": "Buy"],
+                                     ["id": "p4", "title": "Pay?", "preview": "Hi", "action_label": "Pay"]]]
+        }
+        XCTAssertEqual(sync.current?.id, "p4")
         let kept = defaults.dictionary(forKey: "conduit.presentedScreens.results.v1") as? [String: [[String: Any]]]
         XCTAssertNil(kept?["host|default"])
     }
