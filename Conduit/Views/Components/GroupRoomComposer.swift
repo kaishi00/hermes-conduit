@@ -517,6 +517,7 @@ struct GroupRoomComposer: View {
             accessibilityLabel: AppLocalization.string("Message the room", table: .rooms),
             accessibilityIdentifier: "room.composer.field",
             maxLines: 6,
+            maxHeight: ComposerPasteTextView.tallest,
             canSubmitFromReturn: canSubmitFromReturn,
             onSubmitFromReturn: { submitFromReturnKey() },
             onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
@@ -535,6 +536,10 @@ struct GroupRoomComposer: View {
             .padding(.trailing, showsExpand ? 44 : 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            // As tall as its words, up to its cap: with a least height alone the
+            // frame takes less when the screen is short, and large words ran
+            // over the To row and the buttons.
+            .fixedSize(horizontal: false, vertical: true)
             .overlay(alignment: .topTrailing) {
                 if showsExpand {
                     Button {

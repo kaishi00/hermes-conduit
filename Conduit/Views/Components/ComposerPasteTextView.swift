@@ -52,8 +52,12 @@ struct ComposerPasteTextView: UIViewRepresentable {
         max(44, ceil(font.lineHeight) + 16)
     }
 
+    /// The most of the screen a message box takes, whatever the text size,
+    /// so its buttons stay clear of the keyboard.
+    static let tallest: CGFloat = 280
+
     static func maximumHeight(for font: UIFont) -> CGFloat {
-        min(max(160, ceil(font.lineHeight) * 4 + 16), 280)
+        min(max(160, ceil(font.lineHeight) * 4 + 16), tallest)
     }
 
     /// Body text at the view's environment size, which a wide window's

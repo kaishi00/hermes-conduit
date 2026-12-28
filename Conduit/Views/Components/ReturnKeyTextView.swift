@@ -878,6 +878,9 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
     var accessibilityIdentifier: String?
     var textInsets: UIEdgeInsets = .zero
     var maxLines: Int?
+    /// The height it stops at before `maxLines`, where very large words
+    /// would fill the screen.
+    var maxHeight: CGFloat?
     /// The most the field holds after a paste (`ReturnKeyTextView`).
     var fieldLimit = PastedText.fieldLimit
     @AppStorage(ComposerReturnKey.preferenceKey) private var returnKeySends = ComposerReturnKey.sendsByDefault
@@ -974,7 +977,8 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         guard width > 0, width.isFinite else { return CGSize(width: width, height: ceil(font.lineHeight + insets)) }
         // Chat text size makes the words larger, not the field's share of
         // the screen: past the default it holds fewer lines.
-        let cap = ceil(font.lineHeight * CGFloat(maxLines) / max(1, chatTextSize.size.scale) + insets)
+        let lines = ceil(font.lineHeight * CGFloat(maxLines) / max(1, chatTextSize.size.scale) + insets)
+        let cap = min(lines, maxHeight ?? .infinity)
         // Asked on every key: a long text's height is only measured whole
         // when its start leaves room (issue 5402).
         let fitting = Self.startOverfills(cap, uiView, width: width, font: font)
