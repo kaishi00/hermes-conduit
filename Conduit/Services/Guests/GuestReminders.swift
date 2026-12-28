@@ -494,10 +494,12 @@ extension GuestSession {
     }
 
     /// Dismisses one arrived card; its id stays seen, so a redelivery never shows it again.
-    func dismissArrivedReminder(id: String) {
+    /// False when that couldn't be saved, and the card is still there.
+    @discardableResult
+    func dismissArrivedReminder(id: String) -> Bool {
         guard let arrived = access.arrivedReminders, arrived.contains(where: { $0.id == id }),
-              isLive else { return }
-        _ = update { access in
+              isLive else { return true }
+        return update { access in
             let kept = (access.arrivedReminders ?? []).filter { $0.id != id }
             access.arrivedReminders = kept.isEmpty ? nil : kept
         }

@@ -205,6 +205,8 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             let answers = action == GuestRingNotifications.answerActionIdentifier
             if answers || tap.ring.isRinging(at: Date()) {
                 Task { @MainActor in
+                    // An older dashboard's tap mustn't open over it later, as for any guest's.
+                    PushNotificationService.shared.standDownWaitingTap { HermesNativeCalls.shared.isAnswered($0) }
                     if !GuestApp.shared.reminderCalls.open(tap, answer: answers) {
                         GuestApp.shared.open(GuestRoute(owner: tap.owner, bot: nil, chat: nil))
                     }
@@ -223,8 +225,8 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier {
             let userInfo = request.content.userInfo
             let tap = GuestNotifications.tap(userInfo: userInfo, guests: GuestNotifications.guestRecords())
-            // Only a plain tap or a ring's Answer waits for the Keychain: a
-            // dashboard's Approve or Quiet for today has little time.
+            // Only a plain tap or a ring's Answer waits for the Keychain: a dashboard's Approve or
+            // Quiet for today has little time.
             let opensHere: Bool
             switch tap {
             case .guest: opensHere = true
@@ -233,9 +235,15 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
             case .other: opensHere = false
             }
             if opensHere {
+                // A ring that can't be read yet is still answered once it can.
+                let ringAnswer = response.actionIdentifier == GuestRingNotifications.answerActionIdentifier
+                var waitsToRing = false
+                if case .unreadable = tap { waitsToRing = request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier }
+                let ringWaits = waitsToRing
                 Task { @MainActor in
-                    GuestApp.shared.openTapped(
+                    let openChat: @MainActor (Int) -> Void = { tries in GuestApp.shared.openTapped(
                         first: tap,
+                        tries: tries,
                         read: { GuestNotifications.tap(userInfo: userInfo, guests: GuestNotifications.guestRecords()) },
                         guest: { PushNotificationService.shared.standDownWaitingTap { HermesNativeCalls.shared.isAnswered($0) } },
                         other: {
@@ -248,7 +256,16 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                             }
                             PushNotificationService.shared.standDownWaitingCallTap { HermesNativeCalls.shared.isAnswered($0) }
                             Task { await appState.handlePhoneChangesPush(userInfo) }
-                        })
+                        }) }
+                    if ringWaits {
+                        GuestApp.shared.openRingTapped(
+                            answer: ringAnswer,
+                            read: { GuestNotifications.ringTap(userInfo: userInfo) },
+                            opened: { PushNotificationService.shared.standDownWaitingTap { HermesNativeCalls.shared.isAnswered($0) } },
+                            otherwise: { openChat(1) })
+                    } else {
+                        openChat(GuestApp.tapReadTries)
+                    }
                     completionHandler()
                 }
                 return

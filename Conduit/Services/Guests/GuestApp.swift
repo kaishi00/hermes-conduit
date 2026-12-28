@@ -209,6 +209,10 @@ final class GuestApp: ObservableObject {
                 guard let session else { return }
                 self?.reminderCalls.over(id: id, outcome: outcome, from: session)
             }
+            session.onBotsTakenBack = { [weak self, weak session] bots in
+                guard let session else { return }
+                self?.reminderCalls.tookBack(bots, from: session)
+            }
             sessions[access.ownerInbox] = session
             downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)
             GuestUploads(owner: access.ownerInbox, root: uploadsRoot, session: session).sweep()

@@ -36,14 +36,15 @@ enum GuestRingNotifications {
         id.range(of: "^[0-9a-f]{16}\\.[0-9]{1,12}$", options: .regularExpression) != nil
     }
 
-    /// What became of it, in the guest's words; nil for one a newer Hermes names that this app doesn't know.
-    static func overText(_ outcome: String) -> String? {
+    /// What became of it, in the guest's words.
+    static func overText(_ outcome: String) -> String {
         switch outcome {
         case "answered": return AppLocalization.string("Answered on another device")
         case "declined": return AppLocalization.string("Declined on another device")
         case "missed": return AppLocalization.string("Missed reminder")
         case "withdrawn": return AppLocalization.string("This reminder was taken back.")
-        default: return nil
+        // One a newer Hermes names that this app doesn't know.
+        default: return AppLocalization.string("This reminder is over.")
         }
     }
 
@@ -53,9 +54,9 @@ enum GuestRingNotifications {
             content.categoryIdentifier = categoryIdentifier
             if content.sound != nil { content.sound = UNNotificationSound(named: UNNotificationSoundName(soundFile)) }
         } else if ring.over == "withdrawn" {
-            content.body = overText("withdrawn") ?? ""
+            content.body = overText("withdrawn")
         } else {
-            content.subtitle = overText(ring.over ?? "missed") ?? ""
+            content.subtitle = overText(ring.over ?? "missed")
         }
     }
 }

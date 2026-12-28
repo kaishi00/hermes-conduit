@@ -78,7 +78,11 @@ final class GuestReminderCalls: ObservableObject {
     private let now: () -> Date
     private let isActive: @MainActor () -> Bool
     private let isOnPhone: @MainActor () -> Bool
-    private let clearNotification: @MainActor (String) -> Void
+    private let clearNotifications: @MainActor (@escaping @Sendable (GuestRingTap) -> Bool) -> Void
+    /// Answered, declined or over, on this device or another: its other half (push or mailbox) comes too late to ring.
+    private var settled: [String] = []
+    /// When an owner took a bot back: a reminder from before that isn't the later sharing's.
+    private var takenBack: [String: Date] = [:]
     private var lease: VoiceAudioLease?
     private var work: Task<Void, Never>?
     private var timer: Task<Void, Never>?
@@ -89,7 +93,7 @@ final class GuestReminderCalls: ObservableObject {
          readout: GuestReadout? = nil, now: @escaping () -> Date = Date.init,
          isActive: @escaping @MainActor () -> Bool = { GuestReminderCalls.isInUse },
          isOnPhone: (@MainActor () -> Bool)? = nil,
-         clearNotification: @escaping @MainActor (String) -> Void = GuestReminderCalls.clearDelivered) {
+         clearNotifications: @escaping @MainActor (@escaping @Sendable (GuestRingTap) -> Bool) -> Void = { GuestReminderCalls.clearDelivered($0) }) {
         self.app = app
         self.audio = audio ?? .shared
         self.sound = sound ?? GuestRingSound()
@@ -97,16 +101,20 @@ final class GuestReminderCalls: ObservableObject {
         self.now = now
         self.isActive = isActive
         self.isOnPhone = isOnPhone ?? { GuestReminderCalls.callObserver.calls.contains { !$0.hasEnded } }
-        self.clearNotification = clearNotification
+        self.clearNotifications = clearNotifications
     }
 
     // MARK: - From the owner's Hermes
 
     /// Conduit is in front on the device itself, where a ring can be seen and answered.
-    static var isInUse: Bool { isInUse(active: UIApplication.shared.applicationState == .active, onPhone: PhoneScenePresence.isInForeground) }
+    static var isInUse: Bool {
+        isInUse(active: UIApplication.shared.applicationState == .active, onPhone: PhoneScenePresence.isInForeground,
+                covered: AppStateRuntimeRegistry.shared.appState.guestSharesWait)
+    }
 
     /// `onPhone`: the phone's own window. CarPlay's keeps the app active with the phone locked or on another app.
-    static func isInUse(active: Bool, onPhone: Bool) -> Bool { active && onPhone }
+    /// `covered`: a dashboard's sign-in is over it, and GuestRingHost shows nothing.
+    static func isInUse(active: Bool, onPhone: Bool, covered: Bool) -> Bool { active && onPhone && !covered }
 
     /// How a ring's notification shows while the app is active: without its sound only where Conduit rings itself.
     static func presentation(inUse: Bool) -> UNNotificationPresentationOptions { inUse ? [.banner, .list] : [.banner, .list, .sound] }
@@ -114,19 +122,26 @@ final class GuestReminderCalls: ObservableObject {
     /// A `guest.reminder` with `ring`. Rings only on a Conduit that's in use, and never over another call or
     /// ring: its notification and its card on the guest home are there either way.
     func offer(id: String, bot: String, text: String, until: Date, from session: GuestSession) {
-        guard isActive(), until > now(), !isBusy, !isOnPhone(),
+        guard isActive(), until > now(), !isBusy, !isOnPhone(), !isSettled(id, session.access.ownerInbox),
               let ring = make(id: id, bot: bot, text: text, until: until, session: session), claim() else { return }
         begin(ring, .ringing)
     }
 
     /// `guest.ring_over`: another device settled it, or nobody did.
     func over(id: String, outcome: String, from session: GuestSession) {
-        clearNotification(id)
+        settle(id, session.access.ownerInbox)
         if outcome == "withdrawn" { session.dismissArrivedReminder(id: id) }
         guard let ring, ring.id == id, ring.guest.owner == session.access.ownerInbox, phase == .ringing else { return }
         // Taken back: its words aren't shown any more either.
         if outcome == "withdrawn" { self.ring?.text = "" }
-        finish(.notSaid(GuestRingNotifications.overText(outcome) ?? missed))
+        finish(.notSaid(GuestRingNotifications.overText(outcome)))
+    }
+
+    /// Bots the owner took back. Their notifications go, and shared again later, nothing from before rings.
+    func tookBack(_ bots: Set<String>, from session: GuestSession) {
+        let owner = session.access.ownerInbox
+        for bot in bots { takenBack[Self.key(bot, owner)] = now() }
+        clearNotifications { $0.owner == owner && bots.contains($0.bot) }
     }
 
     // MARK: - From its notification
@@ -135,14 +150,16 @@ final class GuestReminderCalls: ObservableObject {
     /// False when that sharing is over: nothing to answer, and no other bot does.
     @discardableResult
     func open(_ tap: GuestRingTap, answer: Bool) -> Bool {
+        if app.store.unreadable { app.store.reload() }
         app.refresh()
         guard let session = app.session(ownerInbox: tap.owner),
               let ring = make(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, session: session) else { return false }
-        if let current = self.ring, current.id == ring.id {
+        if let current = self.ring, current.id == ring.id, current.guest == ring.guest {
             // Already up, or answered already: a second tap asks nothing again.
             if answer { self.answer() }
             return true
         }
+        guard !isSettled(ring.id, tap.owner) else { return false }
         guard !isBusy, !isOnPhone(), claim() else {
             guard !isBusy else { return true }
             begin(ring, .notSaid(Self.soundTaken))
@@ -154,10 +171,12 @@ final class GuestReminderCalls: ObservableObject {
 
     /// Decline on the notification, in the background.
     func decline(_ tap: GuestRingTap) async {
+        if app.store.unreadable { app.store.reload() }
         app.refresh()
         guard let session = app.session(ownerInbox: tap.owner), session.isLive,
               session.access.bots.contains(where: { $0.id == tap.bot }) else { return }
-        if ring?.id == tap.ring.id { close() }
+        if ring?.id == tap.ring.id, ring?.guest.owner == tap.owner { close() }
+        settle(tap.ring.id, tap.owner)
         _ = try? await session.settleRing(id: tap.ring.id, answer: false)
     }
 
@@ -166,6 +185,8 @@ final class GuestReminderCalls: ObservableObject {
     /// The screen is up. Nothing rings or speaks without one to stop it on.
     func shown() {
         switch phase {
+        // Up only as its minute ended: missed, not a last short ring.
+        case .ringing where ring.map { now() >= $0.until } ?? true: finish(.notSaid(missed))
         case .ringing: sound.start()
         case .answering(asked: false): ask()
         default: break
@@ -183,7 +204,7 @@ final class GuestReminderCalls: ObservableObject {
         guard let ring, phase == .ringing else { return }
         let session = app.sharing(ring.guest)?.session
         close()
-        clearNotification(ring.id)
+        settle(ring.id, ring.guest.owner)
         Task { _ = try? await session?.settleRing(id: ring.id, answer: false) }
     }
 
@@ -215,9 +236,25 @@ final class GuestReminderCalls: ObservableObject {
     }
 
     private func make(id: String, bot: String, text: String, until: Date, session: GuestSession) -> GuestRing? {
-        guard session.isLive, let shared = session.access.bots.first(where: { $0.id == bot }) else { return nil }
+        guard session.isLive, !session.leaving, let shared = session.access.bots.first(where: { $0.id == bot }) else { return nil }
+        if let since = takenBack[Self.key(bot, session.access.ownerInbox)], Self.due(id) < since { return nil }
         return GuestRing(id: id, guest: ShareDraftGuest(owner: session.access.ownerInbox, bot: bot, share: session.share(of: bot)),
                          botName: shared.name, ownerName: session.access.ownerName, text: text, until: until)
+    }
+
+    private static func key(_ id: String, _ owner: String) -> String { "\(owner)/\(id)" }
+
+    /// When it was due: the second half of its id.
+    private static func due(_ id: String) -> Date {
+        Date(timeIntervalSince1970: id.split(separator: ".").last.flatMap { TimeInterval($0) } ?? 0)
+    }
+
+    private func isSettled(_ id: String, _ owner: String) -> Bool { settled.contains(Self.key(id, owner)) }
+
+    private func settle(_ id: String, _ owner: String) {
+        clearNotifications { $0.ring.id == id && $0.owner == owner }
+        guard !isSettled(id, owner) else { return }
+        settled = Array((settled + [Self.key(id, owner)]).suffix(GuestReminders.maxSeen))
     }
 
     private func claim() -> Bool {
@@ -230,7 +267,9 @@ final class GuestReminderCalls: ObservableObject {
         self.ring = ring
         self.phase = phase
         // Left, revoked, or the bot taken back or shared anew: nothing of it stays up.
-        ending = app.session(ownerInbox: ring.guest.owner)?.callMustEnd(bot: ring.guest.bot).sink { [weak self] _ in
+        ending = app.session(ownerInbox: ring.guest.owner).map { session in
+            session.callMustEnd(bot: ring.guest.bot).merge(with: session.$leaving.filter { $0 }.map { _ in "leaving" }).first()
+        }?.sink { [weak self] _ in
             guard self?.ring?.id == ring.id else { return }
             self?.close()
         }
@@ -256,6 +295,7 @@ final class GuestReminderCalls: ObservableObject {
                 self?.refused((error as? GuestRequestError)?.code ?? "unreachable", ring)
                 return
             }
+            self?.settle(ring.id, ring.guest.owner)
             await self?.speak(words, ring)
         }
     }
@@ -271,9 +311,10 @@ final class GuestReminderCalls: ObservableObject {
             app.session(ownerInbox: ring.guest.owner)?.dismissArrivedReminder(id: ring.id)
             finish(.notSaid(AppLocalization.string("This reminder was taken back.")))
         default:
-            finish(.notSaid(String(format: AppLocalization.string("Couldn't reach %@'s Hermes, so it wasn't read aloud.", table: .rooms), ring.ownerName)))
+            // Not settled: its notification can still be answered.
+            return finish(.notSaid(String(format: AppLocalization.string("Couldn't reach %@'s Hermes, so it wasn't read aloud.", table: .rooms), ring.ownerName)))
         }
-        clearNotification(ring.id)
+        settle(ring.id, ring.guest.owner)
     }
 
     private func speak(_ words: String, _ ring: GuestRing) async {
@@ -281,7 +322,6 @@ final class GuestReminderCalls: ObservableObject {
         guard !Task.isCancelled, self.ring?.id == ring.id, phase == .answering(asked: true) else { return }
         guard let (session, _) = app.sharing(ring.guest) else { return close() }
         self.ring?.text = words
-        clearNotification(ring.id)
         guard lease != nil, !isOnPhone() else { return finish(.notSaid(Self.soundTaken)) }
         phase = .speaking
         let cut: Bool
@@ -315,13 +355,13 @@ final class GuestReminderCalls: ObservableObject {
         lease = nil
     }
 
-    /// Its notification goes once it's settled here. Read back by what it says, as the relay names it.
-    static func clearDelivered(_ id: String) {
+    /// Takes ringing notifications down. Read back by what they say, as the relay names them.
+    static func clearDelivered(_ goes: @escaping @Sendable (GuestRingTap) -> Bool) {
         // Called back off the main thread.
         UNUserNotificationCenter.current().getDeliveredNotifications { @Sendable delivered in
             let gone = delivered.filter {
                 $0.request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier
-                    && GuestNotifications.ringTap(userInfo: $0.request.content.userInfo)?.ring.id == id
+                    && GuestNotifications.ringTap(userInfo: $0.request.content.userInfo).map(goes) == true
             }.map(\.request.identifier)
             if !gone.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: gone) }
         }
@@ -334,6 +374,30 @@ struct GuestRingTap: Equatable, Sendable {
     let bot: String
     let text: String
     let ring: GuestRingNotifications.Ring
+}
+
+extension GuestApp {
+    /// Answer, or a tap, on a ring's notification while the Keychain can't be read (just after a launch): tried
+    /// again for a few seconds, as openTapped does, and still answered then. A newer tap takes its place.
+    /// `opened` runs once it's known to be a ring's; `otherwise` when it opens nothing here.
+    func openRingTapped(answer: Bool, with calls: GuestReminderCalls? = nil, delay: TimeInterval = GuestApp.tapReadDelay, tries: Int = GuestApp.tapReadTries,
+                        read: @escaping @MainActor () -> GuestRingTap?, opened: @escaping @MainActor () -> Void = {},
+                        otherwise: @escaping @MainActor () -> Void) {
+        waitingTap?.cancel()
+        let calls = calls ?? reminderCalls
+        waitingTap = Task {
+            for _ in 1..<max(tries, 2) {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                guard let tap = read() else { continue }
+                guard answer || tap.ring.isRinging(at: Date()) else { break }
+                opened()
+                if calls.open(tap, answer: answer) { return }
+                break
+            }
+            otherwise()
+        }
+    }
 }
 
 extension GuestNotifications {

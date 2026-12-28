@@ -125,7 +125,7 @@ struct GuestReminderCallSheet: View {
 }
 
 /// Shows it over the guest app or the full app. Behind a dashboard's sign-in it waits, silent, as a shared
-/// chat does (GuestShareHost): its notification is there meanwhile.
+/// chat does (GuestShareHost): its notification rings there meanwhile (GuestReminderCalls.isInUse).
 struct GuestRingHost: ViewModifier {
     @ObservedObject var appState: AppState
     @ObservedObject var calls: GuestReminderCalls

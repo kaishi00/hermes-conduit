@@ -89,7 +89,7 @@ extension GuestAccessTests {
         audio.isOwnCallOn = { false }
         let calls = GuestReminderCalls(app: app, audio: audio, sound: sound,
                                        readout: GuestReadout(makeSynthesizer: { voice }, playback: RingPlayback()),
-                                       now: { clock.now }, isActive: { active }, isOnPhone: { onPhone }, clearNotification: { _ in })
+                                       now: { clock.now }, isActive: { active }, isOnPhone: { onPhone }, clearNotifications: { _ in })
         addTeardownBlock { @MainActor in
             calls.close()
             session.stop()
@@ -206,9 +206,10 @@ extension GuestAccessTests {
     /// CarPlay's screen keeps the app active with the phone locked: the notification rings then, not a sheet nobody sees.
     @MainActor
     func testWithOnlyCarPlayInFrontItsNotificationRings() {
-        XCTAssertFalse(GuestReminderCalls.isInUse(active: true, onPhone: false))
-        XCTAssertFalse(GuestReminderCalls.isInUse(active: false, onPhone: true))
-        XCTAssertTrue(GuestReminderCalls.isInUse(active: true, onPhone: true))
+        XCTAssertFalse(GuestReminderCalls.isInUse(active: true, onPhone: false, covered: false))
+        XCTAssertFalse(GuestReminderCalls.isInUse(active: false, onPhone: true, covered: false))
+        XCTAssertFalse(GuestReminderCalls.isInUse(active: true, onPhone: true, covered: true), "a dashboard's sign-in hides the sheet")
+        XCTAssertTrue(GuestReminderCalls.isInUse(active: true, onPhone: true, covered: false))
         XCTAssertTrue(GuestReminderCalls.presentation(inUse: false).contains(.sound))
         XCTAssertFalse(GuestReminderCalls.presentation(inUse: true).contains(.sound))
     }
@@ -285,7 +286,113 @@ extension GuestAccessTests {
         XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
     }
 
+    /// Taken back and shared again: a notification from before answers nothing under the new sharing, and shows no words.
+    @MainActor
+    func testANotificationFromAnEarlierSharingAnswersNothing() async throws {
+        let rig = try ringRig()
+        rig.calls.tookBack(["furina"], from: rig.session)
+        XCTAssertFalse(rig.calls.open(tap(rig), answer: true))
+        offer(rig)
+        XCTAssertNil(rig.calls.ring)
+        // One that came round since is the new sharing's.
+        let later = "0123456789abcdef.\(Int(rig.clock.now.timeIntervalSince1970) + 5)"
+        offer(rig, id: later)
+        XCTAssertEqual(rig.calls.ring?.id, later)
+    }
+
+    @MainActor
+    func testTheOwnersNewListSaysWhichBotsWereTakenBack() async throws {
+        let (_, session, _, _, _) = try remindersFixture(respond: { opened in
+            Self.ok(opened, .obj(["bots": .array([.obj(["id": .string("nahida"), "name": .string("Nahida")])])]))
+        })
+        session.start()
+        defer { session.stop() }
+        var gone: [Set<String>] = []
+        session.onBotsTakenBack = { gone.append($0) }
+        await session.refreshBots()
+        XCTAssertEqual(gone, [["furina"]])
+    }
+
+    @MainActor
+    func testLeavingClosesItAtOnceAndOpensNoOther() async throws {
+        let rig = try ringRig()
+        offer(rig)
+        let leave = Task { await rig.session.leave() }
+        for _ in 0..<100 where rig.calls.ring != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(rig.calls.ring)
+        XCTAssertTrue(rig.session.leaving, "before the owner has answered")
+        XCTAssertFalse(rig.calls.open(tap(rig), answer: true))
+        XCTAssertNil(rig.calls.ring)
+        rig.clock.advance(60)
+        _ = await leave.value
+    }
+
     // MARK: - Its notification
+
+    /// The push and the mailbox each bring it: once it's settled, the later one never rings.
+    @MainActor
+    func testOneSettledHereNeverRingsAgainFromItsOtherHalf() async throws {
+        let answered = try ringRig()
+        offer(answered)
+        answered.calls.answer()
+        await settles(answered, .said(cut: false))
+        answered.calls.close()
+        XCTAssertFalse(answered.calls.open(tap(answered), answer: false))
+        XCTAssertNil(answered.calls.ring)
+
+        let declined = try ringRig()
+        await declined.calls.decline(tap(declined))
+        offer(declined)
+        XCTAssertNil(declined.calls.ring, "declined on its notification before the mailbox had it")
+
+        let elsewhere = try ringRig()
+        elsewhere.calls.over(id: Self.ringID, outcome: "answered", from: elsewhere.session)
+        XCTAssertFalse(elsewhere.calls.open(tap(elsewhere), answer: false))
+        XCTAssertNil(elsewhere.calls.ring)
+
+        // Not settled: the owner couldn't be reached, so its notification can be tried again.
+        let unreached = try ringRig { opened in
+            [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+        }
+        offer(unreached)
+        unreached.calls.answer()
+        for _ in 0..<300 where unreached.calls.phase == .answering(asked: true) { try await Task.sleep(for: .milliseconds(20)) }
+        unreached.calls.close()
+        XCTAssertTrue(unreached.calls.open(tap(unreached), answer: false))
+    }
+
+    @MainActor
+    func testAScreenThatComesUpTooLateSaysMissedWithoutRinging() throws {
+        let rig = try ringRig()
+        offer(rig)
+        rig.clock.advance(61)
+        rig.calls.shown()
+        XCTAssertEqual(rig.calls.phase, Self.missed)
+        XCTAssertEqual(rig.sound.starts, 0)
+    }
+
+    /// Just after a launch the Keychain may not be readable: Answer still answers once it is.
+    @MainActor
+    func testAnswerWaitsForAKeychainThatCannotBeReadYet() async throws {
+        let rig = try ringRig()
+        let app = rig.app, answer = tap(rig)
+        var reads = 0, opened = 0, other = 0
+        app.openRingTapped(answer: true, with: rig.calls, delay: 0.01, tries: 5, read: { reads += 1; return reads < 3 ? nil : answer },
+                           opened: { opened += 1 }, otherwise: { other += 1 })
+        for _ in 0..<200 where rig.calls.ring == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(rig.calls.ring?.id, Self.ringID)
+        XCTAssertEqual(rig.calls.phase, .answering(asked: false))
+        rig.calls.close()
+
+        // Never readable, it opens as any guest's notification does; a newer tap takes its place.
+        app.openRingTapped(answer: true, with: rig.calls, delay: 0.01, tries: 3, read: { nil }, otherwise: { other += 1 })
+        for _ in 0..<200 where other == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual([reads, opened, other], [3, 1, 1])
+        app.openRingTapped(answer: true, with: rig.calls, delay: 0.05, tries: 3, read: { nil }, otherwise: { other += 1 })
+        app.standDownTap()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(other, 1)
+    }
 
     @MainActor
     private func tap(_ rig: RingRig, bot: String = "furina", owner: String? = nil) -> GuestRingTap {
@@ -332,7 +439,7 @@ extension GuestAccessTests {
         GuestRingNotifications.apply(read, to: silent)
         XCTAssertNil(silent.sound)
 
-        for (outcome, words) in [("missed", "Missed reminder"), ("answered", "Answered on another device")] {
+        for (outcome, words) in [("missed", "Missed reminder"), ("answered", "Answered on another device"), ("new_one", "This reminder is over.")] {
             let over = UNMutableNotificationContent()
             over.body = "Pick up the kids"
             GuestRingNotifications.apply(.init(id: Self.ringID, until: until, over: outcome), to: over)
@@ -380,8 +487,14 @@ extension GuestAccessTests {
         try hear("guest.reminder", body("2222222222222222.5", ring: .obj(["until": .int(5), "over": .string("answered")])))
         XCTAssertEqual(rang.count, 1)
         XCTAssertEqual(session.access.arrivedReminders?.count, 3)
+        // One that isn't kept (no due time) never rings: it would again each time it's read.
+        try hear("guest.reminder", .obj(["id": .string("3333333333333333.5"), "bot": .string("furina"), "text": .string("Tea"), "ring": until]))
+        XCTAssertEqual(rang.count, 1)
         try hear("guest.ring_over", .obj(["id": .string(Self.ringID), "outcome": .string("missed")]))
         XCTAssertEqual(over, ["missed"])
+        XCTAssertEqual(session.access.arrivedReminders?.count, 3)
+        try hear("guest.ring_over", .obj(["id": .string(Self.ringID), "outcome": .string("withdrawn")]))
+        XCTAssertEqual(session.access.arrivedReminders?.contains { $0.id == Self.ringID }, false, "taken back: its card goes")
     }
 
     @MainActor
