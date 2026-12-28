@@ -46,6 +46,9 @@ struct GroupChatView: View {
     /// keyboard up, a lone one too. A chat's card in the same place stops
     /// at `ChatView.cardOutOfDeckMaximum`, lower, as it shows one card.
     private static let approvalsStripMaximum: CGFloat = 300
+    /// The room's height between its bars and the keyboard, which its
+    /// composer's field goes by.
+    @State private var visibleHeight: CGFloat?
     @State private var showingInfo = false
     @State private var choosingPicture: GroupRoomPictureRequest?
     @State private var showingSettings = false
@@ -99,6 +102,7 @@ struct GroupChatView: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
         .environment(sentDrip)
         // On the room's whole area, where the bar is anchored.
         .readsChatFoldDeck($foldDeck, laptop: $foldLaptop)
@@ -164,11 +168,11 @@ struct GroupChatView: View {
                 // Hosted elsewhere: its composer posts through your Hermes
                 // while it takes your posts.
                 MinimisedLiveVoiceBar()
-                RoomCopyBottomBar(copy: copy, members: members)
+                RoomCopyBottomBar(copy: copy, members: members, visibleHeight: visibleHeight)
             } else {
                 pendingApprovals
                 MinimisedLiveVoiceBar()
-                GroupRoomComposer(members: members)
+                GroupRoomComposer(members: members, visibleHeight: visibleHeight)
             }
         }
         // A Duo half open as a laptop: the approvals and the composer

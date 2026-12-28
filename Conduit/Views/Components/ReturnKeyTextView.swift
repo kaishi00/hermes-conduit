@@ -978,7 +978,8 @@ struct ReturnKeyTextEditor: UIViewRepresentable {
         // Chat text size makes the words larger, not the field's share of
         // the screen: past the default it holds fewer lines.
         let lines = ceil(font.lineHeight * CGFloat(maxLines) / max(1, chatTextSize.size.scale) + insets)
-        let cap = min(lines, maxHeight ?? .infinity)
+        // One line at least, however little room there is.
+        let cap = max(ceil(font.lineHeight + insets), min(lines, maxHeight ?? .infinity))
         // Asked on every key: a long text's height is only measured whole
         // when its start leaves room (issue 5402).
         let fitting = Self.startOverfills(cap, uiView, width: width, font: font)

@@ -1719,15 +1719,32 @@ final class ChatScrollHostedTests: XCTestCase {
             settle(view)
             XCTAssertEqual(under(), short, accuracy: 1, "rests: \(composerRests)")
 
-            // A long draft with a keyboard's height gone: it scrolls, and the
-            // buttons stay above the keyboard.
-            mounted.host.additionalSafeAreaInsets.bottom = 336
+            // A long draft with a keyboard's height gone, then a navigation
+            // bar's too: it scrolls, a line of it shows, and the buttons
+            // stay above the keyboard.
             find(view)?.insertText(String(repeating: " More of the draft.", count: 20))
-            settle(view)
-            XCTAssertLessThanOrEqual(find(view)?.bounds.height ?? 0, ComposerPasteTextView.tallest + 1)
-            XCTAssertEqual(find(view)?.isScrollEnabled, true)
-            XCTAssertEqual(under(), short + 336, accuracy: 1, "keyboard, rests: \(composerRests)")
+            for bar: CGFloat in [0, 96] {
+                mounted.host.additionalSafeAreaInsets = UIEdgeInsets(top: bar, left: 0, bottom: 336, right: 0)
+                // The field shrinks over a few passes as the room's height
+                // comes in, so its last place counts.
+                PerformanceFixtureWait.eventually(pumpingLayoutOf: view, cap: 5) { abs(under() - short - 336) <= 1 }
+                settle(view)
+                let place = "bar \(bar), rests: \(composerRests)"
+                XCTAssertEqual(find(view)?.isScrollEnabled, true, place)
+                XCTAssertLessThanOrEqual(find(view)?.bounds.height ?? 0, ComposerPasteTextView.tallest, place)
+                XCTAssertGreaterThanOrEqual(find(view)?.bounds.height ?? 0, find(view)?.font?.lineHeight ?? .infinity, place)
+                XCTAssertEqual(under(), short + 336, accuracy: 1, "keyboard, \(place)")
+            }
         }
+    }
+
+    func testARoomsFieldTakesAChatsHeightOrLessOfAShortRoom() {
+        XCTAssertEqual(GroupRoomComposer.fieldMaximum(visibleHeight: nil), ComposerPasteTextView.tallest)
+        XCTAssertEqual(GroupRoomComposer.fieldMaximum(visibleHeight: 750), ComposerPasteTextView.tallest)
+        XCTAssertEqual(GroupRoomComposer.fieldMaximum(visibleHeight: 400), 160)
+        // The smallest iPhone, its keyboard up: six lines at the default size.
+        let line = UIFont.preferredFont(forTextStyle: .body, in: .large, from: nil).lineHeight
+        XCTAssertGreaterThanOrEqual(GroupRoomComposer.fieldMaximum(visibleHeight: 340), ceil(line * 6))
     }
 
     /// A group room draws on the same transcript (#1533): GroupChatView's

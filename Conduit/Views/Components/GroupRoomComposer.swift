@@ -20,6 +20,8 @@ struct GroupRoomComposer: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let members: [GroupMember]
+    /// The room's height between its bars and the keyboard, once known.
+    var visibleHeight: CGFloat?
 
     @State private var draft = ""
     /// A whole room message quoted with the next one (its Quote button).
@@ -510,6 +512,14 @@ struct GroupRoomComposer: View {
             .padding(.top, 10)
     }
 
+    /// The most the field takes: a chat's, or less of a room short of space
+    /// (a keyboard up), where the To row and the buttons need the rest. Six
+    /// lines at the default size fit it on every iPhone held upright.
+    static func fieldMaximum(visibleHeight: CGFloat?) -> CGFloat {
+        guard let visibleHeight, visibleHeight > 0 else { return ComposerPasteTextView.tallest }
+        return min(ComposerPasteTextView.tallest, floor(visibleHeight * 0.4))
+    }
+
     private var field: some View {
         ReturnKeyTextEditor(
             text: $draft,
@@ -517,7 +527,7 @@ struct GroupRoomComposer: View {
             accessibilityLabel: AppLocalization.string("Message the room", table: .rooms),
             accessibilityIdentifier: "room.composer.field",
             maxLines: 6,
-            maxHeight: ComposerPasteTextView.tallest,
+            maxHeight: Self.fieldMaximum(visibleHeight: visibleHeight),
             canSubmitFromReturn: canSubmitFromReturn,
             onSubmitFromReturn: { submitFromReturnKey() },
             onLongTextPaste: { attachLongPaste($0, fitsField: $1) },
