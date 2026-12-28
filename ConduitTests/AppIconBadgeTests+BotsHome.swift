@@ -186,6 +186,47 @@ extension NotificationCopyTests {
         XCTAssertEqual(Array(appState.chatReadState.ledger.unsentBotReads.keys), ["atlas"])
     }
 
+    /// A Bot Chat left while its saved copy showed reads on this device only;
+    /// left live, its read goes with the lists a switch keeps.
+    @MainActor
+    func testLeavingASavedCopyIsntSharedAndASwitchKeepsALiveOnesRead() throws {
+        let (appState, _) = unreadAppState("BotsReadLeft")
+        appState.botRoster = [unreadBot(lastActive: 1_000)]
+        appState.noteBotChatSession("bot-tip", profile: "atlas")
+        let dashboardID = try XCTUnwrap(appState.activeDashboardID)
+        appState.offlineChatPresentation = OfflineChatPresentation(
+            dashboardID: dashboardID, profile: "default",
+            snapshot: OfflineChatSnapshot(lastSessionID: nil, sessions: [], transcripts: []),
+            displayedTranscript: nil)
+        XCTAssertTrue(appState.showsOfflineChatCopy)
+        appState.noteChatLeft("bot-tip")
+        XCTAssertNotNil(appState.chatReadState.botChatSeenTime(for: ["bot-tip"]))
+        XCTAssertTrue(appState.chatReadState.ledger.unsentBotReads.isEmpty)
+        appState.offlineChatPresentation = nil
+        appState.noteChatLeft("bot-tip")
+        let kept = DashboardRuntime(keepingListsOf: appState.runtimeOnScreen, profile: "default")
+        XCTAssertEqual(Array(kept.chatReadState.ledger.unsentBotReads.keys), ["atlas"])
+    }
+
+    /// A Bot Chat's older notification, read since, doesn't clear a newer
+    /// one from the app icon's number while the roster hasn't its reply.
+    @MainActor
+    func testAnOlderBotChatNotificationDoesntClearANewerOne() {
+        let (appState, _) = unreadAppState("BotsReadNewest")
+        appState.botRoster = [unreadBot(lastActive: 100)]
+        appState.updateChatReadState { $0.markBotChatSeen(sessionIDs: ["bot-tip"], at: Date(timeIntervalSince1970: 110)) }
+        func done(newest: TimeInterval) -> Bool {
+            appState.appIconBadgeKnowsDone(
+                AppIconBadge.Chat(ids: ["bot-tip"], waits: false),
+                target: ConduitNotificationTarget(profile: "atlas", sessionId: "bot-tip",
+                                                  dashboardID: appState.activeDashboardID, type: "response.ready"),
+                deliveredAt: Date(timeIntervalSince1970: 100),
+                newestDeliveredAt: Date(timeIntervalSince1970: newest))
+        }
+        XCTAssertTrue(done(newest: 100))
+        XCTAssertFalse(done(newest: 120))
+    }
+
     /// A room read elsewhere leaves the app icon's number, its notification
     /// here included, once a list asked for since says nothing is newer.
     @MainActor

@@ -4544,7 +4544,7 @@ bar's name field and the new room's tile, a live room's "Talking now") · the tr
 - Group chats are listed in Chats too, not moved there: Bots Home stays their home, with their menu, order and New Group Chat. The rooms are a dashboard's, so each of its profiles in Chats lists them all, All adds the other combined dashboards', and one of those dashboards' profiles lists its own. While Chats shows they're read again once a minute, whether Bots is a tab or not; the tab's dot and the badge still count them under Bots, and Chats' Mark all as read reads the listed ones (Claude's call, issue desktop 2649, #5586 with desktop#2655).
 
 **Open gaps**
-- The other device's dot clears at its next read (up to a minute on the phone, 30 s on the desktop), not at once, and a phone's app icon number not until Conduit runs (issue 5584).
+- The other device's dot clears at its next read (about a minute on the phone, longer in Low Power Mode, 30 s on the desktop), not at once, and a phone's app icon number not until Conduit runs (issue 5584).
 - A copy of a room someone else hosts (Linked Rooms) wears no unread dot: its log is the other Hermes', with no seq this phone keeps (issue 4349).
 - Not yet tried on a device: Bots Home's search and New chat in's sheet (#3484).
 - Not yet tried on a device: Bots Home with one and with two bots, the Ask field's send and the zoom it opens with (#2502).

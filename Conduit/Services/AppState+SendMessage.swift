@@ -201,7 +201,10 @@ extension AppState {
         // Replying in a hidden Bot Chat marks it seen so delivered Bot Chat
         // notifications clear from the app icon badge (#4366).
         if let botIDs = botChatBadgeSessionIDs(for: sessionId) {
-            noteBotChatSeen(sessionIDs: botIDs.union(submissionSessionIDs), bot: botChatBadgeOwner(of: sessionId))
+            // From a saved copy it stays this device's: the copy may lack
+            // the newest reply (issue 5584).
+            noteBotChatSeen(sessionIDs: botIDs.union(submissionSessionIDs),
+                            bot: showsOfflineChatCopy ? nil : botChatBadgeOwner(of: sessionId))
             clearShownChatNotifications()
         }
         // A first message into an empty chat made here: if Hermes has lost
