@@ -1657,12 +1657,12 @@ extension HermesVoiceGatewayTimeoutTests {
 
         // On the card, so the row can offer it, but not on its way.
         _ = await engine.sync(deadline: .distantFuture, request: host.handle)
-        XCTAssertEqual(engine.people.first?.dateKinds, [.birthday])
+        XCTAssertEqual(engine.people.first?.otherDates, card.otherDates)
         XCTAssertNil(try XCTUnwrap((host.batches.last?["contacts"] as? [[String: Any]])?.first)["dates"])
 
         func turn(_ on: Bool) async throws -> [String: Any] {
             var people = engine.people
-            people[0].share(.birthday, on)
+            people[0].share(try XCTUnwrap(people[0].otherDates?.first), on)
             engine.savePeople(people)
             _ = await engine.sync(deadline: .distantFuture, request: host.handle)
             return try XCTUnwrap((host.batches.last?["contacts"] as? [[String: Any]])?.first)
@@ -1678,6 +1678,34 @@ extension HermesVoiceGatewayTimeoutTests {
         let off = try await turn(false)
         XCTAssertNil(off["dates"])
         XCTAssertEqual(off["relation"] as? String, "sister")
+    }
+
+    /// A switch turned off while the phone can't write is said, and written
+    /// at the next sync, so a relaunch doesn't turn it back on.
+    func testATurnedOffDateThatCouldntBeSavedIsSavedLater() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("phone-sync-\(UUID().uuidString)", isDirectory: true)
+        let url = folder.appendingPathComponent("people.json")
+        let engine = makePhoneEngine(source: FakePhoneCalendarSource(), folder: folder)
+        let date = try XCTUnwrap(PhoneContactDate(kind: .anniversary, parts: DateComponents(month: 6, day: 12)))
+        var person = PhonePerson(id: "p_mei", name: "Mei")
+        person.otherDates = [date]
+        person.share(date, true)
+        engine.savePeople([person])
+        XCTAssertFalse(engine.peopleUnsaved)
+
+        // A folder where the file goes: nothing can be written there.
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url.appendingPathComponent("blocked"), withIntermediateDirectories: true)
+        person.share(date, false)
+        engine.savePeople([person])
+        XCTAssertTrue(engine.peopleUnsaved)
+        XCTAssertNil(engine.people.first?.json["dates"])
+
+        try FileManager.default.removeItem(at: url)
+        await engine.refreshPeople()
+        XCTAssertFalse(engine.peopleUnsaved)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "phone-sync-\(UUID().uuidString)"))
+        XCTAssertEqual(PhonePeopleStore.load(from: defaults, url: url), [person])
     }
 
     /// Someone picked before Conduit kept the contact's identifier is found

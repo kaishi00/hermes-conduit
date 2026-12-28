@@ -12,12 +12,12 @@
 
 import Foundation
 
-struct PhoneContactDate: Codable, Equatable {
-    enum Kind: String, Codable, CaseIterable, Identifiable {
+struct PhoneContactDate: Codable, Hashable, Identifiable {
+    enum Kind: String, Codable {
         case birthday, anniversary
-
-        var id: String { rawValue }
     }
+
+    var id: Self { self }
 
     var kind: Kind
     /// Apple's identifier for the calendar it's in: `gregorian`, `chinese`.
@@ -71,6 +71,8 @@ struct PhoneContactDate: Codable, Equatable {
     /// a leap month falls in the plain one in other years (Hebrew Adar I in
     /// Adar), and the 30th of a 29-day month on the 29th, as 29 February
     /// does on the 28th. The Hebrew custom is the first of the next month.
+    /// Hebrew months keep their numbers in every year: Adar (Adar II) is 7
+    /// and Elul 13, and a year of twelve has no 6.
     func days(after now: Date = Date(), in timeZone: TimeZone = .current, daysBack: Int = 0, count: Int = daysSent) -> [Date] {
         guard let identifier = Self.identifier(of: calendar) else { return [] }
         // A date on a card has no time zone: every day is GMT's, and only
@@ -121,8 +123,9 @@ struct PhoneContactDate: Codable, Equatable {
             if let year { value["year"] = year }
             return value
         }
-        // From yesterday: a host west of this phone may still be on it.
-        let days = days(after: now, in: timeZone, daysBack: 1)
+        // From two days back: a host far west of this phone (UTC-11 against
+        // UTC+14) may still be on that day.
+        let days = days(after: now, in: timeZone, daysBack: 2)
         guard !days.isEmpty else { return nil }
         if leap == true { value["leap"] = true }
         value["occurrences"] = days.map(Self.text)
@@ -169,33 +172,35 @@ struct PhoneContactDate: Codable, Equatable {
 }
 
 extension PhonePerson {
-    /// The kinds of date their card has, for their switches.
-    var dateKinds: [PhoneContactDate.Kind] {
-        PhoneContactDate.Kind.allCases.filter { kind in otherDates?.contains { $0.kind == kind } == true }
+    func shares(_ date: PhoneContactDate) -> Bool {
+        sharedDates?.contains(date) == true
     }
 
-    func shares(_ kind: PhoneContactDate.Kind) -> Bool {
-        sharedDates?.contains(kind) == true
-    }
-
-    mutating func share(_ kind: PhoneContactDate.Kind, _ on: Bool) {
-        let kept = PhoneContactDate.Kind.allCases.filter { $0 == kind ? on : shares($0) }
+    /// The user's yes or no to one date on their card.
+    mutating func share(_ date: PhoneContactDate, _ on: Bool) {
+        let kept = (otherDates ?? []).filter { $0 == date ? on : shares($0) }
         sharedDates = kept.isEmpty ? nil : kept
     }
 
     /// What the user typed or chose for `earlier`, the same person read
-    /// before. A date gone from the card takes its yes with it, so one added
-    /// later is asked about again; a read that left the dates out changes
-    /// neither.
+    /// before. A yes is for the date that was shown: one added or changed on
+    /// the card starts off, and one that left it takes its yes along. A read
+    /// that left the dates out changes nothing.
     mutating func keepChoices(of earlier: PhonePerson) {
         relation = earlier.relation
         if otherDates == nil { otherDates = earlier.otherDates }
-        sharedDates = nil
-        for kind in dateKinds where earlier.shares(kind) { share(kind, true) }
+        let kept = (otherDates ?? []).filter(earlier.shares)
+        sharedDates = kept.isEmpty ? nil : kept
+    }
+
+    /// The dates to offer a switch for: all of them when the plugin takes
+    /// them, else only one left on, so it can be turned off.
+    func offeredDates(pluginTakesThem: Bool) -> [PhoneContactDate] {
+        (otherDates ?? []).filter { pluginTakesThem || shares($0) }
     }
 
     /// The dates the user turned on, as the host takes them.
     func sharedDatesJSON(now: Date = Date(), timeZone: TimeZone = .current) -> [[String: Any]] {
-        (otherDates ?? []).filter { shares($0.kind) }.compactMap { $0.json(now: now, timeZone: timeZone) }
+        (otherDates ?? []).filter(shares).compactMap { $0.json(now: now, timeZone: timeZone) }
     }
 }

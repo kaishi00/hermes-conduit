@@ -32,8 +32,12 @@ final class PhoneContactDatesTests: XCTestCase {
                        ["2027-02-06", "2028-01-26", "2029-02-13"])
         XCTAssertEqual(try next(date(.chinese, 8, 15), after: "2026-12-28T12:00:00Z", count: 3),
                        ["2027-09-15", "2028-10-03", "2029-09-22"])
-        // The 13th Hebrew month, Elul: before Rosh Hashanah on 2 October 2027.
-        XCTAssertEqual(try next(date(.hebrew, 13, 29), after: "2026-12-28T12:00:00Z", count: 1), ["2027-10-01"])
+        // Hebrew months keep their numbers in years of 13 months (5787) and
+        // of 12 (5786, 5788): Nisan 15 is Passover, Elul 29 the eve of Rosh Hashanah.
+        XCTAssertEqual(try next(date(.hebrew, 8, 15), after: "2025-12-28T12:00:00Z", count: 3),
+                       ["2026-04-02", "2027-04-22", "2028-04-11"])
+        XCTAssertEqual(try next(date(.hebrew, 13, 29), after: "2025-12-28T12:00:00Z", count: 3),
+                       ["2026-09-11", "2027-10-01", "2028-09-20"])
         // A year of about 354 days comes round twice in 2030.
         XCTAssertEqual(try next(date(.islamicUmmAlQura, 9, 1), after: "2029-12-01T12:00:00Z", count: 2).map { $0.prefix(4) },
                        ["2030", "2030"])
@@ -69,7 +73,11 @@ final class PhoneContactDatesTests: XCTestCase {
         let shanghai = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
         XCTAssertEqual(try next(birthday, after: late, in: newYork, count: 1), ["2027-02-06"])
         XCTAssertEqual(try next(birthday, after: late, in: shanghai, count: 1), ["2028-01-26"])
-        // The host may be behind the phone, so yesterday's goes too.
+        // The host may be behind the phone, so the last days go too: at this
+        // moment Kiritimati is on the 8th and Pago Pago on the 6th.
+        let kiritimati = try XCTUnwrap(TimeZone(identifier: "Pacific/Kiritimati"))
+        let far = birthday.json(now: try moment("2027-02-07T10:30:00Z"), timeZone: kiritimati)
+        XCTAssertEqual((far?["occurrences"] as? [String])?.first, "2027-02-06")
         let sent = birthday.json(now: try moment("2027-02-06T17:00:00Z"), timeZone: shanghai)
         XCTAssertEqual((sent?["occurrences"] as? [String])?.first, "2027-02-06")
     }
@@ -119,16 +127,20 @@ final class PhoneContactDatesTests: XCTestCase {
 
     func testEachDateGoesOnlyWhileItsSwitchIsOn() throws {
         var person = try mei()
-        XCTAssertEqual(person.dateKinds, [.birthday, .anniversary])
+        let dates = try XCTUnwrap(person.otherDates)
         XCTAssertNil(person.json["dates"])
-        person.share(.anniversary, true)
+        person.share(dates[1], true)
         XCTAssertEqual((person.json["dates"] as? [[String: Any]])?.map { $0["kind"] as? String }, ["anniversary"])
-        person.share(.birthday, true)
+        // On an older plugin only the one left on is offered, to turn it off.
+        XCTAssertEqual(person.offeredDates(pluginTakesThem: false), [dates[1]])
+        XCTAssertEqual(person.offeredDates(pluginTakesThem: true), dates)
+        person.share(dates[0], true)
         XCTAssertEqual((person.json["dates"] as? [[String: Any]])?.count, 2)
-        person.share(.birthday, false)
-        person.share(.anniversary, false)
+        person.share(dates[0], false)
+        person.share(dates[1], false)
         XCTAssertNil(person.sharedDates)
         XCTAssertNil(person.json["dates"])
+        XCTAssertEqual(person.offeredDates(pluginTakesThem: false), [])
         XCTAssertEqual(person.json["birthday"] as? String, "1990-10-03")
     }
 
@@ -147,51 +159,57 @@ final class PhoneContactDatesTests: XCTestCase {
         XCTAssertNil(people.first?.json["dates"])
 
         var person = try mei()
-        person.share(.birthday, true)
+        person.share(try date(.chinese, 8, 15), true)
         XCTAssertTrue(PhonePeopleStore.save([person], to: defaults, url: url))
         XCTAssertEqual(PhonePeopleStore.load(from: defaults, url: url), [person])
     }
 
     func testAYesStaysWithItsDateAndGoesWithIt() throws {
         var kept = try mei()
-        kept.share(.birthday, true)
-        kept.share(.anniversary, true)
+        let moon = try date(.chinese, 8, 15), wedding = try date(.gregorian, 6, 12, year: 2015)
+        kept.share(moon, true)
+        kept.share(wedding, true)
         func read(_ fresh: PhonePerson, over person: PhonePerson) -> PhonePerson {
             PhonePeopleStore.refreshed([person], reads: ["C-mei": .person(fresh)], found: [:], access: .full).people[0]
         }
-        // Read again, or picked again: the switches stay, and an edited date follows.
+        // Read again, or picked again: the switches stay.
         var fresh = try mei()
         fresh.relation = nil
-        fresh.otherDates?[0].day = 16
-        XCTAssertEqual(read(fresh, over: kept).sharedDates, [.birthday, .anniversary])
-        XCTAssertEqual(read(fresh, over: kept).otherDates?.first?.day, 16)
-        XCTAssertEqual(PhonePeopleStore.merging([fresh], into: [kept]).first?.sharedDates, [.birthday, .anniversary])
+        XCTAssertEqual(read(fresh, over: kept).sharedDates, [moon, wedding])
+        XCTAssertEqual(PhonePeopleStore.merging([fresh], into: [kept]).first?.sharedDates, [moon, wedding])
         XCTAssertEqual(PhonePeopleStore.merging([fresh], into: [kept]).first?.relation, "sister")
+        // An anniversary added beside one that's on is asked about.
+        var more = fresh
+        let second = try date(.gregorian, 9, 1)
+        more.otherDates?.append(second)
+        XCTAssertEqual(read(more, over: kept).sharedDates, [moon, wedding])
+        XCTAssertEqual((read(more, over: kept).json["dates"] as? [[String: Any]])?.count, 2)
+        // So is one that was changed on the card.
+        var changed = fresh
+        changed.otherDates?[1] = second
+        XCTAssertEqual(read(changed, over: kept).sharedDates, [moon])
         // Gone from the card, then back: off, and asked about again.
         var without = fresh
-        without.otherDates?.removeAll { $0.kind == .anniversary }
+        without.otherDates?.removeAll { $0 == wedding }
         let after = read(without, over: kept)
-        XCTAssertEqual(after.sharedDates, [.birthday])
-        XCTAssertEqual(read(fresh, over: after).sharedDates, [.birthday])
+        XCTAssertEqual(after.sharedDates, [moon])
+        XCTAssertEqual(read(fresh, over: after).sharedDates, [moon])
         // A read that left the dates out takes nothing away.
         without.otherDates = nil
-        XCTAssertEqual(read(without, over: kept).sharedDates, [.birthday, .anniversary])
+        XCTAssertEqual(read(without, over: kept).sharedDates, [moon, wedding])
         XCTAssertEqual(read(without, over: kept).otherDates, kept.otherDates)
         // Never turned on: a read turns nothing on.
         XCTAssertNil(read(fresh, over: try mei()).sharedDates)
     }
 
     func testASwitchSaysWhatItIsAndWhenItNextFalls() throws {
-        var person = try mei()
         let now = try moment("2026-12-28T12:00:00Z")
-        let english = Locale(identifier: "en_US")
         // The day itself in a zone behind GMT, not the day before.
         let zone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
-        let birthday = PhoneDateWords(person: person, kind: .birthday, now: now, timeZone: zone, locale: english)
+        let birthday = PhoneDateWords(try date(.chinese, 8, 15), now: now, timeZone: zone, locale: Locale(identifier: "en_US"))
         XCTAssertTrue(birthday.title.contains("Chinese Calendar"), birthday.title)
         XCTAssertTrue(birthday.next?.contains("September 15, 2027") == true, birthday.next ?? "nil")
-        person.otherDates?.append(try date(.gregorian, 3, 4))
-        let anniversaries = PhoneDateWords(person: person, kind: .anniversary, now: now, timeZone: zone, locale: english)
-        XCTAssertTrue(anniversaries.next?.contains("March 4, 2027 and June 12, 2027") == true, anniversaries.next ?? "nil")
+        let wedding = PhoneDateWords(try date(.gregorian, 6, 12), now: now, timeZone: zone, locale: Locale(identifier: "en_US"))
+        XCTAssertTrue(wedding.next?.contains("June 12, 2027") == true, wedding.next ?? "nil")
     }
 }

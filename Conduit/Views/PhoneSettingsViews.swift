@@ -47,10 +47,12 @@ struct PhoneSettingsPage: View {
     private var showsContactEdits: Bool {
         appState.notifierPlugin.reports(AppState.phoneContactEditsCapability) || choices.contactsEdit
     }
+    private var takesContactDates: Bool {
+        appState.notifierPlugin.reports(AppState.phoneContactDatesCapability)
+    }
     /// Also while one is on, so it can be turned off when the plugin went back.
     private var showsContactDates: Bool {
-        appState.notifierPlugin.reports(AppState.phoneContactDatesCapability)
-            || engine.people.contains { $0.sharedDates != nil }
+        takesContactDates || engine.people.contains { $0.sharedDates != nil }
     }
     private var showsShortcuts: Bool {
         appState.notifierPlugin.reports(AppState.phoneShortcutsCapability) || choices.shortcuts
@@ -476,12 +478,12 @@ struct PhoneSettingsPage: View {
             if choices.contacts {
                 ForEach(engine.people) { person in
                     PhonePersonRow(person: person, problem: engine.peopleProblems[person.id],
-                                   dates: showsContactDates ? person.dateKinds : [],
-                                   shareDate: { kind, on in
+                                   dates: person.offeredDates(pluginTakesThem: takesContactDates),
+                                   shareDate: { date, on in
                                        var people = engine.people
                                        guard let index = people.firstIndex(where: { $0.id == person.id }) else { return }
                                        Haptics.selection()
-                                       people[index].share(kind, on)
+                                       people[index].share(date, on)
                                        engine.savePeople(people)
                                        syncPeople()
                                    },
@@ -509,6 +511,12 @@ struct PhoneSettingsPage: View {
                 }
                 .disabled(engine.people.count >= PhonePerson.maximum)
                 .accessibilityIdentifier("settings.phone.contacts.add")
+                if engine.peopleUnsaved {
+                    Text(AppLocalization.string("Conduit couldn't keep this on the phone. Unlock your iPhone, then try again.", table: .phone))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settings.phone.contacts.unsaved")
+                }
                 if !engine.people.isEmpty { peopleUpdates }
             }
         }
@@ -802,8 +810,8 @@ struct PhonePersonRow: View {
     /// Why the last read from Contacts missed them, if it did.
     var problem: PhonePersonProblem?
     /// The dates on their card to offer, each with its own switch.
-    var dates: [PhoneContactDate.Kind] = []
-    var shareDate: (PhoneContactDate.Kind, Bool) -> Void = { _, _ in }
+    var dates: [PhoneContactDate] = []
+    var shareDate: (PhoneContactDate, Bool) -> Void = { _, _ in }
     /// Opens limited Contacts access's picker.
     var allowAccess: () -> Void = {}
     let save: (String) -> Void
@@ -817,13 +825,13 @@ struct PhonePersonRow: View {
         }
     }
 
-    private func dateSwitch(_ kind: PhoneContactDate.Kind) -> some View {
-        let days = PhoneDateWords(person: person, kind: kind)
-        return Toggle(isOn: Binding(get: { person.shares(kind) }, set: { shareDate(kind, $0) })) {
+    private func dateSwitch(_ date: PhoneContactDate) -> some View {
+        let words = PhoneDateWords(date)
+        return Toggle(isOn: Binding(get: { person.shares(date) }, set: { shareDate(date, $0) })) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(days.title)
+                Text(words.title)
                     .scaledFont(.subheadline)
-                if let next = days.next {
+                if let next = words.next {
                     Text(next)
                         .scaledFont(.caption)
                         .foregroundStyle(.secondary)
@@ -831,8 +839,8 @@ struct PhonePersonRow: View {
             }
         }
         // VoiceOver may land on a switch without passing the name above it.
-        .accessibilityLabel(Text(verbatim: [person.name, days.title, days.next].compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityIdentifier("settings.phone.contacts.date.\(kind.rawValue)")
+        .accessibilityLabel(Text(verbatim: [words.title, person.name, words.next].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityIdentifier("settings.phone.contacts.date.\(date.kind.rawValue)")
     }
 
     private var card: some View {
@@ -902,13 +910,11 @@ struct PhoneDateWords {
     let title: String
     let next: String?
 
-    init(person: PhonePerson, kind: PhoneContactDate.Kind, now: Date = Date(), timeZone: TimeZone = .current,
+    init(_ date: PhoneContactDate, now: Date = Date(), timeZone: TimeZone = .current,
          locale: Locale = AppLocalization.formattingLocale) {
-        let dates = (person.otherDates ?? []).filter { $0.kind == kind }
-        switch kind {
+        switch date.kind {
         case .birthday:
-            let calendar = dates.first.flatMap { PhoneContactDate.identifier(of: $0.calendar) }
-                .flatMap { locale.localizedString(for: $0) } ?? ""
+            let calendar = PhoneContactDate.identifier(of: date.calendar).flatMap { locale.localizedString(for: $0) } ?? ""
             title = AppLocalization.string("Share birthday (\(calendar))", table: .phone)
         case .anniversary:
             title = AppLocalization.string("Share anniversary", table: .phone)
@@ -916,8 +922,8 @@ struct PhoneDateWords {
         // The days are GMT's (PhoneContactDate.days).
         let style = Date.FormatStyle(date: .long, time: .omitted, locale: locale,
                                      calendar: Calendar(identifier: .gregorian), timeZone: PhoneContactDate.gmt)
-        let days = dates.compactMap { $0.days(after: now, in: timeZone, count: 1).first }.sorted().map { $0.formatted(style) }
-        next = days.isEmpty ? nil : AppLocalization.string("Next: \(days.formatted(.list(type: .and).locale(locale)))", table: .phone)
+        next = date.days(after: now, in: timeZone, count: 1).first
+            .map { AppLocalization.string("Next: \($0.formatted(style))", table: .phone) }
     }
 }
 

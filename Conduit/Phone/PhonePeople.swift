@@ -46,8 +46,8 @@ struct PhonePerson: Codable, Equatable, Identifiable {
     /// weren't read. Optional, like `sharedDates`, so a list saved before
     /// Conduit read them still loads.
     var otherDates: [PhoneContactDate]?
-    /// Which of them the user turned on for this person.
-    var sharedDates: [PhoneContactDate.Kind]?
+    /// The ones among them the user turned on, each as it was shown.
+    var sharedDates: [PhoneContactDate]?
     /// The contact's identifier on this phone, to read them again. Never
     /// sent. Nil for someone picked before Conduit kept it.
     var contactID: String?
