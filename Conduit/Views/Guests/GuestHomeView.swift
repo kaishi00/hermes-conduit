@@ -61,6 +61,7 @@ struct GuestHomeView: View {
         }
         .onChange(of: opened) { _, open in
             guard isTapScreen else { return }
+            app.tapScreenOpen = open?.id
             app.tapScreenChat = open.map { app.bound(GuestRoute(owner: $0.ownerInbox, bot: $0.bot.id, chat: $0.chat)) }
         }
         // Here, outside the List: a destination inside its lazy rows breaks the section's layout
@@ -76,7 +77,7 @@ struct GuestHomeView: View {
                                                     downloads: app.downloads(for: open.ownerInbox), classic: open.call != nil),
                               call: open.call,
                               named: { chat in
-                                  if isTapScreen { app.tapScreenChatNamed(chat, owner: open.ownerInbox, bot: open.bot.id) }
+                                  if isTapScreen { app.tapScreenChatNamed(chat, open: open.id) }
                               })
                     // Another chat opened in its place is that one, never the last one's model.
                     .id(open.id)
@@ -94,12 +95,17 @@ struct GuestHomeView: View {
     private func openTapped(_ wanted: GuestRoute?) {
         guard let wanted, app.takesTaps(tapScreen: isTapScreen) else { return }
         app.openRoute = nil
-        if isTapScreen { app.tapScreenChat = wanted }
         let tap = app.tapOrder, before = moves
+        if isTapScreen { app.tapScreenChat = wanted } else { app.takenTap = (wanted, tap, Date()) }
         Task {
             let place = await app.destination(for: wanted)
             // A newer tap, or the guest opened something else while the owner was asked.
-            guard app.tapOrder == tap, moves == before else { return }
+            guard app.tapOrder == tap else { return }
+            guard moves == before else {
+                // Nothing they opened since is up: unlocking shows the home, not the chat they passed over.
+                if isTapScreen, opened == nil { app.tapScreenChat = nil }
+                return
+            }
             remindersOpen = nil
             guard let place else {
                 opened = nil

@@ -106,9 +106,7 @@ struct GuestChatView: View {
                 await model.tick()
             }
         }
-        .onChange(of: model.chat) { _, chat in
-            if let chat, chat != "new" { named(chat) }
-        }
+        .onAppear { model.onNamed = named }
         .onChange(of: model.closed) { _, closed in
             if closed { dismiss() }
         }

@@ -143,16 +143,22 @@ extension GuestApp {
     }
 
     /// A guest home (not the tap's own) left the screen. One on its way out as a notification was tapped
-    /// still counted, so the tap got no home of its own: the last to go has it placed again.
-    func homeLeft() {
+    /// still counted, so the tap got no home of its own: the last to go has it placed again, one it took as
+    /// it went included.
+    func homeLeft(now: Date = Date()) {
         homesOnScreen = max(0, homesOnScreen - 1)
-        if homesOnScreen == 0, openRoute != nil, tapScreen == nil { taps += 1 }
+        guard homesOnScreen == 0, tapScreen == nil else { return }
+        if openRoute == nil, let takenTap, takenTap.order == tapOrder, now.timeIntervalSince(takenTap.at) < 2 {
+            openRoute = takenTap.route
+        }
+        takenTap = nil
+        if openRoute != nil { taps += 1 }
     }
 
     /// The new chat open in the tap's screen has its id: put away and shown again, it's back on that chat,
     /// under the sign-in and sharing it was started with.
-    func tapScreenChatNamed(_ chat: String, owner: String, bot: String) {
-        guard let open = tapScreenChat, open.owner == owner, open.bot == bot, open.chat == nil else { return }
+    func tapScreenChatNamed(_ chat: String, open: UUID) {
+        guard tapScreenOpen == open, let shown = tapScreenChat, shown.chat == nil else { return }
         tapScreenChat?.chat = chat
     }
 

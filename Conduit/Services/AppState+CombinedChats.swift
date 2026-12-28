@@ -19,7 +19,7 @@ struct CombinedDashboardChats: Equatable {
     /// Every profile read there, in that dashboard's order. Each row
     /// names its own.
     let profiles: [String]
-    let sessions: [SessionSummary]
+    var sessions: [SessionSummary]
     let at: Date
     /// When a switch seeded it from the list on screen (`at` is then long
     /// ago, so the next pass reads anew): a read started before this
@@ -97,8 +97,14 @@ extension AppState {
             }
             if !force, let last = combinedDashboardChats[id], last.bridge == bridge, last.profiles == profiles,
                now.timeIntervalSince(last.at) < Self.combinedDashboardChatsMaxAge {
-                // Its guests' names and Private chats don't wait for the chats' minute.
-                if servesGuests(onFarDashboard: id) { await readFarGuestChats(id, runtime.bridge, now: now) }
+                // Its guests' names and Private chats don't wait for the chats' minute, also when its plugin's
+                // report is missing but its guests were read before.
+                if servesGuests(onFarDashboard: id) || guestPrivateSessions[id] != nil,
+                   await readFarGuestChats(id, runtime.bridge, now: now), let hidden = guestPrivateSessions[id],
+                   combinedDashboardChats[id]?.sessions.contains(where: { GuestsClient.isPrivate($0, in: hidden) }) == true {
+                    combinedDashboardChats[id]?.sessions.removeAll { GuestsClient.isPrivate($0, in: hidden) }
+                    wroteAny = true
+                }
                 continue
             }
             var sessions: [SessionSummary] = []

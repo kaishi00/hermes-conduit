@@ -311,7 +311,20 @@ extension GuestAccessTests {
         let screen = try XCTUnwrap(t.app.tapScreen)
         t.app.placeTap(rootIsHome: false)
         XCTAssertEqual(t.app.tapScreen, screen)
-        // Taken already: closing the home places nothing.
+        // One the closing home took as it went is placed again, not one it took a while ago.
+        t.app.standDownTap()
+        let route = GuestRoute(owner: t.ana, bot: "furina", chat: "c1")
+        t.app.homesOnScreen = 1
+        t.app.takenTap = (route, t.app.tapOrder, Date(timeIntervalSinceNow: -30))
+        t.app.homeLeft()
+        XCTAssertNil(t.app.openRoute)
+        t.app.homesOnScreen = 1
+        t.app.takenTap = (route, t.app.tapOrder, Date())
+        t.app.homeLeft()
+        XCTAssertEqual(t.app.openRoute, route)
+        t.app.placeTap(rootIsHome: false)
+        XCTAssertNotNil(t.app.tapScreen)
+        // Stood down already: closing the home places nothing.
         t.app.standDownTap()
         t.app.homesOnScreen = 1
         t.app.homeLeft()
@@ -325,12 +338,14 @@ extension GuestAccessTests {
         let t = try tapped()
         t.app.refresh()
         t.app.tapScreenChat = t.app.bound(GuestRoute(owner: t.ana, bot: "furina", chat: nil))
-        t.app.tapScreenChatNamed("c9", owner: t.eric, bot: "furina")
-        XCTAssertNil(t.app.tapScreenChat?.chat, "another owner's")
-        t.app.tapScreenChatNamed("c9", owner: t.ana, bot: "furina")
+        let open = UUID()
+        t.app.tapScreenOpen = open
+        t.app.tapScreenChatNamed("c9", open: UUID())
+        XCTAssertNil(t.app.tapScreenChat?.chat, "another new chat's")
+        t.app.tapScreenChatNamed("c9", open: open)
         XCTAssertEqual(t.app.tapScreenChat?.chat, "c9")
         XCTAssertEqual(t.app.tapScreenChat?.share, "share-ana")
-        t.app.tapScreenChatNamed("c10", owner: t.ana, bot: "furina")
+        t.app.tapScreenChatNamed("c10", open: open)
         XCTAssertEqual(t.app.tapScreenChat?.chat, "c9", "a chat with an id stays that one")
     }
 

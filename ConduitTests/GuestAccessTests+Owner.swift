@@ -781,8 +781,20 @@ extension GuestAccessTests {
         refuses = true
         await model.setName("g_mei", "Mei Lin")
         XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei")
+        // The chats heard of a newer name than Settings has: a refused rename doesn't take it back.
+        state.renameGuestStarter("g_mei", to: "Mei L", on: id)
+        await model.setName("g_mei", "Mei Lin")
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei L")
         refuses = false
         await model.setName("g_mei", "Mei Lin")
+        XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei Lin")
+        // A read begun before the rename answers late: its Private chats count, its old names don't.
+        let begun = (state.guestPrivateReadGeneration[id] ?? 0) + 1
+        state.guestPrivateReadGeneration[id] = begun
+        state.renameGuestStarter("g_mei", to: "Mei Lin", on: id)
+        state.applyGuestPrivateSessions(["hers"], starters: ["shared": GuestChatStarter(bot: "atlas", name: "Mei", guest: "g_mei")],
+                                        dashboard: id, generation: begun)
+        XCTAssertEqual(state.guestPrivateSessions[id], ["hers"])
         XCTAssertEqual(state.guestChatStarters[id]?["shared"]?.name, "Mei Lin")
         XCTAssertEqual(state.guestChatStarters[id]?["bens"]?.name, "Ben")
         let removed = await model.revoke("g_mei", deletePrivateChats: false)

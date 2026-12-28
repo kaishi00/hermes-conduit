@@ -392,12 +392,13 @@ extension AppState {
         guard generation > (guestPrivateAppliedGeneration[dashboard] ?? 0) else { return }
         guestPrivateAppliedGeneration[dashboard] = generation
         guestPrivateSessions[dashboard] = ids
-        guestChatStarters[dashboard] = starters
+        if generation > (guestStarterEditGeneration[dashboard] ?? 0) { guestChatStarters[dashboard] = starters }
     }
 
     /// A guest's new name, or nil once they were removed, on the chats they started: the host confirmed it,
     /// so the rows follow without waiting for the next read.
     func renameGuestStarter(_ guest: String, to name: String?, on dashboard: UUID) {
+        guestStarterEditGeneration[dashboard] = guestPrivateReadGeneration[dashboard]
         guestChatStarters[dashboard] = guestChatStarters[dashboard]?.mapValues { starter in
             starter.guest == guest ? GuestChatStarter(bot: starter.bot, name: name, guest: guest) : starter
         }

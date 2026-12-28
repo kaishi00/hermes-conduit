@@ -549,6 +549,15 @@ final class WorkstreamsGuideTests: XCTestCase {
         XCTAssertEqual(appState.workstreamOnScreenRef?.ref, "W2")
     }
 
+    /// Two begun before the guide could move on (the bot still answering): being in one of them is the end of the try too.
+    func testAWorkstreamOpenedBeforeTheGuideMovedOnCounts() throws {
+        let items = try snapshot([row("W1"), row("W2"), row("W3")]).items
+        var kept = progress(.ask)
+        kept.known = ["W1"]
+        XCTAssertEqual(WorkstreamsGuideRules.opened("W2", in: kept, items: items).step, .done)
+        XCTAssertEqual(WorkstreamsGuideRules.opened("W2", in: kept, items: items.filter { $0.ref != "W3" }).step, .ask)
+    }
+
     /// The second one started with the first open beside the chat: the try is over without opening one again.
     func testASecondStartedWithTheFirstBesideEndsTheTry() throws {
         let guides = DiscoveryGuides.shared
