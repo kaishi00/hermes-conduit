@@ -296,6 +296,127 @@ final class LiveCallGapTests: XCTestCase {
         XCTAssertTrue(call.controller.endIfLeavingIsDue())
     }
 
+    /// Said while the words from the drop are still being written.
+    func testLiveGoodbyeWaitsForWordsStillBeingWritten() async {
+        // (checked before the words land, what came of them)
+        for (checkedFirst, words) in [(true, "Book a table."), (false, "Book a table."), (true, nil)] as [(Bool, String?)] {
+            let (call, transcriber) = await makeWritingCall()
+            call.session.onEvent?(.inputTranscription("Goodbye."))
+            if checkedFirst {
+                call.session.onEvent?(.outputTranscription("Bye."))
+                call.session.onEvent?(.turnComplete)
+                call.now += 60
+                XCTAssertFalse(call.controller.endIfLeavingIsDue(), "the words are still to come")
+                XCTAssertFalse(call.controller.isEnding)
+            }
+            transcriber.answer(0, words)
+            guard let words else {
+                await settle(until: { call.controller.isEnding })
+                XCTAssertTrue(call.controller.isEnding, "nothing was asked")
+                XCTAssertTrue(call.session.textTurns.isEmpty)
+                call.controller.stop()
+                continue
+            }
+            await settle(until: { call.controller.transcript.last?.text == words })
+            call.controller.endIfUnansweredGoodbye()
+            XCTAssertFalse(call.controller.isEnding)
+            call.now += 5
+            call.controller.flushPendingTextIfIdle()
+            XCTAssertEqual(call.session.textTurns, [LiveCallGap.note(words)])
+            // Said again before the answer: it changes nothing.
+            call.session.onEvent?(.inputTranscription("Goodbye."))
+            call.session.onEvent?(.turnComplete)
+            XCTAssertFalse(call.controller.isEnding)
+            call.now += LiveLeaveTaking.quiet + 0.5
+            XCTAssertTrue(call.controller.endIfLeavingIsDue())
+            XCTAssertEqual(call.session.textTurns.count, 1)
+            call.controller.stop()
+        }
+    }
+
+    /// Down again before the words are written: silence leaves the goodbye
+    /// standing, more words take it back, and the request goes once.
+    func testLiveGoodbyeKeepsWordsStillBeingWrittenOverAnotherDrop() async {
+        for next in [nil, "Wait, one more thing."] as [String?] {
+            let (call, transcriber) = await makeWritingCall()
+            call.session.onEvent?(.inputTranscription("Goodbye."))
+            call.session.onEvent?(.turnComplete)
+            call.goDown()
+            if next != nil { call.input.onChunk?(chunk(level: 8_000)) }
+            transcriber.answer(0, "Book a table.")
+            await settle(until: { call.controller.transcript.last?.text == "Book a table." })
+            call.now += 60
+            XCTAssertFalse(call.controller.endIfLeavingIsDue(), "never in the middle of a drop")
+            call.session.becomeReady()
+            if let next {
+                await settle(until: { transcriber.waiting == 2 })
+                transcriber.answer(1, next)
+                await settle(until: { call.controller.transcript.last?.text == next })
+            }
+            call.now += 5
+            call.controller.flushPendingTextIfIdle()
+            XCTAssertEqual(call.session.textTurns, [LiveCallGap.note("Book a table.")])
+            call.session.onEvent?(.turnComplete)
+            call.now += LiveLeaveTaking.quiet + 0.5
+            XCTAssertEqual(call.controller.endIfLeavingIsDue(), next == nil)
+            XCTAssertEqual(call.controller.isEnding, next == nil)
+            call.controller.stop()
+        }
+    }
+
+    /// The model closing the call itself waits for the words too, and is
+    /// answered so it can take them.
+    func testTheModelsOwnEndWaitsForWordsStillBeingWritten() async {
+        let (call, transcriber) = await makeWritingCall()
+        call.session.onEvent?(.inputTranscription("Okay, goodbye then, talk to you soon."))
+        call.session.onEvent?(.toolCall([.init(id: "e1", name: "end_conversation", arguments: [:])]))
+        await settle(until: { !call.session.sent.isEmpty })
+        XCTAssertTrue("\(call.session.sent)".contains("not_ended"))
+        XCTAssertFalse(call.controller.isEnding)
+        transcriber.answer(0, "Book a table.")
+        await settle(until: { call.controller.pendingTextTurnCountForTesting > 0 })
+        call.session.onEvent?(.turnComplete)
+        call.now += 5
+        call.controller.flushPendingTextIfIdle()
+        XCTAssertEqual(call.session.textTurns, [LiveCallGap.note("Book a table.")])
+        call.session.onEvent?(.turnComplete)
+        call.now += LiveLeaveTaking.quiet + 0.5
+        XCTAssertTrue(call.controller.endIfLeavingIsDue())
+        call.controller.stop()
+    }
+
+    func testTalkingOnAfterALiveGoodbyeKeepsTheCallAndEndIsImmediate() async {
+        for byHand in [false, true] {
+            let (call, transcriber) = await makeWritingCall()
+            call.session.onEvent?(.inputTranscription("Goodbye."))
+            call.session.onEvent?(.turnComplete)
+            if byHand {
+                call.controller.requestEnd()
+                XCTAssertTrue(call.controller.isEnding, "never waits for the words")
+            } else {
+                call.session.onEvent?(.inputTranscription("Wait, one more thing."))
+            }
+            transcriber.answer(0, "Book a table.")
+            if !byHand { await settle(until: { call.controller.transcript.last?.text == "Book a table." }) }
+            call.now += 60
+            XCTAssertFalse(call.controller.endIfLeavingIsDue())
+            XCTAssertEqual(call.controller.isEnding, byHand)
+            call.controller.stop()
+        }
+    }
+
+    /// Back from a drop, with what was said in it still being written.
+    private func makeWritingCall() async -> (LeavingCall, GatedLiveCallGapTranscriber) {
+        let call = await makeLeavingCall()
+        let transcriber = GatedLiveCallGapTranscriber()
+        call.controller.gapTranscriber = transcriber
+        call.goDown()
+        call.input.onChunk?(chunk(level: 8_000))
+        call.session.becomeReady()
+        await settle(until: { transcriber.waiting == 1 })
+        return (call, transcriber)
+    }
+
     func testEndingByHandOrLosingTheCallCancelsTheLiveGoodbyeWait() async {
         for failed in [false, true] {
             let call = await makeLeavingCall()

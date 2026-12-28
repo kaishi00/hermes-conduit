@@ -248,12 +248,13 @@ struct LiveHandedOverWords {
     }
 }
 
-/// They asked for something and then said goodbye, in two drops of the
-/// connection: the call ends once the model is done with the request. Its
-/// first finished turn may only be "Sure.", said before it hands the request
-/// over, so the call waits for quiet, and for the answer to what was handed
-/// over, but never long: Hermes' later answer is in the chat. Every live
-/// call on the iPhone uses it; the desktop's is LeaveTaking (endCall.ts).
+/// They asked for something in a drop of the connection and then said
+/// goodbye, in a later drop or out loud once it was back: the call ends once
+/// the model is done with the request. Its first finished turn may only be
+/// "Sure.", said before it hands the request over, so the call waits for
+/// quiet, and for the answer to what was handed over, but never long: Hermes'
+/// later answer is in the chat. Every live call on the iPhone uses it; the
+/// desktop's is LeaveTaking (endCall.ts).
 struct LiveLeaveTaking {
     static let quiet: TimeInterval = 3
     static let answer: TimeInterval = 15
@@ -262,13 +263,62 @@ struct LiveLeaveTaking {
     /// The handoffs whose answer is still to come: one answered, or
     /// cancelled, says nothing of the others.
     private var owed: Set<String> = []
+    /// The newest drop, counted from 1, and those whose words are still being
+    /// written: the model has none of them yet.
+    private(set) var drops = 0
+    private var writing: Set<Int> = []
+    /// The model was given what they asked for in a drop, or is about to be.
+    private var asked = false
+    /// When it last finished a turn since, and whether another drop cut it off
+    /// before it had been quiet for long enough.
+    private var finishedAt: TimeInterval?
+    private var cutOff = false
+    /// The goodbye came after everything said up to this drop.
+    private var goodbyeAfter = 0
 
     var isLeaving: Bool { dueAt != nil }
+    var isWriting: Bool { !writing.isEmpty }
 
-    mutating func start(at time: TimeInterval) {
+    /// What they said in a drop is being written, for the model to get.
+    mutating func written() -> Int {
+        drops += 1
+        writing.insert(drops)
+        return drops
+    }
+
+    /// The words of that drop are here, or never will be.
+    mutating func came(_ drop: Int) { writing.remove(drop) }
+
+    /// The model is given what they asked for in a drop.
+    mutating func asks(at time: TimeInterval) {
+        asked = true
+        finishedAt = nil
+        cutOff = false
         owed = []
+        wait(Self.answer, from: time)
+    }
+
+    /// Something they asked for in a drop is still to reach the model, or it
+    /// isn't done with it.
+    func isUnsettled(at time: TimeInterval) -> Bool {
+        isWriting || asked && (cutOff || (finishedAt.map { time - $0 <= Self.quiet } ?? true))
+    }
+
+    /// Whether they said goodbye after all they said in `drop`, so its words
+    /// don't take it back.
+    func stands(over drop: Int) -> Bool { isLeaving && goodbyeAfter >= drop }
+
+    /// They said goodbye in `drop`, or out loud since the last one.
+    mutating func start(at time: TimeInterval, after drop: Int? = nil) {
         paused = false
+        goodbyeAfter = drop ?? drops
         dueAt = time + Self.answer
+        hurry(at: time)
+    }
+
+    /// Nothing asked is left for the model to start on: only quiet is waited for.
+    mutating func hurry(at time: TimeInterval) {
+        if !isWriting, owed.isEmpty, !asked || finishedAt != nil { wait(Self.quiet, from: time) }
     }
 
     /// They said something else, or the call is ending already.
@@ -278,7 +328,11 @@ struct LiveLeaveTaking {
     }
 
     /// The connection dropped again: they may say something else meanwhile.
-    mutating func pause() { paused = isLeaving }
+    mutating func pause(at time: TimeInterval) {
+        paused = isLeaving
+        settle(at: time)
+        cutOff = asked
+    }
 
     /// It's back, and they said nothing: the goodbye stands.
     mutating func resume(at time: TimeInterval) {
@@ -302,14 +356,26 @@ struct LiveLeaveTaking {
         wait(Self.answer, from: time)
     }
 
-    mutating func modelFinished(at time: TimeInterval) { wait(owed.isEmpty ? Self.quiet : Self.answer, from: time) }
+    mutating func modelFinished(at time: TimeInterval) {
+        settle(at: time)
+        if asked {
+            finishedAt = time
+            cutOff = false
+        }
+        wait(owed.isEmpty && !isWriting ? Self.quiet : Self.answer, from: time)
+    }
 
     /// `holding`: their request is still being put right (it hasn't gone out,
     /// or the model spoke of work it never handed over), which gets a while
     /// longer.
     func isDue(at time: TimeInterval, holding: Bool = false) -> Bool {
-        guard let dueAt, !paused else { return false }
+        guard let dueAt, !paused, !isWriting else { return false }
         return time >= dueAt + (holding ? Self.answer : 0)
+    }
+
+    private mutating func settle(at time: TimeInterval) {
+        guard asked, !cutOff, let finishedAt, time - finishedAt > Self.quiet else { return }
+        asked = false
     }
 
     private mutating func wait(_ interval: TimeInterval, from time: TimeInterval) {

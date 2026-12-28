@@ -186,16 +186,90 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         XCTAssertFalse(leaving.isDue(at: 60, holding: true))
         XCTAssertTrue(leaving.isDue(at: 61, holding: true))
         // Down again: it waits to hear whether they say something else.
-        leaving.pause()
+        leaving.pause(at: 61)
         XCTAssertFalse(leaving.isDue(at: 1_000))
         leaving.resume(at: 1_000)
         XCTAssertFalse(leaving.isDue(at: 1_014))
         XCTAssertTrue(leaving.isDue(at: 1_015))
-        leaving.pause()
+        leaving.pause(at: 1_015)
         leaving.cancel()
         XCTAssertFalse(leaving.isDue(at: 1_000))
         leaving.resume(at: 1_000)
         XCTAssertFalse(leaving.isDue(at: 2_000), "nothing to resume")
+    }
+
+    /// Said out loud once the call is back, a goodbye waits for what they
+    /// asked for in the drop: while it's written, and until the model is done
+    /// with it (issue 5552).
+    func testAGoodbyeOutLoudWaitsForTheWordsOfADrop() {
+        var leaving = LiveLeaveTaking()
+        XCTAssertFalse(leaving.isUnsettled(at: 0), "any other call ends at once")
+        let drop = leaving.written()
+        XCTAssertTrue(leaving.isUnsettled(at: 0))
+        leaving.start(at: 0)
+        // The model answers the goodbye before it has the words.
+        leaving.modelFinished(at: 1)
+        XCTAssertFalse(leaving.isDue(at: 60), "never while they're being written")
+        leaving.came(drop)
+        XCTAssertTrue(leaving.stands(over: drop))
+        leaving.asks(at: 4)
+        XCTAssertFalse(leaving.isDue(at: 18.9))
+        leaving.modelFinished(at: 6)
+        XCTAssertFalse(leaving.isDue(at: 8.9))
+        XCTAssertTrue(leaving.isDue(at: 9))
+        // Said again after the words went, before and right after the answer.
+        leaving.asks(at: 20)
+        leaving.cancel()
+        XCTAssertTrue(leaving.isUnsettled(at: 60), "not answered yet")
+        leaving.modelFinished(at: 60)
+        XCTAssertTrue(leaving.isUnsettled(at: 62))
+        leaving.start(at: 62)
+        XCTAssertTrue(leaving.isDue(at: 65), "answered: only quiet is waited for")
+        leaving.cancel()
+        XCTAssertFalse(leaving.isUnsettled(at: 64), "settled long enough")
+    }
+
+    /// The words of a later drop take a goodbye back; those of an earlier one,
+    /// still being written, don't.
+    func testAGoodbyeStandsOnlyOverWhatWasSaidBeforeIt() {
+        var leaving = LiveLeaveTaking()
+        let first = leaving.written()
+        XCTAssertFalse(leaving.stands(over: first), "no goodbye yet")
+        leaving.start(at: 0)
+        leaving.pause(at: 1)
+        let second = leaving.written()
+        leaving.came(first)
+        XCTAssertTrue(leaving.stands(over: first))
+        XCTAssertFalse(leaving.stands(over: second))
+        XCTAssertTrue(leaving.isWriting)
+        leaving.came(second)
+        XCTAssertFalse(leaving.isDue(at: 100), "still down")
+        leaving.resume(at: 100)
+        XCTAssertFalse(leaving.isDue(at: 114))
+        XCTAssertTrue(leaving.isDue(at: 115))
+    }
+
+    /// Dropped right after "Sure.", the request isn't settled however long the
+    /// call is down; settled before the drop, it is. Work handed over keeps
+    /// its wait when the goodbye comes after it.
+    func testADropRightAfterTheModelsFirstWordLeavesTheRequestUnsettled() {
+        for (quiet, unsettled) in [(1.0, true), (10, false)] {
+            var leaving = LiveLeaveTaking()
+            leaving.asks(at: 0)
+            leaving.modelFinished(at: 1)
+            leaving.pause(at: 1 + quiet)
+            leaving.pause(at: 40)
+            XCTAssertEqual(leaving.isUnsettled(at: 60), unsettled)
+        }
+        var leaving = LiveLeaveTaking()
+        leaving.asks(at: 0)
+        leaving.handedOver("a", at: 1)
+        leaving.modelFinished(at: 2)
+        leaving.start(at: 3)
+        XCTAssertFalse(leaving.isDue(at: 17), "the answer is still to come")
+        leaving.told("a", at: 10)
+        leaving.modelFinished(at: 12)
+        XCTAssertTrue(leaving.isDue(at: 15))
     }
 
     /// The wait the iPhone's and the Watch's GPT-Live calls share.

@@ -155,6 +155,11 @@ enum LiveCallGap {
     /// couldn't be had. Written for the model, so not localized.
     static let lostNote = "[The call's connection to you dropped for a moment. \(WatchRejoin.unheard) If the user seems to be waiting on you, ask what they said.]"
 
+    /// Answers the model closing the call while what they said in a drop is
+    /// still on its way to it. Written for the model, so not localized; the
+    /// desktop's is NOT_ENDED (endCall.ts).
+    static let notEnded = "The call isn't closed yet: what the user said while the connection was down is still to reach you, and comes next. Say nothing about this. Take care of it when it comes; the call then closes by itself."
+
     /// Words a later gap's words follow, when the two belong to one rejoin.
     static func joined(_ earlier: String?, _ later: String?) -> String? {
         let words = [earlier, later].compactMap { $0 }.joined(separator: " ")
