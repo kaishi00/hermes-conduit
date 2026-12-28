@@ -123,6 +123,7 @@ struct CombinedRoomRosterRow: View {
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
     private var appState: AppState { updates.appState }
+    @Environment(\.v2OpenBeside) private var openBeside
 
     var body: some View {
         Button {
@@ -137,10 +138,11 @@ struct CombinedRoomRosterRow: View {
             }
         }
         .buttonStyle(.plain)
-        .rosterListRow()
+        .rosterListRow(selection: .room(tile.roomID, beside: openBeside))
         .accessibilityLabel(Text(verbatim: tile.name))
         .accessibilityValue(Text(verbatim: CombinedRoomText.value(tile, appState: appState, talking: showsTalking)))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
+        .v2SelectedTrait(.room(tile.roomID, beside: openBeside))
     }
 
     /// Its bots talking now, as its tile says it.

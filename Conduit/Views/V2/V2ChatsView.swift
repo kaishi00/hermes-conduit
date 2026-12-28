@@ -1349,13 +1349,21 @@ struct V2ChatsView: View {
                 title: AppLocalization.string("Mark all as read"),
                 systemImage: "envelope.open",
                 // The saved rows aren't the live list it marks.
-                disabled: appState.isShowingSavedChatList || !sourceRows(nil).contains { appState.isSessionUnread($0) }
+                disabled: appState.isShowingSavedChatList || !(sourceRows(nil).contains { appState.isSessionUnread($0) }
+                    || appState.chatListGroupChats(openRoomID: nil).contains(where: \.isUnread))
             ) {
                 Haptics.light()
                 appState.markAllSessionsRead()
+                appState.markChatListGroupChatsRead()
             }
         ]))
         return items
+    }
+
+    /// Its chats and, where it lists them, its group chats.
+    private func filterCount(_ option: V2SessionFilter) -> Int {
+        let facet = selection.facet(option)
+        return filterRows(facet, searching: false).count + groupChats(facet, query: "").count
     }
 
     /// One filter as a checkable menu item, with the rows it would list
@@ -1364,7 +1372,7 @@ struct V2ChatsView: View {
     private func filterToggle(_ option: V2SessionFilter, refresh: @escaping HeldMenu.Refresh) -> UIMenuElement {
         HeldMenu.toggle(
             id: "chats.filter.\(option)",
-            title: "\(filterTitle(option)) \(String(filterRows(selection.facet(option), searching: false).count))",
+            title: "\(filterTitle(option)) \(String(filterCount(option)))",
             systemImage: option.symbol,
             isOn: selection.contains(option),
             keepsOpen: option != .all,
@@ -1863,6 +1871,8 @@ struct V2ChatsView: View {
         let search = chatSearch
         let displayed = search.rows
         let sections = nestedSections(displayed)
+        // A copied session ID names a chat, never a room.
+        let groupChats = search.exact ? [] : self.groupChats(selection, query: searchText)
         // A filtered message match must already be in filterRows. Never send an ID
         // to every dashboard when a local row or the selection settles the lookup.
         let localOnly = search.exact && (!displayed.isEmpty || !selection.isEmpty || appState.chatsFarProfileInEffect != nil)
@@ -1880,7 +1890,9 @@ struct V2ChatsView: View {
         let expanded = expandedNestIDs
         let layout = SidebarOfflineLayout.visibility(
             showingProjects: false,
-            displayedSessionsEmpty: displayed.isEmpty && workMatches.isEmpty && contentRows.isEmpty && pageRows.isEmpty,
+            // Browsing, a list with no chats says so under the group chats.
+            displayedSessionsEmpty: displayed.isEmpty && workMatches.isEmpty && contentRows.isEmpty && pageRows.isEmpty
+                && (groupChats.isEmpty || sectionsCollapsible),
             isLoadingList: appState.isLoadingChatList
         )
         // The sections the list draws, worked out once: the rows read
@@ -1932,6 +1944,10 @@ struct V2ChatsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 12, trailing: 16))
+            }
+
+            if layout.liveSections && !groupChats.isEmpty {
+                groupChatsSection(groupChats)
             }
 
             if layout.loadingState {
@@ -2096,6 +2112,11 @@ struct V2ChatsView: View {
             revealActiveNestAncestors()
             revealActiveSection()
         }
+        // The group chats over the chats, and their unread dots.
+        .task(id: groupChatsPollID) {
+            guard groupChatsPollID != nil else { return }
+            await appState.runChatListGroupChatsPoll()
+        }
         // Private guests' chats are theirs: read which they are, so the list leaves them out.
         .task(id: "guests|\(appState.activeDashboardID?.uuidString ?? "")|\(appState.isConnected)|\(scenePhase == .active)") {
             guard appState.isConnected, scenePhase == .active else { return }
@@ -2200,6 +2221,53 @@ struct V2ChatsView: View {
             }
         }
     }
+
+    /// What the group chats' poll reads for; nil while nothing shows them.
+    private var groupChatsPollID: String? {
+        guard appState.isConnected, scenePhase == .active, isShown, listInView else { return nil }
+        return "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.isAllProfilesChatsOn)"
+    }
+
+    private func groupChats(_ selection: V2FilterSelection, query: String) -> [ChatListGroupChat] {
+        var openRoomID: String?
+        if case .room(let id) = openBeside { openRoomID = id }
+        return ChatListGroupChat.matching(
+            appState.chatListGroupChats(openRoomID: openRoomID),
+            selection: selection,
+            activeDashboardID: appState.activeDashboardID,
+            query: query
+        )
+    }
+
+    /// Group chats over the chats (desktop#2649), as Bots Home's rows: the
+    /// first few until Show more, or every match of a search or Unread.
+    private func groupChatsSection(_ chats: [ChatListGroupChat]) -> some View {
+        let preview = sectionsCollapsible ? ChatListGroupChat.preview(chats) : chats
+        let hidden = chats.count - preview.count
+        let shown = profilesShowingAll.contains(Self.groupChatsShowAllKey) ? chats : preview
+        return Section {
+            if !isCollapsed(.groupChats) {
+                ForEach(shown) { chat in
+                    switch chat.kind {
+                    case .hosted(let room): GroupRosterRow(room: room)
+                    case .copy(let copy): RoomCopyRosterRow(copy: copy)
+                    case .far(let tile): CombinedRoomRosterRow(tile: tile)
+                    }
+                }
+                .moveDisabled(true)
+                if hidden > 0 {
+                    profileShowMoreRow(Self.groupChatsShowAllKey, hiddenCount: hidden, kind: .groupChats)
+                }
+            }
+        } header: {
+            // Closed, it still says that one has something new.
+            collapsibleHeader(.groupChats, count: chats.count, rows: shown.count, unread: chats.contains(where: \.isUnread))
+        }
+    }
+
+    /// Group Chats' place among the profiles and headings showing all:
+    /// neither has a line break in its name.
+    private static let groupChatsShowAllKey = "groupChats\n"
 
     /// All grouped by profile: each included profile's rows, its pinned
     /// ones first, in the strip's order.
@@ -2365,7 +2433,7 @@ struct V2ChatsView: View {
 
     /// "Show 12 more" under a profile's newest chats, "Show fewer" once
     /// they're all listed.
-    private func profileShowMoreRow(_ profile: String, hiddenCount: Int, isCategory: Bool = false) -> some View {
+    private func profileShowMoreRow(_ profile: String, hiddenCount: Int, kind: ShowMoreKind = .profile) -> some View {
         let showsAll = profilesShowingAll.contains(profile)
         return Button {
             Haptics.selection()
@@ -2390,13 +2458,26 @@ struct V2ChatsView: View {
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .moveDisabled(true)
-        .accessibilityHint(isCategory
-            ? AppLocalization.string(showsAll
+        .accessibilityHint(showMoreHint(kind, showsAll: showsAll))
+    }
+
+    private enum ShowMoreKind { case profile, category, groupChats }
+
+    private func showMoreHint(_ kind: ShowMoreKind, showsAll: Bool) -> String {
+        switch kind {
+        case .profile:
+            return AppLocalization.string(showsAll
+                ? "Lists only this profile's newest chats."
+                : "Lists every chat of this profile.")
+        case .category:
+            return AppLocalization.string(showsAll
                 ? "Lists only this category's newest chats."
                 : "Lists every chat in this category.", table: .chat)
-            : AppLocalization.string(showsAll
-                ? "Lists only this profile's newest chats."
-                : "Lists every chat of this profile."))
+        case .groupChats:
+            return AppLocalization.string(showsAll
+                ? "Lists only the first group chats."
+                : "Lists every group chat.", table: .chat)
+        }
     }
 
     // MARK: - Chat categories (issue 3658)
@@ -2469,7 +2550,7 @@ struct V2ChatsView: View {
             if !isCategoryCollapsed(name) {
                 listRows(items)
                 if preview.hidden > 0 {
-                    profileShowMoreRow(key, hiddenCount: preview.hidden, isCategory: true)
+                    profileShowMoreRow(key, hiddenCount: preview.hidden, kind: .category)
                 }
             }
         } header: {
@@ -2640,7 +2721,7 @@ struct V2ChatsView: View {
     /// section counts the chats it hides. While a search or status filter
     /// keeps every section open it is a plain header.
     @ViewBuilder
-    private func collapsibleHeader(_ section: ChatListSection, count: Int, rows: Int) -> some View {
+    private func collapsibleHeader(_ section: ChatListSection, count: Int, rows: Int, unread: Bool = false) -> some View {
         if sectionsCollapsible {
             let collapsed = isCollapsed(section)
             Button {
@@ -2653,6 +2734,11 @@ struct V2ChatsView: View {
                         .conduitFixedGlyph()
                         .rotationEffect(.degrees(collapsed ? 0 : 90))
                     Spacer(minLength: 6)
+                    if collapsed, unread {
+                        Circle()
+                            .fill(Color.conduitAccent)
+                            .frame(width: 8, height: 8)
+                    }
                     if collapsed {
                         Text(count, format: .number)
                             .monospacedDigit()
@@ -2675,6 +2761,7 @@ struct V2ChatsView: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(collapsed
                 ? Text(AppLocalization.string("Collapsed")) + Text(verbatim: ", ") + Text(count, format: .number)
+                    + Text(verbatim: unread ? ", " + AppLocalization.string("Unread") : "")
                 : Text(AppLocalization.string("Expanded")))
             .accessibilityHint(AppLocalization.string(collapsed
                 ? "Shows the chats in this section."

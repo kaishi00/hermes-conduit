@@ -23,6 +23,7 @@ struct RoomCopyRosterRow: View {
     /// it doesn't redraw on AppState's publishes (audit 1722).
     @EnvironmentObject private var updates: V2ShownUpdates
     private var appState: AppState { updates.appState }
+    @Environment(\.v2OpenBeside) private var openBeside
     @State private var confirmingDelete = false
 
     private var canDelete: Bool { appState.canDelete(copy) }
@@ -41,11 +42,12 @@ struct RoomCopyRosterRow: View {
             }
         }
         .buttonStyle(.plain)
-        .rosterListRow()
+        .rosterListRow(selection: .room(copy.roomID, beside: openBeside))
         .accessibilityLabel(Text(verbatim: copy.name))
         .accessibilityValue(Text(verbatim: ((talking ? [BotRoomTalkingText.now] : [])
             + [AppLocalization.string("With linked people"), line]).joined(separator: ", ")))
         .accessibilityHint(Text(AppLocalization.string("Opens this group chat.")))
+        .v2SelectedTrait(.room(copy.roomID, beside: openBeside))
         .conduitContextMenu(when: canDelete) {
             Button(role: .destructive) {
                 confirmingDelete = true
