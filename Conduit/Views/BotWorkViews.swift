@@ -1480,6 +1480,9 @@ private struct BotWorkRow: View {
                 // Its approval, answered here or in its chat.
                 WorkstreamApprovalBox(item: item, profile: profile, farDashboardID: farDashboardID, isActing: isActing)
             }
+            if item.retryNoticeID != nil {
+                retryNoticeBox
+            }
             if !item.isClosed, item.kind == .workstream, !item.screenAsk.isEmpty || !item.screen.isEmpty {
                 screenBox
             }
@@ -1567,6 +1570,32 @@ private struct BotWorkRow: View {
             }
         }
         .accessibilityIdentifier("botWork.screen.\(item.ref)")
+    }
+
+    /// Its report is saved, but the Bot Chat refused the notice of it.
+    private var retryNoticeBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(AppLocalization.string("Access to the Bot Chat was denied. Once it’s back, send the notice again. The work won’t run again.", table: .bots))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                Haptics.light()
+                Task {
+                    await appState.runOnWorkDashboard(farDashboardID) {
+                        await appState.actOnWorkstream(item, profile: profile, action: .retryNotification)
+                    }
+                }
+            } label: {
+                Text(AppLocalization.string("Retry notification", table: .bots))
+                    .frame(maxWidth: .infinity, minHeight: 36)
+            }
+            .buttonStyle(.settings)
+            .disabled(isActing || !targetIsConnected)
+            // Whose notice it sends: several cards can have one.
+            .accessibilityLabel(Text(verbatim: "\(AppLocalization.string("Retry notification", table: .bots)), \(item.ref) \(item.shownTitle)"))
+            .accessibilityIdentifier("botWork.retryNotice.\(item.ref)")
+        }
     }
 
     private var summary: some View {
