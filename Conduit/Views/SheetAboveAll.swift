@@ -70,9 +70,30 @@ struct SheetAboveAllEnvironment: Equatable {
 @MainActor
 final class SheetAboveAllEnvironmentBox: ObservableObject {
     @Published var environment: SheetAboveAllEnvironment
+    /// The sheet this is for, once it's made.
+    weak var controller: UIViewController?
 
     init(_ environment: SheetAboveAllEnvironment) {
         self.environment = environment
+    }
+
+    /// Closes this sheet and whatever is over it, never the one under it: nothing once it's going or gone.
+    func close() {
+        guard let controller, !controller.isBeingDismissed, let under = controller.presentingViewController else { return }
+        under.dismiss(animated: true)
+    }
+}
+
+private struct CloseSheetAboveAllKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// Closes the `.overTop` sheet a view is in, safe to call again; nil in any other. SwiftUI's own `dismiss()`,
+    /// called while that sheet is already going, goes on to close the sheet under it.
+    var closeSheetAboveAll: (@MainActor () -> Void)? {
+        get { self[CloseSheetAboveAllKey.self] }
+        set { self[CloseSheetAboveAllKey.self] = newValue }
     }
 }
 
@@ -86,6 +107,7 @@ private struct SheetAboveAllRoot<Content: View>: View {
             .preferredColorScheme(box.environment.preferredColorScheme)
             .environment(\.conduitAccent, box.environment.conduitAccent)
             .environment(\.conduitBackgroundOwner, box.environment.conduitBackgroundOwner)
+            .environment(\.closeSheetAboveAll, { [weak box = box] in box?.close() })
             .tint(.conduitAccent)
     }
 }
@@ -324,6 +346,7 @@ final class SheetAboveAllHost {
                 }
             }
         }
+        box.controller = hosting
         hosting.overrideUserInterfaceStyle = environment.userInterfaceStyle
         hosting.presentationController?.delegate = hosting
         Self.showing.insert(key)

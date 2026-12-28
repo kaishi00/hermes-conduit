@@ -548,6 +548,8 @@ private struct AskRig {
     let desk: GuestPhoneDesk
     let phone: RingPhone
     let window: UIWindow
+    /// Its own for each test: SheetAboveAll shows an item once, and a window closed mid-animation can leave its id behind.
+    let ask = "ask-" + UUID().uuidString.lowercased()
 
     /// Sheets on screen, one over the other.
     var sheets: Int {
@@ -588,6 +590,7 @@ extension GuestAccessTests {
         window.makeKeyAndVisible()
         addTeardownBlock { @MainActor in
             rig.app.standDownTap()
+            try? await Task.sleep(for: .seconds(1))  // whatever is still closing
             window.rootViewController?.dismiss(animated: false)
             window.isHidden = true
             window.rootViewController = nil
@@ -598,7 +601,7 @@ extension GuestAccessTests {
     @MainActor
     private func putAsk(_ rig: AskRig, ends: TimeInterval = 600) throws {
         let ask = try XCTUnwrap(GuestPhoneAsk(json: .obj([
-            "ask": .string("ask-1"), "turn": .string("t_phone_0001"), "chat": .string("c_1"), "bot": .string("furina"),
+            "ask": .string(rig.ask), "turn": .string("t_phone_0001"), "chat": .string("c_1"), "bot": .string("furina"),
             "grant": .string(String(repeating: "a", count: 64)), "kind": .string("location"), "audience": .string("private"),
             "until": .int(Int(rig.ring.clock.now.addingTimeInterval(ends).timeIntervalSince1970))])))
         rig.ring.session.onPhoneAsk?(ask)
@@ -614,7 +617,7 @@ extension GuestAccessTests {
     @MainActor
     private func staysAsked(_ rig: AskRig, file: StaticString = #filePath, line: UInt = #line) async {
         try? await Task.sleep(for: .seconds(2))
-        XCTAssertEqual(rig.desk.question?.id, "ask-1", file: file, line: line)
+        XCTAssertEqual(rig.desk.question?.id, rig.ask, file: file, line: line)
         XCTAssertTrue(rig.answers.isEmpty, "a ring answered the ask", file: file, line: line)
         XCTAssertEqual(rig.phone.reads, 0, file: file, line: line)
         await holds("the ask is on screen", file: file, line: line) { rig.sheets == 1 }
@@ -631,7 +634,7 @@ extension GuestAccessTests {
         rig.ring.calls.decline()
         await staysAsked(rig)
         XCTAssertNil(rig.ring.calls.ring)
-        rig.desk.choose(.once, for: "ask-1")
+        rig.desk.choose(.once, for: rig.ask)
         await holds("the guest's own answer counts") { rig.answers.count == 1 }
         XCTAssertEqual(rig.answers.first?["ok"]?.bool, true)
         XCTAssertEqual(rig.phone.reads, 1)
@@ -648,11 +651,11 @@ extension GuestAccessTests {
         await holds("the ring is over it") { rig.sheets == 2 }
         rig.ring.calls.answer()
         await settles(rig.ring, .said(cut: false))
-        XCTAssertEqual(rig.desk.question?.id, "ask-1")
+        XCTAssertEqual(rig.desk.question?.id, rig.ask)
         rig.ring.calls.close()
         await staysAsked(rig)
         XCTAssertEqual(Self.asked(rig.ring.mailbox), ["answer"])
-        rig.desk.choose(.deny, for: "ask-1")
+        rig.desk.choose(.deny, for: rig.ask)
         await holds("the guest's own no counts") { rig.answers.count == 1 }
         XCTAssertEqual(rig.answers.first?["code"]?.string, "denied")
     }
@@ -689,7 +692,7 @@ extension GuestAccessTests {
         await holds("the chat is over both") { rig.sheets == 3 && app.tapScreenChat == app.bound(route) }
         for step in ["opened", "closed"] {
             try? await Task.sleep(for: .seconds(2))
-            XCTAssertEqual(rig.desk.question?.id, "ask-1", step)
+            XCTAssertEqual(rig.desk.question?.id, rig.ask, step)
             XCTAssertTrue(rig.answers.isEmpty, step)
             XCTAssertEqual(rig.phone.reads, 0, step)
             XCTAssertEqual(rig.ring.calls.ring?.id, Self.ringID, step)
@@ -722,7 +725,7 @@ extension GuestAccessTests {
         try putAsk(rig)
         await holds("the ask is over the chat") { rig.sheets == 2 }
         XCTAssertTrue(rig.answers.isEmpty)
-        rig.desk.choose(.once, for: "ask-1")
+        rig.desk.choose(.once, for: rig.ask)
         await holds("the guest's own answer counts") { rig.answers.count == 1 && rig.sheets == 1 }
         XCTAssertEqual(rig.answers.first?["ok"]?.bool, true)
         XCTAssertEqual(rig.phone.reads, 1)
