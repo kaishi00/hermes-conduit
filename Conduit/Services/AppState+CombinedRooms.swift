@@ -25,6 +25,9 @@ struct CombinedDashboardRooms: Equatable {
     var rooms: [GroupRoom]
     var copies: [RoomCopy]
     let at: Date
+    /// When the read that brought `rooms` was asked for: a refresh whose
+    /// room list failed keeps the rooms, and this, from before.
+    var roomsAskedAt: Date? = nil
 }
 
 /// One of another combined dashboard's group chats on Bots Home.
@@ -110,7 +113,8 @@ extension AppState {
         // as its chats and bots are: read anew there on the next pass.
         if let active = activeDashboardID, isInCombinedGroup(active), groupRoomsListed {
             let seed = CombinedDashboardRooms(client: nil, rooms: shownGroupRooms.filter { !$0.isDisbanded },
-                                              copies: linkedRoomCopyRows, at: .distantPast)
+                                              copies: linkedRoomCopyRows, at: .distantPast,
+                                              roomsAskedAt: runtimeOnScreen.groupRoomsAskedAt)
             if seed != combinedDashboardRooms[active] { combinedDashboardRooms[active] = seed }
         }
         for (id, runtime) in kept.sorted(by: { $0.value.keptAt < $1.value.keptAt }) {
@@ -128,6 +132,7 @@ extension AppState {
                     && activeDashboardID != id && isInCombinedGroup(id)
             }
             var rooms = last?.rooms
+            var roomsAskedAt = last?.roomsAskedAt
             var answered = false
             do {
                 let listed: [GroupRoom]
@@ -137,6 +142,7 @@ extension AppState {
                     listed = try await Self.everyGroupRoom(runtime.client)
                 }
                 rooms = listed.filter { !$0.isDisbanded }
+                roomsAskedAt = now
                 answered = true
                 combinedDashboardGroupsAvailable[id] = true
             } catch {
@@ -164,7 +170,8 @@ extension AppState {
             guard stillKept, answered || last != nil else { continue }
             // A read started later already stored its list: keep that one.
             if let stored = combinedDashboardRooms[id], stored.at > now { continue }
-            let read = CombinedDashboardRooms(client: client, rooms: rooms ?? [], copies: copies ?? [], at: now)
+            let read = CombinedDashboardRooms(client: client, rooms: rooms ?? [], copies: copies ?? [], at: now,
+                                              roomsAskedAt: roomsAskedAt)
             if read != combinedDashboardRooms[id] { combinedDashboardRooms[id] = read }
             // A room first seen there starts read (issue 4349).
             seedBotsHomeReadBaselines(bots: [], rooms: read.rooms, dashboardID: id)

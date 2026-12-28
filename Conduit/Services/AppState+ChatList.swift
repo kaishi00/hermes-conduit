@@ -1677,7 +1677,8 @@ extension AppState {
             return
         }
         if let botIDs = botChatBadgeSessionIDs(for: sessionID) {
-            let shown = activeRoomSurface == nil && !shownChatIsCovered
+            // Nor is a saved copy, which may lack the newest reply.
+            let shown = activeRoomSurface == nil && !shownChatIsCovered && !showsOfflineChatCopy
             noteBotChatSeen(sessionIDs: botIDs, bot: shown ? botChatBadgeOwner(of: sessionID) : nil)
         }
     }

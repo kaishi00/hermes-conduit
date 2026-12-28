@@ -189,17 +189,19 @@ extension NotificationCopyTests {
         appState.groupRooms = [unreadRoom(latestSeq: 8)]
         appState.updateChatReadState { $0.markRoomSeen(roomID: "room-1", seq: 5) }
         appState.runtimeOnScreen.groupRoomsAskedAt = Date(timeIntervalSince1970: 2_000)
-        func done(at seconds: TimeInterval) -> Bool {
+        func done(at seconds: TimeInterval, newest: TimeInterval? = nil) -> Bool {
             appState.appIconBadgeKnowsDone(
                 AppIconBadge.Chat(ids: ["room:room-1"], waits: false),
                 target: ConduitNotificationTarget(profile: nil, sessionId: "room:room-1",
                                                   dashboardID: appState.activeDashboardID, type: "response.ready"),
-                deliveredAt: Date(timeIntervalSince1970: seconds))
+                deliveredAt: Date(timeIntervalSince1970: seconds),
+                newestDeliveredAt: newest.map { Date(timeIntervalSince1970: $0) })
         }
         XCTAssertFalse(done(at: 1_900))
         appState.takeUpBotsRead(BotsReadSync.Reads(rooms: ["room-1": 8]), on: appState.runtimeOnScreen)
         XCTAssertTrue(done(at: 1_900))
         XCTAssertFalse(done(at: 2_100), "the list is older than this one's message")
+        XCTAssertFalse(done(at: 1_900, newest: 2_100), "nor does an older one clear the room for it")
     }
 
     /// Another combined dashboard's bots follow its own host's reads, in its

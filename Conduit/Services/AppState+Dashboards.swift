@@ -994,7 +994,7 @@ extension AppState {
         if case .reported = notifierPlugin.state { outgoingPluginReport = notifierPlugin }
         // Its open chat was read until now: noted before its read state is
         // copied, or a kept dashboard would lose it (issue 5584).
-        noteChatLeft(activeSessionId)
+        onChatRuntimeNow { noteChatLeft(activeSessionId) }
         // What it shows, for a switch back to show at once if it's kept.
         let outgoingLists = isInCombinedGroup(previousDashboardID)
             ? DashboardRuntime(keepingListsOf: runtimeOnScreen, profile: activeProfile) : nil
