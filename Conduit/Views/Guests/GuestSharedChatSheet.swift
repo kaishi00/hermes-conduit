@@ -14,6 +14,7 @@ struct GuestSharedChatSheet: View {
     @ObservedObject var appState: AppState
     @ObservedObject var model: GuestChatModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(SheetAboveAllCloser.self) private var closer: SheetAboveAllCloser?
     @State private var discarding = false
 
     var body: some View {
@@ -22,7 +23,8 @@ struct GuestSharedChatSheet: View {
             // sheet, which would otherwise stay over the sign-in screen.
             Color.clear.task {
                 while !Task.isCancelled {
-                    dismiss()
+                    // Again and again, so only this sheet: a ring or a bot's ask under it stays up.
+                    if let closer { closer.close() } else { dismiss() }
                     try? await Task.sleep(nanoseconds: 500_000_000)
                 }
             }

@@ -108,6 +108,12 @@ final class GuestSession: ObservableObject {
     var onStop: ((String) -> Void)?
     /// Turns the guest pressed Stop on here: nothing more is read for them, whether or not the owner heard yet.
     private(set) var stoppedTurns: Set<String> = []
+    /// A reminder that calls came round (its id, bot, words and until when it rings), and how one ended.
+    /// Only a device with something to ring says it does: the Watch, which runs this session too, never sets it.
+    var onRing: ((_ id: String, _ bot: String, _ text: String, _ until: Date) -> Void)?
+    var onRingOver: ((_ id: String, _ outcome: String) -> Void)?
+    /// Bots the owner no longer shares, as this device hears it.
+    var onBotsTakenBack: ((Set<String>) -> Void)?
 
     /// Called once when the owner revokes this guest (not on Leave).
     var onRevoked: ((GuestAccess) -> Void)?
@@ -142,7 +148,7 @@ final class GuestSession: ObservableObject {
     private var uploadRefusals: [String: String] = [:]
     /// `guest.chunk`s arriving for a `guest.file` request, by req.
     private var chunkBuffers: [String: [Int: Data]] = [:]
-    private(set) var leaving = false
+    @Published private(set) var leaving = false
     /// Set by stop(): work still in flight then (a fetch, a send's accept) changes nothing saved, so a session
     /// stopped because its record was removed never writes the record back.
     @Published private(set) var stopped = false
@@ -314,7 +320,21 @@ final class GuestSession: ObservableObject {
             revokedNow()
         case "guest.reminder":
             guard isLive, !leaving else { return }
-            if !recordReminder(body) { reminderUnsaved = true }
+            let isNew = body["id"]?.string.map { !(access.seenReminderIDs ?? []).contains($0) } ?? false
+            guard recordReminder(body) else {
+                reminderUnsaved = true
+                return
+            }
+            // Kept first, so it's there to read whether or not anyone answers. A redelivery never rings again.
+            if isNew, let id = body["id"]?.string, (access.seenReminderIDs ?? []).contains(id), GuestReminders.isRingID(id), let bot = body["bot"]?.string,
+               let text = body["text"]?.string, let ring = body["ring"], ring["over"] == nil {
+                onRing?(id, bot, text, Self.date(ring["until"]))
+            }
+        case "guest.ring_over":
+            guard isLive, !leaving, let id = body["id"]?.string, let outcome = body["outcome"]?.string else { return }
+            // Read again until its card is really gone, as one that couldn't be saved is.
+            if outcome == "withdrawn", !dismissArrivedReminder(id: id) { reminderUnsaved = true }
+            onRingOver?(id, outcome)
         case "guest.phone":
             guard isLive, !leaving, access.takesPhone, let ask = GuestPhoneAsk(json: body) else { return }
             onPhoneAsk?(ask)
@@ -415,7 +435,10 @@ final class GuestSession: ObservableObject {
         access.bots = bots
         access.botShares = shares.isEmpty ? nil : shares
         persist()
-        if !old.isSubset(of: now) { dropDrafts(exceptBots: now) }
+        if !old.isSubset(of: now) {
+            dropDrafts(exceptBots: now)
+            onBotsTakenBack?(old.subtracting(now))
+        }
     }
 
     /// Which sharing of a bot this is (`GuestAccess.botShares`).
@@ -830,6 +853,7 @@ final class GuestSession: ObservableObject {
         if access.takesPhone, let offers = phoneOffers?(sent.bot) {
             members.append(.init("phone", .array(offers.map { .string($0.rawValue) })))
         }
+        if onRing != nil { members.append(.init("rings", .bool(true))) }
         if !sent.bot.isEmpty { members.append(.init("bot", .string(sent.bot))) }
         if let retryOf = sent.retryOf { members.append(.init("retry_of", .string(retryOf))) }
         if let marker = sent.classic {

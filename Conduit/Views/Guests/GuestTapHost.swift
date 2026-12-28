@@ -48,6 +48,7 @@ private struct GuestTapSheet: View {
     @ObservedObject var guestApp: GuestApp
     let screen: GuestTapScreen
     @Environment(\.dismiss) private var dismiss
+    @Environment(SheetAboveAllCloser.self) private var closer: SheetAboveAllCloser?
 
     var body: some View {
         if appState.guestTapsWait || guestApp.tapScreen != screen {
@@ -55,7 +56,8 @@ private struct GuestTapSheet: View {
             // goes first, then the sheet (GuestSharedChatSheet).
             Color.clear.task {
                 while !Task.isCancelled {
-                    dismiss()
+                    // Again and again, so only this sheet: a ring or a bot's ask under it stays up.
+                    if let closer { closer.close() } else { dismiss() }
                     try? await Task.sleep(nanoseconds: 500_000_000)
                 }
             }
