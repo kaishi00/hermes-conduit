@@ -36,6 +36,14 @@ extension WatchPhoneContext {
     /// Whether the iPhone has guest access only, or nil where this doesn't tell: the iPhone couldn't read its
     /// guest records. A dashboard says no, from an iPhone app that knows nothing of guests too.
     var saysGuestOnly: Bool? { guestOnly ?? (activeDashboardID == nil ? nil : false) }
+
+    /// Shared before what an earlier launch sent could be read: where this doesn't tell, that word stands.
+    func keepingGuestOnly(from last: WatchPhoneContext?) -> WatchPhoneContext {
+        guard guestOnly == nil, let said = last?.guestOnly else { return self }
+        var kept = self
+        kept.guestOnly = said
+        return kept
+    }
 }
 
 /// Every owner sharing bots with this Watch, and one running `GuestSession`

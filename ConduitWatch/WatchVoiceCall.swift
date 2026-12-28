@@ -267,8 +267,12 @@ final class WatchVoiceCall: ObservableObject {
         // A tap on Home before the iPhone's word was read: a moment later, or not at all.
         if ring == nil, !WatchLink.shared.guests.modeRead {
             let ask = deferred.ask
-            WatchLink.shared.guests.whenModeKnown { [weak self] _ in
+            WatchLink.shared.guests.whenModeKnown { [weak self] guestOnly in
                 guard let self, self.deferred.counts(ask) else { return }
+                guard !guestOnly else {
+                    WatchCallLog.shared.note("callRefusedGuestOnly")
+                    return
+                }
                 self.start(engine: chosen, agent: agent)
             }
             return
@@ -457,7 +461,11 @@ final class WatchVoiceCall: ObservableObject {
         let ask = deferred.ask
         WatchLink.shared.guests.whenModeKnown { [weak self] guestOnly in
             // Guest access only: the shared bots are on Home, and there's no Hermes of the wearer's to call.
-            guard let self, !guestOnly, self.deferred.counts(ask) else { return }
+            guard let self, !guestOnly else { return }
+            guard self.deferred.counts(ask) else {
+                WatchCallLog.shared.note("callRequestSuperseded", ["source": source])
+                return
+            }
             // Gone from the front while it waited: it starts when the app is back, as one asked for then.
             guard self.scenePhase == .active else {
                 self.pendingRequest = (source, Date())

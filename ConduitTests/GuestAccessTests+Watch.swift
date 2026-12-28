@@ -441,6 +441,19 @@ extension GuestAccessTests {
         XCTAssertFalse(watch.guestOnly, "a definite no ends it")
     }
 
+    /// What an iPhone shared while it couldn't tell goes out with the word an earlier launch sent.
+    func testAnEarlierWordFillsInWhereThisLaunchCannotTell() {
+        let locked = WatchPhoneContext(accent: "gold")
+        for said in [true, false] {
+            let sent = locked.keepingGuestOnly(from: WatchPhoneContext(guestOnly: said))
+            XCTAssertEqual(sent.guestOnly, said)
+            XCTAssertEqual(sent.accent, "gold", "the rest is this launch's")
+        }
+        XCTAssertNil(locked.keepingGuestOnly(from: nil).guestOnly)
+        XCTAssertNil(locked.keepingGuestOnly(from: WatchPhoneContext()).guestOnly)
+        XCTAssertEqual(WatchPhoneContext(guestOnly: false).keepingGuestOnly(from: WatchPhoneContext(guestOnly: true)).guestOnly, false)
+    }
+
     /// Calls asked for while the mode isn't known: a later call or a tapped notification decides, and a lowered
     /// wrist only holds the open up.
     func testOnlyTheLastAskStartsACallOnceTheModeIsKnown() {
