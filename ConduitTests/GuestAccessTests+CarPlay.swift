@@ -59,6 +59,14 @@ private final class Car {
         guest.resumeAfterInterruptionDelay = .milliseconds(1)
     }
 
+    /// Microphones open now.
+    var live: Int { captures.filter { $0.startCount > 0 && $0.stopCount == 0 }.count }
+
+    /// A tap on a button of the voice screen, the way the factory routes the car's own.
+    func tap(_ button: CarPlayVoiceButton, of handlers: CarPlayVoiceActionHandlers? = nil) {
+        CarPlayVoiceTemplateFactory.tapped(button, handlers: handlers ?? guest.handlers())
+    }
+
     var bots: [SharedBotListing] { CarPlayGuestCoordinator.shared(in: app) }
 
     func pick(_ id: String = "furina") throws {
@@ -521,7 +529,7 @@ extension GuestAccessTests {
         try car.pick()
         try await waitUntil { car.guest.shownState == .listening && car.captures.count == 2 }
         let call = car.guest.call
-        old.toggleMicrophone()
+        car.tap(.mute, of: old)
         old.endConversation()
         XCTAssertTrue(car.guest.call === call)
         XCTAssertEqual(car.guest.call?.phase, .listening)
@@ -678,7 +686,7 @@ extension GuestAccessTests {
         try await waitUntil { car.guest.shownState == .listening && car.guest.isTemplatePresented }
         let had = car.guest.template
         car.spy.completesImmediately = false
-        car.guest.toggleMicrophone()
+        car.tap(.mute)
         try await waitUntil { car.spy.parkedInstallCount > 0 }
         car.spy.completeParkedInstall(success: false)
         try await waitUntil { car.guest.template === had }
@@ -687,10 +695,196 @@ extension GuestAccessTests {
         XCTAssertTrue(car.spy.templates.last === had)
         // It still shows Mute, so a tap there keeps the call muted and asks for the right screen again.
         car.spy.completesImmediately = true
-        car.guest.toggleMicrophone()
+        car.tap(.mute)
         try await waitUntil { car.guest.isTemplatePresented && car.guest.template !== had }
         XCTAssertEqual(car.guest.call?.phase, .muted)
         XCTAssertEqual(car.captures.count, 1)
+    }
+
+    /// The car can send Mute again, or late, from a screen it's replacing: it never opens the microphone,
+    /// whether the muted screen is on its way or up, and also while Siri has the sound. Listen still does.
+    @MainActor
+    func testMuteTappedAgainNeverOpensTheMicrophone() async throws {
+        for siri in [false, true] {
+            let car = try car()
+            car.guest.show(on: car.spy)
+            try car.pick()
+            try await waitUntil { car.guest.shownState == .listening && car.guest.isTemplatePresented }
+            let old = car.guest.handlers()
+            let shown = car.guest.template
+            car.spy.completesImmediately = false
+            car.tap(.mute, of: old)
+            try await waitUntil { car.spy.parkedInstallCount > 0 }
+            XCTAssertEqual(car.live, 0)
+            if siri { car.guest.audioInterrupted() }
+            car.tap(.mute, of: old)
+            car.tap(.mute, of: old)
+            try await Task.sleep(for: .milliseconds(50))
+            car.spy.completesImmediately = true
+            car.spy.completeParkedInstall()
+            try await waitUntil { car.guest.isTemplatePresented && car.guest.template !== shown }
+            if siri { car.guest.audioGivenBack() }
+            car.tap(.mute, of: old)
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(car.guest.call?.phase, .muted)
+            XCTAssertEqual(car.live, 0)
+            XCTAssertEqual(car.captures.count, 1)
+
+            car.tap(.resume)
+            car.tap(.resume)
+            try await waitUntil { car.guest.call?.phase == .listening && car.live == 1 }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(car.guest.call?.phase, .listening, "Listen tapped twice doesn't mute")
+            XCTAssertEqual(car.captures.count, 2)
+            car.guest.hide(endsDrive: true)
+        }
+    }
+
+    /// Mute tapped just as Siri stopped the call, or as the words went off: the microphone stays closed after.
+    @MainActor
+    func testMuteHoldsForWhatTheCallDoesNext() async throws {
+        let car = try car(respond: Self.host { _ in [] })
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        let old = car.guest.handlers()
+        car.guest.audioInterrupted()
+        car.tap(.mute, of: old)
+        car.guest.audioGivenBack()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(car.captures.count, 1)
+        XCTAssertEqual(car.live, 0)
+        XCTAssertFalse(car.guest.isInCall)
+        car.tap(.listen)
+        try await waitUntil { car.guest.shownState == .listening && car.live == 1 }
+
+        car.speak()
+        try await waitUntil { car.guest.call?.phase == .waiting && car.guest.model?.runningTurn != nil }
+        car.tap(.mute, of: old)
+        let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
+        let done = Self.says("Hello")(turn)
+        try car.mailbox.deliver(kind: done[0].0, body: done[0].1, link: "dev_owner")
+        // Until its screen is on the car there's no Listen to tap.
+        try await waitUntil { car.guest.call?.phase == .muted && car.guest.isTemplatePresented && car.guest.templateControls?.isMicrophoneMuted == true }
+        XCTAssertEqual(car.voice.spoken, ["Hello"], "the answer is still read")
+        XCTAssertEqual(car.live, 0)
+        XCTAssertTrue(car.captures.dropFirst(2).allSatisfy { $0.startCount == 0 }, "never opened")
+        car.tap(.resume)
+        try await waitUntil { car.guest.call?.phase == .listening && car.live == 1 }
+    }
+
+    /// The car refuses the screen with Mute after Listen. The muted screen it had closes the microphone again; when that
+    /// is refused as well, the call ends.
+    @MainActor
+    func testNoMicrophoneStaysOpenWithoutItsScreen() async throws {
+        for restores in [true, false] {
+            let car = try car()
+            car.guest.show(on: car.spy)
+            try car.pick()
+            try await waitUntil { car.guest.shownState == .listening && car.guest.isTemplatePresented }
+            let open = car.guest.template
+            car.tap(.mute)
+            try await waitUntil { car.guest.isTemplatePresented && car.guest.template !== open }
+            let muted = car.guest.template
+            car.spy.completesImmediately = false
+            car.tap(.resume)
+            try await waitUntil { car.live == 1 && car.spy.parkedInstallCount == 1 }
+            car.spy.completeParkedInstall(success: false)
+            try await waitUntil { car.spy.parkedInstallCount == 1 }
+            XCTAssertEqual(car.live, 0)
+            XCTAssertTrue(car.guest.template === muted)
+            car.spy.completeParkedInstall(success: restores)
+            if restores {
+                try await waitUntil { car.guest.isTemplatePresented }
+                XCTAssertEqual(car.guest.call?.phase, .muted)
+                car.tap(.end)
+            }
+            try await waitUntil { car.guest.surface == .list }
+            XCTAssertNil(car.guest.call)
+            XCTAssertEqual(car.live, 0)
+            car.guest.hide(endsDrive: true)
+        }
+    }
+
+    /// A Listen from an earlier muted screen comes after a newer Mute, or while the old screen is still being put back:
+    /// it opens nothing. A Mute tapped then doesn't cost the call either, and Listen works once a screen is there.
+    @MainActor
+    func testOnlyTheScreenOnTheCarOpensTheMicrophone() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening && car.guest.isTemplatePresented }
+        let first = car.guest.template
+        car.tap(.mute)
+        try await waitUntil { car.guest.isTemplatePresented && car.guest.template !== first }
+        let old = car.guest.handlers()
+        let muted = car.guest.template
+        car.tap(.resume)
+        try await waitUntil { car.live == 1 && car.guest.isTemplatePresented && car.guest.template !== muted }
+        let shown = car.guest.template
+
+        car.spy.completesImmediately = false
+        car.tap(.mute)
+        try await waitUntil { car.spy.parkedInstallCount == 1 }
+        car.spy.completeParkedInstall(success: false)
+        try await waitUntil { car.spy.parkedInstallCount == 1 && car.guest.template === shown }
+        car.tap(.resume, of: old)
+        car.tap(.listen, of: old)
+        car.tap(.resume)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(car.live, 0)
+        car.tap(.mute)
+        try await waitUntil { car.spy.parkedInstallCount == 2 }
+        car.spy.completeParkedInstall(success: false)
+        try await waitUntil { car.spy.parkedInstallCount == 1 && car.guest.template === shown }
+        XCTAssertEqual(car.guest.surface, .voice)
+        car.spy.completesImmediately = true
+        car.spy.completeParkedInstall()
+        try await waitUntil { car.guest.isTemplatePresented }
+        car.tap(.resume, of: old)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(car.guest.call?.phase, .muted)
+        XCTAssertEqual(car.live, 0)
+        XCTAssertEqual(car.captures.count, 2)
+
+        car.tap(.mute)
+        try await waitUntil { car.guest.isTemplatePresented && car.guest.template !== shown }
+        car.tap(.resume)
+        try await waitUntil { car.guest.call?.phase == .listening && car.live == 1 }
+    }
+
+    /// The old screen refused only after End and another pick: that pick's call goes on.
+    @MainActor
+    func testALateRefusalLeavesTheNextCallAlone() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening && car.guest.isTemplatePresented }
+        car.spy.completesImmediately = false
+        car.tap(.mute)
+        try await waitUntil { car.spy.parkedInstallCount == 1 }
+        car.spy.completeParkedInstall(success: false)
+        try await waitUntil { car.spy.parkedInstallCount == 1 }
+        car.tap(.end)
+        XCTAssertEqual(car.guest.surface, .list)
+        car.spy.completesImmediately = true
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening && car.live == 1 }
+        let call = car.guest.call
+        car.spy.completeParkedInstall(success: false)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(car.guest.call === call)
+        XCTAssertEqual(car.guest.surface, .voice)
+        XCTAssertEqual(car.live, 1)
+    }
+
+    /// The driver's own calls keep their one microphone button.
+    @MainActor
+    func testTheOwnersMicrophoneButtonStillToggles() {
+        var toggles = 0
+        let own = CarPlayVoiceActionHandlers(startListening: {}, toggleMicrophone: { toggles += 1 }, endConversation: {})
+        for button in [CarPlayVoiceButton.mute, .unmute, .resume] { CarPlayVoiceTemplateFactory.tapped(button, handlers: own) }
+        XCTAssertEqual(toggles, 3)
     }
 
     /// Stop is offered only once there's a turn to stop.
