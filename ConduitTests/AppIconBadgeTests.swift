@@ -62,6 +62,51 @@ extension NotificationCopyTests {
         }
     }
 
+    func testBadgeUrgentAndDueCountsWaitsAndPulsesDueCards() {
+        // Notifier issue 2086: unread chats stay out, Pulse's due cards come in.
+        let known = [Chat(ids: ["s1"], waits: false), Chat(ids: ["s2"], waits: true)]
+        let delivered = [Chat(ids: ["s3"], waits: false), Chat(ids: ["s4"], waits: true)]
+        XCTAssertEqual(AppIconBadge.count(known: known, delivered: delivered, pulseDue: 3, mode: .urgent), 5)
+        XCTAssertEqual(AppIconBadge.count(known: known, delivered: delivered, mode: .urgent), 2)
+        // The other choices never count them.
+        XCTAssertEqual(AppIconBadge.count(known: known, delivered: delivered, pulseDue: 3, mode: .needsYou), 2)
+        XCTAssertEqual(AppIconBadge.count(known: known, delivered: delivered, pulseDue: 3, mode: .chats), 4)
+        XCTAssertEqual(AppIconBadge.count(known: known, delivered: delivered, pulseDue: 3, mode: .off), 0)
+        XCTAssertNil(AppIconBadge.chat(note: ["type": "response.ready", "session_id": "s1"], mode: .urgent))
+        XCTAssertNotNil(AppIconBadge.chat(note: ["type": "input.needed", "session_id": "s1"], mode: .urgent))
+    }
+
+    func testBadgeNeverCountsAPulsePushAsAChat() {
+        // A Pulse push is typed as a reply in Pulse's own chat.
+        let routing: [String: Any] = ["type": "response.ready", "session_id": "pulse-home"]
+        let pulse = ReadChatHint.note(routing, pulse: true)
+        for mode in AppIconBadge.Mode.allCases {
+            XCTAssertNil(AppIconBadge.chat(note: pulse, mode: mode), mode.rawValue)
+        }
+        XCTAssertTrue(AppIconBadge.isPulse(userInfo: [ReadChatHint.userInfoKey: pulse]))
+        XCTAssertFalse(AppIconBadge.isPulse(userInfo: [ReadChatHint.userInfoKey: ReadChatHint.note(routing)]))
+    }
+
+    func testBadgeKeepsEachDashboardsDueCount() throws {
+        let suite = "AppIconBadgeDueTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let home = UUID(), work = UUID()
+        XCTAssertTrue(AppIconBadge.notePulseDue(2, dashboardID: home.uuidString, in: defaults))
+        // The key a push was sealed with can spell the id in lower case.
+        XCTAssertFalse(AppIconBadge.notePulseDue(2, dashboardID: home.uuidString.lowercased(), in: defaults))
+        XCTAssertTrue(AppIconBadge.notePulseDue(1, dashboardID: work.uuidString, in: defaults))
+        XCTAssertFalse(AppIconBadge.notePulseDue(9, dashboardID: nil, in: defaults))
+        XCTAssertEqual(AppIconBadge.pulseDue(in: defaults), [home.uuidString: 2, work.uuidString: 1])
+        XCTAssertTrue(AppIconBadge.notePulseDue(nil, dashboardID: home.uuidString, in: defaults), "a plugin that says nothing")
+        XCTAssertEqual(AppIconBadge.pulseDue(in: defaults), [work.uuidString: 1])
+    }
+
+    func testPulsesFeedSaysHowManyCardsAreDue() {
+        XCTAssertEqual(PulseFeedPage(json: ["cards": [], "due": 2])?.due, 2)
+        XCTAssertNil(PulseFeedPage(json: ["cards": []])?.due, "an older plugin doesn't say")
+    }
+
     func testBadgeChatFromAPlaintextPush() {
         let userInfo: [AnyHashable: Any] = ["conduit": ["type": "input.needed", "session_id": "s9", "profile": "work"]]
         XCTAssertEqual(AppIconBadge.chat(userInfo: userInfo, mode: .chats), Chat(ids: ["s9"], waits: true))

@@ -53,7 +53,11 @@ final class HistoryPageTests: XCTestCase {
         XCTAssertTrue(HistoryPage.readsHermesRouteInstead(after: DashboardTicketBridgeError.http(status: 501, detail: "")))
         XCTAssertTrue(HistoryPage.readsHermesRouteInstead(after: DashboardTicketBridgeError.http(status: 500, detail: "")))
         XCTAssertFalse(HistoryPage.readsHermesRouteInstead(after: DashboardTicketBridgeError.http(status: 0, detail: "")))
-        XCTAssertFalse(HistoryPage.readsHermesRouteInstead(after: DashboardTicketBridgeError.http(status: 504, detail: "")))
+        for status in [502, 503, 504] {
+            XCTAssertTrue(HistoryPage.readsHermesRouteInstead(after: DashboardTicketBridgeError.http(status: status, detail: "")),
+                          "\(status): the profile's plugin process couldn't run, and Hermes' own route can")
+        }
+        XCTAssertFalse(HistoryPage.readsHermesRouteInstead(after: DashboardTicketBridgeError.http(status: 429, detail: "")))
         XCTAssertFalse(HistoryPage.readsHermesRouteInstead(after: DashboardTicketBridgeError.notReady))
     }
 
@@ -64,5 +68,78 @@ final class HistoryPageTests: XCTestCase {
         XCTAssertFalse(HistoryPage.isRefusedForScope(DashboardTicketBridgeError.http(status: 404, detail: "")),
                        "Hermes' own missing chat passes through as a 404")
         XCTAssertFalse(HistoryPage.isRefusedForScope(DashboardTicketBridgeError.http(status: 0, detail: "")))
+    }
+
+    func testAPluginThatCantRunOrNeverAnswersIsLeftForAWhile() {
+        for status in [502, 503, 504] {
+            XCTAssertTrue(HistoryPage.pausesScope(after: DashboardTicketBridgeError.http(status: status, detail: ""), waited: 0.1))
+        }
+        for error in [DashboardTicketBridgeError.http(status: 0, detail: ""), .notReady] {
+            XCTAssertTrue(HistoryPage.pausesScope(after: error, waited: 12))
+            XCTAssertFalse(HistoryPage.pausesScope(after: error, waited: 0.5), "A dropped link says nothing about the plugin")
+        }
+        XCTAssertFalse(HistoryPage.pausesScope(after: DashboardTicketBridgeError.http(status: 404, detail: ""), waited: 12))
+        XCTAssertFalse(HistoryPage.pausesScope(after: CancellationError(), waited: 12))
+    }
+
+    /// Issue 5559: the gateway answers 502 for a profile whose plugin process
+    /// can't start, and that profile's chats still open, from Hermes' route.
+    @MainActor
+    func testAProfileWhosePluginCantRunReadsItsChatFromHermes() async throws {
+        let dashboard = SavedDashboard(id: UUID(), label: "One", normalizedURL: "https://one.example")
+        let app = AppState(
+            defaults: makeScratchDefaults("HistoryPageTests"),
+            loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {}
+        )
+        app.notifierPlugin = NotifierPluginStatus(state: .reported(
+            version: NotifierPluginStatus.recommendedVersion, capabilities: [HistoryPage.capability]
+        ))
+        let bridge = DashboardTicketBridge(baseURL: "https://one.example", dashboardID: nil)
+        bridge.webViewCanRun = { false }
+        bridge.backgroundIssuedCookies = [try XCTUnwrap(HTTPCookie(properties: [
+            .name: "session", .value: "test", .domain: "one.example", .path: "/"
+        ]))]
+        var paths: [String] = []
+        bridge.loadWithoutPageForTesting = { request in
+            let url = try XCTUnwrap(request.url)
+            paths.append(url.path)
+            let cannotRun = url.path == HistoryPage.path
+            let answer = try XCTUnwrap(HTTPURLResponse(
+                url: url, statusCode: cannotRun ? 502 : 200, httpVersion: "HTTP/1.1", headerFields: nil
+            ))
+            let body: [String: Any] = cannotRun
+                ? ["detail": "plugin 'conduit_push' could not run in this profile's plugin host"]
+                : ["session_id": "s1", "messages": [["id": 1, "role": "user", "content": "Hi"]]]
+            return (try JSONSerialization.data(withJSONObject: body), answer)
+        }
+
+        let opened = await app.persistedTranscriptOutcome(sessionId: "s1", profile: "newer", using: bridge)
+        guard case .hydrated = opened else { return XCTFail("The chat opens from Hermes' route") }
+        XCTAssertEqual(paths.count, 2)
+        XCTAssertEqual(paths.first, HistoryPage.path)
+
+        // The next open doesn't ask the plugin first, and voice reads the
+        // chat too.
+        paths = []
+        let again = await app.persistedTranscriptOutcome(sessionId: "s1", profile: "newer", using: bridge)
+        guard case .hydrated = again else { return XCTFail("The chat opens again") }
+        let voice = await app.voiceHistoryRead(
+            sessionId: "s1", profile: "newer", query: PersistedTranscriptPagination.tailQuery(offset: 0), using: bridge
+        )
+        guard case .page = voice else { return XCTFail("Voice reads the chat") }
+        XCTAssertEqual(paths.count, 2)
+        XCTAssertFalse(paths.contains(HistoryPage.path))
+
+        // Another profile's plugin is still asked, and this one's again once
+        // the pause is over.
+        paths = []
+        _ = await app.persistedTranscriptOutcome(sessionId: "s2", profile: "older", using: bridge)
+        XCTAssertEqual(paths.first, HistoryPage.path)
+        paths = []
+        app.historyPagePausedScopes = app.historyPagePausedScopes.mapValues { _ in .distantPast }
+        _ = await app.persistedTranscriptOutcome(sessionId: "s1", profile: "newer", using: bridge)
+        XCTAssertEqual(paths.first, HistoryPage.path)
     }
 }

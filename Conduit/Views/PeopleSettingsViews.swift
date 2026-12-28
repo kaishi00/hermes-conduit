@@ -163,7 +163,7 @@ struct PeopleSettingsPage: View {
 
     var body: some View {
         let profile = appState.activeProfile
-        SettingsDetailContainer {
+        SettingsDetailContainer(saysScope: true) {
             // Links need the room-links plugin; on a dashboard without it the page still has
             // Guests and Shared with you (a guest-only way to Join as guest).
             if appState.canLinkRooms {

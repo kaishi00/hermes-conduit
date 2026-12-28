@@ -48,6 +48,9 @@ struct TranscriptCellEnvironment: Equatable {
         // cards; no transcript row reads them.
         "settingsLanding",
         "settingsScroll",
+        // Settings sets it on the pages home opens, for their cards' scope
+        // lines; no transcript row reads it.
+        "settingsScopes",
         // A card a reply made sets drawnCard over itself; the other two are
         // set only on the copy its picture is drawn from.
         "drawnCard",

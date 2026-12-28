@@ -108,6 +108,9 @@ final class GuestApp: ObservableObject {
         linkedInvite = GuestLinkedInvite(id: linked.id, text: text)
     }
 
+    /// What bots may read on this device, and their asks (stage 6).
+    let phone: GuestPhoneDesk
+
     private let mailbox: (URL) -> GuestMailboxing
     /// Where fetched files and bot pictures are kept (a temp folder in tests).
     private let downloadsRoot: URL
@@ -132,8 +135,9 @@ final class GuestApp: ObservableObject {
     init(store: GuestAccessStore? = nil, mailbox: @escaping (URL) -> GuestMailboxing = { GuestMailbox(url: $0) },
          finishRetryDelay: TimeInterval = 15, downloadsRoot: URL = GuestDownloads.defaultRoot,
          uploadsRoot: URL = GuestUploads.defaultRoot, shareDefaults: UserDefaults? = nil, shareInbox: ShareDraftInbox? = nil,
-         tellWatch: (([WatchGuestOffer]) -> Void)? = nil) {
+         tellWatch: (([WatchGuestOffer]) -> Void)? = nil, phone: GuestPhoneDesk? = nil) {
         self.tellWatch = tellWatch
+        self.phone = phone ?? GuestPhoneDesk()
         self.store = store ?? GuestAccessStore()
         self.mailbox = mailbox
         self.finishRetryDelay = finishRetryDelay
@@ -190,6 +194,7 @@ final class GuestApp: ObservableObject {
                 self.revokedNotice = GuestRevokedNotice(ownerName: gone.ownerName, bots: gone.bots)
                 self.forgetFiles(of: gone)
             }
+            phone.attach(session)
             sessions[access.ownerInbox] = session
             downloads[access.ownerInbox] = GuestDownloads(owner: access.ownerInbox, root: downloadsRoot, session: session)
             GuestUploads(owner: access.ownerInbox, root: uploadsRoot, session: session).sweep()

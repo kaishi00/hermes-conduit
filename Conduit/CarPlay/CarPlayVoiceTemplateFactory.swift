@@ -76,6 +76,8 @@ struct CarPlayVoiceControls: Equatable {
     /// (`CarPlayVoiceArtwork`); nil shows the orb. Icons are as fixed as
     /// titles, so another agent's picture also needs a new template.
     var picture: CarPlayVoicePicture? = nil
+    /// Set for a guest's call with a shared bot (CarPlayGuestCoordinator).
+    var guest: CarPlayGuestTexts? = nil
 
     static let initial = CarPlayVoiceControls(isClassic: true, isMicrophoneMuted: false)
 }
@@ -116,6 +118,10 @@ enum CarPlayVoiceButton: Equatable {
             // The microphone is closed while Hermes speaks in the car, so
             // the useful button is the one that stops it.
             return [.stop, .end]
+        // A guest's call has no microphone open while the bot works, and
+        // nothing to stop until its turn runs.
+        case .processing where controls.guest != nil:
+            return controls.guest?.canStop == true ? [.stop, .end] : [.end]
         case .listening, .processing, .responding:
             guard controls.isMicrophoneMuted else { return [.mute, .end] }
             // The classic microphone also pauses itself after a long
