@@ -172,7 +172,8 @@ struct GuestSettingsView: View {
         guard let session = app.session(ownerInbox: owner), !turningWatch.contains(owner) else { return }
         watchError[owner] = nil
         guard !on else {
-            if !session.turnWatchOn() { watchError[owner] = AppLocalization.string("Couldn't save") }
+            // With their access just ended, nothing was tried: "Couldn't save" would be wrong.
+            if !session.turnWatchOn(), session.isLive { watchError[owner] = AppLocalization.string("Couldn't save") }
             return
         }
         turningWatch.insert(owner)

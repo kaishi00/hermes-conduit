@@ -99,11 +99,15 @@ extension AppState {
                now.timeIntervalSince(last.at) < Self.combinedDashboardChatsMaxAge {
                 // Its guests' names and Private chats don't wait for the chats' minute, also when its plugin's
                 // report is missing but its guests were read before.
-                if servesGuests(onFarDashboard: id) || guestPrivateSessions[id] != nil,
-                   await readFarGuestChats(id, runtime.bridge, now: now), let hidden = guestPrivateSessions[id],
-                   combinedDashboardChats[id]?.sessions.contains(where: { GuestsClient.isPrivate($0, in: hidden) }) == true {
-                    combinedDashboardChats[id]?.sessions.removeAll { GuestsClient.isPrivate($0, in: hidden) }
-                    wroteAny = true
+                let known = guestPrivateSessions[id]
+                if servesGuests(onFarDashboard: id) || known != nil,
+                   await readFarGuestChats(id, runtime.bridge, now: now), let hidden = guestPrivateSessions[id] {
+                    if combinedDashboardChats[id]?.sessions.contains(where: { GuestsClient.isPrivate($0, in: hidden) }) == true {
+                        combinedDashboardChats[id]?.sessions.removeAll { GuestsClient.isPrivate($0, in: hidden) }
+                        wroteAny = true
+                    }
+                    // A widget can name one that isn't in this list.
+                    if hidden != known { wroteAny = true }
                 }
                 continue
             }
