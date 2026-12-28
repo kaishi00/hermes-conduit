@@ -234,7 +234,8 @@ from Hermes opens Local Live and the fast model says it.
 - **A cough or background noise cuts the reply off**: on a server that only
   reads text aloud, or with **Hermes answers** on, update the plugin: a noise
   then pauses the reply, which goes on from the sentence you were hearing
-  unless you said something. A noise your transcriber turns into words (small
+  unless you said something. A sentence that noises keep cutting is said three
+  times at most, then skipped. A noise your transcriber turns into words (small
   Whisper models hear "Thank you" in a sneeze) still counts as you talking: use
   a larger one. On any other server, the server itself decides
   when you've cut in: look for its voice detection threshold.
