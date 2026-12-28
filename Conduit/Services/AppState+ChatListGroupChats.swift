@@ -55,17 +55,18 @@ struct ChatListGroupChat: Identifiable, Equatable {
     static let shownFirst = 3
 
     /// What the filters and the search leave of `chats`. Dashboards
-    /// narrows them and Unread keeps the unread ones; any other filter is
-    /// about chats, and hides them all. A search finds them by name.
+    /// narrows them and Unread keeps the unread ones, beside another status
+    /// too, as chats match any chosen status; any other filter is about
+    /// chats, and hides them all. A search finds them by name.
     static func matching(
         _ chats: [ChatListGroupChat],
         selection: V2FilterSelection,
         activeDashboardID: UUID?,
         query: String
     ) -> [ChatListGroupChat] {
-        guard selection.filters.allSatisfy({ $0 == .unread || $0.dashboardID != nil }) else { return [] }
-        let dashboards = selection.dashboards
         let unreadOnly = selection.contains(.unread)
+        guard selection.filters.allSatisfy({ $0.dashboardID != nil || (unreadOnly && $0.isStatus) }) else { return [] }
+        let dashboards = selection.dashboards
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return chats.filter { chat in
             if !dashboards.isEmpty {
@@ -118,6 +119,8 @@ extension AppState {
                 markGroupRoomRead(room)
             case .far(let tile):
                 guard let runtime = keptDashboardRuntimes[tile.dashboardID]?.runtime else { continue }
+                // Only the dashboard on screen publishes its own changes.
+                objectWillChange.send()
                 act(onRuntime: runtime) { markGroupRoomRead(tile.room) }
             case .copy:
                 continue
@@ -136,10 +139,14 @@ extension AppState {
     func runChatListGroupChatsPoll() async {
         while !Task.isCancelled {
             if isConnected {
-                if groupChatPhase == .idle {
+                switch groupChatPhase {
+                // One that failed is asked for again too.
+                case .idle, .failed:
                     await refreshGroupChatSupport()
-                } else if !groupRoomsReadForTabMark() {
-                    await refreshGroupRooms()
+                default:
+                    if !groupRoomsReadForTabMark() { await refreshGroupRooms() }
+                    // The rooms someone else hosts, which that read leaves out.
+                    if groupChatPhase == .available { await refreshLinkedRoomCopies() }
                 }
                 if isAllProfilesChatsOn { await readOtherCombinedDashboardsRooms() }
             }

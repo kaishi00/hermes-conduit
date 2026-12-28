@@ -243,6 +243,8 @@ extension SessionNestingModelTests {
         XCTAssertEqual(names([.unread, .dashboard(here)]), ["Trip"])
         XCTAssertEqual(names([.starred]), [])
         XCTAssertEqual(names([.unread, .scheduled]), [])
+        XCTAssertEqual(names([.unread, .running]), ["Trip", "Zoo"], "Any chosen status lists it")
+        XCTAssertEqual(names([.running]), [])
         XCTAssertEqual(names([], " PLA "), ["Plans"])
         XCTAssertEqual(names([], "nothing"), [])
     }

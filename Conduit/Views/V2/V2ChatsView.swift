@@ -1360,10 +1360,10 @@ struct V2ChatsView: View {
         return items
     }
 
-    /// Unread lists group chats too, so its count has them.
+    /// Its chats and, where it lists them, its group chats.
     private func filterCount(_ option: V2SessionFilter) -> Int {
         let facet = selection.facet(option)
-        return filterRows(facet, searching: false).count + (option == .unread ? groupChats(facet, query: "").count : 0)
+        return filterRows(facet, searching: false).count + groupChats(facet, query: "").count
     }
 
     /// One filter as a checkable menu item, with the rows it would list
