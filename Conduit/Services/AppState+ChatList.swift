@@ -1649,8 +1649,10 @@ extension AppState {
         // their seen watermark in the read ledger (#4366).
         if let sessionID = activeSessionId, let botIDs = botChatBadgeSessionIDs(for: sessionID) {
             // Under a sheet or a room it reads here, as before, but isn't
-            // said to have been read to the user's other devices.
+            // said to have been read to the user's other devices. Nor is a
+            // saved copy, on its way or up: it may lack the newest reply.
             let shows = chatShownOnScreen == sessionID && !shownChatIsCovered
+                && savedBotChatOpens == 0 && !showsOfflineChatCopy
             noteBotChatSeen(sessionIDs: botIDs, bot: shows ? botChatBadgeOwner(of: sessionID) : nil)
         }
     }

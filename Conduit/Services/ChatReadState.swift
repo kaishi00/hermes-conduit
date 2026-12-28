@@ -567,8 +567,6 @@ struct ChatReadState: Equatable {
             .max()
     }
 
-    /// Records that the user had hosted room `roomID`'s log on screen up to
-    /// event `seq` (issue 4349). Only ever moves forward.
     /// Keeps a Bot Chat's read for the user's other devices until it's sent.
     mutating func keepUnsentBotRead(_ bot: String, at date: Date) {
         let name = bot.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -590,6 +588,8 @@ struct ChatReadState: Equatable {
         for (id, seq) in rooms where ledger.unsentRoomReads[id] ?? .max <= seq { ledger.unsentRoomReads[id] = nil }
     }
 
+    /// Records that the user had hosted room `roomID`'s log on screen up to
+    /// event `seq` (issue 4349). Only ever moves forward.
     mutating func markRoomSeen(roomID: String, seq: Int) {
         let id = roomID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty, seq > ledger.roomSeenSeqs[id] ?? Int.min else { return }

@@ -177,6 +177,11 @@ extension NotificationCopyTests {
         XCTAssertNotNil(appState.chatReadState.botChatSeenTime(for: ["bot-tip"]))
         XCTAssertTrue(appState.chatReadState.ledger.unsentBotReads.isEmpty)
         appState.chatCoveredBySheet = false
+        // Nor is a saved copy still on its way.
+        appState.savedBotChatOpens = 1
+        appState.noteActiveChatSeen()
+        XCTAssertTrue(appState.chatReadState.ledger.unsentBotReads.isEmpty)
+        appState.savedBotChatOpens = 0
         appState.noteActiveChatSeen()
         XCTAssertEqual(Array(appState.chatReadState.ledger.unsentBotReads.keys), ["atlas"])
     }
