@@ -217,6 +217,9 @@ final class DashboardRuntime: ObservableObject {
     /// Dashboard and profile scopes whose plugin refused the history page
     /// route this run (`HistoryPage.isRefusedForScope`).
     var historyPageRefusedScopes: Set<String> = []
+    /// Scopes whose plugin couldn't run the route or never answered, and when
+    /// it's asked again (`HistoryPage.pausesScope`).
+    var historyPagePausedScopes: [String: Date] = [:]
     /// Profile list reads sent, and the newest of them whose list (with
     /// names) was taken, so an older answer landing after it doesn't commit.
     var profileListReadsSent: UInt64 = 0
