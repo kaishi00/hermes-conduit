@@ -55,6 +55,7 @@ struct BotWorkItem: Identifiable, Equatable {
     // The runtime owns the assignment, not the composer. Its state can lag
     // the socket by a refresh; it never creates or cancels a chat turn.
     let assignmentState: String
+    private let reportDeliveryUnconfirmed: Bool
     let coordinatorRows: [Int: WorkstreamBrief.Receipt]
     let title: String
     let goal: String
@@ -138,6 +139,9 @@ struct BotWorkItem: Identifiable, Equatable {
         self.kind = kind
         status = row["status"] as? String ?? ""
         assignmentState = kind == .workstream ? (row["assignment_state"] as? String ?? "") : ""
+        reportDeliveryUnconfirmed = (row["report_delivery_unconfirmed"] as? NSNumber).map {
+            AnyCodable.isBoolean($0) && $0.boolValue
+        } ?? false
         coordinatorRows = kind == .workstream
             ? WorkstreamBrief.receipts(row["coordinator_rows"])
                 .merging(WorkstreamBrief.receipts(row["note_rows"], kinds: ["answer", "peer"])) { _, _ in .init(kind: "", bytes: 0) }
@@ -212,6 +216,12 @@ struct BotWorkItem: Identifiable, Equatable {
     /// what it left, so it reads neither Waiting nor Needs you.
     var isForItsBot: Bool {
         kind == .workstream && !isClosed && status == "waiting" && assignmentState == "blocked"
+    }
+
+    /// A saved report whose update to Bot Chat was refused or timed out.
+    /// Delivery says nothing about the outcome of the work itself.
+    var hasUnconfirmedReport: Bool {
+        isForItsBot && screenAsk.isEmpty && reportDeliveryUnconfirmed
     }
 
     /// Waiting on the user: an approval or a question in its chat, or a
@@ -291,6 +301,7 @@ struct BotWorkItem: Identifiable, Equatable {
         case .askIn:
             return status == "done" ? AppLocalization.string("Answered") : AppLocalization.string("\(otherBot) asks")
         case .workstream:
+            if hasUnconfirmedReport { return AppLocalization.string("Delivery unconfirmed", table: .bots) }
             if isForItsBot { return AppLocalization.string("Bot will check", table: .bots) }
             return Self.statusWord(isHeldUp ? "waiting" : status)
         }
