@@ -3017,6 +3017,16 @@ final class PushNotificationService: ObservableObject {
                                   seen: Self.e2eSeenStore)
     }
 
+    /// The confirmation a push that verifies is about, to open its panel;
+    /// opening it leaves the push's one answer unspent.
+    func confirmTarget(_ userInfo: [AnyHashable: Any]) -> ApprovalAnswerTarget? {
+        let target = Self.approvalAnswerTarget(userInfo, approve: false, records: Self.e2eKeyStore.records(),
+                                               knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
+                                               keysProvisioned: NotificationSharedSettings.keysProvisioned,
+                                               seen: E2ESeenStore(url: nil))
+        return target?.confirmID == nil ? nil : target
+    }
+
     /// What Approve or Reject on `userInfo` answers, from its verified data
     /// only; nil when it can't answer: Approve on a push that showed no
     /// command, a push that doesn't verify, or one already answered (each

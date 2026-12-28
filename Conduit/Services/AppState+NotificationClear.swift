@@ -113,7 +113,9 @@ extension AppState {
         let center = UNUserNotificationCenter.current()
         let delivered = NotificationClear.itemsDeliveredAtOrBefore(await center.deliveredNotifications(), askedAt) { $0.date }
         let answered = delivered.map(\.request).filter {
-            ReadChatHint.isAnsweredConfirm($0.content.userInfo, dashboardID: dashboardID, profile: profile, waiting: waiting)
+            // The notice that an answer didn't go carries its push.
+            ReadChatHint.isAnsweredConfirm(ApprovalNotifications.notSentPush($0.content.userInfo) ?? $0.content.userInfo,
+                                           dashboardID: dashboardID, profile: profile, waiting: waiting)
         }
         guard !answered.isEmpty else { return }
         center.removeDeliveredNotifications(withIdentifiers: answered.map(\.identifier))

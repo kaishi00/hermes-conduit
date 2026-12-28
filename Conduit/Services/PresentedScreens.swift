@@ -952,10 +952,12 @@ final class PresentedScreensSync: ObservableObject {
 
     /// A confirmation answered from its notification: off screen, with
     /// nothing left to report.
-    func drop(id: String) {
-        guard let gone = prompts.first(where: { $0.id == id }) else { return }
-        prompts.removeAll { $0.id == id }
-        userTurnWhenShown[gone.panelKey] = nil
+    /// `far` is its dashboard when that isn't the one on screen.
+    func drop(id: String, profile: String, far: UUID?) {
+        guard let index = prompts.firstIndex(where: {
+            $0.id == id && $0.farDashboard == far && Self.sameProfile($0.profile, profile)
+        }) else { return }
+        userTurnWhenShown[prompts.remove(at: index).panelKey] = nil
     }
 
     /// Takes confirmations whose time ran out off screen (the host counts

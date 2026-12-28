@@ -180,9 +180,14 @@ extension AppStateVoiceCapabilityTests {
                                      ["id": "p2", "title": "Buy?", "preview": "Hi", "action_label": "Buy"]]]
         }
         XCTAssertEqual(waiting, ["p1", "p2"])
-        sync.drop(id: "p1")
+        // The same id from another profile or dashboard is another confirmation.
+        sync.drop(id: "p1", profile: "coder", far: nil)
+        sync.drop(id: "p1", profile: "default", far: UUID())
+        XCTAssertEqual(sync.prompts.map(\.id), ["p1", "p2"])
+        sync.drop(id: "p1", profile: "Default", far: nil)
         XCTAssertEqual(sync.prompts.map(\.id), ["p2"])
-        XCTAssertNil(defaults.dictionary(forKey: "conduit.presentedScreens.results.v1"))
+        let kept = defaults.dictionary(forKey: "conduit.presentedScreens.results.v1") as? [String: [[String: Any]]]
+        XCTAssertNil(kept?["host|default"])
     }
 
     /// A live call's decline is the user's too (issue 2039): the model

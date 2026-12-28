@@ -50,14 +50,42 @@ extension AppState {
         do {
             let response = try await bridge.requestJSON(path: path, method: "POST",
                                                         body: target.body(approve: approve, installationID: agentSettings.installationID),
-                                                        timeoutMilliseconds: timeoutMilliseconds)
+                                                        timeoutMilliseconds: timeoutMilliseconds,
+                                                        readsOnly: false,
+                                                        // Its answer stands though another dashboard is shown since.
+                                                        acceptAfterSwitch: true)
             let outcome = ApprovalAnswerOutcome.from(response)
             // Answered or over: its panel goes, without waiting for the next exchange.
-            if let id = target.confirmID, outcome == .answered || outcome == .notWaiting { presentedScreens.drop(id: id) }
+            if let id = target.confirmID, outcome == .answered || outcome == .notWaiting {
+                let owner = target.dashboardID.flatMap(UUID.init(uuidString:))
+                presentedScreens.drop(id: id, profile: target.profile ?? "default", far: owner == activeDashboardID ? nil : owner)
+            }
             return outcome
         } catch {
             return .failed
         }
+    }
+
+    /// A tap on a confirmation's notification, its Review, or the notice
+    /// that its answer didn't go: its panel shows once its dashboard is
+    /// exchanged with. A saved dashboard that isn't combined with the one in
+    /// use is switched to first, as a chat's push does, never ending a call.
+    /// Only a push that verifies picks a dashboard.
+    func openPhoneChangesPush(_ push: [AnyHashable: Any]) async {
+        if let target = PushNotificationService.shared.confirmTarget(push) {
+            releaseLaunchDashboardChoice(for: "a confirmation's notification")
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .seconds(20))
+            while activeDashboardID == nil, clock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+            }
+            let owner = PulseQuietTarget(dashboardID: target.dashboardID, gatewayID: target.gatewayID)
+            if case .switchFirst(let id) = pulseQuietOwnership(owner),
+               !(isInCombinedGroup(id) && isInCombinedGroup(activeDashboardID)), !isCallEndingDashboardSwitch(to: id) {
+                await switchDashboard(to: id)
+            }
+        }
+        await handlePhoneChangesPush(push)
     }
 }
 
