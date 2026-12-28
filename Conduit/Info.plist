@@ -95,6 +95,10 @@
 			</array>
 		</dict>
 	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>googlegmail</string>
+	</array>
 	<key>ConduitDraftLanguages</key>
 	<array/>
 	<key>ITSAppUsesNonExemptEncryption</key>

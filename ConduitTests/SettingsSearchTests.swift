@@ -166,6 +166,20 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(hidden.contains { $0.label == AppLocalization.string("Shared with you", table: .rooms) })
     }
 
+    /// Gmail's setting is found on the Chat page, as this device's own, and
+    /// left out where the page doesn't draw it (a Mac).
+    func testGmailsSettingIsFoundUnlessLeftOut() throws {
+        let scopes = try XCTUnwrap(SettingsScopes(.chat, profileName: "Furina", syncs: true))
+        let shown = SettingsSearch.cardResults(pageTitles: [.chat: "Chat"], scopes: [.chat: scopes])
+        let row = AppLocalization.string("Open conversations in the Gmail app", table: .settings)
+        let found = SettingsSearch.search(shown, query: "gmail")
+        XCTAssertEqual(found.first { $0.label == row }?.page, .chat)
+        XCTAssertEqual(found.first { $0.label == row }?.scope, AppLocalization.string("This device only"))
+        let hidden = SettingsSearch.cardResults(pageTitles: [.chat: "Chat"], excluding: [.key("Gmail", .settings)])
+        XCTAssertFalse(hidden.contains { $0.label == row || $0.label == AppLocalization.string("Gmail", table: .settings) })
+        XCTAssertTrue(hidden.contains { $0.label == AppLocalization.string("Long replies", table: .settings) })
+    }
+
     func testARowIsFoundByTheChoicesItsPickerOffers() {
         let results = SettingsSearch.cardResults(pageTitles: [.appearance: "Appearance"])
         let found = SettingsSearch.search(results, query: AppLocalization.string("Dark"))
