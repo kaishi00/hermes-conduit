@@ -247,7 +247,8 @@ extension AppState {
         case .route:
             // Pulse's chat shows as its cards: a push with no end-to-end
             // encryption has no Pulse mark, so its chat says so.
-            if showsPulseScreen, let home = pulseHomeChat, chat.shares([home]) { return true }
+            if showsPulseScreen, let home = pulseHomeChat, chat.shares([home]),
+               target.profile.map({ profilesMatch($0, pulseHomeProfile) }) ?? true { return true }
             // A held dot isn't a read: its reply's notification stays.
             if AppIconBadge.isRead(chat, rows: appIconBadgeRows.map {
                 (Self.ids($0), hasUnseenActivity($0))
@@ -265,7 +266,10 @@ extension AppState {
                 deliveredAt: deliveredAt
             )
         case .switchFirst(let dashboardID):
-            if chat.shares(Array(farPulseHomes(in: dashboardID))) { return true }
+            let farPulseProfile = combinedDashboardPulse[dashboardID]?.profile
+                ?? pulseRememberedProfiles[dashboardID.uuidString] ?? Self.pulseDefaultProfile
+            if chat.shares(Array(farPulseHomes(in: dashboardID))),
+               target.profile.map({ profilesMatch($0, farPulseProfile) }) ?? true { return true }
             let farRows = (combinedDashboardChats[dashboardID]?.sessions ?? []).map {
                 (Self.ids($0), isFarSessionUnread($0, in: dashboardID))
             }

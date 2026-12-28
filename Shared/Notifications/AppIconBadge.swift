@@ -178,6 +178,8 @@ enum AppIconBadge {
     ) -> Bool {
         guard let defaults, let id = dashboardID.flatMap(UUID.init(uuidString:))?.uuidString else { return false }
         let key = pulseDueKeyPrefix + id
+        // Pulse lists a hundred cards: a number past that is a mistake.
+        let count = count.map { min(max($0, 0), 100) }
         guard defaults.object(forKey: key) as? Int != count else { return false }
         if let count { defaults.set(count, forKey: key) } else { defaults.removeObject(forKey: key) }
         return true
