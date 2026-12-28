@@ -72,7 +72,10 @@ struct GuestReminderCallSheet: View {
         // Swiping it away would leave it ringing for nobody: Decline or Answer says which.
         .interactiveDismissDisabled(!isFinished)
         .onAppear { if !isOver { calls.shown() } }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { calls.left() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { calls.left() }
+            if phase == .active, !isOver { calls.shown() }
+        }
         .onChange(of: calls.phase) { _, _ in
             if let status { UIAccessibility.post(notification: .announcement, argument: status) }
         }

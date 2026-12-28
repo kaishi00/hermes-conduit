@@ -460,8 +460,9 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A guest's reminder that calls: Conduit in front rings itself, so no second sound, but its Answer and
         // Decline stay within reach (behind a sign-in, or once Conduit is left).
         if notification.request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier {
+            let tap = GuestNotifications.ringTap(userInfo: notification.request.content.userInfo)
             Task { @MainActor in
-                completionHandler(GuestReminderCalls.presentation(inUse: GuestReminderCalls.isInUse))
+                completionHandler(GuestReminderCalls.presentation(inUse: tap.map { GuestApp.shared.reminderCalls.offer($0) } ?? false))
             }
             return
         }

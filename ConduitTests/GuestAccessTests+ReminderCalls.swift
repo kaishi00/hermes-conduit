@@ -391,6 +391,43 @@ extension GuestAccessTests {
         XCTAssertEqual(rig.voice.spoken.count, 1)
     }
 
+    /// Its minute ends, or another device settles it, before that screen is back: nothing is asked, and the sound is free.
+    @MainActor
+    func testAnAnswerStillWaitingForItsScreenEndsWithTheRing() async throws {
+        for elsewhere in [false, true] {
+            let rig = try ringRig()
+            rig.cover.isOn = true
+            XCTAssertTrue(rig.calls.open(tap(rig), answer: true))
+            XCTAssertTrue(rig.audio.hasGuestCall)
+            if elsewhere { rig.calls.over(id: Self.ringID, outcome: "answered", from: rig.session) } else { rig.clock.advance(61) }
+            await settles(rig, elsewhere ? .notSaid("Answered on another device") : Self.missed)
+            XCTAssertFalse(rig.audio.hasGuestCall)
+            rig.cover.isOn = false
+            rig.calls.shown()
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
+        }
+    }
+
+    /// The push alone, with the mailbox out of reach: Conduit in use rings from it, else its notification does.
+    @MainActor
+    func testItsPushRingsOnItsOwn() throws {
+        let rig = try ringRig()
+        XCTAssertTrue(rig.calls.offer(tap(rig)))
+        XCTAssertEqual(rig.calls.ring?.id, Self.ringID)
+        XCTAssertEqual(rig.calls.phase, .ringing)
+        offer(rig)  // the mailbox, later
+        rig.calls.decline()
+        XCTAssertTrue(rig.calls.offer(tap(rig)), "settled: its notification stays silent")
+        XCTAssertNil(rig.calls.ring)
+
+        let away = try ringRig(active: false)
+        XCTAssertFalse(away.calls.offer(tap(away)))
+        XCTAssertNil(away.calls.ring)
+        let gone = try ringRig()
+        XCTAssertFalse(gone.calls.offer(tap(gone, owner: String(repeating: "x", count: 43))))
+    }
+
     @MainActor
     func testASignInComingOverItEndsTheReading() async throws {
         let rig = try ringRig()
@@ -437,14 +474,25 @@ extension GuestAccessTests {
         var tries = 0
         let rig = try ringRig { opened in
             tries += 1
-            return tries < 3 ? [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
+            return tries < 8 ? [("guest.reply", .obj(["req": opened.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
                 : Self.ok(opened, .obj([:]))
         }
         offer(rig)
         rig.calls.decline()
-        for _ in 0..<300 where tries < 3 { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<500 where tries < 8 { try await Task.sleep(for: .milliseconds(20)) }
         try await Task.sleep(for: .milliseconds(300))
-        XCTAssertEqual(Self.asked(rig.mailbox), ["decline", "decline", "decline"], "and no more once it's heard")
+        XCTAssertEqual(Self.asked(rig.mailbox), Array(repeating: "decline", count: 8), "and no more once it's heard")
+
+        // Taken back meanwhile: nothing more is said about it.
+        let gone = try ringRig { [("guest.reply", .obj(["req": $0.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))] }
+        offer(gone)
+        gone.calls.decline()
+        for _ in 0..<300 where Self.asked(gone.mailbox).isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(gone.session.update { access in access.bots.removeAll { $0.id == "furina" } })
+        try await Task.sleep(for: .milliseconds(400))
+        let said = Self.asked(gone.mailbox).count
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(Self.asked(gone.mailbox).count, said)
     }
 
     @MainActor

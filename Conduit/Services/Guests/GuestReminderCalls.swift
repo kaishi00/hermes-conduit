@@ -134,11 +134,23 @@ final class GuestReminderCalls: ObservableObject {
         begin(ring, .ringing)
     }
 
+    /// Its push, come while Conduit is in use: rings here too, for the mailbox may be out of reach. False when
+    /// it can't, and its notification has to.
+    func offer(_ tap: GuestRingTap) -> Bool {
+        guard isActive() else { return false }
+        if app.store.unreadable { app.store.reload() }
+        app.refresh()
+        guard let session = app.session(ownerInbox: tap.owner), session.isLive else { return false }
+        guard tap.ring.isRinging(at: now()) else { return true }
+        offer(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, from: session)
+        return true
+    }
+
     /// `guest.ring_over`: another device settled it, or nobody did.
     func over(id: String, outcome: String, from session: GuestSession) {
         settle(id, session.access.ownerInbox)
         if outcome == "withdrawn" { session.dismissArrivedReminder(id: id) }
-        guard let ring, ring.id == id, ring.guest.owner == session.access.ownerInbox, phase == .ringing else { return }
+        guard let ring, ring.id == id, ring.guest.owner == session.access.ownerInbox, isWaiting else { return }
         // Taken back: its words aren't shown any more either.
         if outcome == "withdrawn" { self.ring?.text = "" }
         finish(.notSaid(GuestRingNotifications.overText(outcome)))
@@ -188,7 +200,8 @@ final class GuestReminderCalls: ObservableObject {
               session.access.bots.contains(where: { $0.id == tap.bot }) else { return }
         if ring?.id == tap.ring.id, ring?.guest.owner == tap.owner { close() }
         settle(tap.ring.id, tap.owner)
-        await tellDeclined(tap.ring.id, until: tap.ring.until, session)
+        let guest = ShareDraftGuest(owner: tap.owner, bot: tap.bot, share: session.share(of: tap.bot))
+        await tellDeclined(tap.ring.id, until: tap.ring.until, guest, session)
     }
 
     /// Decline on one that can't be read yet (the Keychain, just after a launch): tried again for a few seconds.
@@ -228,17 +241,17 @@ final class GuestReminderCalls: ObservableObject {
         close()
         settle(ring.id, ring.guest.owner)
         guard let session else { return }
-        Task { await tellDeclined(ring.id, until: ring.until, session) }
+        Task { await tellDeclined(ring.id, until: ring.until, ring.guest, session) }
     }
 
     /// Returns after the first try, for a notification's button has little time. One the owner's Hermes
-    /// didn't hear is said again while it still rings elsewhere.
-    private func tellDeclined(_ id: String, until: Date, _ session: GuestSession) async {
+    /// didn't hear is said again while its minute lasts and the bot is still shared.
+    private func tellDeclined(_ id: String, until: Date, _ guest: ShareDraftGuest, _ session: GuestSession) async {
         guard await !isHeard(id, session) else { return }
         Task { [now, retryDelay] in
-            for _ in 0..<5 {
+            while now() < until {
                 try? await Task.sleep(for: .seconds(retryDelay))
-                guard session.isLive, now() < until else { return }
+                guard now() < until, app.sharing(guest) != nil else { return }
                 if await isHeard(id, session) { return }
             }
         }
@@ -280,6 +293,9 @@ final class GuestReminderCalls: ObservableObject {
 
     static var soundTaken: String { AppLocalization.string("Another call is on, so it wasn't read aloud.", table: .rooms) }
     private var missed: String { AppLocalization.string("Missed reminder") }
+
+    /// Not asked yet: ringing, or answered with its screen still to come.
+    private var isWaiting: Bool { phase == .ringing || phase == .answering(asked: false) }
 
     /// One is on screen that isn't finished.
     private var isBusy: Bool {
@@ -328,10 +344,10 @@ final class GuestReminderCalls: ObservableObject {
             guard self?.ring?.id == ring.id else { return }
             self?.close()
         }
-        guard phase == .ringing else { return }
+        guard isWaiting else { return }
         timer = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self, self.ring?.id == ring.id, self.phase == .ringing else { return }
+                guard let self, self.ring?.id == ring.id, self.isWaiting else { return }
                 if self.now() >= ring.until { return self.finish(.notSaid(self.missed)) }
                 try? await Task.sleep(for: .milliseconds(500))
             }
