@@ -452,6 +452,8 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
         awaitingSetup = nil
         readinessCheck = nil
         readinessResponseOpen = false
+        readinessAskGraceTask?.cancel()
+        readinessAskGraceTask = nil
         setupTimeoutTask?.cancel()
         setupTimeoutTask = nil
         keepaliveTask?.cancel()
@@ -676,6 +678,10 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
                 // call's: it plays though the server never ended the check's
                 // (notifier issue 2085).
                 guard readinessCheck == nil, readinessResponseStarted else {
+                    // It may be the check's own, whose ask can take a cold
+                    // server longer than the grace: the full timeout holds.
+                    readinessAskGraceTask?.cancel()
+                    readinessAskGraceTask = nil
                     readinessResponseStarted = true
                     return
                 }
@@ -801,6 +807,8 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
         awaitingSetup = nil
         readinessCheck = nil
         readinessResponseOpen = false
+        readinessAskGraceTask?.cancel()
+        readinessAskGraceTask = nil
         setupTimeoutTask?.cancel()
         setupTimeoutTask = nil
         keepaliveTask?.cancel()

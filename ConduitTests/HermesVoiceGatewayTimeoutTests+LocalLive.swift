@@ -511,6 +511,26 @@ extension HermesVoiceGatewayTimeoutTests {
         session.stop()
     }
 
+    func testLocalLiveSessionGivesTheChecksOwnResponseTheFullTimeoutToAsk() async throws {
+        let (session, sockets) = makeLocalLiveSession(readinessAskGrace: .milliseconds(20))
+        session.start()
+        await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
+        let socket = try XCTUnwrap(sockets().first)
+        socket.deliver(["type": "session.updated"])
+        let marker = try await localLiveReadinessMarker(socket)
+        // The server's own line ends, and the check's response starts: a
+        // cold model may ask long after the grace.
+        socket.deliver(["type": "response.created"])
+        socket.deliver(["type": "response.done"])
+        socket.deliver(["type": "response.created"])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(session.state, .connecting)
+        socket.deliver(["type": "conduit.turn", "turn_id": "ready", "text": marker])
+        await localLiveSettle(until: { session.state != .connecting })
+        XCTAssertEqual(session.state, .ready)
+        session.stop()
+    }
+
     func testLocalLiveSessionFailsWhenTheServerAnswersWithoutAskingHermes() async throws {
         let (session, sockets) = makeLocalLiveSession(readinessAskGrace: .milliseconds(20))
         session.start()
