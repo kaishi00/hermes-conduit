@@ -69,8 +69,8 @@ final class PageFiles: ObservableObject {
     }
 
     private func fetch(_ path: String?, client: PagesClient, files: GatewayMediaDataURLResolver?) async -> Refusal? {
-        let path = path?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !path.isEmpty else { return .badRequest }
+        // Asked for to its last character: a name can end in a space.
+        guard let path, !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .badRequest }
         let listed: ArtifactItem?
         do {
             listed = try await client.file(path)

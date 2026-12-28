@@ -341,6 +341,8 @@ struct HTMLPreviewBlock<Fallback: View>: View {
     private func openFullScreen() {
         endInteraction()
         guard let page = SheetPage(state) else { return }
+        // A file still on its way doesn't wait under the full screen.
+        pageFiles.leave()
         sheetPage = page
     }
 
@@ -1033,7 +1035,10 @@ struct HTMLPreviewWebView: UIViewRepresentable {
         func openFile(_ path: String?) async -> String? {
             guard let opensFile else { return PageFiles.Refusal.unavailable.rawValue }
             guard tap.take() else { return PageFiles.Refusal.notAllowed.rawValue }
-            return await opensFile(path)
+            let refusal = await opensFile(path)
+            // Tapped while that one was on its way: not another file's tap.
+            tap.forget()
+            return refusal
         }
 
         /// Loads once per page; SwiftUI calls this on every update.
@@ -1042,6 +1047,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
             notifyWillReload()
             self.html = html
             reloads = MarkupReloads()
+            tap.forget()
             view.loadHTMLString(html, baseURL: HTMLPreviewPage.baseURL)
         }
 
@@ -1064,6 +1070,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
             guard !html.isEmpty else { return }
             if reloads.mayReload() {
                 notifyWillReload()
+                tap.forget()
                 webView.loadHTMLString(html, baseURL: HTMLPreviewPage.baseURL)
             } else {
                 onFailed?()
