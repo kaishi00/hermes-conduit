@@ -79,7 +79,7 @@ final class CarPlayGuestCoordinator {
     private(set) var isListPresented = false
     private var shownRows: [CarPlayGuestRow]?
     private(set) var template: CPVoiceControlTemplate?
-    private var templateControls: CarPlayVoiceControls?
+    private(set) var templateControls: CarPlayVoiceControls?
     /// The voice screen on the car while its replacement is on the way.
     private var replaced: (template: CPVoiceControlTemplate, controls: CarPlayVoiceControls?, screen: UInt64)?
     private(set) var isTemplatePresented = false

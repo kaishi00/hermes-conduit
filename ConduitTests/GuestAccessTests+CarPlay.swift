@@ -764,7 +764,8 @@ extension GuestAccessTests {
         let turn = try XCTUnwrap(car.mailbox.bodies("guest.classic").first?["turn"])
         let done = Self.says("Hello")(turn)
         try car.mailbox.deliver(kind: done[0].0, body: done[0].1, link: "dev_owner")
-        try await waitUntil { car.guest.call?.phase == .muted }
+        // Until its screen is on the car there's no Listen to tap.
+        try await waitUntil { car.guest.call?.phase == .muted && car.guest.isTemplatePresented && car.guest.templateControls?.isMicrophoneMuted == true }
         XCTAssertEqual(car.voice.spoken, ["Hello"], "the answer is still read")
         XCTAssertEqual(car.live, 0)
         XCTAssertTrue(car.captures.dropFirst(2).allSatisfy { $0.startCount == 0 }, "never opened")
