@@ -98,7 +98,6 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages[1].tool?.output, "file body")
         XCTAssertEqual(harness.appState.messages[2].content, "Here it is.")
         XCTAssertEqual(harness.appState.messages[2].timestamp, "2026-09-01T10:00:06Z")
-        XCTAssertNil(harness.appState.chatOnScreen.chatUpdateRead, "A separate history response doesn't confirm the idle snapshot's tail")
     }
 
     // MARK: - Hermes display projection on the reload path
@@ -474,7 +473,6 @@ final class CompactResumeTranscriptTests: XCTestCase {
             harness.appState.messages.map { $0.content },
             ["Legacy persisted prompt", "Legacy persisted reply"]
         )
-        XCTAssertNotNil(harness.appState.chatOnScreen.chatUpdateRead, "The fallback returned the rows with the idle snapshot")
     }
 
     // MARK: - Hermes' resume size limit (issue 2025)
@@ -656,7 +654,6 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.map { $0.content }, ["Long chat", "Kept"])
         XCTAssertNil(harness.appState.errorMessage)
 
-        XCTAssertNil(harness.appState.chatOnScreen.chatUpdateRead, "The compact fallback read rows separately from the idle snapshot")
         // Refused again with no history source: the rows on screen stay.
         // A source that isn't there can't be read before a send either, so
         // sends aren't held for it; the next return reads it.
@@ -665,7 +662,6 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.map { $0.content }, ["Long chat", "Kept"])
         XCTAssertNil(harness.appState.errorMessage)
         XCTAssertFalse(harness.appState.transcriptFreshnessIsStale)
-        XCTAssertNil(harness.appState.chatOnScreen.chatUpdateRead, "Kept rows are not proof, even when sends remain allowed")
     }
 
     /// A history read that failed for now, after Hermes refused the whole
@@ -712,6 +708,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.map { $0.content }, ["Long chat", "Kept"])
         XCTAssertNil(harness.appState.errorMessage)
         XCTAssertTrue(harness.appState.transcriptFreshnessIsStale)
+        XCTAssertTrue(harness.appState.chatOnScreen.chatUpdateFailed)
     }
 
     /// Kept rows keep their paging window, so what Load earlier brought in
@@ -3353,6 +3350,49 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(app.messages.map(\.content), ["Start the example job", "The example job is complete."])
     }
 
+    /// A Bot Chat's own tries come first. Once they're used up nothing would
+    /// read it again, so the chat says so; Retry only reads.
+    func testABotChatWhoseReadsAllFailSaysSoUntilARetryWorks() async throws {
+        let failing = Flag()
+        var tail = [transcriptRow(1, role: "user", content: "Start the example job")]
+        let clock = TestClock()
+        let app = try await openBotChat { sessionID in
+            if failing.isOn { return .failed(URLError(.timedOut)) }
+            return self.tailPagePayload(sessionId: sessionID, rows: tail, offset: 0)
+        }
+        app.chatSyncNow = { clock.now }
+        tail.append(transcriptRow(2, role: "assistant", content: "The example job is complete."))
+        failing.isOn = true
+        app.handleStreamEvent(.sessionsChanged)
+        for attempt in 1...BotChatTailRead.maximumFailures {
+            if attempt > 1 {
+                clock.now += BotChatTailRead.retryInterval
+                await app.openChatSyncTick()
+            }
+            XCTAssertFalse(app.chatOnScreen.chatUpdateFailed, "Before try \(attempt)")
+            try await XCTUnwrap(app.openChatSyncRead).value
+        }
+        XCTAssertTrue(app.chatOnScreen.chatUpdateFailed)
+        XCTAssertFalse(app.transcriptFreshnessIsStale, "Sending is held back no more than before")
+
+        app.retryChatUpdateCheck()
+        try await XCTUnwrap(app.openChatSyncRead).value
+        XCTAssertTrue(app.chatOnScreen.chatUpdateFailed, "The retry failed too")
+
+        failing.isOn = false
+        app.composerPrefillText = "Half a message"
+        app.retryChatUpdateCheck()
+        let retry = try XCTUnwrap(app.openChatSyncRead)
+        app.retryChatUpdateCheck()
+        XCTAssertEqual(app.openChatSyncRead, retry, "A second tap starts no second read")
+        await retry.value
+        XCTAssertFalse(app.chatOnScreen.chatUpdateFailed)
+        XCTAssertEqual(app.messages.map(\.content), ["Start the example job", "The example job is complete."])
+        XCTAssertEqual(app.composerPrefillText, "Half a message")
+        XCTAssertEqual(app.turnState, .idle)
+        XCTAssertTrue(app.chatOnScreen.chatUpdateChecks.isEmpty)
+    }
+
     func testBotChatTailReadKeepsANewerChangeAndGivesUpAfterThreeFailures() {
         let start = Date(timeIntervalSince1970: 0)
         var read = BotChatTailRead()
@@ -3368,8 +3408,8 @@ final class CompactResumeTranscriptTests: XCTestCase {
         read.noteFailed(generation: current, at: start)
         XCTAssertFalse(read.isDue(sessionID: "a", now: start + 4))
         XCTAssertTrue(read.isDue(sessionID: "a", now: start + 5))
-        read.noteFailed(generation: current, at: start + 5)
-        read.noteFailed(generation: current, at: start + 10)
+        XCTAssertFalse(read.noteFailed(generation: current, at: start + 5))
+        XCTAssertTrue(read.noteFailed(generation: current, at: start + 10))
         XCTAssertFalse(read.isDue(sessionID: "a", now: start + 60), "Three failures give the change up")
 
         // The catalog's retry of a failed read carries no new signal.

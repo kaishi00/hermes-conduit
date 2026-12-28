@@ -2034,7 +2034,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
             harness.appState.messages, messagesBefore,
             "An unchanged tail must not replace the transcript"
         )
-        XCTAssertNotNil(harness.appState.chatOnScreen.chatUpdateRead, "The unchanged bounded read proves the tail")
+        XCTAssertFalse(harness.appState.chatOnScreen.chatUpdateFailed, "A read that worked says nothing")
         XCTAssertEqual(harness.appState.turnState, .idle)
         XCTAssertTrue(harness.appState.composerIsEnabled)
         XCTAssertFalse(harness.appState.turnStateIsStale)
@@ -5386,36 +5386,6 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         XCTAssertFalse(state.chatUpdateIsChecking(conversation: key))
     }
 
-    func testBusyResumeThenBufferedIdleDoesNotConfirmTheTranscript() async {
-        let active = session("stored-a")
-        let resumeGate = LifecycleSuspension()
-        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
-            loadCatalog: { _, _ in [active] },
-            openSession: { _, sessionID, _ in
-                SessionResumeResult(
-                    sessionId: sessionID,
-                    messages: [ChatMessage(id: "100", role: .user, content: "Question", timestamp: "1")],
-                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(true)])
-                )
-            },
-            afterResumeApplied: { _, _ in await resumeGate.suspend() }
-        ))
-        let state = harness.appState
-        let box = await installConnectedClient(into: harness)
-        state.sessions = [active]
-        state.activeSessionId = active.id
-        let open = Task { @MainActor in await state.openSession(active.id) }
-        await resumeGate.waitUntilSuspended()
-        XCTAssertEqual(state.turnState, .running)
-        state.handleStreamEvent(.sessionBusy(sessionId: active.id, busy: false))
-        resumeGate.resume()
-        let opened = await open.value
-        XCTAssertTrue(opened)
-        XCTAssertEqual(state.turnState, .idle)
-        XCTAssertNil(state.chatOnScreen.chatUpdateRead, "The idle edge didn't read the finished tail")
-        box.client.disconnect()
-    }
-
     // MARK: - Round 3: durable-anchor evidence model
 
     /// Case A: the pre-submit conversation holds an optimistic local row
@@ -6189,6 +6159,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         XCTAssertEqual(harness.appState.turnState, .idle)
         XCTAssertFalse(harness.appState.turnStateIsStale)
         XCTAssertTrue(harness.appState.transcriptFreshnessIsStale)
+        XCTAssertTrue(harness.appState.chatOnScreen.chatUpdateFailed, "The chat says its read failed")
 
         let submitted = await harness.appState.submitComposer(text: "Follow-up")
         XCTAssertTrue(submitted)

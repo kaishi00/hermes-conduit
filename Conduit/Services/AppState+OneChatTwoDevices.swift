@@ -376,18 +376,10 @@ extension AppState {
             noteConnectionStep("Chat read left to the reconnect")
             return
         }
-        let probe = LiveSessionStatus(runtimeSessionId: sessionID, storedSessionId: sessionID, status: "idle")
         startOpenChatSyncRead(sessionID: sessionID, expectsRunning: false, callsOffCheck: false) { appState in
-            let token = appState.beginReconciliation()
-            await appState.reconcileForegroundCrossSurfaceActivity(
-                livenessIsRunning: false,
-                requestedSessionID: sessionID,
-                probeRow: probe,
-                reconciliationToken: token,
-                automaticWorkToken: nil,
-                // A turn begun since would lose its stream to a resume.
-                resumeFallbackAllowed: { await appState.openChatIsIdleOnServer(sessionID) }
-            )
+            let end = appState.beginChatUpdateCheck()
+            defer { end() }
+            await appState.readNewestRows(sessionID: sessionID)
             // A read that failed leaves the turn's reply unread: the chat
             // is refreshed as before, unless a turn began there since, whose
             // stream a resume would cut.
@@ -395,6 +387,32 @@ extension AppState {
                await appState.openChatIsIdleOnServer(sessionID) {
                 await appState.refreshActiveSession()
             }
+        }
+    }
+
+    /// The newest rows of the open chat, which sits idle here, merged under
+    /// what's drawn; the whole chat only where they can't tell, and only
+    /// while the registry says nothing runs there.
+    private func readNewestRows(sessionID: String) async {
+        let probe = LiveSessionStatus(runtimeSessionId: sessionID, storedSessionId: sessionID, status: "idle")
+        let token = beginReconciliation()
+        await reconcileForegroundCrossSurfaceActivity(
+            livenessIsRunning: false,
+            requestedSessionID: sessionID,
+            probeRow: probe,
+            reconciliationToken: token,
+            automaticWorkToken: nil,
+            // A turn begun since would lose its stream to a resume.
+            resumeFallbackAllowed: { await self.openChatIsIdleOnServer(sessionID) }
+        )
+    }
+
+    /// The read a Retry asks for (`retryChatUpdateCheck`).
+    func readOpenChatAgain(sessionID: String) {
+        startOpenChatSyncRead(sessionID: sessionID, expectsRunning: false, callsOffCheck: false) { appState in
+            let end = appState.beginChatUpdateCheck()
+            defer { end() }
+            await appState.readNewestRows(sessionID: sessionID)
         }
     }
 
@@ -509,11 +527,13 @@ extension AppState {
                 .contains { $0.role == .user }
             let anchor = unstoredUserRow ? last : durableIndex.map { appState.messages[$0].id }
             let wasEmpty = appState.shownChat.persistedOrderingFrontier.isPositivelyEmpty
-            let outcome = await appState.foregroundPersistedTailOutcome(sessionId: storedID, profile: profile, using: bridge)
+            let outcome = await appState.readChatUpdateTail(sessionId: storedID, profile: profile, using: bridge)
             switch outcome {
             case .failed:
                 // Transient (timeout, 429/5xx): the next check tries again.
-                appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
+                // After the last one nothing would, so the chat says it.
+                let gaveUp = appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
+                if gaveUp, isCurrent() { appState.shownChat.chatUpdateFailed = true }
                 return
             case .unavailable, .unsupportedTailContract:
                 // No bounded tail on this host: Back and a pull to refresh
@@ -547,6 +567,7 @@ extension AppState {
                 var shown = appState.messages
                 guard AppState.answerShownCalls(&shown, from: transcript) else {
                     appState.botChatTailRead.noteRead(generation: generation)
+                    appState.shownChat.chatUpdateFailed = false
                     return
                 }
                 rows = []

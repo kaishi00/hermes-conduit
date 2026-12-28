@@ -1,66 +1,120 @@
 import Foundation
+import Observation
 
+/// What the open chat says about reading its newest messages. A chat that
+/// is up to date says nothing, and neither does a read that lands quickly.
 enum ChatUpdateStatus: Equatable {
-    case hidden, checking, confirmed, failed, restoreFailed, offline
+    case hidden, checking, failed
+}
 
-    /// The existing restore pill and offline banner already explain those failures.
-    var showsGlyph: Bool { self == .checking || self == .confirmed || self == .failed }
-
-    static func resolve(
-        reportedFailure: Self? = nil,
-        hasOtherStatus: Bool = false,
-        checking: Bool = false,
-        stale: Bool = false,
-        confirmedUntil: ContinuousClock.Instant? = nil,
-        now: ContinuousClock.Instant = ContinuousClock.now
-    ) -> Self {
-        if let reportedFailure { return reportedFailure }
-        if hasOtherStatus { return .hidden }
-        if checking { return .checking }
-        if stale { return .failed }
-        if let confirmedUntil, now < confirmedUntil { return .confirmed }
-        return .hidden
-    }
-
-    struct Read {
+/// What is true of the chat on screen right now.
+struct ChatUpdateFacts: Equatable {
+    struct Chat: Equatable {
         let dashboard: UUID?
         let conversation: ChatScrollSessionKey
-        private let expiresAt: ContinuousClock.Instant
-
-        init(dashboard: UUID?, conversation: ChatScrollSessionKey, now: ContinuousClock.Instant = ContinuousClock.now) {
-            self.dashboard = dashboard
-            self.conversation = conversation
-            expiresAt = now + .seconds(3)
-        }
-
-        func deadline(dashboard: UUID?, conversation: ChatScrollSessionKey) -> ContinuousClock.Instant? {
-            guard self.dashboard == dashboard, self.conversation == conversation else { return nil }
-            return expiresAt
-        }
     }
 
-    struct TailCheck {
-        let dashboard: UUID?
-        let conversation: ChatScrollSessionKey
-        let viewportGeneration: UInt64
-        let clientEpoch: UUID
-        let reconciliationToken: UUID?
+    /// Nil while something else on screen already speaks for the chat (a
+    /// running turn, no connection, a restore that failed, another chat on
+    /// its way in), or while the chat isn't what the user is looking at.
+    var chat: Chat?
+    var checking = false
+    var failed = false
+}
+
+/// Turns the facts into what shows, so that only a slow read is seen.
+struct ChatUpdateGate {
+    /// How long a read runs before it's shown.
+    static let delay: Duration = .milliseconds(800)
+    /// A check can take several reads: a pause this short between two
+    /// neither hides the mark nor starts the wait over.
+    static let bridge: Duration = .milliseconds(200)
+
+    private(set) var status = ChatUpdateStatus.hidden
+    private(set) var chat: ChatUpdateFacts.Chat?
+    private var checkingSince: ContinuousClock.Instant?
+    private var endedAt: ContinuousClock.Instant?
+
+    /// Takes the facts as they are at `now`. Answers how long until the same
+    /// facts would show something else, or nil when they won't.
+    mutating func step(_ facts: ChatUpdateFacts, now: ContinuousClock.Instant) -> Duration? {
+        if facts.chat != chat {
+            self = ChatUpdateGate()
+            chat = facts.chat
+        }
+        guard chat != nil else { return nil }
+        // A warning stays through its own retry, which it shows itself.
+        if status == .failed, facts.failed { return nil }
+        if status == .failed { status = .hidden }
+        if facts.checking {
+            endedAt = nil
+            let since = checkingSince ?? now
+            checkingSince = since
+            let left = Self.delay - (now - since)
+            guard left <= .zero else { return left }
+            status = .checking
+            return nil
+        }
+        guard facts.failed || checkingSince != nil else { return nil }
+        let ended = endedAt ?? now
+        endedAt = ended
+        let left = Self.bridge - (now - ended)
+        guard left <= .zero else { return left }
+        checkingSince = nil
+        endedAt = nil
+        status = facts.failed ? .failed : .hidden
+        return nil
     }
 }
 
+/// The gate on the clock, for the views that draw what it says.
+@MainActor
+@Observable
+final class ChatUpdateDisplay {
+    private var status = ChatUpdateStatus.hidden
+    private var chat: ChatUpdateFacts.Chat?
+    @ObservationIgnored private var gate = ChatUpdateGate()
+
+    /// Never what was said for another chat, even in the frame that moves to
+    /// this one.
+    func status(for facts: ChatUpdateFacts) -> ChatUpdateStatus {
+        facts.chat != nil && facts.chat == chat ? status : .hidden
+    }
+
+    /// Follows these facts until they change, which cancels the task.
+    func follow(_ facts: ChatUpdateFacts) async {
+        while !Task.isCancelled {
+            let wait = gate.step(facts, now: ContinuousClock.now)
+            if chat != gate.chat { chat = gate.chat }
+            if status != gate.status { status = gate.status }
+            guard let wait else { return }
+            try? await Task.sleep(for: wait, tolerance: .zero)
+        }
+    }
+}
+
+/// One read of the open chat's messages while it runs.
+struct ChatUpdateCheck {
+    let chat: ChatUpdateFacts.Chat
+    let viewportGeneration: UInt64
+    let clientEpoch: UUID
+    let reconciliationToken: UUID?
+}
+
 extension AppState {
+    /// Whether the chat drawn is being read now. A connection coming back
+    /// isn't that: the header says Reconnecting, and the read after it counts.
     func chatUpdateIsChecking(conversation: ChatScrollSessionKey?) -> Bool {
         guard let conversation,
               conversation == (savedCopyScrollSessionKey ?? activeChatScrollSessionIdentity.canonicalSessionKey) else { return false }
         let copy = showsOfflineChatCopy ? offlineChatPresentation : nil
         if let copy, copy.dashboardID != composerOwnerDashboardID { return false }
-        if chatIsRecoveringConnection, copy != nil || turnState == .reconnecting { return true }
-        let hasMatchingTailCheck = chatOnScreen.chatUpdateTailChecks.values.contains { check in
-            check.dashboard == composerOwnerDashboardID && check.conversation == conversation
+        let hasMatchingCheck = chatOnScreen.chatUpdateChecks.values.contains { check in
+            check.chat.dashboard == composerOwnerDashboardID && check.chat.conversation == conversation
                 && check.viewportGeneration == chatViewportTransitionGeneration && check.clientEpoch == activeClientEpoch
                 && (check.reconciliationToken == nil || check.reconciliationToken == reconciliation?.token)
         }
-        if hasMatchingTailCheck { return true }
+        if hasMatchingCheck { return true }
 
         // An any-session boundary also buffers events for an observation-only
         // runtime probe. Only reconcile's addressed resume reads the transcript.
@@ -72,41 +126,55 @@ extension AppState {
         return activeSessionId == requested || chatOwnSessionIDs(for: activeSessionId).contains(requested)
     }
 
-    /// Show activity only for the bounded read, not for its caller's entire
-    /// submit or foreground transaction. Overlapping reads each own a mark.
+    /// Notes a read of the open chat, for its mark. Overlapping reads each
+    /// have their own. Answers what ends it; ending it twice does nothing.
+    func beginChatUpdateCheck(reconciliationToken: UUID? = nil) -> @MainActor @Sendable () -> Void {
+        let chat = shownChat
+        guard chat === chatOnScreen, !Task.isCancelled,
+              let conversation = activeChatScrollSessionIdentity.canonicalSessionKey else { return {} }
+        let id = UUID()
+        chat.chatUpdateChecks[id] = ChatUpdateCheck(
+            chat: .init(dashboard: composerOwnerDashboardID, conversation: conversation),
+            viewportGeneration: chatViewportTransitionGeneration, clientEpoch: activeClientEpoch,
+            reconciliationToken: reconciliationToken
+        )
+        return {
+            if chat.chatUpdateChecks[id] != nil { chat.chatUpdateChecks.removeValue(forKey: id) }
+        }
+    }
+
+    /// The bounded read of the open chat's newest rows, with its mark. Only
+    /// the read: not its caller's whole submit or foreground transaction.
     func readChatUpdateTail(
         sessionId: String,
         profile: String,
         using bridge: DashboardTicketBridge?,
         reconciliationToken: UUID? = nil
     ) async -> ForegroundPersistedTailOutcome {
-        let chat = shownChat
-        guard chat === chatOnScreen, !Task.isCancelled,
-              bridge != nil || chatResumeLifecycleOperations.persistedTranscript != nil,
-              let conversation = activeChatScrollSessionIdentity.canonicalSessionKey else {
+        guard bridge != nil || chatResumeLifecycleOperations.persistedTranscript != nil else {
             return await foregroundPersistedTailOutcome(sessionId: sessionId, profile: profile, using: bridge)
         }
-        let id = UUID()
-        chat.chatUpdateTailChecks[id] = .init(
-            dashboard: composerOwnerDashboardID, conversation: conversation,
-            viewportGeneration: chatViewportTransitionGeneration, clientEpoch: activeClientEpoch,
-            reconciliationToken: reconciliationToken
-        )
-        let clear: @MainActor @Sendable () -> Void = {
-            if chat.chatUpdateTailChecks[id] != nil { chat.chatUpdateTailChecks.removeValue(forKey: id) }
-        }
-        defer { clear() }
+        let end = beginChatUpdateCheck(reconciliationToken: reconciliationToken)
+        defer { end() }
         return await withTaskCancellationHandler {
             await foregroundPersistedTailOutcome(sessionId: sessionId, profile: profile, using: bridge)
         } onCancel: {
-            Task { @MainActor in clear() }
+            Task { @MainActor in end() }
         }
     }
 
-    /// Presentation only. Call at an existing authoritative transcript verdict,
-    /// never when a transport or liveness check alone succeeds.
-    func noteChatUpdateRead() {
-        guard let key = activeChatScrollSessionIdentity.canonicalSessionKey else { return }
-        shownChat.chatUpdateRead = .init(dashboard: composerOwnerDashboardID, conversation: key)
+    /// Retry on "Couldn't check for new messages". It only reads: the newest
+    /// rows first, and the whole chat again where those can't tell and Hermes
+    /// says nothing runs in it. Nothing is sent, and a draft or a waiting
+    /// message stays as it is.
+    func retryChatUpdateCheck() {
+        guard let sessionID = activeSessionId, !sessionID.isEmpty, !chatOnScreenIsBusy else { return }
+        // A far chat reads on its own dashboard's runtime, as its Refresh does.
+        guard chatOnScreenIsInScope, turnState == .idle else {
+            Task { await refreshActiveSession() }
+            return
+        }
+        guard openChatSyncRead == nil, reconciliation == nil, !isChatRefreshing else { return }
+        readOpenChatAgain(sessionID: sessionID)
     }
 }

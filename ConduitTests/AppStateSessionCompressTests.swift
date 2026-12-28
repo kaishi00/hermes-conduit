@@ -1334,6 +1334,7 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(harness.appState.messages.first?.content, "Live turn row")
         XCTAssertNil(harness.appState.persistedTranscriptWindow)
         XCTAssertTrue(harness.appState.transcriptFreshnessIsStale)
+        XCTAssertFalse(harness.appState.chatOnScreen.chatUpdateFailed, "No read was made, so none failed")
         XCTAssertTrue(harness.appState.serverCompactingSessionIDs.isEmpty)
     }
 

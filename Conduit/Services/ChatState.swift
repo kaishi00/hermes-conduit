@@ -146,7 +146,6 @@ final class ChatState {
     /// A turn edge (`edgeChanges`), not observed.
     @ObservationIgnored var turnState: TurnState = .idle {
         willSet {
-            if newValue.isRunning, chatUpdateRead != nil { chatUpdateRead = nil }
             turnStateSends.send(newValue)
             if newValue != turnState {
                 edgeChanges.send()
@@ -194,9 +193,15 @@ final class ChatState {
     /// Cleared only when an authoritative transcript source proves
     /// convergence: an unchanged bounded verdict, an advancement merge, or a
     /// resume/reconcile hydration (`applyChatResume`).
-    var transcriptFreshnessIsStale = false
-    var chatUpdateRead: ChatUpdateStatus.Read?
-    var chatUpdateTailChecks: [UUID: ChatUpdateStatus.TailCheck] = [:]
+    var transcriptFreshnessIsStale = false {
+        didSet { if !transcriptFreshnessIsStale, chatUpdateFailed { chatUpdateFailed = false } }
+    }
+    /// A read of this chat's messages failed and none has worked since: the
+    /// chat says so, with a Retry. Not every stale transcript is that (a
+    /// compaction under a running turn marks one too, with no read made).
+    var chatUpdateFailed = false
+    /// The reads of this chat's messages running now, for its mark.
+    var chatUpdateChecks: [UUID: ChatUpdateCheck] = [:]
     var pendingLocalOrderingDebt: AppState.PendingLocalOrderingDebt?
     var locallyOwnedInFlightTurn: AppState.LocallyOwnedInFlightTurn?
     var persistedOrderingFrontier = AppState.PersistedOrderingFrontier()

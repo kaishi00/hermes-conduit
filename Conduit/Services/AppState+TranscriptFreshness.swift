@@ -85,8 +85,7 @@ extension AppState {
     /// open.
     func resetTranscriptLifecycleEvidence() {
         transcriptFreshnessIsStale = false
-        shownChat.chatUpdateRead = nil
-        shownChat.chatUpdateTailChecks.removeAll()
+        shownChat.chatUpdateChecks.removeAll()
         shownChat.locallyOwnedInFlightTurn = nil
         shownChat.persistedOrderingFrontier = PersistedOrderingFrontier()
         shownChat.pendingLocalOrderingDebt = nil
@@ -520,7 +519,6 @@ extension AppState {
             // ordering frontier — pure metadata the NEXT locally-owned turn
             // anchors against.
             transcriptFreshnessIsStale = false
-            if !livenessIsRunning { noteChatUpdateRead() }
             // Re-anchor the ordering frontier on this read's own validated
             // observation (see PersistedOrderingFrontier for the
             // non-monotonicity rationale).
@@ -551,6 +549,7 @@ extension AppState {
             // pre-send freshness retry and the next background's freshness
             // check re-confirm; a registry probe alone can never clear this.
             transcriptFreshnessIsStale = true
+            shownChat.chatUpdateFailed = true
         case .sourceUnavailable:
             // Positively structural: the authoritative refresh re-anchors
             // the conversation, hinted to skip the history request that just
@@ -706,7 +705,6 @@ extension AppState {
         // accepted page re-establishes the persisted ordering frontier, and
         // that page covers any outstanding local ordering debt.
         transcriptFreshnessIsStale = false
-        noteChatUpdateRead()
         shownChat.persistedOrderingFrontier = Self.orderingFrontier(from: transcript)
         shownChat.pendingLocalOrderingDebt = nil
         // The merge just made the newest persisted page local: adopt its
@@ -970,7 +968,6 @@ extension AppState {
                 switch verdict {
                 case let .unchanged(observedOrderingFrontier, _):
                     transcriptFreshnessIsStale = false
-                    noteChatUpdateRead()
                     // Re-anchor the ordering frontier on the read's validated
                     // observation (non-monotonic by design).
                     shownChat.persistedOrderingFrontier = observedOrderingFrontier

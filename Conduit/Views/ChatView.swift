@@ -116,32 +116,30 @@ struct ChatView: View {
             && (!appState.chatIsConnected || appState.copyWaitsWithNothingComing)
     }
 
-    private var chatUpdateDeadline: ContinuousClock.Instant? {
-        guard !showsOfflineCopy, appState.chatIsConnected else { return nil }
-        return appState.chatOnScreen.chatUpdateRead?.deadline(
-            dashboard: appState.composerOwnerDashboardID,
-            conversation: drawnOrFallbackScrollSessionKey
-        )
-    }
+    /// When a slow or failed read of the chat shows. One for its mark and its
+    /// warning, so the two never speak at once.
+    @State private var chatUpdate = ChatUpdateDisplay()
 
-    private func chatUpdateStatus(confirmedUntil: ContinuousClock.Instant?) -> ChatUpdateStatus {
+    /// What the reads of the chat drawn say, or no chat while another
+    /// control already speaks for it.
+    private func chatUpdateFacts() -> ChatUpdateFacts {
         guard scenePhase == .active, shell.isTabActive, !shell.isChatCovered,
               !appState.showSidebar || shell.hasChatBeside,
               appState.botChatComingOverAnother == nil,
               coverFade == nil || appState.botChatCoverBot == nil,
               !appState.showsPendingNewChat,
               !appState.chatScreenAwaitsAnotherChat || appState.chatOnItsWayShowsItsCopy,
-              !appState.chatRowsOnScreen.isEmpty else { return .hidden }
-        let failure: ChatUpdateStatus? = showsOfflineBanner ? .offline
-            : appState.showsChatRestorePill ? .restoreFailed : nil
-        let stale = appState.savedCopyIsTheOpenChats && appState.transcriptFreshnessIsStale
-        return .resolve(
-            reportedFailure: failure,
-            hasOtherStatus: (appState.savedCopyIsTheOpenChats && appState.openChatOpenFailed && !appState.isChatRefreshing)
-                || appState.chatOnScreenIsBusy,
-            checking: appState.chatUpdateIsChecking(conversation: drawnScrollSessionKey),
-            stale: stale,
-            confirmedUntil: confirmedUntil
+              !appState.chatRowsOnScreen.isEmpty,
+              // The header, the offline banner, the restore pill, an error
+              // line, the turn's own line and an opening push's pill.
+              appState.chatIsConnected, !showsOfflineBanner, !appState.showsChatRestorePill,
+              !(appState.savedCopyIsTheOpenChats && appState.openChatOpenFailed),
+              !appState.chatOnScreenIsBusy, !appState.isOpeningNotificationSession,
+              let conversation = drawnScrollSessionKey else { return ChatUpdateFacts() }
+        return ChatUpdateFacts(
+            chat: .init(dashboard: appState.composerOwnerDashboardID, conversation: conversation),
+            checking: appState.chatUpdateIsChecking(conversation: conversation),
+            failed: appState.savedCopyScrollSessionKey == nil && appState.chatOnScreen.chatUpdateFailed
         )
     }
 
@@ -423,6 +421,11 @@ struct ChatView: View {
                     .padding(.bottom, 4)
                     .transition(.opacity)
             }
+            ChatUpdateFailure(
+                display: chatUpdate,
+                facts: { chatUpdateFacts() },
+                retry: { appState.retryChatUpdateCheck() }
+            )
             planDock
             // What the chat still runs in the background: its Kanban tasks
             // (desktop issue 553) and background processes, on one line
@@ -865,10 +868,10 @@ struct ChatView: View {
                 followingChanged: {
                     scrollEventRouter.saveChatScrollPosition(for: renderedScrollSessionKey)
                 },
-                chatUpdate: {
-                    let deadline = chatUpdateDeadline
-                    return (chatUpdateStatus(confirmedUntil: deadline), deadline)
-                }
+                chatUpdate: chatUpdate,
+                chatUpdateFacts: { chatUpdateFacts() },
+                // The header's ⋯ turns while the chat is refreshed.
+                headerShowsRefresh: { appState.isChatRefreshing }
             )
         }
         // A preview in this chat offers its controls in place (#3578); the
@@ -1494,9 +1497,11 @@ private struct ChatJumpControls: View {
     let jumpToQuestion: @MainActor (String) -> Void
     let jumpToLatest: @MainActor () -> Void
     let followingChanged: @MainActor () -> Void
-    // Resolve the status here, so its observed facts don't invalidate the transcript view.
-    let chatUpdate: @MainActor () -> (ChatUpdateStatus, ContinuousClock.Instant?)
-    @State private var expiredDeadline: ContinuousClock.Instant? = nil
+    let chatUpdate: ChatUpdateDisplay
+    // Read here, so what they look at doesn't redraw the transcript.
+    let chatUpdateFacts: @MainActor () -> ChatUpdateFacts
+    let headerShowsRefresh: @MainActor () -> Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var jumpIcon: String {
         switch pendingKind {
@@ -1527,8 +1532,8 @@ private struct ChatJumpControls: View {
         let hasPendingClarify = pendingClarifyMessageID != nil
             && inputs.visibilityTrackedMessageID == pendingClarifyMessageID
             && inputs.isVisibilityTrackedMessageOffscreen
-        let (status, updateDeadline) = chatUpdate()
-        let update = status == .confirmed && expiredDeadline == updateDeadline ? .hidden : status
+        let facts = chatUpdateFacts()
+        let isChecking = chatUpdate.status(for: facts) == .checking && !headerShowsRefresh()
         ZStack(alignment: .bottom) {
             // Keeps the onChange below in place while no button shows.
             Color.clear.frame(width: 0, height: 0)
@@ -1569,8 +1574,8 @@ private struct ChatJumpControls: View {
                     tint: (hasPendingClarify ? Color.orange : Color.conduitAccent).opacity(0.14)
                 )
                 .overlay {
-                    if !hasPendingClarify, update != .hidden {
-                        ChatUpdateMark(status: update, isRing: true)
+                    if isChecking, !hasPendingClarify {
+                        ChatUpdateMark(isRing: true).transition(.opacity)
                     }
                 }
                 .accessibilityLabel(
@@ -1578,7 +1583,7 @@ private struct ChatJumpControls: View {
                         ? jumpAccessibilityLabel
                         : AppLocalization.string("Scroll to latest message")
                 )
-                .accessibilityValue(Text(verbatim: hasPendingClarify ? "" : update.spoken))
+                .accessibilityValue(Text(verbatim: isChecking && !hasPendingClarify ? ChatUpdateMark.spoken : ""))
                 .modifier(OptionalAccessibilityHint(
                     hint: hasPendingClarify && pendingKind == .question
                         ? AppLocalization.string("Scrolls to the pending question in the conversation", table: .chat)
@@ -1586,17 +1591,14 @@ private struct ChatJumpControls: View {
                 ))
                 .padding(.horizontal, 18)
                 .padding(.bottom, 14)
-            } else if update.showsGlyph {
-                ChatUpdateMark(status: update)
+            } else if isChecking {
+                ChatUpdateMark()
                     .padding(.bottom, 2)
+                    .transition(.opacity)
             }
         }
-        .task(id: updateDeadline) {
-            guard let updateDeadline else { return }
-            try? await ContinuousClock().sleep(until: updateDeadline, tolerance: .zero)
-            guard !Task.isCancelled else { return }
-            expiredDeadline = updateDeadline
-        }
+        .animation(ConduitMotion.settle, value: isChecking)
+        .task(id: facts) { await chatUpdate.follow(facts) }
         .onChange(of: inputs.isFollowingLatest) { _, _ in followingChanged() }
     }
 }
