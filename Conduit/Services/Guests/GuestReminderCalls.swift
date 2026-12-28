@@ -198,6 +198,10 @@ final class GuestReminderCalls: ObservableObject {
         // Already up, or answered already: a second tap asks nothing again. One that couldn't be
         // answered (the owner out of reach, another call on) is tried again.
         if isUp, isBusy || !answer || isSettled(ring.id, tap.owner) {
+            if tap.isSilent, phase == .ringing {
+                isSilent = true
+                sound.stop()
+            }
             if answer { self.answer() }
             return true
         }

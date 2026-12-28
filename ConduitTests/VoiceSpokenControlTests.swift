@@ -349,7 +349,7 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
     }
 
     func testWhatMayBeAGoodbye() {
-        for words in ["Bye, talk to you soon.", "Okay, goodbye then", "Hang", "Good", "Okay", "That's", "\u{90A3}\u{5C31}\u{518D}\u{89C1}\u{5566}"] {
+        for words in ["Bye, talk to you soon.", "Okay, goodbye then", "Hang", "Good", "Okay", "Thank", "All", "That's", "\u{90A3}\u{5C31}\u{518D}\u{89C1}\u{5566}"] {
             XCTAssertTrue(VoiceSpokenCommands.mayBeGoodbye(words, endPhrases: ["goodbye", "that's all", "\u{518D}\u{89C1}"]), words)
         }
         for words in ["Wait, don't hang up", "Good idea", "Hang the coat", "Byers"] {

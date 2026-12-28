@@ -173,7 +173,7 @@ enum VoiceSpokenCommands {
         stripCourtesies(&words)
         guard !words.isEmpty else { return true }
         let said = words.joined()
-        return leadingCourtesies.contains(words) || (endPhrases + alwaysGoodbye).contains { commandWords($0).joined().hasPrefix(said) }
+        return leadingCourtesies.contains { $0.joined().hasPrefix(said) } || (endPhrases + alwaysGoodbye).contains { commandWords($0).joined().hasPrefix(said) }
     }
 
     /// Whether words handed over before their turn ended may still turn
