@@ -366,7 +366,8 @@ private struct WorkstreamsGuideView: View {
         if known != kept { guides.keep(known) }
         // The second one started with the first open beside the chat: that's
         // back in one already, with nothing left to learn once it closes.
-        if let workBeside {
+        // Another dashboard's isn't this bot's: this list says nothing of it.
+        if let workBeside, workBeside.dashboardID == place.dashboardID {
             guides.noteOpened(workBeside.ref, of: workBeside.profile, on: workBeside.dashboardID, items: items)
         }
         guard !isBusy, room == .shown, workBeside == nil else { return }

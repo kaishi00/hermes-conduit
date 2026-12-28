@@ -16271,7 +16271,7 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 **Open gaps**
 - A chat's starter shows once its dashboard's plugin has answered: a chat list opened offline has no label, and neither does one from a plugin before notifier#2067.
 - A row nested under another chat (iPhone) has no room for the label; a guest can't start one.
-- A project's number of chats, and its place in the Recent order, still count Private guests' chats (Hermes counts them); its dot, working count and search don't.
+- A project whose newest chats, the ones Hermes lists with it, are all Private guests' sorts last in Recent, and one it lists none with keeps Hermes' time, which can be a guest's. A project page's own number can include a chat that became Private until the page's next read.
 - Settings > Multiplayer is shown where the plugin reports `room-links` or `guests`, or this device has guest access (Shared with you's Join as guest); on a dashboard with none of those a guest joins only from a tapped or scanned invite (#5051, #5056, #5062).
 - After Scan another, tapping the original link waits for the card to close (accepted trade-off, #5051).
 - A Shared guest can't send in an owner's chat whose turns run without the plugin's hooks (safe mode, a separate worker) or that lives on a messaging app: the reply says it didn't finish. A plugin before notifier#1989 refuses every owner-started chat this way on Hermes 1.0 and later.

@@ -631,9 +631,13 @@ final class WorkstreamsGuideTests: XCTestCase {
         appState.botWork.set(try snapshot([row("W1"), row("W4")]))
         wait(5) { guides.progress?.step == .open }
         XCTAssertEqual(guides.progress?.step, .open)
+        // Each list in a frame of its own: SwiftUI drops a second change to
+        // one value within a frame, and real reads are further apart.
+        wait(0.5)
         appState.botWork.set(try snapshot([row("W1")]))
         wait(5) { !isOpen() }
         XCTAssertFalse(isOpen())
+        wait(0.5)
         appState.botWork.set(try snapshot([row("W1"), row("W5")]))
         wait(5) { isOpen() }
         XCTAssertTrue(isOpen(), "back by itself with the next")
