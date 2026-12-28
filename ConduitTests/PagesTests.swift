@@ -575,6 +575,113 @@ final class PagesTests: XCTestCase {
         XCTAssertFalse(stub.requests.contains { $0.method == "PUT" })
     }
 
+    // MARK: - A file a page opens
+
+    private let fileRoute = "GET /api/plugins/conduit_push/artifacts/file?path=%2Fsrv%2Fout%2FQ3%20report.pdf&profile=work"
+    private let filePath = "/srv/out/Q3 report.pdf"
+
+    private func row(exists: Bool = true) -> [String: Any] {
+        ["kind": "document", "source": "delivered", "path": filePath, "name": "Q3 report.pdf", "exists": exists,
+         "session_id": "s1", "message_id": 4, "timestamp": 1_000.0]
+    }
+
+    func testAListedFileIsReadForTheProfile() async throws {
+        let stub = PagesStub()
+        stub.answers[fileRoute] = .success(["ok": true, "file": row()])
+        let item = try await stub.client(profile: "work").file(filePath)
+        XCTAssertEqual(item?.path, filePath)
+        XCTAssertEqual(item?.exists, true)
+        stub.answers[fileRoute] = .success(["ok": true, "file": NSNull()])
+        let unlisted = try await stub.client(profile: "work").file(filePath)
+        XCTAssertNil(unlisted)
+    }
+
+    func testAFileThatCannotOpenSaysWhyToThePageAndTheUser() async {
+        let stub = PagesStub()
+        let client = stub.client(profile: "work")
+        let appState = AppState()
+        let resolver = GatewayMediaDataURLResolver(appState: appState, profile: "work")
+        func opened(_ path: String?) async -> (code: String?, files: PageFiles) {
+            let files = PageFiles()
+            return (await files.open(path, client: client, files: resolver), files)
+        }
+        let old = await opened(filePath)
+        XCTAssertEqual(old.code, "unavailable", "a plugin without the route")
+        stub.answers[fileRoute] = .success(["ok": true, "file": NSNull()])
+        let unlisted = await opened(filePath)
+        XCTAssertEqual(unlisted.code, "not_listed")
+        XCTAssertTrue(unlisted.files.saysFailure)
+        XCTAssertNil(unlisted.files.shown)
+        stub.answers[fileRoute] = .success(["ok": true, "file": row(exists: false)])
+        let gone = await opened(filePath)
+        XCTAssertEqual(gone.code, "gone")
+        XCTAssertEqual(gone.files.failure, .gone)
+        let asked = stub.requests.count
+        let empty = await opened("  ")
+        XCTAssertEqual(empty.code, "bad_request")
+        let none = await opened(nil)
+        XCTAssertEqual(none.code, "bad_request")
+        XCTAssertEqual(stub.requests.count, asked, "nothing to ask the host")
+    }
+
+    func testAPageThatLeftOpensNothingAndSaysNothing() async {
+        let files = PageFiles()
+        var release: CheckedContinuation<Void, Never>?
+        let row = row()
+        let client = PagesClient(profile: "work") { _, _, _ in
+            await withCheckedContinuation { release = $0 }
+            return ["ok": true, "file": row]
+        }
+        let first = Task { await files.open(filePath, client: client, files: nil) }
+        while release == nil { await Task.yield() }
+        let second = await files.open(filePath, client: client, files: nil)
+        XCTAssertEqual(second, "busy")
+        files.leave()
+        release?.resume()
+        let answer = await first.value
+        XCTAssertEqual(answer, "unavailable")
+        XCTAssertFalse(files.saysFailure)
+        XCTAssertNil(files.shown)
+    }
+
+    func testATapOpensOneFileAndSoon() {
+        var now = Date(timeIntervalSince1970: 100)
+        let tap = PageTap(now: { now })
+        XCTAssertFalse(tap.take(), "nobody tapped")
+        tap.tapped()
+        XCTAssertTrue(tap.take())
+        XCTAssertFalse(tap.take(), "one tap, one file")
+        tap.tapped()
+        now += PageTap.lastsFor
+        XCTAssertFalse(tap.take(), "the tap was a while ago")
+    }
+
+    func testAPageOpensAFileOnlyForATap() async {
+        let coordinator = HTMLPreviewWebView.Coordinator()
+        var asked: [String?] = []
+        coordinator.opensFile = { asked.append($0); return nil }
+        let untapped = await coordinator.openFile(filePath)
+        XCTAssertEqual(untapped, "not_allowed")
+        XCTAssertTrue(asked.isEmpty)
+        coordinator.tap.tapped()
+        let tapped = await coordinator.openFile(filePath)
+        XCTAssertNil(tapped)
+        XCTAssertEqual(asked, [filePath])
+    }
+
+    /// Only a page with storage gets the tap script, in a world the page can't post from.
+    func testOnlyALivePageListensForTaps() {
+        let proxy = MarkupMessageProxy(HTMLPreviewWebView.Coordinator())
+        let plain = HTMLPreviewWebView.configuration(reportsHeight: false, handler: proxy, tap: PageTap())
+        XCTAssertTrue(plain.userContentController.userScripts.isEmpty)
+        let storage = PageStorage(pageID: "tracker-1", client: PagesStub().client())
+        let live = HTMLPreviewWebView.configuration(reportsHeight: false, handler: proxy, storage: storage, tap: PageTap())
+        XCTAssertEqual(live.userContentController.userScripts.map(\.source), [PageTap.source])
+        XCTAssertNotEqual(PageTap.world, .page)
+        XCTAssertTrue(PageStorageBridge.script.contains("openFile"))
+        XCTAssertFalse(PageStorageBridge.script.contains(PageTap.messageHandlerName))
+    }
+
     // MARK: - The page around it
 
     /// A `<head>` written in a comment took the storage script, and the
