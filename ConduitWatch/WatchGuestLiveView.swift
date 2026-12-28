@@ -27,9 +27,15 @@ struct WatchGuestLiveView: View {
             VStack(alignment: .leading, spacing: 10) {
                 status
                 controls
+                // A finished request moves from the turns to the chat's saved messages.
+                ForEach(shownMessages) { message in
+                    Text(verbatim: message.text).font(.caption).foregroundStyle(message.role == "user" ? .secondary : .primary)
+                }
                 ForEach(shownTurns) { turn in
-                    Text(verbatim: turn.text).font(.caption).foregroundStyle(.secondary)
-                    if case .done(let text, _, _) = model.reply(turn.id), !text.isEmpty { Text(verbatim: text).font(.caption) }
+                    if model.drawsWords(turn, with: shownMessages) {
+                        Text(verbatim: turn.text).font(.caption).foregroundStyle(.secondary)
+                    }
+                    reply(turn)
                     if let prompt = model.openPrompt(turn.id) { WatchGuestPrompt(model: model, prompt: prompt).id(prompt.id) }
                 }
                 if let notice = model.notice { Text(verbatim: notice).font(.caption2).foregroundStyle(Color.watchAttention) }
@@ -46,7 +52,45 @@ struct WatchGuestLiveView: View {
             }
         }
         .onDisappear { call.end() }
+        .confirmationDialog(Text(verbatim: model.retryAsk?.question ?? ""), isPresented: Binding(
+            get: { model.retryAsk != nil }, set: { if !$0 { model.retryAsk = nil } }), titleVisibility: .visible, presenting: model.retryAsk) { ask in
+            Button("Retry") { Task { await model.confirmRetry(ask.turn) } }
+        }
     }
+
+    @ViewBuilder private func reply(_ turn: GuestChatModel.Turn) -> some View {
+        switch model.reply(turn.id) {
+        case .takingAMoment:
+            Text(verbatim: GuestChatModel.takingAMoment(bot: model.bot.name)).font(.caption2).foregroundStyle(.secondary)
+        case .arriving(let text):
+            if text.isEmpty { ProgressView() } else { Text(verbatim: text).font(.caption) }
+        case .checking(let text, let again):
+            if !text.isEmpty { Text(verbatim: text).font(.caption) }
+            Text("Checking on this reply…").font(.caption2).foregroundStyle(.secondary)
+            if again { Button("Check again") { model.checkAgain(turn.id) } }
+        case .done(let text, _, _):
+            if !text.isEmpty { Text(verbatim: text).font(.caption) }
+        case .didntFinish(let text, let tools):
+            if !text.isEmpty { Text(verbatim: text).font(.caption) }
+            Text(verbatim: ([GuestChatModel.didntFinish] + tools).joined(separator: "\n")).font(.caption2).foregroundStyle(Color.watchAttention)
+            retry(turn)
+        case .refused(let words):
+            Text(verbatim: words).font(.caption2).foregroundStyle(Color.watchAttention)
+        case .notSent:
+            Text(verbatim: GuestChatModel.notSent).font(.caption2).foregroundStyle(Color.watchAttention)
+            retry(turn)
+        }
+    }
+
+    /// As in the chat (WatchGuestChatView): sent again only by a tap, and asked first when tools ran.
+    @ViewBuilder private func retry(_ turn: GuestChatModel.Turn) -> some View {
+        if !turn.retried {
+            Button("Retry") { Task { await model.retry(turn.id) } }
+                .disabled(model.sending || model.runningTurn != nil || model.closed)
+        }
+    }
+
+    private var shownMessages: [GuestMessage] { Array(model.messages.suffix(4)) }
 
     /// The newest, and any earlier one that still runs or waits for a tap.
     private var shownTurns: [GuestChatModel.Turn] {

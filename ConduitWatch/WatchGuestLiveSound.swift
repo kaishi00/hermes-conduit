@@ -23,16 +23,19 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     private typealias Owner = WatchBridgeCallModel
     private let audio = WatchAudio()
     private var running = false
-    private var activating = false
+    /// When the activation now running began. One that never returns stops counting after a while, or it
+    /// would swallow every later tap (WatchBridgeCallModel.restartAudio).
+    private var activatingSince: TimeInterval?
+    private var activating: Bool { activatingSince.map { now - $0 < Owner.reactivationTimeout } ?? false }
     private var lastActivation: TimeInterval = 0
-    private var pending: [Int16] = []
+    private var resumes = 0
+    /// A tenth of a second goes at a time.
+    private var microphone = WatchGuestMicrophone(batch: Int(WatchBridgeCallModel.captureRate * WatchBridgeCallModel.flushInterval))
     private var speaking = false
     private var dropping = false
     private var lastLoud: TimeInterval?
     private var playbackEnded: TimeInterval?
     private var leadIn: [Int16] = []
-    /// A tenth of a second goes at a time.
-    private static let batch = Int(WatchBridgeCallModel.captureRate * WatchBridgeCallModel.flushInterval)
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -40,12 +43,16 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         running = true
         guard await WatchAudio.requestPermission() else { return "no_microphone" }
         guard running else { return "no_sound" }
-        guard await activate() else { return "no_sound" }
+        let on = await activate()
         guard running else {
             letGo()
             return "no_sound"
         }
-        audio.onCapture = { [weak self] samples, _ in self?.captured(samples) }
+        guard on else { return "no_sound" }
+        audio.onCapture = { [weak self] samples, _ in
+            guard let self else { return }
+            self.captured(samples, self.audio.recorded)
+        }
         audio.onDrained = { [weak self] in self?.playbackEnded = self?.now }
         audio.onInterruption = { [weak self] began in self?.interrupted(began) }
         do {
@@ -57,6 +64,9 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     }
 
     private func activate() async -> Bool {
+        let began = now
+        activatingSince = began
+        defer { if activatingSince == began { activatingSince = nil } }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setWatchCallCategory()
@@ -69,8 +79,8 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     }
 
     private func letGo() {
-        // The wearer's own call may have it by now.
-        guard !WatchVoiceCall.shared.isActive, !HermesWatchCalls.shared.holdsCall else { return }
+        // The wearer's own call, or this guest's next one, may have it by now.
+        guard !WatchGuestLiveCall.isAnyOn, !WatchVoiceCall.shared.isActive, !HermesWatchCalls.shared.holdsCall else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
 
@@ -80,16 +90,13 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         return playbackEnded.map { now - $0 < Owner.echoTail } ?? false
     }
 
-    private func captured(_ samples: [Int16]) {
-        guard running, !held else {
-            pending = []
-            return
+    private func captured(_ samples: [Int16], _ recorded: WatchGuestMicrophone.Recorded) {
+        guard running, !held else { return microphone.drop() }
+        switch microphone.heard(samples, recorded, tapWouldBeSince: audio.tapWouldBeSince) {
+        case .sends(let ready): onCapture?(ready)
+        case .dropped(freshTap: true): audio.renewTap()
+        case .waits, .dropped: break
         }
-        pending.append(contentsOf: samples)
-        guard pending.count >= Self.batch else { return }
-        let ready = pending
-        pending = []
-        onCapture?(ready)
     }
 
     func play(_ samples: [Int16]) {
@@ -123,6 +130,8 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
         leadIn = []
     }
 
+    func forget() { microphone.forget(at: now) }
+
     func hush() {
         guard speaking || audio.isPlaying else { return }
         audio.stopPlayback()
@@ -134,7 +143,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     private func interrupted(_ began: Bool) {
         guard running else { return }
         if began {
-            pending = []
+            microphone.drop()
             audio.stopPlayback()
             speaking = false
             onPaused?(true)
@@ -145,11 +154,13 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
 
     func resume() {
         guard running, !activating else { return }
-        activating = true
+        resumes += 1
+        let mine = resumes
         Task {
             let on = await activate()
-            activating = false
             guard running else { return letGo() }
+            // One that hung and came back late: a later one has the microphone and the speaker.
+            guard resumes == mine else { return }
             // Still taken: the tap that brings it back stays on screen.
             guard on, (try? audio.start(options: WatchAudio.Options(activatesSession: false), playbackRate: Owner.playbackRate)) != nil else { return }
             onPaused?(false)
@@ -163,13 +174,12 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
             speaking = false
             playbackEnded = now
         }
-        guard !activating, now - lastActivation >= Owner.reactivateEvery else { return }
-        activating = true
+        // Not before the first one, which waits for the permission.
+        guard lastActivation > 0, !activating, now - lastActivation >= Owner.reactivateEvery else { return }
+        // One that failed is tried again after the same while, not every second.
+        lastActivation = now
         Task {
-            // One that failed is tried again after the same while, not every second.
-            lastActivation = now
             _ = await activate()
-            activating = false
             if !running { letGo() }
         }
     }
@@ -177,7 +187,7 @@ final class WatchGuestCallSound: WatchGuestLiveSound {
     func stop() {
         guard running else { return }
         running = false
-        pending = []
+        microphone.drop()
         audio.onCapture = nil
         audio.onDrained = nil
         audio.onInterruption = nil

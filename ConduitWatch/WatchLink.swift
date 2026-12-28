@@ -227,7 +227,7 @@ final class WatchLink: ObservableObject {
         isReachable = session.isReachable
         // The last one shared before this launch.
         phoneContext = WatchPhoneContext.decode(session.receivedApplicationContext) ?? phoneContext
-        guests.offered(phoneContext?.guests)
+        guests.phoneSaid(phoneContext)
         HermesWatchCalls.keepMainProfileNames(phoneContext)
         HermesWatchCalls.keepRingtones(phoneContext)
         WatchCallLog.shared.note("linkActivated", ["reachable": session.isReachable, "companionInstalled": session.isCompanionAppInstalled])
@@ -238,7 +238,7 @@ final class WatchLink: ObservableObject {
     fileprivate func phoneContextChanged(_ context: WatchPhoneContext?) {
         guard let context, context != phoneContext else { return }
         phoneContext = context
-        guests.offered(context.guests)
+        guests.phoneSaid(context)
         HermesWatchCalls.keepMainProfileNames(context)
         HermesWatchCalls.keepRingtones(context)
     }

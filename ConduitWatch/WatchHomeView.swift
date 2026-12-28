@@ -38,7 +38,7 @@ struct WatchHomeView: View {
     /// Calls to the wearer's own Hermes. None with guest access only: there's no Hermes of theirs to call.
     @ViewBuilder
     private var ownHermes: some View {
-        if link.phoneContext?.guestOnly != true {
+        if !link.guests.guestOnly {
             VStack(spacing: 10) {
                 if let agents = link.phoneContext?.agents, agents.count > 1 {
                     agentList(agents)
