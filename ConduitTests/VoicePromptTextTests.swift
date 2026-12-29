@@ -60,6 +60,7 @@ final class VoicePromptTextTests: XCTestCase {
             "What is this?\n\n[Recent voice conversation, for context only. Do just the request above.]\nIt shows in my chat",
             "[Recent voice conversation, for context only.]\nUser: hi",
             "What is this?\n\n[Recent voice conversation, for context only.]",
+            "What is this?" + theirs,
             VoiceBackgroundJobSupervisor.jobPrompt(for: ""),
         ] {
             XCTAssertEqual(VoicePromptText.shown(text), text)
