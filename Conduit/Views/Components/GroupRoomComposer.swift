@@ -1109,7 +1109,7 @@ struct GroupRoomComposer: View {
         dictation.onFailure = { message in composerError = message }
         Task {
             do {
-                try await dictation.start(token: token, hermesGateway: { appState.makeVoiceGateway() })
+                try await dictation.start(token: token, hermesGateway: { appState.makeOpenRoomMicGateway() })
             } catch {
                 composerError = UserFacingError.message(for: error)
             }
@@ -1123,19 +1123,21 @@ struct GroupRoomComposer: View {
     private var dictationClipIdentity: String? {
         guard surface?.room.isDisbanded == false,
               appState.readingRoomRuntime({ appState.groupCapabilities?.supports("groups.send") == true }) else { return nil }
-        return appState.dictationClipIdentity
+        return appState.roomDictationClipIdentity
     }
 
     /// Retry on a dictation whose words never came: one more upload of
     /// its kept recording. The words go to this room's draft, even if
     /// another room or chat opened meanwhile.
     private func retryDictationClip(_ clip: DictationClip) {
-        guard let gateway = appState.makeVoiceGateway(), let surface = appState.activeRoomSurface else {
+        guard let gateway = appState.makeOpenRoomMicGateway(), let surface = appState.activeRoomSurface else {
             composerError = AppLocalization.string("Dictation with Hermes needs a connection to Hermes.")
             return
         }
         let dashboardID = surface.dashboardID
         let roomID = surface.room.roomID
+        // A far room's draft is kept on its own dashboard's runtime.
+        let farRuntime = appState.farRoomRuntime
         composerError = nil
         Task {
             do {
@@ -1148,7 +1150,15 @@ struct GroupRoomComposer: View {
                 // Through the room's kept draft: this composer may be gone,
                 // or another one shows the room now. A room gone meanwhile
                 // takes nothing: the recording stays for a Retry elsewhere.
-                guard appState.appendToRoomDraft(words, dashboardID: dashboardID, roomID: roomID) else { return }
+                let taken: Bool
+                if let farRuntime {
+                    taken = appState.act(onRuntime: farRuntime) {
+                        appState.appendToRoomDraft(words, dashboardID: dashboardID, roomID: roomID)
+                    }
+                } else {
+                    taken = appState.appendToRoomDraft(words, dashboardID: dashboardID, roomID: roomID)
+                }
+                guard taken else { return }
                 dictationClips.delivered(clip.id)
             } catch is CancellationError {
                 return

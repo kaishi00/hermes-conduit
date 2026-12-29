@@ -113,5 +113,5 @@ protocol ComposerChat: AnyObject, Sendable {
 /// come through AppState's publish and Observation.
 extension AppState: ComposerChat {
     var composerChanges: AnyPublisher<Void, Never>? { nil }
-    func makeDictationGateway() -> HermesVoiceGateway? { makeVoiceGateway() }
+    func makeDictationGateway() -> HermesVoiceGateway? { makeOpenChatMicGateway() }
 }

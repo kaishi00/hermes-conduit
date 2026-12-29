@@ -10279,6 +10279,30 @@ Hermes) and push to talk · guest Classic calls · docs/VOICE_SETTINGS.md
 
 **Checked:** 2026-12-29, #5618 with desktop#2678 (a Classic turn's limit 60 seconds to 5 minutes, push to talk's 3 to the same; guest calls share it; dictation and voice messages unchanged; the live modes and the Watch not needed, their model or server ends a turn; notifier not needed); 2026-12-03, #3857, carrying #3843 by richardkyeung (a pause doesn't count toward a voice message's 15 minutes, issue 3512); 2026-10-24, at #1222.
 
+## The mic in a Bot Chat
+
+Whose mic a chat's composer has: what it does (Chat voice button) and which
+Hermes profile transcribes it belong to the bot whose chat is open, not to
+the profile in use, which another bot's notification can change.
+
+**Siblings:** composer dictation with the Hermes engine, and its Retry (done, #5625) · voice messages, their words as they record and the ones asked for after a send, to a chat that was left too (done, #5625) · voice messages Hermes writes out on arrival (not changed, they already name the chat's profile) · Chat voice button's per-profile choice in the composer (done, #5625; Settings > Voice and the agent setting `voice.chat_button` still edit the profile in use's, the setting's description says its Bot Chat is included) · a workstream's chat (done, its bot's) · another combined dashboard's chat open in place (done, #5625: its own Hermes and bot; it was the dashboard on screen's) · a chat whose session was opened for another profile, such as a voice job's (done, #5625, that profile's) · a kept chat's composer (done, #5625: its own Hermes, and the profile the chat runs in, a Bot Chat's or workstream's bot's; it was the profile in use as it was left; it always dictates) · group rooms (a room has many bots, so the profile in use of the room's own dashboard listens; #5625 for a far room, which used the dashboard on screen's) · Apple's engines (not needed, on the iPhone) · Read replies aloud and calls (their own entries, issue 2768) · Classic voice (not changed: it listens through the profile in use by its own ruling, see Starting a call) · the Watch and CarPlay (not needed, no composer) · the notifier (not needed) · docs/VOICE_SETTINGS.md "Dictate into the composer" (done)
+
+**Desktop app:** partly: dictation and voice messages are transcribed on the open chat's own profile (`desktop/src/renderer/src/App.tsx` and `desktop/src/renderer/src/components/ChatScreen.tsx`, the composer's `voice`); it has no Chat voice button, its dictation and voice message are separate buttons.
+
+**Code**
+- `Conduit/Services/AppState+VoiceConversation.swift` (openChatMicProfile, openChatVoiceButtonOverride, makeOpenChatMicGateway, makeOpenRoomMicGateway), `Conduit/Services/AppState+VoiceMessage.swift` (startVoiceMessage, voiceMessageProfile, transcribeVoiceMessage), `Conduit/Views/Components/ComposerChat.swift` and `Conduit/Services/KeptComposerChat.swift` (makeDictationGateway), `Conduit/Views/Components/ComposerUpdates.swift` (chatVoiceButtonOverride), `Conduit/Voice/DictationClipInbox.swift` (roomDictationClipIdentity), `Conduit/Views/Components/GroupRoomComposer.swift` (retryDictationClip, on a far room's own runtime), `Conduit/Services/AppState+SendMessage.swift` (the words asked for after a send), `Conduit/Services/AppState+AgentSettings.swift` (voice.chat_button)
+- Tests: `ConduitTests/AppStateReadAloudTests.swift` (testABotChatsMicIsItsBotsWhicheverProfileIsActive), `ConduitTests/CrossProfilePresentationCacheTests.swift` (testAFarChatsBotProfileReadsOnlyItsOwnDashboard), `ConduitTests/OfflineChatCacheTests.swift` (testAKeptChatDictatesOnTheProfileItRunsIn)
+
+**Rulings**
+- A Bot Chat's or a workstream's mic is its bot's, whichever profile is in use; a bot with no choice of its own follows the app's, never the profile in use's (issue 5623, 2026-12-29, #5625).
+- A bot whose profile can't transcribe says so, and a dictation keeps its recording for Retry (see Hermes dictation kept until transcribed): the audio never goes to another profile instead, as in a kept chat's composer (2026-12-29, #5625).
+
+**Open gaps**
+- A dictation kept for Retry from a Bot Chat by an earlier build was filed under the profile in use then, so it's offered in that profile's own chats.
+- Not yet checked on a device.
+
+**Checked:** 2026-12-29, #5625 (new entry, issue 5623).
+
 ## Voice message transcription engine
 
 Which speech recognizer writes the transcript a voice message carries,
@@ -10340,7 +10364,7 @@ the message itself, as its Telegram bot does with a voice note (issue 5291).
 - Not yet checked on a device.
 - Hermes forgets which messages it had when its dashboard restarts, so one on its way then comes back with the line to check the chat.
 
-**Checked:** 2026-12-28, #5587 with notifier#2114 (notifier issue 2112: a message sent as a reply ends starts the next turn; both apps send through the plugin, so neither changed); 2026-12-23, #5314 with desktop#2470 (added, issue 5291).
+**Checked:** 2026-12-29, #5625 (words the phone has to ask for itself are written out on the chat's own profile, see The mic in a Bot Chat); 2026-12-28, #5587 with notifier#2114 (notifier issue 2112: a message sent as a reply ends starts the next turn; both apps send through the plugin, so neither changed); 2026-12-23, #5314 with desktop#2470 (added, issue 5291).
 
 ## Dictation words and corrections
 
@@ -10513,7 +10537,7 @@ dictation)
 - A recording is written when the dictation stops, not while it runs: Conduit ending mid-dictation still loses it.
 - Recordings over about 9 minutes exceed the host's 25 MB transcription limit once base64-encoded, so their upload and Retry fail the same way.
 
-**Checked:** 2026-12-10, #4312 (Minimize on the notice above the chat composer, the group room composer and a kept chat's composer, which share the view; desktop: done, desktop#1567); 2026-12-10, #4288 (issue 4223: the upload holds background time and its request goes natively; voice messages kept until sent in their own entry; group rooms and kept chats share the recognizer; Desktop not needed, a computer doesn't suspend Conduit); 2026-12-10, #4283 (issue 4082: the round button no longer dictates; the composer's mic keeps the same service, not changed); 2026-12-06, #4053 (recorded: a kept chat's composer (the beside pane, a Work panel workstream, a chat window) dictates through its chat's own Hermes and profile and retries into its own field, #4044; a recording on its way to one isn't offered again by the chat on screen's composer or a group room's, which read the same set, #4049); 2026-11-22, #3091 (#3086 (a retry from another combined dashboard's chat, open in place, names that chat's dashboard, so its composer takes it) recorded here); 2026-11-18, #2766 (#2757's review: the late Retry asks the send path's draftKeyToKeep, tested); 2026-11-18, #2757 (issue 2744: a Retry landing after Sign Out drops its words; the group room composer's Retry already refuses a signed-out dashboard's room, not needed); 2026-11-18, #2723 (the transient-failure rule it cites moved to DashboardTicketBridgeError.isTransient, shared with Tasks' first load, issue 2719; no change here); 2026-11-02, #1672 (its retry rule also decides which Predictive follow-up checks are asked again; Code); 2026-11-01, #1628 (its retry rule also decides which reconnect renewals retry quietly, so a change to it reaches Reconnecting to Hermes); 2026-10-27, at #1385.
+**Checked:** 2026-12-29, #5625 (a recording is kept under the profile its chat runs in, and a far room's Retry goes to that room's own Hermes and draft, see The mic in a Bot Chat); 2026-12-10, #4312 (Minimize on the notice above the chat composer, the group room composer and a kept chat's composer, which share the view; desktop: done, desktop#1567); 2026-12-10, #4288 (issue 4223: the upload holds background time and its request goes natively; voice messages kept until sent in their own entry; group rooms and kept chats share the recognizer; Desktop not needed, a computer doesn't suspend Conduit); 2026-12-10, #4283 (issue 4082: the round button no longer dictates; the composer's mic keeps the same service, not changed); 2026-12-06, #4053 (recorded: a kept chat's composer (the beside pane, a Work panel workstream, a chat window) dictates through its chat's own Hermes and profile and retries into its own field, #4044; a recording on its way to one isn't offered again by the chat on screen's composer or a group room's, which read the same set, #4049); 2026-11-22, #3091 (#3086 (a retry from another combined dashboard's chat, open in place, names that chat's dashboard, so its composer takes it) recorded here); 2026-11-18, #2766 (#2757's review: the late Retry asks the send path's draftKeyToKeep, tested); 2026-11-18, #2757 (issue 2744: a Retry landing after Sign Out drops its words; the group room composer's Retry already refuses a signed-out dashboard's room, not needed); 2026-11-18, #2723 (the transient-failure rule it cites moved to DashboardTicketBridgeError.isTransient, shared with Tasks' first load, issue 2719; no change here); 2026-11-02, #1672 (its retry rule also decides which Predictive follow-up checks are asked again; Code); 2026-11-01, #1628 (its retry rule also decides which reconnect renewals retry quietly, so a change to it reaches Reconnecting to Hermes); 2026-10-27, at #1385.
 
 
 ## Hermes live dictation

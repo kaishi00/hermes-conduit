@@ -193,10 +193,10 @@ final class DictationClipInbox: ObservableObject {
 }
 
 extension AppState {
-    /// The host and profile a dictation started now keeps its recording
-    /// for: the composer offers only those.
-    var dictationClipIdentity: String? {
-        makeVoiceGateway()?.identity
+    /// The host and profile a dictation started now in the open group room
+    /// keeps its recording for: its composer offers only those.
+    var roomDictationClipIdentity: String? {
+        makeOpenRoomMicGateway()?.identity
     }
 
     /// Recordings whose words a Retry got and a composer hasn't taken yet:

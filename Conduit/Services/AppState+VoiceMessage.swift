@@ -37,8 +37,10 @@ extension AppState {
             sessionID: activeSessionId,
             keptAs: durableComposerDraftKeyOnScreen,
             hermesGateway: { [weak self] in
-                let gateway = self?.makeVoiceGateway()
-                gateway?.writesVoiceMessagesOnArrival = self?.notifierPlugin.reports(VoiceMessageArrival.capability) == true
+                let gateway = self?.makeOpenChatMicGateway()
+                gateway?.writesVoiceMessagesOnArrival = self?.onChatRuntimeValue(unreachable: false) {
+                    self?.notifierPlugin.reports(VoiceMessageArrival.capability) == true
+                } == true
                 return gateway
             }
         )
@@ -157,7 +159,8 @@ extension AppState {
         // reports a failure (its answer lost on the way), so the mark stays
         // until the message is sent or thrown away.
         recorder.noteSendStarted()
-        if hermesWritesVoiceMessage(recording) {
+        // The chat's own Hermes, on another combined dashboard too.
+        if onChatRuntimeValue(unreachable: false, { hermesWritesVoiceMessage(recording) }) {
             return await submitVoiceMessageForWriting(recording, attachment: attachment, context: context, recorder: recorder)
         }
         let sent = await submitVoiceMessage(recording, attachment: attachment, context: context)
@@ -291,16 +294,27 @@ extension AppState {
         }
     }
 
-    func transcribeVoiceMessage(atAttachment attachment: Attachment) async -> String {
+    func transcribeVoiceMessage(atAttachment attachment: Attachment, sessionID: String) async -> String {
         guard let url = URL(string: attachment.uri) else { return "" }
-        return await transcribeVoiceMessage(at: url)
+        return await transcribeVoiceMessage(at: url, sessionID: sessionID)
+    }
+
+    /// The profile that writes out a voice message for the chat
+    /// `sessionID`, on screen or left: its bot's, as the chat's mic
+    /// (`openChatMicProfile`, issue 5623), else the profile in use.
+    func voiceMessageProfile(forSession sessionID: String) -> String {
+        botScopeProfile(forSessionIDs: [sessionID], workspaceProfile: activeProfile)
+            ?? chatOnScreenWorkstream(forSession: [sessionID])?.profile
+            ?? farChatDashboardIDInScope.flatMap { farBot(named: [sessionID], in: $0)?.name }
+            ?? client?.sessionProfile(for: sessionID)
+            ?? activeProfile
     }
 
     /// A voice message's words from Hermes' transcription, for one Hermes
     /// was to write out and didn't. Empty when it can't: the audio still goes.
-    func transcribeVoiceMessage(at url: URL) async -> String {
+    func transcribeVoiceMessage(at url: URL, sessionID: String) async -> String {
         // This Hermes', though another is on screen once the file is read.
-        guard let gateway = makeVoiceGateway(), let audio = await VoiceMessageArrival.audio(at: url),
+        guard let gateway = makeVoiceGateway(profile: voiceMessageProfile(forSession: sessionID)), let audio = await VoiceMessageArrival.audio(at: url),
               let heard = try? await gateway.transcribe(audio) else { return "" }
         return DictationCorrections.apply(heard)
     }
@@ -394,7 +408,7 @@ extension AppState {
                 return notSent()
             }
             guard stillWhereItWasRecorded() else { return notSent() }
-            let heard = await transcribeVoiceMessage(at: recording.url)
+            let heard = await transcribeVoiceMessage(at: recording.url, sessionID: target)
             if !heard.isEmpty { (transcript, isComplete) = (heard, true) }
             guard stillWhereItWasRecorded() else { return notSent() }
         }
