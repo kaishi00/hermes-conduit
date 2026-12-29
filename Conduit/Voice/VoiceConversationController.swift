@@ -16,9 +16,10 @@ final class VoiceConversationController: ObservableObject {
         /// The Standard pause; `VoiceTurnPause` has the longer ones.
         var trailingSilence: TimeInterval = 1.25
         var idleSilence: TimeInterval = 12
-        var maximumUtterance: TimeInterval = 60
-        /// A held push-to-talk turn has no silence timers; this caps it.
-        var pushToTalkMaximumUtterance: TimeInterval = 180
+        /// The longest turn, hands-free or held: room to read a passage
+        /// aloud, while a voice in the background can't hold a turn open for
+        /// good. Its recording (9.6 MB) stays under Hermes' 25 MB upload limit.
+        var maximumUtterance: TimeInterval = 300
         /// A press shorter than this is a tap, not a turn: nothing is sent.
         var pushToTalkMinimumHold: TimeInterval = 0.3
         var bargeInDuration: TimeInterval = 0.3
@@ -1122,15 +1123,12 @@ final class VoiceConversationController: ObservableObject {
             case .none: break
             }
             pumpLiveTranscription()
-            if isPushToTalkHeld {
-                // Held: silence never ends the turn; release does. The cap
-                // sends, and the hold ends with the finger.
-                if let started = utteranceStartedAt,
-                   date.timeIntervalSince(started) >= configuration.pushToTalkMaximumUtterance {
-                    scheduleFinishUtterance(capped: true)
-                }
-            } else if let started = utteranceStartedAt, date.timeIntervalSince(started) >= configuration.maximumUtterance {
+            if let started = utteranceStartedAt, date.timeIntervalSince(started) >= configuration.maximumUtterance {
                 scheduleFinishUtterance(capped: true)
+            } else if isPushToTalkHeld {
+                // Held: silence never ends the turn; release does. The cap
+                // above sends, and the hold ends with the finger.
+                break
             } else if let speech = lastSpeechAt, date.timeIntervalSince(speech) >= turnEndingPause {
                 scheduleFinishUtterance()
             } else if lastSpeechAt == nil, let started = utteranceStartedAt,

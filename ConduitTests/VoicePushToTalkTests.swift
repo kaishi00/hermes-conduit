@@ -77,6 +77,31 @@ extension ContinuousConversationPreferenceTests {
         }
     }
 
+    /// Someone reading a passage aloud was cut off at a minute.
+    func testAHandsFreeTurnKeepsListeningWhileTheUserReadsAloud() async {
+        let gateway = MockGateway(transcript: "A long passage")
+        let submitted = SubmitSpy()
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true), playback: MockPlayback(), gateway: gateway,
+            submit: { await submitted.submit($0) }, interrupt: { true }
+        )
+        controller.beginVoiceTurn(sessionID: "session")
+        await controller.startListening()
+        let start = Date()
+        // A voice rises and falls; a level that holds would be the room.
+        for half in 0..<598 {
+            controller.ingestAudioLevel(half.isMultiple(of: 2) ? 0.1 : 0.4, at: start.addingTimeInterval(Double(half) / 2))
+        }
+        await drainPendingMainActorWork()
+        XCTAssertEqual(controller.state, .listening)
+        XCTAssertEqual(gateway.transcriptionCount, 0)
+
+        controller.ingestAudioLevel(0.4, at: start.addingTimeInterval(301))
+        await submitted.waitUntilSubmitted(1)
+        XCTAssertEqual(submitted.texts, ["A long passage"], "the limit sends what was said")
+        controller.stop()
+    }
+
     func testPushToTalkSlideAwayCancelsWithoutSending() async {
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: "Never mind")
@@ -342,7 +367,10 @@ extension ContinuousConversationPreferenceTests {
         await controller.beginPushToTalk()
         let start = Date()
         controller.ingestAudioLevel(0.1, at: start)
-        controller.ingestAudioLevel(0.1, at: start.addingTimeInterval(181))
+        controller.ingestAudioLevel(0.1, at: start.addingTimeInterval(299))
+        await drainPendingMainActorWork()
+        XCTAssertEqual(submitted.count, 0, "a held turn has as long as a hands-free one")
+        controller.ingestAudioLevel(0.1, at: start.addingTimeInterval(300))
         await submitted.waitUntilSubmitted(1)
 
         XCTAssertEqual(submitted.texts, ["A long story"])
