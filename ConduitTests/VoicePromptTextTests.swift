@@ -81,13 +81,13 @@ final class VoicePromptTextTests: XCTestCase {
         XCTAssertEqual(MessageNormalizer.sentText(shown), sent)
         XCTAssertTrue(AppState.rowShowsSubmittedText(shown, submittedText: sent))
         // A typed `[image]` line cuts the stored row's lines off with it.
-        let pictured = "(voice) look\n[image]" + recent + lines
-        XCTAssertTrue(AppState.rowShowsSubmittedText(row(pictured), submittedText: pictured))
+        let typedImage = "(voice) look\n[image]" + recent + lines
+        XCTAssertTrue(AppState.rowShowsSubmittedText(row(typedImage), submittedText: typedImage))
         // Without a row id, its `[image]` stays as text.
         let noID = MessageNormalizer.normalizeMessages([
-            .object(["role": .string("user"), "content": .string(pictured)])
+            .object(["role": .string("user"), "content": .string(typedImage)])
         ])[0]
-        XCTAssertTrue(AppState.rowShowsSubmittedText(noID, submittedText: pictured))
+        XCTAssertTrue(AppState.rowShowsSubmittedText(noID, submittedText: typedImage))
         // Another request that shows the same words isn't this one.
         let other = "(voice) look" + theirs + "Brand only."
         XCTAssertFalse(AppState.rowShowsSubmittedText(shown, submittedText: other))
