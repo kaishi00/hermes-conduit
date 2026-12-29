@@ -155,8 +155,30 @@ enum VoiceSpokenCommands {
     static func saysGoodbye(_ words: String, endPhrases: [String]) -> Bool {
         if asksToEndCall(words, endPhrases: endPhrases) { return true }
         let said = commandWords(words).joined(separator: " ")
-        guard !hangUpPhrases.contains(where: { " \(said) ".contains(" \($0) ") }) else { return false }
-        return (endPhrases + alwaysGoodbye).contains { phrase in
+        guard !hangUpPhrases.contains(where: { " \(said) ".contains(" \($0) ") }),
+              !asksToStay(words, endPhrases: endPhrases) else { return false }
+        return hasGoodbye(said, endPhrases: endPhrases)
+    }
+
+    /// "Wait, don't hang up", "Don't say goodbye yet": they ask for the call
+    /// to go on (English), and say no goodbye after it.
+    static func asksToStay(_ words: String, endPhrases: [String]) -> Bool {
+        let clauses = words.components(separatedBy: CharacterSet(charactersIn: ".!?,;:\u{2026}\u{2014}\u{3002}\u{FF01}\u{FF1F}\u{FF0C}\u{3001}"))
+        for clause in clauses.reversed() {
+            let said = commandWords(clause).joined(separator: " ")
+            if said.range(of: stayPattern, options: .regularExpression) != nil { return true }
+            if asksToEndCall(clause, endPhrases: endPhrases) || hasGoodbye(said, endPhrases: endPhrases) { return false }
+        }
+        return false
+    }
+
+    /// One clause of it: "No wait", "Hold on a second", "Please don't hang up yet".
+    private static let stayPattern: String = "^(?:(?:no|oh|okay|ok|please|actually) )*(?:wait|hold on)(?: (?:a|one) \\w+)?$"
+        + "|\\b(?:don't|dont|do not|not|never) (?:(?:say|saying) (?:goodbye|bye)|(?:" + hangUpPhrases.joined(separator: "|") + "))\\b"
+
+    /// A goodbye anywhere in `said`, words parted by one space.
+    private static func hasGoodbye(_ said: String, endPhrases: [String]) -> Bool {
+        (endPhrases + alwaysGoodbye).contains { phrase in
             let key = commandWords(phrase).joined(separator: " ")
             guard !key.isEmpty else { return false }
             // Chinese and Japanese are written without spaces.
@@ -397,11 +419,13 @@ struct LiveLeaveTaking {
     }
 
     /// The same once their turn is written out. One whose words were all
-    /// there before the model closed the call is what it closed it on.
+    /// there before the model closed the call is what it closed it on, and so
+    /// is one that came whole, with no pieces, unless it asks to stay.
     /// The next turn is read by itself.
     mutating func takesBack(finished turn: String, at time: TimeInterval, endPhrases: [String]) -> Bool {
         guard isTail(at: time) else { return true }
         defer { (late, begun) = ("", "") }
+        if VoiceSpokenCommands.asksToStay(turn, endPhrases: endPhrases) { return true }
         return !late.isEmpty && ![late, turn].contains { VoiceSpokenCommands.saysGoodbye($0, endPhrases: endPhrases) }
     }
 

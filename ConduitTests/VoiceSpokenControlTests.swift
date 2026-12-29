@@ -325,6 +325,19 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         }
     }
 
+    /// A turn can come whole, with no pieces before it: one that asks to stay
+    /// keeps the call, any other is what the model closed it on.
+    func testATurnThatComesWholeAndAsksToStayKeepsTheCall() {
+        var leaving = LiveLeaveTaking()
+        for (turn, takesBack) in [("Wait, don't hang up.", true), ("Goodbye. No, wait!", true), ("Please don't say goodbye yet.", true),
+                                  ("Hold on a second.", true), ("Goodbye.", false), ("I have to go, talk later.", false),
+                                  ("Wait, never mind. Goodbye.", false), ("No, I don't. Hang up.", false), ("I don't, bye!", false)] {
+            leaving.start(at: 30)
+            leaving.modelEnds(at: 30)
+            XCTAssertEqual(leaving.takesBack(finished: turn, at: 31, endPhrases: ["goodbye"]), takesBack, turn)
+        }
+    }
+
     /// Words that were no goodbye give the next one its whole wait.
     func testAnOldDeadlineNeverEndsANewGoodbye() {
         var leaving = LiveLeaveTaking()
@@ -352,7 +365,7 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         for words in ["Bye, talk to you soon.", "Okay, goodbye then", "Hang", "Good", "Okay", "Thank", "All", "That's", "\u{90A3}\u{5C31}\u{518D}\u{89C1}\u{5566}"] {
             XCTAssertTrue(VoiceSpokenCommands.mayBeGoodbye(words, endPhrases: ["goodbye", "that's all", "\u{518D}\u{89C1}"]), words)
         }
-        for words in ["Wait, don't hang up", "Good idea", "Hang the coat", "Byers"] {
+        for words in ["Wait, don't hang up", "Don't say goodbye yet", "Good idea", "Hang the coat", "Byers"] {
             XCTAssertFalse(VoiceSpokenCommands.mayBeGoodbye(words, endPhrases: ["goodbye", "that's all"]), words)
         }
     }
