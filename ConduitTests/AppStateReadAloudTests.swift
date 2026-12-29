@@ -768,6 +768,16 @@ extension AppStateReadAloudTests {
         app.activeSessionId = "workspace-chat"
         XCTAssertEqual(mic(), "voice_message")
         XCTAssertEqual(app.makeDictationGateway()?.profile, "default")
+
+        // A chat whose session was opened for another profile (a voice
+        // job's) is that profile's, live and after the send alike.
+        let client = HermesClient(connection: HermesConnection(baseUrl: "https://example.com", ticket: "ticket"), profile: "default")
+        client.noteSessionProfile("atlas", for: ["job"])
+        app.client = client
+        app.activeSessionId = "job"
+        XCTAssertNil(mic(), "default's choice doesn't reach atlas's job")
+        XCTAssertEqual(app.makeDictationGateway()?.profile, "atlas")
+        XCTAssertEqual(app.voiceMessageProfile(forSession: "job"), "atlas")
     }
 
     func testClassicInABotChatSpeaksAsItsBot() {

@@ -246,11 +246,14 @@ extension AppState {
     }
 
     /// The profile whose mic the chat on screen has: the bot's in its Bot
-    /// Chat or workstream, whichever profile is in use, else the chat's
-    /// own (issue 5623). Another combined dashboard's chat names its own.
+    /// Chat or workstream, whichever profile is in use, else the one its
+    /// session was opened for (a voice job's), else the profile in use's
+    /// (issue 5623). Another combined dashboard's chat names its own.
     var openChatMicProfile: String {
         let unreachable = farChatDashboardID.flatMap { farBotChatProfile(in: $0) }
-        return onChatRuntimeValue(unreachable: unreachable) { openChatReadAloudSpeaker } ?? composerOwnerProfile
+        return onChatRuntimeValue(unreachable: unreachable) {
+            openChatReadAloudSpeaker ?? activeSessionId.flatMap { client?.sessionProfile(for: $0) }
+        } ?? composerOwnerProfile
     }
 
     /// Chat voice button as saved for `openChatMicProfile`, on its own

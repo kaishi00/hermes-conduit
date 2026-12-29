@@ -3745,6 +3745,8 @@ extension CrossProfilePresentationCacheTests {
         appState.activeSessionId = "atlas-chat"
         appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
         XCTAssertEqual(appState.farBotChatProfile(in: mac.id), "atlas", "its dashboard's bots name its open id")
+        XCTAssertEqual(appState.act(onRuntime: kept.runtime) { appState.voiceMessageProfile(forSession: "atlas-chat") }, "atlas",
+                       "a send there has its words written out on its bot's profile")
         XCTAssertTrue(appState.placesConversationAsBotChat, "a far Bot Chat is pushed in Bots, so Back returns to Bots Home")
         // Its reply rows and composer wear its bot, though its kept runtime
         // never read a roster and its registry hasn't heard of the id
@@ -3785,8 +3787,6 @@ extension CrossProfilePresentationCacheTests {
         appState.persistVoiceProfilePreferences(far, profile: "atlas", gateway: mac.normalizedURL)
         XCTAssertEqual(appState.openChatVoiceButtonOverride, "voice_message")
         XCTAssertEqual(appState.makeOpenChatMicGateway()?.identity, "\(mac.normalizedURL)|atlas")
-        XCTAssertEqual(appState.act(onRuntime: kept.runtime) { appState.voiceMessageProfile(forSession: "atlas-chat") }, "atlas",
-                       "a send there has its words written out on its bot's profile")
 
         // Let go, its own open id only: an id the screen holds that a far
         // bot names doesn't make an ordinary far chat that bot's.
