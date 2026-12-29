@@ -1109,7 +1109,7 @@ struct GroupRoomComposer: View {
         dictation.onFailure = { message in composerError = message }
         Task {
             do {
-                try await dictation.start(token: token, hermesGateway: { appState.makeVoiceGateway() })
+                try await dictation.start(token: token, hermesGateway: { appState.makeOpenRoomMicGateway() })
             } catch {
                 composerError = UserFacingError.message(for: error)
             }
@@ -1123,14 +1123,14 @@ struct GroupRoomComposer: View {
     private var dictationClipIdentity: String? {
         guard surface?.room.isDisbanded == false,
               appState.readingRoomRuntime({ appState.groupCapabilities?.supports("groups.send") == true }) else { return nil }
-        return appState.dictationClipIdentity
+        return appState.roomDictationClipIdentity
     }
 
     /// Retry on a dictation whose words never came: one more upload of
     /// its kept recording. The words go to this room's draft, even if
     /// another room or chat opened meanwhile.
     private func retryDictationClip(_ clip: DictationClip) {
-        guard let gateway = appState.makeVoiceGateway(), let surface = appState.activeRoomSurface else {
+        guard let gateway = appState.makeOpenRoomMicGateway(), let surface = appState.activeRoomSurface else {
             composerError = AppLocalization.string("Dictation with Hermes needs a connection to Hermes.")
             return
         }

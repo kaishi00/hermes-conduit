@@ -65,6 +65,7 @@ struct ComposerInputs: Equatable {
     let activeVoiceCallSessionID: String?
     let canResumeVoiceCall: Bool
     let isPreparingVoiceResume: Bool
+    /// The chat on screen's bot's or profile's, not the profile in use's.
     let chatVoiceButtonOverride: String?
     /// The ring's plan-limits dot and its line (issue 3847).
     let planAlert: PlanAlertShown?
@@ -131,7 +132,7 @@ struct ComposerInputs: Equatable {
         activeVoiceCallSessionID = appState.activeVoiceCallSessionID
         canResumeVoiceCall = appState.canResumeVoiceCall
         isPreparingVoiceResume = appState.isPreparingVoiceResume
-        chatVoiceButtonOverride = appState.chatVoiceButtonOverride
+        chatVoiceButtonOverride = appState.openChatVoiceButtonOverride
         planAlert = chat.planAlertOnScreen
         reasoningLevels = chat.reasoningLevelsOnScreen
     }

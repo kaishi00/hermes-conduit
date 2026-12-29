@@ -734,6 +734,42 @@ extension AppStateReadAloudTests {
 
     /// Issue 2768: Classic talks in the open chat, so in a Bot Chat it speaks
     /// in the bot's Hermes voice and still listens through the active profile.
+    /// Issue 5623: another bot's alert leaves its profile in use. A Bot
+    /// Chat's mic stays its bot's: Chat voice button, and who transcribes.
+    func testABotChatsMicIsItsBotsWhicheverProfileIsActive() {
+        let app = makeHarness(snapshot: ttsOnlySnapshot).appState
+        var own = VoiceProfilePreferences()
+        own.chatVoiceButton = ChatVoiceButtonAction.voiceMessage.rawValue
+        app.saveVoiceProfilePreferences(own, profile: "default")
+        app.botChatSessionProfiles["default-bot-chat"] = "default"
+        app.botChatSessionProfiles["atlas-bot-chat"] = "atlas"
+        func mic() -> String? { ComposerInputs(app, chat: app).chatVoiceButtonOverride }
+
+        app.activeProfile = "atlas"
+        app.activeSessionId = "default-bot-chat"
+        XCTAssertEqual(mic(), "voice_message", "the default bot's choice, not the profile in use's")
+        XCTAssertEqual(app.makeDictationGateway()?.profile, "default")
+        XCTAssertEqual(app.voiceMessageProfile(forSession: "default-bot-chat"), "default")
+
+        // The profile in use's own chat, and its own Bot Chat, keep its mic.
+        for id in ["atlas-report", "atlas-bot-chat"] {
+            app.activeSessionId = id
+            XCTAssertNil(mic(), "\(id) follows the app's choice")
+            XCTAssertEqual(app.makeDictationGateway()?.profile, "atlas", id)
+            XCTAssertEqual(app.voiceMessageProfile(forSession: id), "atlas", id)
+        }
+        // A message for a chat that was left is still that chat's bot's.
+        XCTAssertEqual(app.voiceMessageProfile(forSession: "default-bot-chat"), "default")
+
+        // The other way round: default in use, in atlas's Bot Chat.
+        app.activeProfile = "default"
+        XCTAssertNil(mic(), "default's choice doesn't reach atlas's chat")
+        XCTAssertEqual(app.makeDictationGateway()?.profile, "atlas")
+        app.activeSessionId = "workspace-chat"
+        XCTAssertEqual(mic(), "voice_message")
+        XCTAssertEqual(app.makeDictationGateway()?.profile, "default")
+    }
+
     func testClassicInABotChatSpeaksAsItsBot() {
         let harness = makeHarness(snapshot: ttsOnlySnapshot)
         let app = harness.appState

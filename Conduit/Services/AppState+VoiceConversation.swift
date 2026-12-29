@@ -245,6 +245,41 @@ extension AppState {
         )
     }
 
+    /// The profile whose mic the chat on screen has: the bot's in its Bot
+    /// Chat or workstream, whichever profile is in use, else the chat's
+    /// own (issue 5623). Another combined dashboard's chat names its own.
+    var openChatMicProfile: String {
+        let unreachable = farChatDashboardID.flatMap { farBotChatProfile(in: $0) }
+        return onChatRuntimeValue(unreachable: unreachable) { openChatReadAloudSpeaker } ?? composerOwnerProfile
+    }
+
+    /// Chat voice button as saved for `openChatMicProfile`, on its own
+    /// dashboard (by its address, connected or not); nil follows the app's
+    /// choice. `chatVoiceButtonOverride` is the profile in use's, which
+    /// Settings edits.
+    var openChatVoiceButtonOverride: String? {
+        let gateway = farChatDashboardID.flatMap { id in
+            chatOnScreenRuntime?.connection?.baseUrl ?? savedDashboardRegistry.dashboard(with: id)?.normalizedURL
+        }
+        return loadVoiceProfilePreferences(profile: openChatMicProfile, gateway: gateway).chatVoiceButton
+    }
+
+    /// Transcribes what the chat on screen's mic hears, dictation or a
+    /// voice message: its own Hermes, as `openChatMicProfile`. Never the
+    /// profile in use's, or another dashboard's, in their place.
+    func makeOpenChatMicGateway() -> HermesVoiceGateway? {
+        let profile = openChatMicProfile
+        return onChatRuntimeValue(unreachable: nil) { makeVoiceGateway(profile: profile) }
+    }
+
+    /// The same for the open group room's dictation: a room has many bots,
+    /// so it's its dashboard's profile in use that listens, and none while
+    /// a far room's dashboard isn't connected.
+    func makeOpenRoomMicGateway() -> HermesVoiceGateway? {
+        if let id = activeRoomSurface?.dashboardID, id != dashboardIDOnScreen, farRoomRuntime == nil { return nil }
+        return readingRoomRuntime { makeVoiceGateway() }
+    }
+
     /// What stops the classic Voice conversation from starting, as a cause
     /// the phone and CarPlay can each name with where to fix it.
     var voiceSetupIssue: VoiceSetupIssue? {
