@@ -38,7 +38,9 @@ extension AppState {
             keptAs: durableComposerDraftKeyOnScreen,
             hermesGateway: { [weak self] in
                 let gateway = self?.makeOpenChatMicGateway()
-                gateway?.writesVoiceMessagesOnArrival = self?.notifierPlugin.reports(VoiceMessageArrival.capability) == true
+                gateway?.writesVoiceMessagesOnArrival = self?.onChatRuntimeValue(unreachable: false) {
+                    self?.notifierPlugin.reports(VoiceMessageArrival.capability) == true
+                } == true
                 return gateway
             }
         )
@@ -157,7 +159,8 @@ extension AppState {
         // reports a failure (its answer lost on the way), so the mark stays
         // until the message is sent or thrown away.
         recorder.noteSendStarted()
-        if hermesWritesVoiceMessage(recording) {
+        // The chat's own Hermes, on another combined dashboard too.
+        if onChatRuntimeValue(unreachable: false, { hermesWritesVoiceMessage(recording) }) {
             return await submitVoiceMessageForWriting(recording, attachment: attachment, context: context, recorder: recorder)
         }
         let sent = await submitVoiceMessage(recording, attachment: attachment, context: context)
@@ -302,6 +305,7 @@ extension AppState {
     func voiceMessageProfile(forSession sessionID: String) -> String {
         botScopeProfile(forSessionIDs: [sessionID], workspaceProfile: activeProfile)
             ?? chatOnScreenWorkstream(forSession: [sessionID])?.profile
+            ?? farChatDashboardIDInScope.flatMap { farBot(named: [sessionID], in: $0)?.name }
             ?? client?.sessionProfile(for: sessionID)
             ?? activeProfile
     }

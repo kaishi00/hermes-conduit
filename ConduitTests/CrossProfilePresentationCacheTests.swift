@@ -3785,6 +3785,8 @@ extension CrossProfilePresentationCacheTests {
         appState.persistVoiceProfilePreferences(far, profile: "atlas", gateway: mac.normalizedURL)
         XCTAssertEqual(appState.openChatVoiceButtonOverride, "voice_message")
         XCTAssertEqual(appState.makeOpenChatMicGateway()?.identity, "\(mac.normalizedURL)|atlas")
+        XCTAssertEqual(appState.act(onRuntime: kept.runtime) { appState.voiceMessageProfile(forSession: "atlas-chat") }, "atlas",
+                       "a send there has its words written out on its bot's profile")
 
         // Let go, its own open id only: an id the screen holds that a far
         // bot names doesn't make an ordinary far chat that bot's.

@@ -10289,12 +10289,12 @@ the profile in use, which another bot's notification can change.
 **Desktop app:** partly: dictation and voice messages are transcribed on the open chat's own profile (`desktop/src/renderer/src/App.tsx` and `desktop/src/renderer/src/components/ChatScreen.tsx`, the composer's `voice`); it has no Chat voice button, its dictation and voice message are separate buttons.
 
 **Code**
-- `Conduit/Services/AppState+VoiceConversation.swift` (openChatMicProfile, openChatVoiceButtonOverride, makeOpenChatMicGateway, makeOpenRoomMicGateway), `Conduit/Services/AppState+VoiceMessage.swift` (startVoiceMessage, voiceMessageProfile, transcribeVoiceMessage), `Conduit/Views/Components/ComposerChat.swift` (makeDictationGateway), `Conduit/Views/Components/ComposerUpdates.swift` (chatVoiceButtonOverride), `Conduit/Voice/DictationClipInbox.swift` (roomDictationClipIdentity)
+- `Conduit/Services/AppState+VoiceConversation.swift` (openChatMicProfile, openChatVoiceButtonOverride, makeOpenChatMicGateway, makeOpenRoomMicGateway), `Conduit/Services/AppState+VoiceMessage.swift` (startVoiceMessage, voiceMessageProfile, transcribeVoiceMessage), `Conduit/Views/Components/ComposerChat.swift` (makeDictationGateway), `Conduit/Views/Components/ComposerUpdates.swift` (chatVoiceButtonOverride), `Conduit/Voice/DictationClipInbox.swift` (roomDictationClipIdentity), `Conduit/Views/Components/GroupRoomComposer.swift` (retryDictationClip, on a far room's own runtime), `Conduit/Services/AppState+SendMessage.swift` (the words asked for after a send), `Conduit/Services/AppState+AgentSettings.swift` (voice.chat_button)
 - Tests: `ConduitTests/AppStateReadAloudTests.swift` (testABotChatsMicIsItsBotsWhicheverProfileIsActive), `ConduitTests/CrossProfilePresentationCacheTests.swift` (testAFarChatsBotProfileReadsOnlyItsOwnDashboard)
 
 **Rulings**
 - A Bot Chat's or a workstream's mic is its bot's, whichever profile is in use; a bot with no choice of its own follows the app's, never the profile in use's (issue 5623, 2026-12-29, #5625).
-- A bot whose profile can't transcribe says so, and a dictation keeps its recording for Retry: the audio never goes to another profile instead, as in a kept chat's composer (2026-12-29, #5625).
+- A bot whose profile can't transcribe says so, and a dictation keeps its recording for Retry (see Hermes dictation kept until transcribed): the audio never goes to another profile instead, as in a kept chat's composer (2026-12-29, #5625).
 
 **Open gaps**
 - A dictation kept for Retry from a Bot Chat by an earlier build was filed under the profile in use then, so it's offered in that profile's own chats.
