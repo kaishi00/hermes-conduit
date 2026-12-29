@@ -990,7 +990,8 @@ struct ChatView: View {
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isInitialSync: true,
                     isProvisional: showsOfflineCopy,
-                    foldsNotes: foldsNotes
+                    foldsNotes: foldsNotes,
+                    running: appState.chatOnScreenIsBusy
                 )
                 scroller.trackMessageVisibility(of: appState.pendingClarifyMessageID)
                 // An unread open that finished before this view was up.
@@ -1086,6 +1087,7 @@ struct ChatView: View {
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isProvisional: showsOfflineCopy,
                     foldsNotes: foldsNotes,
+                    running: appState.chatOnScreenIsBusy,
                     activeSessionKey: drawnScrollSessionKey
                 )
             }
@@ -1094,14 +1096,15 @@ struct ChatView: View {
             // the next turn arms the hold. Either order with the rows'
             // change works: the second call finds them unchanged.
             // Fold progress notes, switched here or on another device, folds
-            // the same rows another way.
-            .onChange(of: [showsOfflineCopy, foldsNotes]) { _, _ in
+            // the same rows another way; so does a turn starting or ending.
+            .onChange(of: [showsOfflineCopy, foldsNotes, appState.chatOnScreenIsBusy]) { _, _ in
                 scroller.transcriptChanged(
                     messages: appState.chatRowsOnScreen,
                     transcriptRevision: appState.chatTranscriptRevision,
                     viewportTransitionGeneration: appState.chatViewportTransitionGeneration,
                     isProvisional: showsOfflineCopy,
                     foldsNotes: foldsNotes,
+                    running: appState.chatOnScreenIsBusy,
                     activeSessionKey: drawnScrollSessionKey
                 )
             }
@@ -1368,6 +1371,7 @@ struct ChatView: View {
                     isInitialSync: true,
                     isProvisional: showsOfflineCopy,
                     foldsNotes: foldsNotes,
+                    running: appState.chatOnScreenIsBusy,
                     activeSessionKey: drawnScrollSessionKey
                 )
                 scroller.renderedSessionChanged(
