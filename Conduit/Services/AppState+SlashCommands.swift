@@ -910,7 +910,10 @@ extension AppState {
             appendSlashOutput(nothingToRewind, context: context)
             return true
         }
-        let text = receipt.text ?? target.text ?? ""
+        let sent = receipt.text ?? target.text ?? ""
+        // What goes back to the user: a call's request without what it
+        // carried for Hermes. /retry sends all of it again.
+        let text = VoicePromptText.shown(sent)
         // /undo never touches files: Hermes names the files the undone
         // turns changed and the /rollback that restores them. Read now,
         // before the chat opens again, so no wait comes between that and
@@ -998,7 +1001,7 @@ extension AppState {
             // (SentBubbleDrip).
             _ = await SentBubbleDeparture.$isUnderWay.withValue(false) {
                 await performComposerSubmission(
-                    text: text,
+                    text: sent,
                     attachments: [],
                     submissionContext: current,
                     onBusy: nil,

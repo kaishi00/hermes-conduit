@@ -4182,7 +4182,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     ) -> (text: String, lines: Set<String>) {
         let marker = WatchBridgeDelegation.contextMarker
         let handledPrefix = "User (handled separately): "
-        let speakers = ["User: ", handledPrefix, "Assistant: "]
+        let speakers = VoicePromptText.speakers
         // A line's key ends at its words, so a line counts as sent whether
         // or not a blank line followed it then.
         func key(_ line: String) -> String {
@@ -4194,21 +4194,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         }
         let own = String(request[..<cut.lowerBound])
         let rest = String(request[cut.upperBound...])
-        // A follow-up said while the request waited comes after a blank
-        // line. A speaker's words can hold blank lines too, so the block
-        // runs to the first blank line no speaker's line follows.
-        var blockEnd: Range<String.Index>?
-        var search = rest.startIndex..<rest.endIndex
-        while let blank = rest.range(of: "\n\n", range: search) {
-            let after = rest[blank.upperBound...]
-            if !after.split(separator: "\n").contains(where: { line in speakers.contains(where: { line.hasPrefix($0) }) }) {
-                blockEnd = blank
-                break
-            }
-            search = blank.upperBound..<rest.endIndex
-        }
-        let block = blockEnd.map { String(rest[..<$0.lowerBound]) } ?? rest
-        let tail = blockEnd.map { String(rest[$0.lowerBound...]) } ?? ""
+        // A follow-up said while the request waited comes after the block.
+        let blockEnd = VoicePromptText.contextEnd(in: rest[...])
+        let block = String(rest[..<blockEnd])
+        let tail = String(rest[blockEnd...])
         // The block ends with a newline (WatchBridgeDelegation.request):
         // only the blank lines inside it are kept.
         var blockLines = block.split(separator: "\n", omittingEmptySubsequences: false)

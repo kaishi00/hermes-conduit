@@ -114,7 +114,7 @@ extension AppState {
             content: text,
             timestamp: Self.localTimestamp(),
             author: nil
-        )
+        ).showingVoiceRequest()
         row.rowId = rowId
         if fromStore {
             switch Self.placeMessageOfTurnElsewhere(row, in: rows, after: anchor) {

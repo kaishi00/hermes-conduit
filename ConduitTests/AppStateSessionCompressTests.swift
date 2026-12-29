@@ -2358,6 +2358,17 @@ final class AppStateSessionCompressTests: XCTestCase {
         XCTAssertEqual(harness.appState.composerPrefillText, "first ask")
     }
 
+    /// A call's request goes back as the words its bubble shows, never the
+    /// text the call added for Hermes.
+    func testACallsRequestGoesBackWithoutWhatItCarriedForHermes() async throws {
+        let sent = "(voice) book it" + WatchBridgeDelegation.contextMarker + "User: book it"
+        let harness = rewindHarness(rewoundText: sent) { _, _ in }
+
+        _ = await harness.appState.submitComposer(text: "/undo 3")
+
+        XCTAssertEqual(harness.appState.composerPrefillText, "(voice) book it")
+    }
+
     /// `hermes dashboard` gives the open chat a runtime id its resume
     /// doesn't know ("session not found", App Store review of build 259):
     /// the rewind's snapshot reads the chat by its stored id, and the

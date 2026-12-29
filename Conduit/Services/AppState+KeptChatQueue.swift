@@ -65,7 +65,7 @@ extension AppState {
     @discardableResult
     func editKeptChatQueuedPrompt(_ chat: BackgroundChat, _ row: QueuedPrompt, text: String) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let before = BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines)
+        let before = AuthorityQueueAlternates.shown(row).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, words != before else { return false }
         // Sent as its box sends a message: a bot the edited words name
         // gets its note, from the chat's own bots.
@@ -122,7 +122,7 @@ extension AppState {
         guard await keptChatQueueAction(chat, row, onUnreachable: {
             HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
             self.act(on: chat) { _ = self.takeQueuedSendRow(admissionID: row.admissionID) }
-            putWordsBack(words)
+            putWordsBack(VoicePromptText.shown(words))
         }, { client, sessionID in
             _ = try await client.cancelQueuedPrompt(sessionID, admissionID: row.admissionID)
             HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
@@ -132,7 +132,7 @@ extension AppState {
             }
         }) else { return }
         if await sendInKeptChat(chat, text: words, busyMode: mode, returnsWordsIfItsPaneWent: false) { return }
-        putWordsBack(words)
+        putWordsBack(VoicePromptText.shown(words))
     }
 
     /// Lets go of a turn of `chat`'s a restart cut off: Hermes never runs
@@ -160,7 +160,7 @@ extension AppState {
         guard let sessionID = chat.state.authorityQueue.sessionID else { return }
         // Settled before the discard: the pane may go while it's out.
         let putWordsBack = keptChatWordsHome(chat, target: sessionID)
-        let words = BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(row.text))
+        let words = BotMentions.strippingAnnotation(MessageNormalizer.resendText(row.text))
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             await discardKeptChatLostPrompt(chat, row)
             return
@@ -168,10 +168,10 @@ extension AppState {
         guard await discardKeptChatLostPrompt(chat, row, onUnreachable: {
             HermesClient.forgetUnansweredSubmission(row.inputID, for: sessionID)
             self.act(on: chat) { _ = self.takeQueuedSendRow(admissionID: row.admissionID) }
-            putWordsBack(words)
+            putWordsBack(VoicePromptText.shown(words))
         }) else { return }
         if await sendInKeptChat(chat, text: words, busyMode: .queue, returnsWordsIfItsPaneWent: false) { return }
-        putWordsBack(words)
+        putWordsBack(VoicePromptText.shown(words))
     }
 
     /// Runs one of the dock's actions on `chat`'s queue, on its own

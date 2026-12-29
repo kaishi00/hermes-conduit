@@ -218,7 +218,7 @@ extension AppState {
             chat.state.messages.append(ChatMessage(
                 id: rowID, role: .user, content: words, timestamp: Self.localTimestamp(), author: nil,
                 attachments: attachments.isEmpty ? nil : attachments
-            ))
+            ).showingVoiceRequest())
             // A turn of its own (none running): its row is the turn's boundary.
             chat.state.keptTurnElsewhereMessageMissing = false
             act(on: chat) { setRunning(true) }

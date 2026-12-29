@@ -125,7 +125,7 @@ struct AuthorityQueueDock: View {
 
     private func startEditing(_ row: QueuedPrompt) {
         // The user's own words: the @mention note is rebuilt on save.
-        editText = BotMentions.strippingAnnotation(row.text)
+        editText = AuthorityQueueAlternates.shown(row)
         // Out of the sheet first: promote `pendingEdit` in the sheet's
         // onDismiss so the alert shows cleanly over the chat.
         if managing {
@@ -204,7 +204,7 @@ struct AuthorityQueueDock: View {
                 .scaledFont(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
             if !row.text.isEmpty {
-                Text(verbatim: row.text)
+                Text(verbatim: VoicePromptText.shown(row.text))
                     .typedTextFont(.subheadline, default: .subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
