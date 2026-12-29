@@ -1995,6 +1995,8 @@ struct ComposerBar: View {
                     Button(action: performComposerAction) {
                         Label(accessibilityLabel, systemImage: actionSymbol)
                     }
+                    // Only its look is held through a short resync.
+                    .disabled(action == .unavailable)
                 }
                 ForEach(choices) { choice in
                     ComposerSendChoiceButton(
