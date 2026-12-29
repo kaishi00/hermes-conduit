@@ -118,9 +118,42 @@ final class WindowBackgroundPictureUITests: XCTestCase {
             if element.isHittable { break }
             app.swipeUp()
         }
+        scrollClearOfTabBar(element)
         XCTAssertTrue(element.isHittable, "\(element) can't be reached")
         waitUntilSettled(element)
         element.tap()
+    }
+
+    /// The floating tab bar covers the bottom of Settings, and `isHittable`
+    /// is true for a control that lies under it: Remove did after a line
+    /// was added above the card (#5556), and its tap chose Places instead.
+    /// Drags the page by what's missing, along its edge so no control takes
+    /// the drag, until the whole control is above the bar.
+    private func scrollClearOfTabBar(_ element: XCUIElement) {
+        // The lowest one: a page's back button can be named Settings too.
+        let tabs = app.buttons.matching(NSPredicate(format: "label == %@", "Settings")).allElementsBoundByIndex
+        guard let barTop = tabs.map(\.frame.minY).max(), barTop > app.frame.midY else {
+            XCTFail("Tab bar did not appear. Tree:\n\(app.debugDescription)")
+            return
+        }
+        let limit = barTop - 8
+        for _ in 0..<4 {
+            waitUntilSettled(element)
+            let hidden = element.frame.maxY - limit
+            if hidden <= 0 { return }
+            let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.7))
+            edge.press(
+                forDuration: 0.05,
+                thenDragTo: edge.withOffset(CGVector(dx: 0, dy: -min(hidden + 60, 300))),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.2
+            )
+        }
+        waitUntilSettled(element)
+        XCTAssertLessThanOrEqual(
+            element.frame.maxY, limit,
+            "\(element) still reaches under the tab bar. Tree:\n\(app.debugDescription)"
+        )
     }
 
     /// Waits until the element's frame stops moving, so a tap isn't swallowed mid-scroll.
