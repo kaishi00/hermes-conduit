@@ -180,6 +180,30 @@ final class GuestAccessTests: XCTestCase {
         XCTAssertLessThan(past, Int64(Int32.min))
         let last: Int64 = GuestChatModel.second(Date(timeIntervalSince1970: 4_102_444_800.9))
         XCTAssertEqual(last, 4_102_444_800)
+        for far in [TimeInterval(Int64.max), 1e300, .infinity] {
+            XCTAssertEqual(GuestChatModel.second(Date(timeIntervalSince1970: far)), GuestChatModel.second(.distantFuture))
+            XCTAssertEqual(GuestChatModel.second(Date(timeIntervalSince1970: -far)), past)
+        }
+    }
+
+    /// A page whose times no calendar has still opens, with a message of this device's beside it.
+    @MainActor
+    func testAPageWithImpossibleTimesStillOpens() async throws {
+        for at in [GuestJSON.integer(.max), .integer(.max - 511), .integer(.min), .double(1e300), .double(-1e300)] {
+            let (session, mailbox, _, clock) = try sessionFixture(respond: { opened in
+                guard opened.kind == "guest.send", let turn = opened.body["turn"] else { return [] }
+                return Self.ok(opened, .obj(["turn": turn, "chat": .string("c_1")]))
+            })
+            session.start()
+            defer { session.stop() }
+            let model = GuestChatModel(session: session, bot: GuestBot(id: "furina", name: "Furina"), chat: "c_1", now: { clock.now })
+            _ = try await session.send(chat: "c_1", bot: "furina", text: "Hello")
+            mailbox.respond = { Self.ok($0, .obj(["messages": .array([.obj(["id": .int(1), "role": .string("user"), "text": .string("Hi"), "at": at])]),
+                                                  "more": .bool(false)])) }
+            await model.load()
+            XCTAssertEqual(model.messages.map(\.id), [1])
+            XCTAssertEqual(model.turns.map(\.text), ["Hello"])
+        }
     }
 
     func testGuestJSONWritesAsPythonDoes() throws {
@@ -196,8 +220,8 @@ final class GuestAccessTests: XCTestCase {
     }
 
     func testGuestJSONRefusesIntegersPastInt64() throws {
-        XCTAssertEqual(try GuestJSON.parse(Data("9223372036854775807".utf8)), .int(Int.max))
-        XCTAssertEqual(try GuestJSON.parse(Data("-9223372036854775808".utf8)), .int(Int.min))
+        XCTAssertEqual(try GuestJSON.parse(Data("9223372036854775807".utf8)), .integer(.max))
+        XCTAssertEqual(try GuestJSON.parse(Data("-9223372036854775808".utf8)), .integer(.min))
         for big in ["9223372036854775808", "-9223372036854775809", "99999999999999999999"] {
             XCTAssertThrowsError(try GuestJSON.parse(Data(big.utf8)), big)
         }
