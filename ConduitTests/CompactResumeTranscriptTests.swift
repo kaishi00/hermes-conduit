@@ -3397,15 +3397,29 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertTrue(app.chatOnScreen.chatUpdateChecks.isEmpty)
     }
 
+    /// Left with a failed check, a chat's warning stays behind.
+    func testAFailedCheckDoesNotFollowIntoTheNextChat() async throws {
+        let app = try await openBotChat { sessionID in
+            self.tailPagePayload(
+                sessionId: sessionID,
+                rows: [self.transcriptRow(1, role: "user", content: "Start the example job")],
+                offset: 0
+            )
+        }
+        app.chatOnScreen.chatUpdateFailed = true
+        app.resetTranscriptLifecycleEvidence()
+        XCTAssertFalse(app.chatOnScreen.chatUpdateFailed)
+    }
+
     /// A refresh that read the chat while the last try was out is newer.
     func testABotChatsLateFailureSaysNothingOverANewerRead() async throws {
         let failing = Flag()
         let clock = TestClock()
-        var app: AppState!
+        weak var opened: AppState?
         var readsMeanwhile = false
-        app = try await openBotChat { sessionID in
+        let app = try await openBotChat { sessionID in
             if failing.isOn {
-                if readsMeanwhile { app.transcriptFreshnessIsStale = false }
+                if readsMeanwhile { opened?.transcriptFreshnessIsStale = false }
                 return .failed(URLError(.timedOut))
             }
             return self.tailPagePayload(
@@ -3414,6 +3428,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
                 offset: 0
             )
         }
+        opened = app
         app.chatSyncNow = { clock.now }
         failing.isOn = true
         app.handleStreamEvent(.sessionsChanged)
@@ -3433,11 +3448,11 @@ final class CompactResumeTranscriptTests: XCTestCase {
     func testABotChatsLastFailureShowsThoughItsWindowMoved() async throws {
         let failing = Flag()
         let clock = TestClock()
-        var app: AppState!
+        weak var opened: AppState?
         var movesWindow = false
-        app = try await openBotChat { sessionID in
+        let app = try await openBotChat { sessionID in
             if failing.isOn {
-                if movesWindow { app.persistedTranscriptWindow?.isLoadingEarlier = true }
+                if movesWindow { opened?.persistedTranscriptWindow?.isLoadingEarlier = true }
                 return .failed(URLError(.timedOut))
             }
             return self.tailPagePayload(
@@ -3446,6 +3461,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
                 offset: 0
             )
         }
+        opened = app
         app.chatSyncNow = { clock.now }
         failing.isOn = true
         app.handleStreamEvent(.sessionsChanged)

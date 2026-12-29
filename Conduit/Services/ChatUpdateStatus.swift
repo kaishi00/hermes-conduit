@@ -179,9 +179,10 @@ extension AppState {
         // Refresh does; not over a turn begun elsewhere, whose stream the
         // resume would take.
         guard chatOnScreenIsInScope, turnState == .idle else {
-            Task { @MainActor in
-                if await onChatRuntime(unreachable: (), { await self.refreshIfIdleOnServer(sessionID) }) == nil {
-                    await refreshIfIdleOnServer(sessionID)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if await self.onChatRuntime(unreachable: (), { await self.refreshIfIdleOnServer(sessionID) }) == nil {
+                    await self.refreshIfIdleOnServer(sessionID)
                 }
             }
             return
@@ -191,8 +192,6 @@ extension AppState {
     }
 
     func refreshIfIdleOnServer(_ sessionID: String) async {
-        let end = beginChatUpdateCheck()
-        defer { end() }
         guard await openChatIsIdleOnServer(sessionID) else { return }
         await refreshActiveSession()
     }

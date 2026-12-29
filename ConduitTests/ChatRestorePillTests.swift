@@ -160,7 +160,8 @@ final class ChatRestorePillTests: XCTestCase {
             host.registryStatus = status
             let asked = host.probes
             app.retryChatUpdateCheck()
-            await waitUntil { host.probes > asked && app.chatOnScreen.chatUpdateChecks.isEmpty }
+            await waitUntil { host.probes > asked && host.resumes == resumes }
+            try? await Task.sleep(for: .milliseconds(50))
             XCTAssertEqual(host.resumes, resumes, status)
         }
         XCTAssertEqual(host.sends, [])

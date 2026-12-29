@@ -2024,6 +2024,7 @@ extension AppState {
             var keepsRowsOnScreen = false
             var keptRowsAwaitHistory = false
             let earlierReadFailed = shownChat.chatUpdateFailed
+            let earlierUpdatesRead = shownChat.chatUpdatesRead
             func resumeCarryingTranscript() async throws -> SessionResumeResult {
                 do {
                     return try await openChatResumeSession(
@@ -2647,7 +2648,9 @@ extension AppState {
             if keptRowsAwaitHistory {
                 transcriptFreshnessIsStale = true
             }
-            // Nor did this read them, so an earlier failure still stands.
+            // Nor did this read them: an earlier failure still stands, and a
+            // read still out may yet fail.
+            if keepsRowsOnScreen { shownChat.chatUpdatesRead = earlierUpdatesRead }
             if keptRowsAwaitHistory || (keepsRowsOnScreen && earlierReadFailed) {
                 shownChat.chatUpdateFailed = true
             }

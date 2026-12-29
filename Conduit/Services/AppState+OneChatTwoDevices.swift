@@ -377,8 +377,6 @@ extension AppState {
             return
         }
         startOpenChatSyncRead(sessionID: sessionID, expectsRunning: false, callsOffCheck: false) { appState in
-            let end = appState.beginChatUpdateCheck()
-            defer { end() }
             await appState.readNewestRows(sessionID: sessionID)
             // A read that failed leaves the turn's reply unread: the chat
             // is refreshed as before, unless a turn began there since, whose
@@ -410,8 +408,6 @@ extension AppState {
     /// The read a Retry asks for (`retryChatUpdateCheck`).
     func readOpenChatAgain(sessionID: String) {
         startOpenChatSyncRead(sessionID: sessionID, expectsRunning: false, callsOffCheck: false) { appState in
-            let end = appState.beginChatUpdateCheck()
-            defer { end() }
             await appState.readNewestRows(sessionID: sessionID)
         }
     }

@@ -202,7 +202,7 @@ final class ChatState {
     }
     /// How many reads have made this chat's rows current, so an older read
     /// that fails late says nothing about them.
-    @ObservationIgnored private(set) var chatUpdatesRead = 0
+    @ObservationIgnored var chatUpdatesRead = 0
     /// A read of this chat's messages failed and none has worked since: the
     /// chat says so, with a Retry. Not every stale transcript is that (a
     /// compaction under a running turn marks one too, with no read made).
