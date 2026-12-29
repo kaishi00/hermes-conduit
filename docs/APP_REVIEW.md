@@ -61,9 +61,12 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   bot in Guest settings > What bots can see; that screen first says what is
   sent, and that it goes to the bot's owner's computer and the AI model used
   there. It's read only when the guest asks the bot something that needs it,
-  while they use the app or Siri, never in the background, and nothing is
-  written. Location, and anything in a chat others can see, asks each time
-  unless the guest allows it. Conduit's developer gets none of it.
+  in the app or through Siri, and nothing is written. If they switch to
+  another app before the answer, their own calendar or reminders can still
+  answer that question in a private chat for about a minute while the phone
+  is unlocked; location, and anything in a chat others can see, waits until
+  they're back. Location, and anything in a chat others can see, asks each
+  time unless the guest allows it. Conduit's developer gets none of it.
 - **Trying it.** An invite is good for one join within 24 hours, so there's
   no standing code to put here. When a build that changes guest access goes
   to review, make an invite on `dshtest` (Bots > a bot's menu > Share with a
