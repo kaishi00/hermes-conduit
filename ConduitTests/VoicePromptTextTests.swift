@@ -99,6 +99,9 @@ final class VoicePromptTextTests: XCTestCase {
         steer.displayKind = ChatMessage.steerDisplayKind
         XCTAssertFalse(AppState.isLocalSteerTwin(steer, of: shown))
         XCTAssertTrue(AppState.isLocalSteerTwin(steer, of: row(other)))
+        var steered = ChatMessage(id: "local-steer-2", role: .user, content: sent + "\n[image]", timestamp: "").showingVoiceRequest()
+        steered.displayKind = ChatMessage.steerDisplayKind
+        XCTAssertTrue(AppState.isLocalSteerTwin(steered, of: row(sent + "\n[image]")))
         // A shared screenshot's stand-in comes after the lines.
         let pictured = row(sent + "\n[screenshot]")
         XCTAssertEqual(pictured.content, "(voice) look")

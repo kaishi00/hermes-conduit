@@ -8485,20 +8485,18 @@ enum MessageNormalizer {
 
     /// Whether a row carries what `source` does for Hermes from a call, or
     /// neither has any: two of a call's requests can show the same words.
+    /// The row may be the stored one, which lost what `storedUserText` leaves
+    /// out: a picture's stand-in, and the text after a typed `[image]` line,
+    /// a call's with it.
     static func carriesSameVoiceText(_ message: ChatMessage, as source: String?) -> Bool {
         func carried(_ raw: String?) -> String? {
             raw.flatMap(rawVoiceText).map { resendText($0).trimmingCharacters(in: .whitespacesAndNewlines) }
         }
-        return carried(message.rawContent) == carried(source)
-    }
-
-    /// The same for a prompt whose row may be the stored one, which lost what
-    /// `storedUserText` leaves out: a picture's stand-in, and the text after
-    /// a typed `[image]` line, a call's with it.
-    static func carriesSameVoiceText(_ message: ChatMessage, asStored source: String) -> Bool {
-        carriesSameVoiceText(message, as: source) || [0, nil].contains { rowId in
-            let stored = splitUserAttachmentReferences(source, messageId: "", rowId: rowId, stored: true)
-            return carriesSameVoiceText(message, as: stored.rawContent)
+        let held = carried(message.rawContent)
+        if held == carried(source) { return true }
+        guard let source else { return false }
+        return [0, nil].contains { rowId in
+            held == carried(splitUserAttachmentReferences(source, messageId: "", rowId: rowId, stored: true).rawContent)
         }
     }
 
