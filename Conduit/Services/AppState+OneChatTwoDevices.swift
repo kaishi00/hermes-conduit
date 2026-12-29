@@ -376,18 +376,8 @@ extension AppState {
             noteConnectionStep("Chat read left to the reconnect")
             return
         }
-        let probe = LiveSessionStatus(runtimeSessionId: sessionID, storedSessionId: sessionID, status: "idle")
         startOpenChatSyncRead(sessionID: sessionID, expectsRunning: false, callsOffCheck: false) { appState in
-            let token = appState.beginReconciliation()
-            await appState.reconcileForegroundCrossSurfaceActivity(
-                livenessIsRunning: false,
-                requestedSessionID: sessionID,
-                probeRow: probe,
-                reconciliationToken: token,
-                automaticWorkToken: nil,
-                // A turn begun since would lose its stream to a resume.
-                resumeFallbackAllowed: { await appState.openChatIsIdleOnServer(sessionID) }
-            )
+            await appState.readNewestRows(sessionID: sessionID)
             // A read that failed leaves the turn's reply unread: the chat
             // is refreshed as before, unless a turn began there since, whose
             // stream a resume would cut.
@@ -395,6 +385,30 @@ extension AppState {
                await appState.openChatIsIdleOnServer(sessionID) {
                 await appState.refreshActiveSession()
             }
+        }
+    }
+
+    /// The newest rows of the open chat, which sits idle here, merged under
+    /// what's drawn; the whole chat only where they can't tell, and only
+    /// while the registry says nothing runs there.
+    private func readNewestRows(sessionID: String) async {
+        let probe = LiveSessionStatus(runtimeSessionId: sessionID, storedSessionId: sessionID, status: "idle")
+        let token = beginReconciliation()
+        await reconcileForegroundCrossSurfaceActivity(
+            livenessIsRunning: false,
+            requestedSessionID: sessionID,
+            probeRow: probe,
+            reconciliationToken: token,
+            automaticWorkToken: nil,
+            // A turn begun since would lose its stream to a resume.
+            resumeFallbackAllowed: { await self.openChatIsIdleOnServer(sessionID) }
+        )
+    }
+
+    /// The read a Retry asks for (`retryChatUpdateCheck`).
+    func readOpenChatAgain(sessionID: String) {
+        startOpenChatSyncRead(sessionID: sessionID, expectsRunning: false, callsOffCheck: false) { appState in
+            await appState.readNewestRows(sessionID: sessionID)
         }
     }
 
@@ -494,6 +508,18 @@ extension AppState {
                     && appState.turnState == .idle && appState.reconciliation == nil && !appState.isChatRefreshing
                     && !Task.isCancelled
             }
+            /// The next check tries again; after the last try nothing
+            /// would, so the chat says it, whatever its rows did meanwhile
+            /// (Load earlier moves the window under this read).
+            let readsBefore = appState.shownChat.chatUpdatesRead
+            @MainActor func noteFailed() {
+                let gaveUp = appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
+                // A refresh that read the chat meanwhile is newer than this.
+                guard gaveUp, appState.shownChat.chatUpdatesRead == readsBefore, appState.chatOnScreenIsInScope, appState.activeDashboardID == dashboardID,
+                      appState.client === client, appState.chatShownOnScreen == sessionID,
+                      appState.activeBotChatProfile == profile else { return }
+                appState.shownChat.chatUpdateFailed = true
+            }
             guard isCurrent() else { return }
             let frontier = appState.shownChat.durablePersistedRowIDs
             let messageIDs = Set(appState.messages.map(\.id))
@@ -509,11 +535,11 @@ extension AppState {
                 .contains { $0.role == .user }
             let anchor = unstoredUserRow ? last : durableIndex.map { appState.messages[$0].id }
             let wasEmpty = appState.shownChat.persistedOrderingFrontier.isPositivelyEmpty
-            let outcome = await appState.foregroundPersistedTailOutcome(sessionId: storedID, profile: profile, using: bridge)
+            let outcome = await appState.readChatUpdateTail(sessionId: storedID, profile: profile, using: bridge)
             switch outcome {
             case .failed:
-                // Transient (timeout, 429/5xx): the next check tries again.
-                appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
+                // Transient (timeout, 429/5xx).
+                noteFailed()
                 return
             case .unavailable, .unsupportedTailContract:
                 // No bounded tail on this host: Back and a pull to refresh
@@ -547,6 +573,7 @@ extension AppState {
                 var shown = appState.messages
                 guard AppState.answerShownCalls(&shown, from: transcript) else {
                     appState.botChatTailRead.noteRead(generation: generation)
+                    appState.shownChat.chatUpdateFailed = false
                     return
                 }
                 rows = []
@@ -566,15 +593,17 @@ extension AppState {
                 // again (#3425). A page of hidden rows only proves nothing
                 // and is asked again like any unproven one.
                 appState.botChatTailRead.noteRead(generation: generation)
+                appState.shownChat.chatUpdateFailed = false
                 return
             default:
                 // No ordering proof yet (the tail not anchored, or the
                 // anchor past the newest page): asked again like a failed
                 // read, and given up with it.
-                appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow())
+                noteFailed()
                 return
             }
             appState.botChatTailRead.noteRead(generation: generation)
+            appState.shownChat.chatUpdateFailed = false
             var answers = appState.messages
             guard !rows.isEmpty || AppState.answerShownCalls(&answers, from: transcript) else { return }
             appState.applyPersistedForegroundAdvancement(
@@ -891,7 +920,7 @@ extension AppState {
     }
 
     /// A fresh registry read: nothing of the open chat runs or starts.
-    private func openChatIsIdleOnServer(_ sessionID: String) async -> Bool {
+    func openChatIsIdleOnServer(_ sessionID: String) async -> Bool {
         guard let client else { return false }
         // A send here during the read changes the local turn; the idle
         // answer is then stale, and a resume would take the new turn's stream.
@@ -902,7 +931,8 @@ extension AppState {
             if let probeActiveSessions = chatResumeLifecycleOperations.probeActiveSessions {
                 rows = try await probeActiveSessions(client)
             } else {
-                rows = try await client.activeSessions()
+                // A Bot Chat's turns are in its bot's registry, not the workspace's.
+                rows = try await client.activeSessions(inProfile: activeBotChatProfile)
             }
         } catch {
             return false

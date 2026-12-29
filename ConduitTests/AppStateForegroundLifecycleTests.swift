@@ -2034,6 +2034,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
             harness.appState.messages, messagesBefore,
             "An unchanged tail must not replace the transcript"
         )
+        XCTAssertFalse(harness.appState.chatOnScreen.chatUpdateFailed, "A read that worked says nothing")
         XCTAssertEqual(harness.appState.turnState, .idle)
         XCTAssertTrue(harness.appState.composerIsEnabled)
         XCTAssertFalse(harness.appState.turnStateIsStale)
@@ -5289,6 +5290,102 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         box.client.disconnect()
     }
 
+    func testStartingProbeDoesNotCheckARetainedBackgroundCopy() async throws {
+        let active = session("stored-a")
+        let probeGate = LifecycleSuspension()
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            verifyTransportHealth: { _ in },
+            probeActiveSessions: { _ in
+                await probeGate.suspend()
+                return [LiveSessionStatus(runtimeSessionId: "runtime-a", storedSessionId: active.id, status: "starting")]
+            }
+        ))
+        let state = harness.appState
+        let box = await installConnectedClient(into: harness)
+        state.sessions = [active]
+        state.activeSessionId = active.id
+        let row = ChatMessage(id: "100", role: .user, content: "Question", timestamp: "1")
+        state.messages = [row]
+        let cached = try XCTUnwrap(OfflineCachedMessage(row))
+        let dashboard = state.activeDashboardID ?? UUID()
+        if state.activeDashboardID == nil { state.savedDashboardRegistry.activeDashboardID = dashboard }
+        var copy = OfflineChatPresentation(
+            dashboardID: dashboard, profile: state.activeProfile,
+            snapshot: .init(sessions: [], transcripts: []),
+            displayedTranscript: .init(sessionID: active.id, title: "Chat", savedAt: Date(), messages: [cached])
+        )
+        copy.isBackgroundReply = true
+        state.offlineChatPresentation = copy
+        let token = state.beginReconciliation()
+        let probe = Task { @MainActor in
+            await state.refreshForegroundOnHealthyTransport(
+                using: box.client, freshnessCheckArmed: true,
+                reconciliationToken: token, automaticWorkToken: nil
+            )
+        }
+        await probeGate.waitUntilSuspended()
+        let key = ChatView.drawnOrFallbackScrollSessionKey(in: state)
+        XCTAssertFalse(state.chatUpdateIsChecking(conversation: key), "The registry probe doesn't read messages")
+        probeGate.resume()
+        await probe.value
+        XCTAssertTrue(state.showsOfflineChatCopy)
+        XCTAssertFalse(state.chatUpdateIsChecking(conversation: key), "Retained rows aren't a pending check")
+        box.client.disconnect()
+    }
+
+    func testOverlappingTailReadsStayCheckingUntilBothFinishInEitherOrder() async {
+        await assertOverlappingTailReads(newestFirst: false)
+        await assertOverlappingTailReads(newestFirst: true)
+    }
+
+    func testCancellingOneTailReadDoesNotClearTheOtherCheck() async {
+        await assertOverlappingTailReads(newestFirst: false, cancel: true)
+        await assertOverlappingTailReads(newestFirst: true, cancel: true)
+    }
+
+    private func assertOverlappingTailReads(newestFirst: Bool, cancel: Bool = false) async {
+        let firstGate = LifecycleSuspension()
+        let secondGate = LifecycleSuspension()
+        var reads = 0
+        let harness = makeHarness(lifecycleOperations: ChatResumeLifecycleOperations(
+            persistedTranscript: { _, _, _ in
+                reads += 1
+                if reads == 1 { await firstGate.suspend() } else { await secondGate.suspend() }
+                return .unavailable
+            }
+        ))
+        let state = harness.appState
+        let active = session("stored-a")
+        state.sessions = [active]
+        state.activeSessionId = active.id
+        let key = ChatView.drawnOrFallbackScrollSessionKey(in: state)
+        let first = Task { @MainActor in
+            _ = await state.readChatUpdateTail(sessionId: active.id, profile: key.profile, using: nil)
+        }
+        await firstGate.waitUntilSuspended()
+        let second = Task { @MainActor in
+            _ = await state.readChatUpdateTail(sessionId: active.id, profile: key.profile, using: nil)
+        }
+        await secondGate.waitUntilSuspended()
+        let earlierFinish = newestFirst ? second : first
+        let laterFinish = newestFirst ? first : second
+        let earlierGate = newestFirst ? secondGate : firstGate
+        let laterGate = newestFirst ? firstGate : secondGate
+        if cancel { earlierFinish.cancel() }
+        earlierGate.resume()
+        await earlierFinish.value
+        XCTAssertTrue(state.chatUpdateIsChecking(conversation: key))
+        if cancel {
+            laterFinish.cancel()
+            let deadline = ContinuousClock.now + .seconds(1)
+            while state.chatUpdateIsChecking(conversation: key), ContinuousClock.now < deadline { await Task.yield() }
+            XCTAssertFalse(state.chatUpdateIsChecking(conversation: key), "Cancellation clears the mark even before the read returns")
+        }
+        laterGate.resume()
+        await laterFinish.value
+        XCTAssertFalse(state.chatUpdateIsChecking(conversation: key))
+    }
+
     // MARK: - Round 3: durable-anchor evidence model
 
     /// Case A: the pre-submit conversation holds an optimistic local row
@@ -6062,6 +6159,7 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         XCTAssertEqual(harness.appState.turnState, .idle)
         XCTAssertFalse(harness.appState.turnStateIsStale)
         XCTAssertTrue(harness.appState.transcriptFreshnessIsStale)
+        XCTAssertTrue(harness.appState.chatOnScreen.chatUpdateFailed, "The chat says its read failed")
 
         let submitted = await harness.appState.submitComposer(text: "Follow-up")
         XCTAssertTrue(submitted)
@@ -6472,12 +6570,16 @@ final class AppStateForegroundLifecycleTests: XCTestCase {
         await parkedRead.waitUntilSuspended()
         // The race: a live busy edge arrives while the pre-send freshness
         // read is suspended.
+        let key = ChatView.drawnOrFallbackScrollSessionKey(in: harness.appState)
+        XCTAssertTrue(harness.appState.chatUpdateIsChecking(conversation: key), "The stale chat is now actively being checked")
+        XCTAssertFalse(harness.appState.chatUpdateIsChecking(conversation: .init(profile: key.profile, sessionID: "different")))
         harness.appState.handleStreamEvent(.sessionBusy(sessionId: active.id, busy: true))
         XCTAssertEqual(harness.appState.turnState, .running)
         parkedRead.resume()
 
         let submitted = await submission.value
         XCTAssertTrue(submitted, "The steered busy submission reports success")
+        XCTAssertFalse(harness.appState.chatUpdateIsChecking(conversation: key), "Read completion removes the checking state")
 
         XCTAssertEqual(submitCount, 0, "No ordinary prompt.submit into a running turn")
         XCTAssertEqual(steerCount, 1, "The text routed through the configured busy action")

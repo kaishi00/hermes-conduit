@@ -272,12 +272,15 @@ struct BotChatTailRead {
     }
 
     /// A transient failure: tried again after the retry wait, until the
-    /// last allowed failure gives the change up.
-    mutating func noteFailed(generation read: Int, at now: Date) {
-        guard read == generation else { return }
+    /// last allowed failure gives the change up, which it answers.
+    @discardableResult
+    mutating func noteFailed(generation read: Int, at now: Date) -> Bool {
+        guard read == generation else { return false }
         failures += 1
         lastFailureAt = now
-        if failures >= Self.maximumFailures { noteRead(generation: read) }
+        guard failures >= Self.maximumFailures else { return false }
+        noteRead(generation: read)
+        return true
     }
 }
 

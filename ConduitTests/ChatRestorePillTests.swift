@@ -18,6 +18,9 @@ final class ChatRestorePillTests: XCTestCase {
         var botChats = false
         /// The history read answers with this HTTP status.
         var historyStatus: Int?
+        /// What Hermes' registry says of the chat, asked `probes` times.
+        var registryStatus: String?
+        var probes = 0
         var resumes = 0
         var sends: [String] = []
         weak var app: AppState?
@@ -77,6 +80,12 @@ final class ChatRestorePillTests: XCTestCase {
                     return .accepted
                 }
         )
+        if host.registryStatus != nil {
+            operations.probeActiveSessions = { _ in
+                host.probes += 1
+                return [LiveSessionStatus(runtimeSessionId: "chat-a", storedSessionId: "chat-a", status: host.registryStatus ?? "idle")]
+            }
+        }
         operations.createSession = { _, _ in (sessionId: "new-chat", storedSessionId: nil, profile: "default") }
         if let status = host.historyStatus {
             operations.persistedTranscript = { _, _, _ in
@@ -138,6 +147,24 @@ final class ChatRestorePillTests: XCTestCase {
             }
             try? await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    /// Retry on "Couldn't check for new messages" only reads: a turn another
+    /// device began keeps its stream, which a resume would take.
+    func testRetryingACheckNeverTakesATurnRunningElsewhere() async {
+        let host = Host()
+        host.registryStatus = "working"
+        let app = openChat(host, failingWith: nil)
+        app.turnState = .reconnecting
+        for (status, resumes) in [("working", 0), ("idle", 1)] {
+            host.registryStatus = status
+            let asked = host.probes
+            app.retryChatUpdateCheck()
+            await waitUntil { host.probes > asked && host.resumes == resumes }
+            try? await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(host.resumes, resumes, status)
+        }
+        XCTAssertEqual(host.sends, [])
     }
 
     func testARestoreThatFailsForNowKeepsTheRowsWithNoErrorLine() async {
