@@ -1664,9 +1664,16 @@ final class WatchDirectBroker {
     /// spend what the user chose not to.
     private func requireFreshChat(_ grant: WatchVoiceWire.DirectToolGrant?) throws {
         guard let grant, WatchToolGrantClient.usesBotChatAnyway(grant, freshChat: grantFreshChat, localLive: callMode == .localLive) else { return }
-        throw WatchDirectPrepareError(PluginUpdateAsk.text(
+        throw WatchDirectPrepareError(Self.freshChatRefusal(managedBy: PluginUpdateAsk.managedBy))
+    }
+
+    /// Why that call was refused. It always says Bot Chat still works, on a
+    /// host that manages the plugin (`managedBy`) too.
+    nonisolated static func freshChatRefusal(managedBy: String?) -> String {
+        PluginUpdateAsk.text(
             AppLocalization.string("A fresh chat needs a newer Conduit notifier plugin on your Hermes host. Update it, or pick Bot Chat on the Watch.", table: .watchCarPlay),
-            then: AppLocalization.string("To call now, pick Bot Chat on the Watch.", table: .watchCarPlay)))
+            then: AppLocalization.string("To call now, pick Bot Chat on the Watch.", table: .watchCarPlay),
+            managedBy: managedBy)
     }
 
     /// Ends the call's grants on Hermes, which closes them on the relay.

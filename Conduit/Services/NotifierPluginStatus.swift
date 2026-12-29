@@ -676,7 +676,12 @@ enum PluginUpdateAsk {
     /// `ask` followed by `outcome`, which says what became of the user's
     /// action and stays on a host that manages the plugin too.
     static func text(_ ask: String, then outcome: String) -> String {
-        isManaged ? text(ask) + " " + outcome : ask
+        text(ask, then: outcome, managedBy: managedBy)
+    }
+
+    /// The same for a host managed by `managedBy` (nil: it isn't).
+    static func text(_ ask: String, then outcome: String, managedBy: String?) -> String {
+        managedBy.map { managedAsk(by: $0) + " " + outcome } ?? ask
     }
 
     /// `ask`, or on a host that manages the plugin `lead` (what the ask
