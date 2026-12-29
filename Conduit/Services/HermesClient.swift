@@ -8430,8 +8430,8 @@ enum MessageNormalizer {
                   interruption.role == .system,
                   isUserCorrectionInterruptionNotice(interruption.rawContent ?? interruption.content),
                   let previousUser = collapsed.dropLast().last(where: { $0.role == .user }),
-                  previousUser.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                    == message.content.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                  sentText(previousUser).trimmingCharacters(in: .whitespacesAndNewlines)
+                    == sentText(message).trimmingCharacters(in: .whitespacesAndNewlines) else {
                 collapsed.append(message)
                 continue
             }

@@ -18,18 +18,21 @@ enum VoicePromptText {
     /// How a call's words in a chat begin (`threadTurnText`).
     private static let voiceMark = "(voice) "
 
-    /// A job's first message (`VoiceBackgroundJobSupervisor.jobPrompt`), and
-    /// a Watch call's later ones (the plugin's WATCH_JOB_NEXT_PROMPT).
+    /// Before a message, or before one Hermes joined to another in one row: a
+    /// job's first message (`VoiceBackgroundJobSupervisor.jobPrompt`), and a Watch
+    /// call's later ones (the plugin's WATCH_JOB_NEXT_PROMPT).
     private static let brief = expression(
-        #"\A\s*\[(?:Background job started from a|The next request from the same) Conduit voice conversation\.[^\]]*\]\s*"#
+        #"(?:\A\s*|\n\n)\[(?:Background job started from a|The next request from the same) Conduit voice conversation\.[^\]]*\]\s*"#
     )
 
     /// The line each block opens with, after a blank one: group 1 is the
     /// user's words (`VoiceRequestWords.marker`), a line for each thing they
-    /// said; the others hold speakers' lines (`WatchBridgeDelegation.contextMarker`,
-    /// `VoiceBackgroundJobSupervisor.sideChatContextBlock`).
+    /// said; the others hold speakers' lines, the call's recent ones
+    /// (`WatchBridgeDelegation.contextMarker`) or, in group 2, the latest
+    /// turns of the chat a side chat's call started in
+    /// (`VoiceBackgroundJobSupervisor.sideChatContextBlock`).
     private static let block = expression(
-        #"\n\n\[(?:(The user's own words on the call since their last request, as transcribed\.[^\]\n]*)|Recent voice conversation, for context only\.[^\]\n]*|This call (?:started in|was placed by) [^\n]*, for context only:)\](?:\n|\z)"#
+        #"\n\n\[(?:(The user's own words on the call since their last request, as transcribed\.[^\]\n]*)|Recent voice conversation, for context only\.[^\]\n]*|(This call (?:started in|was placed by) [^\n]*, for context only:))\](?:\n|\z)"#
     )
 
     private static func expression(_ pattern: String) -> NSRegularExpression? {
@@ -42,17 +45,20 @@ enum VoicePromptText {
     static func shown(_ text: String) -> String {
         guard text.contains("Conduit voice conversation.") || text.contains("\n\n[") else { return text }
         var visible = text
-        if let match = first(brief, in: visible, from: visible.startIndex) {
-            visible.removeSubrange(match.range)
+        while let match = first(brief, in: visible, from: visible.startIndex) {
+            // One that opens the text leaves nothing; a later one, the
+            // blank line that sets its message apart.
+            let opens = visible[..<match.range.lowerBound].allSatisfy(\.isWhitespace)
+            visible.replaceSubrange(match.range, with: opens ? "" : "\n\n")
         }
         var from = visible.startIndex
         while let match = first(block, in: visible, from: from) {
             let rest = visible[match.range.upperBound...]
             let end: String.Index
-            if match.holdsUserWords {
+            if match.holds == .userWords, !rest.isEmpty {
                 end = rest.range(of: "\n\n")?.lowerBound ?? visible.endIndex
-            } else if rest.isEmpty || speakers.contains(where: { rest.hasPrefix($0) }) {
-                end = contextEnd(in: rest)
+            } else if speakers.contains(where: { rest.hasPrefix($0) }) {
+                end = contextEnd(in: rest, ofChatTurns: match.holds == .chatTurns)
             } else {
                 // Not a block Conduit wrote: somebody quoting its first line.
                 from = match.range.upperBound
@@ -70,14 +76,18 @@ enum VoicePromptText {
 
     /// Where the speakers' lines `rest` opens with end: at the first blank
     /// line no speaker's line follows (their words can hold blank lines
-    /// too), and always before another block or another of the call's messages.
-    static func contextEnd(in rest: Substring) -> String.Index {
+    /// too), and always before another block or another of the call's
+    /// messages. A chat's latest turns run to one of those: nothing of the
+    /// call's is said after them, and a written reply's paragraphs would
+    /// read as the user's.
+    static func contextEnd(in rest: Substring, ofChatTurns: Bool = false) -> String.Index {
         var lines = rest
         if let next = rest.range(of: "\n\n" + voiceMark) { lines = lines[..<next.lowerBound] }
         let whole = String(lines)
         if let next = first(block, in: whole, from: whole.startIndex) {
             lines = lines.prefix(whole.distance(from: whole.startIndex, to: next.range.lowerBound))
         }
+        if ofChatTurns { return lines.endIndex }
         var search = lines.startIndex..<lines.endIndex
         while let blank = lines.range(of: "\n\n", range: search) {
             let after = lines[blank.upperBound...]
@@ -128,12 +138,17 @@ enum VoicePromptText {
         return visible == text ? text : visible.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private enum Held { case userWords, chatTurns, callLines }
+
     private static func first(
         _ expression: NSRegularExpression?, in text: String, from start: String.Index
-    ) -> (range: Range<String.Index>, holdsUserWords: Bool)? {
+    ) -> (range: Range<String.Index>, holds: Held)? {
         guard let match = expression?.firstMatch(in: text, range: NSRange(start..<text.endIndex, in: text)),
               let range = Range(match.range, in: text) else { return nil }
-        return (range, match.numberOfRanges > 1 && match.range(at: 1).location != NSNotFound)
+        func has(_ group: Int) -> Bool {
+            match.numberOfRanges > group && match.range(at: group).location != NSNotFound
+        }
+        return (range, has(1) ? .userWords : has(2) ? .chatTurns : .callLines)
     }
 }
 

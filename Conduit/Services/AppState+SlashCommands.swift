@@ -1342,7 +1342,7 @@ extension AppState {
         if case .usage(let usage) = plan { return usage }
         let rows = store.queued
         let clip: (String) -> String = { text in
-            let flat = BotMentions.strippingAnnotation(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let flat = VoicePromptText.shown(BotMentions.strippingAnnotation(text)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return flat.count > 80 ? String(flat.prefix(80)) + "…" : flat
         }
         let notFound: (Int) -> String = { index in
@@ -1396,7 +1396,7 @@ extension AppState {
                 return AppLocalization.string("Hermes can’t edit queue item \(String(index)). Remove it and queue the new words instead.")
             }
             let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard words != BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines) else {
+            guard words != AuthorityQueueAlternates.shown(row).trimmingCharacters(in: .whitespacesAndNewlines) else {
                 return AppLocalization.string("Queue item \(String(index)) already says that.")
             }
             if store.working.contains(row.admissionID) { return busy(index) }

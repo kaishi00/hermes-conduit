@@ -42,11 +42,24 @@ final class VoicePromptTextTests: XCTestCase {
         )
     }
 
+    /// The home chat's last reply can have paragraphs of its own.
+    func testAWrittenReplysParagraphsGoWithTheBlock() {
+        let block = VoiceBackgroundJobSupervisor.sideChatContextBlock("User: hi\nAssistant: First.\n\nSecond.", title: "Trip")
+        XCTAssertEqual(VoicePromptText.shown("Book it" + block), "Book it")
+        XCTAssertEqual(VoicePromptText.shown("Book it" + block + "\n\n(voice) and hurry"), "Book it\n\n(voice) and hurry")
+    }
+
+    func testJoinedJobRequestsShowNoBrief() {
+        let one = VoiceBackgroundJobSupervisor.jobPrompt(for: "one" + recent + lines)
+        XCTAssertEqual(VoicePromptText.shown(one + "\n\n" + next + "two" + recent + lines), "one\n\ntwo")
+    }
+
     func testOrdinaryMessagesStayAsWritten() {
         for text in [
             "Hello", "  padded\n\n[a note]\nUser: x ", "",
             "What is this?\n\n[Recent voice conversation, for context only. Do just the request above.]\nIt shows in my chat",
             "[Recent voice conversation, for context only.]\nUser: hi",
+            "What is this?\n\n[Recent voice conversation, for context only.]",
             VoiceBackgroundJobSupervisor.jobPrompt(for: ""),
         ] {
             XCTAssertEqual(VoicePromptText.shown(text), text)

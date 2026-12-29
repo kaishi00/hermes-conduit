@@ -788,8 +788,8 @@ extension AppState {
            interruption.role == .system,
            MessageNormalizer.isUserCorrectionInterruptionNotice(interruption.rawContent ?? interruption.content),
            let previousUser = messages.dropLast().last(where: { $0.role == .user }),
-           previousUser.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                == VoicePromptText.shown(text).trimmingCharacters(in: .whitespacesAndNewlines) {
+           MessageNormalizer.sentText(previousUser).trimmingCharacters(in: .whitespacesAndNewlines)
+                == text.trimmingCharacters(in: .whitespacesAndNewlines) {
             return
         }
         // Mid-turn ordering rule: a steer/redirect correction bubble must sit
