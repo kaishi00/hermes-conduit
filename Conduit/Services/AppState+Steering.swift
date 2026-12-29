@@ -285,7 +285,7 @@ extension AppState {
             // The persisted row's visible text (image tokens moved out), so
             // the local row and its persisted twin compare equal.
             content: MessageNormalizer.visibleUserText(text),
-            rawContent: nil,
+            rawContent: MessageNormalizer.rawVoiceText(text),
             timestamp: Self.localTimestamp(),
             author: nil,
             displayKind: ChatMessage.steerDisplayKind
@@ -777,7 +777,7 @@ extension AppState {
             rawContent: nil,
             timestamp: Self.localTimestamp(),
             author: nil
-        )
+        ).showingVoiceRequest()
     }
 
     func appendLocalUserMessage(_ text: String) {
@@ -788,7 +788,7 @@ extension AppState {
            interruption.role == .system,
            MessageNormalizer.isUserCorrectionInterruptionNotice(interruption.rawContent ?? interruption.content),
            let previousUser = messages.dropLast().last(where: { $0.role == .user }),
-           previousUser.content.trimmingCharacters(in: .whitespacesAndNewlines)
+           MessageNormalizer.sentText(previousUser).trimmingCharacters(in: .whitespacesAndNewlines)
                 == text.trimmingCharacters(in: .whitespacesAndNewlines) {
             return
         }
@@ -804,7 +804,7 @@ extension AppState {
             rawContent: nil,
             timestamp: Self.localTimestamp(),
             author: nil
-        ))
+        ).showingVoiceRequest())
         cacheMessagePresentation()
     }
 

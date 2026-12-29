@@ -104,7 +104,8 @@ struct OfflineCachedMessage: Codable, Equatable {
         message.turnDuration = turnDuration
         message.delegationReport = delegationReport
         message.operatorSubmitted = operatorSubmitted
-        return message
+        // A copy saved before the chat hid what a call adds for Hermes.
+        return role == .user ? message.showingVoiceRequest() : message
     }
 }
 

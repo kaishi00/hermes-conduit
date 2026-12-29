@@ -1252,7 +1252,7 @@ final class GPTLiveDelegationBridge {
         guard let words = words?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty else { return request }
         let parts = request.components(separatedBy: GPTLiveConversationController.delegationContextMarker)
         let own = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
-        let added = own + "\n\nWhen asked whether to send this, the user said: \"\(words)\""
+        let added = own + "\n\n\(VoicePromptText.askedLead)\(words)\""
         guard parts.count > 1 else { return added }
         return added + GPTLiveConversationController.delegationContextMarker + parts.dropFirst().joined(separator: GPTLiveConversationController.delegationContextMarker)
     }

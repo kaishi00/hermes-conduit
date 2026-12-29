@@ -227,7 +227,7 @@ extension AppState {
             timestamp: Self.localTimestamp(),
             author: nil,
             attachments: attachments.isEmpty ? nil : attachments
-        )
+        ).showingVoiceRequest()
         // Mid-turn ordering rule: the outgoing bubble must not land below a
         // still-live reasoning card's eventual commit.
         settleReasoningSegmentIntoTranscript()

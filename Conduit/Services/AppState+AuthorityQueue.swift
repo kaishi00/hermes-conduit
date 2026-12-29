@@ -135,7 +135,7 @@ extension AppState {
         if let done = await onChatRuntime(unreachable: false, { await self.editQueuedPrompt(row, text: text) }) { return done }
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Emptied is no edit: Remove from queue is the way to withdraw it.
-        let before = BotMentions.strippingAnnotation(row.text).trimmingCharacters(in: .whitespacesAndNewlines)
+        let before = AuthorityQueueAlternates.shown(row).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, words != before else { return false }
         // Sent as a send is: a bot the edited words name gets its note.
         let outbound = mentionAnnotatedOutboundText(words)
@@ -202,14 +202,14 @@ extension AppState {
         func putWordsBack() {
             if let dashboardID {
                 returnFailedComposerSubmission(
-                    ComposerDraft(text: words, attachments: []),
+                    ComposerDraft(text: VoicePromptText.shown(words), attachments: []),
                     key: draftKey,
                     dashboardID: dashboardID,
                     title: title,
                     stoppedQuietly: true
                 )
             } else {
-                prefillComposer(words)
+                prefillComposer(VoicePromptText.shown(words))
             }
         }
         // A withdrawal whose answer never came may have gone: the row can
@@ -265,7 +265,7 @@ extension AppState {
         // The user's own words: sending them annotates @mentions afresh,
         // and the files it had (its leading `@file:` lines, its pictures)
         // aren't sent again, as the card says.
-        let words = BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(row.text))
+        let words = BotMentions.strippingAnnotation(MessageNormalizer.resendText(row.text))
         // Files only: there are no words to send again, so it's a discard.
         guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             await discardLostPrompt(row)
@@ -274,14 +274,14 @@ extension AppState {
         func putWordsBack() {
             if let dashboardID {
                 returnFailedComposerSubmission(
-                    ComposerDraft(text: words, attachments: []),
+                    ComposerDraft(text: VoicePromptText.shown(words), attachments: []),
                     key: draftKey,
                     dashboardID: dashboardID,
                     title: title,
                     stoppedQuietly: true
                 )
             } else {
-                prefillComposer(words)
+                prefillComposer(VoicePromptText.shown(words))
             }
         }
         // Its own discard says whether it went: another row's refusal

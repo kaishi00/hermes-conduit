@@ -2128,8 +2128,10 @@ extension AppState {
         // Hermes holds for the next turn (another client's Queue send, or
         // this one's) stands ahead of the reply only until that turn starts
         // (issue 2764).
-        let prompt = messages[..<index].last(where: { $0.role == .user && !$0.isSteer && !$0.isQueuedPrompt })?
-            .content.trimmingCharacters(in: .whitespacesAndNewlines)
+        // As sent, not as its bubble shows it: a call's job knows its own
+        // message by all of it.
+        let prompt = messages[..<index].last(where: { $0.role == .user && !$0.isSteer && !$0.isQueuedPrompt })
+            .map { MessageNormalizer.sentText($0).trimmingCharacters(in: .whitespacesAndNewlines) }
         return (reply, prompt)
     }
 
