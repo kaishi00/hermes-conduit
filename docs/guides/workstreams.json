@@ -3,7 +3,7 @@
   "level": "guided",
   "feature": "Bot workstreams",
   "benefit": "One chat keeps several jobs going. Each has a name to go back into and change, and says by itself when it’s done.",
-  "discover": "Once, over the message box of a bot’s chat or a session of its, at rest and read at its end, when the bot has never run a workstream. Any time after from the chat’s ••• menu, as Discover Workstreams.",
+  "discover": "Once, over the message box of a bot’s chat or a session of its, at rest and read at its end, when the bot has never run a workstream. Any time after from the chat’s ••• menu, as Discover Workstreams. On supported Pulse cards, choose Background beside the action or in its destination menu. Review the request and bot before starting. Find the task by its W number in Work.",
   "needs": [
     "The Conduit plugin on the bot’s Hermes",
     "Coordinate Work on for the bot, which it is unless someone turned it off"

@@ -136,6 +136,7 @@ struct PulseCard: Equatable, Identifiable {
     /// when Pulse last rewrote it because that thing changed (0.150.0).
     let subject: String
     let updatedAt: Date?
+    let background: PulseBackground?
 
     init?(json: Any) {
         guard let object = json as? [String: Any], let id = PulseJSON.int(object["id"]) else { return nil }
@@ -147,6 +148,7 @@ struct PulseCard: Equatable, Identifiable {
         news = object["news"] as? String ?? ""
         why = object["why"] as? String ?? ""
         profile = object["profile"] as? String ?? ""
+        background = PulseBackground(json: object["background"])
         chatID = object["chat_id"] as? String ?? ""
         chatTitle = object["chat_title"] as? String ?? ""
         kanbanTask = object["kanban_task"] as? String
@@ -2220,4 +2222,44 @@ struct PulseRated: Equatable {
     let lessons: [PulseLesson]
     /// Wrong time put the card away until then (0.86.0).
     let restUntil: Date?
+}
+
+/// The server derives the request from the original card. No prompt is
+/// posted from this device, and a preview never grants a second tap.
+struct PulseBackground: Equatable {
+    let profile: String
+    let revision: String
+
+    init?(json: Any?) {
+        guard let object = json as? [String: Any], let profile = object["profile"] as? String,
+              !profile.isEmpty, let revision = object["revision"] as? String,
+              Self.token(revision) else { return nil }
+        self.profile = profile
+        self.revision = revision
+    }
+
+    private static func token(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    enum Answer: Equatable {
+        case review(String, String)
+        case task(String)
+    }
+
+    @MainActor func read(_ client: PulseClient, card: Int, confirm: String? = nil) async throws -> Answer {
+        guard let name = profile.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
+            throw URLError(.badURL)
+        }
+        var body: [String: Any] = ["card": card, "revision": revision]
+        if let confirm { body["confirm"] = confirm }
+        let result = try await client.request("\(PulseClient.path)/background?conduit_profile=\(name)", "POST", body)
+        guard result["ok"] as? Bool == true else { throw URLError(.badServerResponse) }
+        if let ref = result["ref"] as? String, ref.first == "W", ref.count > 1,
+           ref.dropFirst().allSatisfy({ $0.isASCII && $0.isNumber }) { return .task(ref) }
+        guard confirm == nil, result["profile"] as? String == profile,
+              let text = result["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let key = result["confirm"] as? String, Self.token(key) else { throw URLError(.badServerResponse) }
+        return .review(text, key)
+    }
 }
