@@ -32,10 +32,17 @@ enum AuthorityQueueText {
 /// alternates for one message, shown while that setting is Queue (desktop
 /// does the same, desktop#2025).
 enum AuthorityQueueAlternates {
+    /// A waiting message as the queue shows it and Edit opens it: without
+    /// the mention note, or what a call added for Hermes.
+    static func shown(_ row: QueuedPrompt) -> String {
+        VoicePromptText.shown(BotMentions.strippingAnnotation(row.text))
+    }
+
     /// The words a Steer or Interrupt send carries: the user's own, without
-    /// the files it named or the mention note, as Resend's.
+    /// the files it named or the mention note, as Resend's. A call's request
+    /// keeps what it carries for Hermes.
     static func words(_ row: QueuedPrompt) -> String {
-        BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(row.text))
+        BotMentions.strippingAnnotation(MessageNormalizer.resendText(row.text))
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -98,7 +105,7 @@ struct AuthorityQueueRows: View {
                             .background(Capsule().fill(Color.conduitAccent.opacity(0.15)))
                     }
                 }
-                Text(verbatim: row.text)
+                Text(verbatim: AuthorityQueueAlternates.shown(row))
                     .typedTextFont(.subheadline, default: .subheadline)
                     .foregroundStyle(row.automated ? .secondary : .primary)
                     .lineLimit(2)

@@ -6528,6 +6528,31 @@ final class OfflineChatCacheTests: XCTestCase {
         XCTAssertNil(composer.composerNotice)
     }
 
+    /// A kept chat dictates on the profile it runs in, not the one that was
+    /// in use as it was left (issue 5623).
+    @MainActor
+    func testAKeptChatDictatesOnTheProfileItRunsIn() throws {
+        let (state, _, _) = makeAppState()
+        let connection = HermesConnection(baseUrl: "https://one.example", ticket: "ticket")
+        let client = HermesClient(connection: connection, profile: "default")
+        client.noteSessionProfile("atlas", for: ["a"])
+        state.connection = connection
+        state.client = client
+        state.sessions = [session("a"), session("b")]
+        state.isConnected = true
+        state.installVoiceCapabilityStateForTesting(
+            bridge: DashboardTicketBridge(baseURL: "https://one.example"), snapshot: .unavailable, isVoiceEnabled: true
+        )
+        state.setActiveSessionState(id: "a")
+        state.messages = [ChatMessage(id: "u1", role: .user, content: "Hi", timestamp: "1")]
+        state.turnState = .idle
+        state.besideChatIDs = ["a"]
+        state.setActiveSessionState(id: "b")
+        let kept = try XCTUnwrap(state.besideChat)
+        XCTAssertEqual(kept.profile, "default")
+        XCTAssertEqual(KeptComposerChat(kept, appState: state).makeDictationGateway()?.profile, "atlas")
+    }
+
     /// A compaction before a reply shows in the pane whose chat waits on it,
     /// not in the chat on screen, and goes as the reply comes.
     @MainActor

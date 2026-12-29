@@ -81,7 +81,7 @@ What else wakes it depends on [the new way of working](#the-new-way-of-working-b
 
 | | With it | Without it |
 | --- | --- | --- |
-| **A workstream finishes** | The result is normally put in the Bot Chat without a turn | Takes a turn |
+| **A workstream finishes** | The result is normally put in the Bot Chat without a turn. If the bot planned a next step for when it's done, it takes a turn to go on | Takes a turn |
 | **A workstream has a question for you** | It asks in its own chat and notifies you | Takes a turn |
 | **A finding may matter to another workstream** | On Automatic, it can be passed to that workstream. The Bot Chat takes a turn only if the helper model sees a conflict between the two | On Ask Me First or Automatic, a helper model that spots it wakes the Bot Chat |
 
@@ -137,7 +137,7 @@ Workstreams need the free [Conduit plugin](https://github.com/kaishi00/hermes-co
 Separate workstreams aren't what's new here: everything above works without the beta. The beta changes how much has to pass through the Bot Chat.
 
 - **A workstream can ask another bot itself.** If W2 needs something from Nahida, it asks her, and the answer comes back into W2. Without the beta, W2 reports what it needs, the Bot Chat asks, and the answer is passed on. Nahida has to be on the same Hermes, with workstreams on. She gets the question, not W2's conversation, and her answer is information, not permission to do anything.
-- **A workstream says for itself when it's waiting or done**, and its result reaches the Bot Chat without an extra turn to retell it.
+- **A workstream says for itself when it's waiting or done**, and its result reaches the Bot Chat without an extra turn to retell it. When there's more to do after it, such as passing a review's fixes on, the bot can plan that step as it hands the work out, or add it while the work runs, and the finished work wakes it to go on (needs a plugin newer than 0.363.0).
 - **Workstreams can pass each other findings directly, if you set Coordination to Automatic.** One names who should hear a finding, or a helper model picks (unless you turn that model off), and it goes to that workstream while it's still open. The model can miss things. A passed finding is information too, never permission. On Ask Me First, the default, findings go to the Bot Chat as notes for its next turn instead.
 
 **Who has it.** Conduit 2.8.0 for iPhone and iPad, on the App Store since 26 December 2026, turns it on for the Hermes it connects to. That covers every bot there that hasn't chosen for itself, unless it was already turned off for that whole Hermes. It needs plugin 0.341.0 or newer. Updating only the plugin changes nothing. Conduit for desktop 1.2.5 shows the same switch, but doesn't turn it on by itself.

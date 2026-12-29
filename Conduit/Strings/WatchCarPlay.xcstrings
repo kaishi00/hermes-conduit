@@ -4510,6 +4510,170 @@
           }
         }
       }
+    },
+    "A fresh chat needs a newer Conduit notifier plugin on your Hermes host. Update it, or pick Bot Chat on the Watch." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein frischer Chat braucht ein neueres Conduit-Notifier-Plug-in auf deinem Hermes-Host. Aktualisiere es oder wähle auf der Watch „Bot-Chat“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un chat desde cero necesita una versión más reciente del plugin de notificaciones de Conduit en tu host de Hermes. Actualízalo o elige «Chat del bot» en el Apple Watch."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une discussion vierge nécessite un plugin de notification Conduit plus récent sur votre hôte Hermes. Mettez-le à jour ou choisissez « Chat du bot » sur l'Apple Watch."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan dari awal memerlukan plugin notifier Conduit yang lebih baru di host Hermes Anda. Perbarui plugin itu, atau pilih Bot Chat di Watch."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una chat da zero richiede un plugin di notifica di Conduit più recente sul tuo host Hermes. Aggiornalo oppure scegli “Chat del bot” su Apple Watch."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まっさらなチャットには、Hermes ホストに新しい Conduit 通知プラグインが必要です。アップデートするか、Watch で「ボットチャット」を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로 시작하는 채팅을 쓰려면 Hermes 호스트에 더 새로운 Conduit 알림 플러그인이 필요해요. 업데이트하거나 Watch에서 ‘봇 채팅’을 고르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czat od zera wymaga nowszej wtyczki powiadomień Conduit na Twoim hoście Hermes. Zaktualizuj ją albo wybierz na zegarku „Czat bota”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um chat do zero precisa de um plugin notificador do Conduit mais recente no seu host Hermes. Atualize-o ou escolha “Chat do bot” no Watch."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для чата с чистого листа нужен более новый плагин уведомлений Conduit на вашем хосте Hermes. Обновите его или выберите на часах «Чат бота»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sıfırdan sohbet için Hermes ana makinenizde daha yeni bir Conduit bildirim eklentisi gerekir. Eklentiyi güncelleyin ya da Watch'ta “Bot Sohbeti”ni seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全新聊天需要你的 Hermes 主机上安装更新版本的 Conduit 通知插件。请更新插件，或在 Watch 上选择“机器人聊天”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全新聊天需要你的 Hermes 主機上安裝更新版本的 Conduit 通知外掛程式。請更新外掛程式，或在 Apple Watch 上選擇「機器人聊天」。"
+          }
+        }
+      }
+    },
+    "To call now, pick Bot Chat on the Watch." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um jetzt anzurufen, wähle auf der Watch „Bot-Chat“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para llamar ahora, elige «Chat del bot» en el Apple Watch."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour appeler maintenant, choisissez « Chat du bot » sur l'Apple Watch."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untuk menelepon sekarang, pilih Bot Chat di Watch."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per chiamare ora, scegli “Chat del bot” su Apple Watch."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今すぐ通話するには、Watch で「ボットチャット」を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 통화하려면 Watch에서 ‘봇 채팅’을 고르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aby zadzwonić teraz, wybierz na zegarku „Czat bota”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para ligar agora, escolha “Chat do bot” no Watch."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы позвонить сейчас, выберите на часах «Чат бота»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdi aramak için Watch'ta “Bot Sohbeti”ni seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如需立即通话，请在 Watch 上选择“机器人聊天”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如要立即通話，請在 Apple Watch 上選擇「機器人聊天」。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

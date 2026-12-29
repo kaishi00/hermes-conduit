@@ -253,7 +253,7 @@ enum BotRosterDecoder {
             resolvedID: object["resolved_id"]?.stringValue?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
             lastActive: object["last_active"]?.doubleValue,
-            preview: object["preview"]?.stringValue
+            preview: object["preview"]?.stringValue.map(VoicePromptText.line)
         )
     }
 }

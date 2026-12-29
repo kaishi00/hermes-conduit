@@ -231,11 +231,13 @@ final class KeptComposerChat: ComposerChat {
         appState?.keptChatPredictiveDraftChanged(chat, text: text)
     }
 
-    // MARK: Dictation, by its own Hermes and profile
+    // MARK: Dictation, by its own Hermes and the profile it runs in
 
     func makeDictationGateway() -> HermesVoiceGateway? {
         guard let appState, appState.keptChatTakesMessages(chat) else { return nil }
-        return appState.readingKeptChatRuntime(chat) { appState.makeVoiceGateway(profile: chat.profile) }
+        // Its bot's or its session's, as the open chat's mic (issue 5623).
+        let profile = appState.keptChatRunsIn(chat)
+        return appState.readingKeptChatRuntime(chat) { appState.makeVoiceGateway(profile: profile) }
     }
 
     var dictationClipsOnTheirWay: Set<UUID> {

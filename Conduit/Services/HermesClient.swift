@@ -7293,9 +7293,7 @@ enum MessageNormalizer {
                 id: id,
                 storedSessionId: storedSessionId,
                 alternateIds: Array(altIds),
-                title: obj["title"]?.stringValue
-                    ?? obj["preview"]?.stringValue.map { removingTurnContext($0, stored: true) }
-                    ?? AppLocalization.string("Untitled conversation"),
+                title: listTitle(in: obj) ?? AppLocalization.string("Untitled conversation"),
                 model: obj["model"]?.stringValue ?? "Hermes",
                 updatedLabel: sessionUpdatedLabel(in: obj),
                 lastActivityAt: sessionActivityTimestamp(in: obj),
@@ -7318,14 +7316,27 @@ enum MessageNormalizer {
         }
     }
 
+    /// A row's title, else its preview, without what a live call added to
+    /// its request: Hermes names a chat after its first message. Nil when a
+    /// job's brief was all of it.
+    private static func listTitle(in obj: [String: AnyCodable]) -> String? {
+        for text in [obj["title"]?.stringValue, obj["preview"]?.stringValue.map({ removingTurnContext($0, stored: true) })] {
+            guard let text else { continue }
+            let shown = VoicePromptText.line(text)
+            if shown == text || !shown.isEmpty { return shown }
+        }
+        return nil
+    }
+
     /// A row's `preview`, kept only when the row also has a title: an
     /// untitled row already shows its preview as the title.
     static func sessionListPreview(in obj: [String: AnyCodable]) -> String? {
-        guard let title = obj["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !title.isEmpty,
+        guard let named = obj["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !named.isEmpty,
+              let title = listTitle(in: obj)?.trimmingCharacters(in: .whitespacesAndNewlines),
               // A chat opening with a picture: its preview is that prompt,
               // with the context Hermes stored after the picture.
-              let preview = obj["preview"]?.stringValue.map { removingTurnContext($0, stored: true) }?
+              let preview = obj["preview"]?.stringValue.map({ VoicePromptText.line(removingTurnContext($0, stored: true)) })?
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines),
               !preview.isEmpty,
@@ -8443,8 +8454,8 @@ enum MessageNormalizer {
                   interruption.role == .system,
                   isUserCorrectionInterruptionNotice(interruption.rawContent ?? interruption.content),
                   let previousUser = collapsed.dropLast().last(where: { $0.role == .user }),
-                  previousUser.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                    == message.content.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                  sentText(previousUser).trimmingCharacters(in: .whitespacesAndNewlines)
+                    == sentText(message).trimmingCharacters(in: .whitespacesAndNewlines) else {
                 collapsed.append(message)
                 continue
             }
@@ -8472,6 +8483,30 @@ enum MessageNormalizer {
         splitUserAttachmentReferences(source, messageId: "", rowId: durable ? 0 : nil, stored: true).content
     }
 
+    /// A user row's text as it was sent, where the bubble hides what a call
+    /// added for Hermes (`VoicePromptText`): what tells two of a call's
+    /// requests apart. Its attachments are out, as in `content`.
+    static func sentText(_ message: ChatMessage) -> String {
+        guard let raw = message.rawContent else { return message.content }
+        // Without its files first: their lines stand ahead of a job's brief.
+        let sent = resendText(raw)
+        return VoicePromptText.shown(sent) == sent ? message.content : sent
+    }
+
+    /// A message's words to send again, without its files: what a call
+    /// added for Hermes goes with them.
+    static func resendText(_ source: String) -> String {
+        splitUserAttachmentReferences(source, messageId: "", keepsVoiceText: true).content
+    }
+
+    /// The `rawContent` of a row made here showing `visibleUserText`: the
+    /// words as sent when a call's text for Hermes is in them, so its echo
+    /// and stored row match it.
+    static func rawVoiceText(_ source: String) -> String? {
+        let sent = resendText(source)
+        return VoicePromptText.shown(sent) == sent ? nil : source
+    }
+
     /// The user's words inside a stored row, as a bubble shows them, and
     /// whether files came with them (WorkstreamBrief.pieces). Hermes' own
     /// stand-ins for pictures at their end count as files, as on any row
@@ -8484,14 +8519,17 @@ enum MessageNormalizer {
     /// A persisted user prompt as its bubble shows it: images (`@image:`
     /// tokens) and staged files (leading `@file:` lines, how Conduit and
     /// Desktop send them) become attachments, and the context Hermes
-    /// expanded for the model below the typed text is dropped. The original
-    /// prompt is retained for replay/branch operations.
+    /// expanded for the model below the typed text is dropped, as is what a
+    /// live call added to its request (`VoicePromptText`; `keepsVoiceText`
+    /// leaves that). The original prompt is retained for replay/branch
+    /// operations.
     private static func splitUserAttachmentReferences(
         _ source: String,
         messageId: String,
         rowId: Int? = nil,
         imageScope: TranscriptImageScope? = nil,
-        stored: Bool = false
+        stored: Bool = false,
+        keepsVoiceText: Bool = false
     ) -> (content: String, rawContent: String?, attachments: [Attachment]?) {
         let typed = removingTurnContext(source, stored: stored)
         let clips = liftClipHints(typed, messageId: messageId)
@@ -8505,12 +8543,15 @@ enum MessageNormalizer {
             removingContextFooter(images.content),
             messageId: messageId
         )
+        // Last: a picture's stand-in, or a file's reference, can stand
+        // around the text a call added.
+        let content = keepsVoiceText ? files.content : VoicePromptText.shown(files.content)
         // A pathless clip line still retires the stored prompt's text: keep
         // it as the raw words `holdsClipLines` asks about (#4765).
-        guard files.content != images.content || !clips.attachments.isEmpty || clips.content != typed else { return images }
+        guard content != images.content || !clips.attachments.isEmpty || clips.content != typed else { return images }
         let attachments = files.attachments + clips.attachments + (images.attachments ?? [])
         // Without Hermes' picture stand-ins, which a branch must not replay.
-        return (files.content, images.rawContent ?? typed, attachments.isEmpty ? nil : attachments)
+        return (content, images.rawContent ?? typed, attachments.isEmpty ? nil : attachments)
     }
 
     /// The lines Hermes 1.0.4 writes in a user turn for an audio file or

@@ -179,6 +179,9 @@ final class WatchDirectBroker {
     /// Whether answer_call may approve or deny there: the user lets the
     /// Watch answer approvals by voice, and the call's voice may.
     private var grantAnswerApprovals = false
+    /// The user picked a fresh chat for the call: neither the host nor the
+    /// iPhone puts its requests into the bot's Bot Chat.
+    private var grantFreshChat = false
     /// Why the last grant request failed, for a call that can't start
     /// without one.
     private var lastGrantError: String?
@@ -308,8 +311,8 @@ final class WatchDirectBroker {
             if let ring { HermesNativeCalls.shared.startedOnWatch(ringID: ring) }
         }
         switch message {
-        case .directStart(let id, let version, let ring, let requestedProvider, let profile):
-            guard version == WatchVoiceWire.version else {
+        case .directStart(let id, let version, let ring, let requestedProvider, let profile, let freshChat):
+            guard WatchVoiceWire.serves(version, freshChat: freshChat) else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
@@ -321,15 +324,15 @@ final class WatchDirectBroker {
             claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchDirect.start")
             let start = memoryStart(for: id)
-            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepare(id, ring: ring, provider: provider, profile: $0, memoryStart: start) }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepare(id, ring: ring, provider: provider, profile: $0, freshChat: freshChat == true, memoryStart: start) }
             Task {
                 let message = await task.value
                 answer(message)
                 self.startEnded(id, epoch: epoch)
                 end()
             }
-        case .bridgeStart(let id, let version, let engine, let ring, let profile, let showsBilling):
-            guard version == WatchVoiceWire.version else {
+        case .bridgeStart(let id, let version, let engine, let ring, let profile, let showsBilling, let freshChat):
+            guard WatchVoiceWire.serves(version, freshChat: freshChat) else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
@@ -344,15 +347,15 @@ final class WatchDirectBroker {
             claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchBridge.start")
             let start = memoryStart(for: id)
-            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, showsBilling: showsBilling == true, profile: $0, memoryStart: start) }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareBridge(id, engine: engine, ring: ring, showsBilling: showsBilling == true, profile: $0, freshChat: freshChat == true, memoryStart: start) }
             Task {
                 let message = await task.value
                 answer(message)
                 self.startEnded(id, epoch: epoch)
                 end()
             }
-        case .grokStart(let id, let version, let ring, let profile):
-            guard version == WatchVoiceWire.version else {
+        case .grokStart(let id, let version, let ring, let profile, let freshChat):
+            guard WatchVoiceWire.serves(version, freshChat: freshChat) else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
@@ -363,21 +366,21 @@ final class WatchDirectBroker {
             claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchGrok.start")
             let start = memoryStart(for: id)
-            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareGrok(id, ring: ring, profile: $0, memoryStart: start) }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareGrok(id, ring: ring, profile: $0, freshChat: freshChat == true, memoryStart: start) }
             Task {
                 let message = await task.value
                 answer(message)
                 self.startEnded(id, epoch: epoch)
                 end()
             }
-        case .localLiveStart(let id, let version, let ring, let profile):
-            guard version == WatchVoiceWire.localLiveVersion || version == WatchVoiceWire.version else {
+        case .localLiveStart(let id, let version, let ring, let profile, let freshChat):
+            guard WatchVoiceWire.serves(version, freshChat: freshChat, localLive: true) else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
             claim(ring)
             let end = Self.beginBackgroundTask("conduit.watchLocalLive.start")
-            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareLocalLive(id, ring: ring, profile: $0) }
+            let (task, epoch) = preparingStart(id, profile: profile) { await self.prepareLocalLive(id, ring: ring, profile: $0, freshChat: freshChat == true) }
             Task {
                 let message = await task.value
                 answer(message)
@@ -513,7 +516,7 @@ final class WatchDirectBroker {
         return nil
     }
 
-    private func prepare(_ id: UInt32, ring: String? = nil, provider: DirectLiveProvider = .gemini, profile: String? = nil, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
+    private func prepare(_ id: UInt32, ring: String? = nil, provider: DirectLiveProvider = .gemini, profile: String? = nil, freshChat: Bool = false, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -571,9 +574,12 @@ final class WatchDirectBroker {
             grantVoiceApprovals = WatchJobSettings.voiceApprovals
             grantLiveToken = true
             grantAudio = false
+            // A call from Hermes keeps to the chat it's about.
+            grantFreshChat = freshChat && ring == nil
             let grant = await requestGrant(id, profile: plan.connection.profile)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             ledger.setGrant(grantScope, for: id)
+            try requireFreshChat(grant)
             guard appState.watchConnectionIsCurrent(plan.connection) else {
                 throw WatchDirectPrepareError(WatchVoiceStartFailure.connectionChanged)
             }
@@ -657,7 +663,7 @@ final class WatchDirectBroker {
     /// opens the host's audio bridge, with jobs for GPT-Live's delegations
     /// as the user allows and web_search for when they don't. Nothing else
     /// runs here until the call ends.
-    private func prepareBridge(_ id: UInt32, engine: String, ring: String? = nil, showsBilling: Bool = false, profile: String? = nil, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
+    private func prepareBridge(_ id: UInt32, engine: String, ring: String? = nil, showsBilling: Bool = false, profile: String? = nil, freshChat: Bool = false, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -714,10 +720,12 @@ final class WatchDirectBroker {
             grantAudio = true
             grantBilling = plan.billing
             grantLimitMinutes = plan.limitMinutes
+            grantFreshChat = freshChat && ring == nil
             lastGrantError = nil
             let grant = await requestGrant(id, profile: plan.connection.profile)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             ledger.setGrant(grantScope, for: id)
+            try requireFreshChat(grant)
             guard let grant, let audio = grant.audio else {
                 throw WatchDirectPrepareError(lastGrantError.map { AppLocalization.string("Hermes couldn't open GPT-Live for the Watch: \($0)", table: .watchCarPlay) }
                     ?? PluginUpdateAsk.text(AppLocalization.string("Hermes couldn't open GPT-Live for the Watch. Update the Conduit notifier plugin and the push relay.", table: .watchCarPlay),
@@ -791,7 +799,7 @@ final class WatchDirectBroker {
     /// the host's sign-in) and carries the call's lookups and jobs. The
     /// Watch runs the conversation as it runs Gemini's, so its tools and
     /// polls come here as a Gemini call's do.
-    private func prepareGrok(_ id: UInt32, ring: String? = nil, profile: String? = nil, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
+    private func prepareGrok(_ id: UInt32, ring: String? = nil, profile: String? = nil, freshChat: Bool = false, memoryStart: WatchMemoryStart) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -842,10 +850,12 @@ final class WatchDirectBroker {
             grantVoiceApprovals = WatchJobSettings.voiceApprovals
             grantLiveToken = false
             grantAudio = true
+            grantFreshChat = freshChat && ring == nil
             lastGrantError = nil
             let grant = await requestGrant(id, profile: plan.connection.profile)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             ledger.setGrant(grantScope, for: id)
+            try requireFreshChat(grant)
             guard let grant, let audio = grant.audio, audio.engines.contains(WatchAudioBridgeWire.grok) else {
                 throw WatchDirectPrepareError(lastGrantError.map { AppLocalization.string("Hermes couldn't open Grok for the Watch: \($0)", table: .watchCarPlay) }
                     ?? PluginUpdateAsk.text(AppLocalization.string("Hermes couldn't open Grok for the Watch. Update the Conduit notifier plugin and the push relay.", table: .watchCarPlay),
@@ -933,7 +943,7 @@ final class WatchDirectBroker {
     /// speech server and runs the server's turns in a Hermes chat, as the
     /// phone's Local Live call runs them. The grant needs a tool; the call
     /// never uses it.
-    private func prepareLocalLive(_ id: UInt32, ring: String? = nil, profile: String? = nil) async -> WatchVoiceWire.Message {
+    private func prepareLocalLive(_ id: UInt32, ring: String? = nil, profile: String? = nil, freshChat: Bool = false) async -> WatchVoiceWire.Message {
         let appState = self.appState
         if let active = callID, active != id { endCall() }
         callID = id
@@ -978,10 +988,12 @@ final class WatchDirectBroker {
             grantVoiceApprovals = false
             grantLiveToken = false
             grantAudio = true
+            grantFreshChat = freshChat && ring == nil
             lastGrantError = nil
             let grant = await requestGrant(id, profile: plan.connection.profile)
             guard callID == id else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.ended) }
             ledger.setGrant(grantScope, for: id)
+            try requireFreshChat(grant)
             guard let grant, let audio = grant.audio, audio.engines.contains(WatchAudioBridgeWire.localLive) else {
                 throw WatchDirectPrepareError(lastGrantError.map { AppLocalization.string("Hermes couldn't open Local Live for the Watch: \($0)", table: .watchCarPlay) }
                     ?? PluginUpdateAsk.text(AppLocalization.string("Hermes couldn't open Local Live for the Watch. Update the Conduit notifier plugin and the push relay.", table: .watchCarPlay),
@@ -1084,7 +1096,8 @@ final class WatchDirectBroker {
         supervisor.callIsLive = { [weak self] in self?.callID == id }
         if ledger.call(id)?.connection.farDashboardID != nil {
             supervisor.refusesPhoneJobs = WatchCallJobSupervisor.farCallPhoneJobRefusal
-        } else {
+        } else if ledger.call(id)?.grant?.freshChat != true {
+            // On a fresh chat the first request makes the call's own.
             supervisor.findBotChat = { [weak appState] in await appState?.watchCallBotChat(profile: profile) }
         }
         // Only the running call's: a straggler from an ended one gets none.
@@ -1500,7 +1513,8 @@ final class WatchDirectBroker {
                 audioLimitMinutes: grantLimitMinutes,
                 answerSessions: grantTools.contains(WatchCallAnswer.tool) ? grantAnswerSessions : [],
                 answerApprovals: grantAnswerApprovals,
-                memoryScope: scope, memoryRecall: admitted?.canRecall == true
+                memoryScope: scope, memoryRecall: admitted?.canRecall == true,
+                freshChat: grantFreshChat
             )
             if scope != nil { admitted?.accepted(grant.memoryScope) }
             if admitted?.ticket != grant.memoryScope || admitted !== memory { grant.memoryScope = nil }
@@ -1535,6 +1549,8 @@ final class WatchDirectBroker {
                 "askedToken": liveToken,
                 "askedCarry": carryJobsFrom != nil,
                 "askedAudio": grantAudio,
+                "askedFreshChat": grantFreshChat,
+                "freshChat": grant.freshChat == true,
                 "audioEngines": grant.audio?.engines as Any,
                 // What the host said; the Watch logs whether it moved jobs.
                 "hostCarried": grant.jobsCarriedFrom != nil,
@@ -1577,6 +1593,10 @@ final class WatchDirectBroker {
         guard let grant = renewed else {
             return .callRefused(callID: id, reason: AppLocalization.string("Hermes couldn't renew the Watch lookups.", table: .watchCarPlay))
         }
+        // The first grant may have failed, so this is the plugin's first word on it.
+        do { try requireFreshChat(grant) } catch {
+            return .callRefused(callID: id, reason: (error as? WatchDirectPrepareError)?.reason ?? "")
+        }
         // Ending the call revokes the new grant with the others.
         guard onCallsConnection(id) else { return .callRefused(callID: id, reason: WatchVoiceStartFailure.connectionChanged) }
         return .directGrantIssued(callID: id, grant: grant)
@@ -1607,6 +1627,7 @@ final class WatchDirectBroker {
             grantLimitMinutes = scope.audioLimitMinutes ?? 0
             grantAnswerSessions = scope.answerSessions ?? []
             grantAnswerApprovals = scope.answerApprovals ?? false
+            grantFreshChat = scope.freshChat ?? false
             grantExpiresAt = scope.expiresAt
         }
         lateOutgoing = []
@@ -1633,8 +1654,19 @@ final class WatchDirectBroker {
             audioLimitMinutes: grantLimitMinutes,
             expiresAt: grantExpiresAt,
             answerSessions: grantAnswerSessions,
-            answerApprovals: grantAnswerApprovals
+            answerApprovals: grantAnswerApprovals,
+            freshChat: grantFreshChat
         )
+    }
+
+    /// Refuses a call the user wants in a fresh chat when the host's plugin
+    /// is too old to keep it out of the Bot Chat: going there anyway would
+    /// spend what the user chose not to.
+    private func requireFreshChat(_ grant: WatchVoiceWire.DirectToolGrant?) throws {
+        guard let grant, WatchToolGrantClient.usesBotChatAnyway(grant, freshChat: grantFreshChat, localLive: callMode == .localLive) else { return }
+        throw WatchDirectPrepareError(PluginUpdateAsk.text(
+            AppLocalization.string("A fresh chat needs a newer Conduit notifier plugin on your Hermes host. Update it, or pick Bot Chat on the Watch.", table: .watchCarPlay),
+            then: AppLocalization.string("To call now, pick Bot Chat on the Watch.", table: .watchCarPlay)))
     }
 
     /// Ends the call's grants on Hermes, which closes them on the relay.
@@ -1665,6 +1697,7 @@ final class WatchDirectBroker {
         grantLimitMinutes = 0
         grantAnswerSessions = []
         grantAnswerApprovals = false
+        grantFreshChat = false
         guard !ids.isEmpty, let connection else { return nil }
         // A call to another combined dashboard's bot revokes through that
         // dashboard, while it's still connected; once the iPhone has switched
@@ -1984,6 +2017,9 @@ struct WatchDirectCallLedger {
         /// Whether that answer_call may approve. Missing in calls stored
         /// before it could.
         var answerApprovals: Bool? = nil
+        /// The user picked a fresh chat for the call. Missing in calls
+        /// stored before the Watch offered one.
+        var freshChat: Bool? = nil
     }
 
     static let defaultsKey = "watchDirect.calls.v1"

@@ -71,6 +71,7 @@ struct WatchHomeView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Voice: \(call.engine.title)"))
                 .accessibilityValue(notSetUp ? Text("Not set up on your Hermes host") : Text(call.engine.detail))
+                if WatchVoiceCall.callsWork { chatRow }
                 // Calls from Hermes ring the Watch only while its voice can
                 // start (WatchCallVoices). Its keys and sign-in are on the
                 // iPhone's Voice page, whatever the voice.
@@ -88,6 +89,36 @@ struct WatchHomeView: View {
                 }
             }
         }
+    }
+
+    /// Whether the next call continues the bot's Bot Chat or starts clean.
+    private var chatRow: some View {
+        NavigationLink {
+            WatchCallChatPicker()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: call.chat.symbol)
+                    .foregroundStyle(accent)
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(call.chat.title)
+                        .font(.footnote.weight(.semibold))
+                    Text(call.chat.detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(WatchCard())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Chat: \(call.chat.title)"))
+        .accessibilityValue(Text(call.chat.detail))
     }
 
     /// The iPhone rings for calls from Hermes only where they ring at all.
@@ -245,6 +276,50 @@ struct WatchEnginePicker: View {
     }
 }
 
+/// Picks the chat the next calls go into.
+struct WatchCallChatPicker: View {
+    @EnvironmentObject private var call: WatchVoiceCall
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.watchAccent) private var accent
+
+    var body: some View {
+        List {
+            ForEach(WatchCallChat.allCases) { chat in
+                Button {
+                    call.chat = chat
+                    dismiss()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: chat.symbol)
+                            .foregroundStyle(accent)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(chat.title)
+                            Text(chat.detail)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if chat == call.chat {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(accent)
+                        }
+                    }
+                }
+                .accessibilityAddTraits(chat == call.chat ? .isSelected : [])
+            }
+            Section {
+                Text("A fresh chat keeps the same bot, tools and memory, but not what was said in its Bot Chat, so quick calls use fewer tokens. Calls from Hermes aren't affected.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .navigationTitle("Chat")
+        .watchBackdrop()
+    }
+}
+
 /// Settings and the call log.
 struct WatchSettingsView: View {
     @EnvironmentObject private var link: WatchLink
@@ -267,6 +342,13 @@ struct WatchSettingsView: View {
                     WatchEnginePicker()
                 } label: {
                     Label("Voice", systemImage: "waveform")
+                }
+                if WatchVoiceCall.callsWork {
+                    NavigationLink {
+                        WatchCallChatPicker()
+                    } label: {
+                        Label("Chat", systemImage: "bubble.left.and.bubble.right")
+                    }
                 }
                 NavigationLink {
                     WatchLogView()

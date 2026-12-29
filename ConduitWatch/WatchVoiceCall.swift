@@ -96,6 +96,39 @@ enum WatchVoiceEngine: String, CaseIterable, Identifiable {
     }
 }
 
+/// The chat a Watch call's requests go into, picked on the Watch.
+enum WatchCallChat: String, CaseIterable, Identifiable {
+    /// The bot's Bot Chat, with everything said there before.
+    case botChat
+    /// A new chat with the same bot, for each call.
+    case fresh
+
+    static let storageKey = "watchVoice.chat"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .botChat: return String(localized: "Bot Chat")
+        case .fresh: return String(localized: "Fresh chat")
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .botChat: return String(localized: "Continues the bot's Bot Chat")
+        case .fresh: return String(localized: "Each call starts clean")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .botChat: return "bubble.left.and.bubble.right.fill"
+        case .fresh: return "square.and.pencil"
+        }
+    }
+}
+
 @MainActor
 final class WatchVoiceCall: ObservableObject {
     /// The app's one call: the screens and a call from Hermes answered on
@@ -125,6 +158,11 @@ final class WatchVoiceCall: ObservableObject {
 
     @Published var engine: WatchVoiceEngine {
         didSet { UserDefaults.standard.set(engine.rawValue, forKey: WatchVoiceEngine.storageKey) }
+    }
+    /// The chat the wearer's calls go into. A call from Hermes keeps to its
+    /// own.
+    @Published var chat: WatchCallChat {
+        didSet { UserDefaults.standard.set(chat.rawValue, forKey: WatchCallChat.storageKey) }
     }
     /// Opening Conduit starts a call, with no tap on the orb.
     @Published var startsOnOpen: Bool {
@@ -199,6 +237,7 @@ final class WatchVoiceCall: ObservableObject {
         let stored = UserDefaults.standard.string(forKey: WatchVoiceEngine.storageKey).flatMap(WatchVoiceEngine.init(rawValue:))
         engine = stored ?? .geminiLive
         callEngine = stored ?? .geminiLive
+        chat = UserDefaults.standard.string(forKey: WatchCallChat.storageKey).flatMap(WatchCallChat.init(rawValue:)) ?? .botChat
         startsOnOpen = UserDefaults.standard.object(forKey: Self.startsOnOpenKey) as? Bool ?? true
         // Models publish before they change: read them once the change is in.
         for model in [direct.objectWillChange, bridge.objectWillChange] {
@@ -305,15 +344,16 @@ final class WatchVoiceCall: ObservableObject {
         previousModelCall = modelCallID
         let profile = callAgent?.profile
         let engine = callEngine
+        let fresh = ring == nil && chat == .fresh
         startTask = Task {
             // Taken back before the model had begun it (takeBackCall).
             guard !Task.isCancelled else { return }
             switch engine {
-            case .geminiLive: await direct.start(engine: .gemini, ring: ring, answer: answer, profile: profile)
-            case .qwenLive: await direct.start(engine: .qwen, ring: ring, answer: answer, profile: profile)
-            case .grokLive: await direct.start(engine: .grok, ring: ring, answer: answer, profile: profile)
-            case .localLive: await direct.start(engine: .localLive, ring: ring, answer: answer, profile: profile)
-            case .gptLive: await bridge.start(ring: ring, answer: answer, profile: profile)
+            case .geminiLive: await direct.start(engine: .gemini, ring: ring, answer: answer, profile: profile, freshChat: fresh)
+            case .qwenLive: await direct.start(engine: .qwen, ring: ring, answer: answer, profile: profile, freshChat: fresh)
+            case .grokLive: await direct.start(engine: .grok, ring: ring, answer: answer, profile: profile, freshChat: fresh)
+            case .localLive: await direct.start(engine: .localLive, ring: ring, answer: answer, profile: profile, freshChat: fresh)
+            case .gptLive: await bridge.start(ring: ring, answer: answer, profile: profile, freshChat: fresh)
             }
         }
     }

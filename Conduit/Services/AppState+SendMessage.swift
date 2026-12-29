@@ -227,7 +227,7 @@ extension AppState {
             timestamp: Self.localTimestamp(),
             author: nil,
             attachments: attachments.isEmpty ? nil : attachments
-        )
+        ).showingVoiceRequest()
         // Mid-turn ordering rule: the outgoing bubble must not land below a
         // still-live reasoning card's eventual commit.
         settleReasoningSegmentIntoTranscript()
@@ -339,7 +339,7 @@ extension AppState {
                     // Without all of its words, what was heard as it was
                     // recorded goes; another Hermes never gets its audio.
                     let words = activeDashboardID == surfaceReportedOn && activeProfile == submissionContext.profile
-                        ? await transcribeVoiceMessage(atAttachment: voice) : ""
+                        ? await transcribeVoiceMessage(atAttachment: voice, sessionID: sessionId) : ""
                     written = VoiceMessage.promptText(
                         duration: seconds, transcript: words.isEmpty ? voice.voiceHeard ?? "" : words, complete: !words.isEmpty
                     )

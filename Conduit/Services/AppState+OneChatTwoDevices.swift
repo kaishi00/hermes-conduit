@@ -240,7 +240,8 @@ extension AppState {
             if message.role == .tool, message.tool?.status == .running { hasRunningTool = true }
             if message.isAssistantReply { ownTexts.append(message.content) }
             if message.role == .user {
-                ownTexts.append(message.content)
+                // As sent: Hermes' preview holds a call's request whole.
+                ownTexts.append(MessageNormalizer.sentText(message))
                 if !message.isSteer { break }
             }
         }
@@ -634,7 +635,7 @@ extension AppState {
             && (rowId != nil && latestHere?.rowId != nil
                 // Whole words, as the kept chat reads it: both sides are
                 // whole messages, not the registry's cut preview (issue 3621).
-                || OpenChatSync.wordsOnly(latestHere?.content ?? "") != OpenChatSync.wordsOnly(text))
+                || OpenChatSync.wordsOnly(latestHere.map(MessageNormalizer.sentText) ?? "") != OpenChatSync.wordsOnly(text))
         // A follow-up waiting in this chat: whatever turn is running here.
         if elsewhere, let activeSessionId {
             notePredictiveFollowUpMessageElsewhere(sessionId: activeSessionId, rowId: rowId)
@@ -818,7 +819,7 @@ extension AppState {
            !shown[(latest + 1)...].contains(where: { $0.isAssistantReply }),
            // Whole words: two messages that agree for 160 characters aren't
            // the same one (issue 3621; `squashed` is for the registry's preview).
-           OpenChatSync.wordsOnly(shown[latest].content) == OpenChatSync.wordsOnly(row.content) {
+           OpenChatSync.wordsOnly(MessageNormalizer.sentText(shown[latest])) == OpenChatSync.wordsOnly(MessageNormalizer.sentText(row)) {
             return .adopt(latest)
         }
         return .insert(min(start, shown.count))

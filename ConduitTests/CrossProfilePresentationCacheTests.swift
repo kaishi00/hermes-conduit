@@ -3745,6 +3745,8 @@ extension CrossProfilePresentationCacheTests {
         appState.activeSessionId = "atlas-chat"
         appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
         XCTAssertEqual(appState.farBotChatProfile(in: mac.id), "atlas", "its dashboard's bots name its open id")
+        XCTAssertEqual(appState.act(onRuntime: kept.runtime) { appState.voiceMessageProfile(forSession: "atlas-chat") }, "atlas",
+                       "a send there has its words written out on its bot's profile")
         XCTAssertTrue(appState.placesConversationAsBotChat, "a far Bot Chat is pushed in Bots, so Back returns to Bots Home")
         // Its reply rows and composer wear its bot, though its kept runtime
         // never read a roster and its registry hasn't heard of the id
@@ -3778,10 +3780,20 @@ extension CrossProfilePresentationCacheTests {
         appState.activeSessionId = "atlas-chat"
         appState.farChat = FarChatOwner(dashboardID: mac.id, profile: "default")
 
+        // Its mic is its bot's on its own dashboard, never the screen's
+        // Hermes (issue 5623).
+        var far = VoiceProfilePreferences()
+        far.chatVoiceButton = ChatVoiceButtonAction.voiceMessage.rawValue
+        appState.persistVoiceProfilePreferences(far, profile: "atlas", gateway: mac.normalizedURL)
+        XCTAssertEqual(appState.openChatVoiceButtonOverride, "voice_message")
+        XCTAssertEqual(appState.makeOpenChatMicGateway()?.identity, "\(mac.normalizedURL)|atlas")
+
         // Let go, its own open id only: an id the screen holds that a far
         // bot names doesn't make an ordinary far chat that bot's.
         appState.dropKeptDashboardRuntime(mac.id, keepingLists: true)
         XCTAssertEqual(appState.farBotChatProfile(in: mac.id), "atlas", "its open id, by Bots Home's read")
+        XCTAssertEqual(appState.openChatVoiceButtonOverride, "voice_message", "its mic doesn't change as its connection drops")
+        XCTAssertNil(appState.makeOpenChatMicGateway(), "nor does the dashboard on screen hear it")
         // The screen's row carries the far chat's open id with the far bot's
         // canonical id as an alias, so a lookup through the screen's ids
         // would name the bot.

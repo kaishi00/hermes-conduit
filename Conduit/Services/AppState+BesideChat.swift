@@ -114,7 +114,7 @@ extension AppState {
             content: text,
             timestamp: Self.localTimestamp(),
             author: nil
-        )
+        ).showingVoiceRequest()
         row.rowId = rowId
         if fromStore {
             switch Self.placeMessageOfTurnElsewhere(row, in: rows, after: anchor) {
@@ -139,12 +139,12 @@ extension AppState {
         // with its references (#4006).
         // A named bot's note went with it (`keptChatMentionAnnotated`); the
         // row has the words alone.
-        let words = OpenChatSync.wordsOnly(BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(text)))
+        let words = OpenChatSync.wordsOnly(BotMentions.strippingAnnotation(MessageNormalizer.resendText(text)))
         let sinceReply = rows.lastIndex(where: { $0.isAssistantReply }).map { $0 + 1 } ?? rows.startIndex
         if let own = rows[sinceReply...].indices.first(where: { index in
             rows[index].role == .user
                 && (rowId == nil || rows[index].rowId == nil)
-                && OpenChatSync.wordsOnly(BotMentions.strippingAnnotation(MessageNormalizer.visibleUserText(rows[index].content))) == words
+                && OpenChatSync.wordsOnly(BotMentions.strippingAnnotation(MessageNormalizer.resendText(MessageNormalizer.sentText(rows[index])))) == words
         }) {
             if rows[own].rowId == nil, let rowId {
                 chat.state.messages[own].rowId = rowId
@@ -210,7 +210,7 @@ extension AppState {
                         ) else { return true }
                         guard let row = Self.storedMessageStartingTurn(transcript.messages) else { return false }
                         let drawn = self.noteUserMessageInBesideChat(
-                            sessionId: sessionID, rowId: row.rowId, text: row.content, after: anchor, fromStore: true
+                            sessionId: sessionID, rowId: row.rowId, text: MessageNormalizer.sentText(row), after: anchor, fromStore: true
                         )
                         if drawn { chat.state.keptTurnElsewhereMessageMissing = false }
                         return drawn
