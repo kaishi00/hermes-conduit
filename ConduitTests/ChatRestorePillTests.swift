@@ -153,10 +153,10 @@ final class ChatRestorePillTests: XCTestCase {
     /// device began keeps its stream, which a resume would take.
     func testRetryingACheckNeverTakesATurnRunningElsewhere() async {
         let host = Host()
-        host.registryStatus = "running"
+        host.registryStatus = "working"
         let app = openChat(host, failingWith: nil)
         app.turnState = .reconnecting
-        for (status, resumes) in [("running", 0), ("idle", 1)] {
+        for (status, resumes) in [("working", 0), ("idle", 1)] {
             host.registryStatus = status
             let asked = host.probes
             app.retryChatUpdateCheck()

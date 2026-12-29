@@ -759,7 +759,9 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertFalse(harness.appState.transcriptFreshnessIsStale)
         XCTAssertFalse(harness.appState.chatOnScreen.chatUpdateFailed)
         harness.appState.chatOnScreen.chatUpdateFailed = true
+        let read = harness.appState.chatOnScreen.chatUpdatesRead
         await harness.appState.syncSession(purpose: .preserveCurrent, using: nil, automaticWorkToken: nil)
+        XCTAssertEqual(harness.appState.chatOnScreen.chatUpdatesRead, read, "Kept rows were not read")
         XCTAssertTrue(harness.appState.chatOnScreen.chatUpdateFailed, "No rows came, so an earlier failure stands")
 
         history = .foreign
