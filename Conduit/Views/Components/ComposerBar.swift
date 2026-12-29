@@ -1965,10 +1965,14 @@ struct ComposerBar: View {
     /// touch and hold lists them. A context menu on the button lost the
     /// hold to the button's large content viewer, so a hold sent like a
     /// tap; the menu form has no large content viewer (as ChatTitleControl).
+    /// With no other way to send (files on an idle chat, a slash command)
+    /// it is that menu still, listing its own action: on some iPhones the
+    /// plain button never got the tap while the menu in its place did
+    /// (issue 4716). Only Stop and the dimmed look are a plain button.
     @ViewBuilder
     private var composerActionButton: some View {
         let choices = sendChoices
-        if choices.isEmpty {
+        if !Self.sendsFromMenu(lookAction) {
             Button(action: performComposerAction) {
                 composerActionFace
             }
@@ -1987,6 +1991,11 @@ struct ComposerBar: View {
             .accessibilityLabel(accessibilityLabel)
         } else {
             Menu {
+                if choices.isEmpty {
+                    Button(action: performComposerAction) {
+                        Label(accessibilityLabel, systemImage: actionSymbol)
+                    }
+                }
                 ForEach(choices) { choice in
                     ComposerSendChoiceButton(
                         store: appState.sessionControl, choice: choice, canPauseGoal: pausesGoal(choice)
@@ -2003,7 +2012,7 @@ struct ComposerBar: View {
             // Its sends wait for a staging drop too, Stop aside (issue 3637).
             .disabled(isStagingDrop && !stopOnly)
             .accessibilityLabel(accessibilityLabel)
-            .accessibilityHint(AppLocalization.string("Touch and hold for other ways to send", table: .chat))
+            .accessibilityHint(choices.isEmpty ? "" : AppLocalization.string("Touch and hold for other ways to send", table: .chat))
             .accessibilityAction(named: Text(accessibilityLabel)) {
                 performComposerAction()
             }
@@ -2014,6 +2023,14 @@ struct ComposerBar: View {
                     ) { submit(choice) }
                 }
             }
+        }
+    }
+
+    /// Whether the action button is the menu whose tap is the action.
+    static func sendsFromMenu(_ action: ComposerAction) -> Bool {
+        switch action {
+        case .send, .steer, .interrupt, .queue: return true
+        case .stop, .unavailable: return false
         }
     }
 

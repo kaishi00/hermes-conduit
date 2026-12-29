@@ -205,6 +205,34 @@ extension ComposerFullEditorTests {
 
     @MainActor
     func testComposerBarSendAndAttachMenusHaveReal44PointHitFramesWithoutFlexGesture() throws {
+        try assertSendAndAttachTakeTouches { $0.prefillComposer("Hello") }
+    }
+
+    /// Send with a file has no other ways to send, so it was a plain
+    /// SwiftUI button, which never got the tap on some iPhones while the
+    /// menu it is for words did (issue 4716). It's that menu's button too.
+    @MainActor
+    func testSendWithAFileTakesTouchesAsSendWithWordsDoes() throws {
+        try assertSendAndAttachTakeTouches { appState in
+            let photo = Attachment(
+                id: "photo", name: "photo.jpg", uri: "file:///tmp/photo.jpg", mimeType: "image/jpeg", kind: .image
+            )
+            appState.composerDraftStore.save(
+                ComposerDraft(text: "", attachments: [photo]), for: appState.composerDraftKeyOnScreen
+            )
+        }
+    }
+
+    func testEveryWayToSendIsTheMenuAndStopIsNot() {
+        for action in [ComposerAction.send, .steer, .interrupt, .queue] {
+            XCTAssertTrue(ComposerBar.sendsFromMenu(action), "\(action)")
+        }
+        XCTAssertFalse(ComposerBar.sendsFromMenu(.stop))
+        XCTAssertFalse(ComposerBar.sendsFromMenu(.unavailable))
+    }
+
+    @MainActor
+    private func assertSendAndAttachTakeTouches(staging stage: (AppState) -> Void) throws {
         // Issue 3933: putting `.conduitGlassControl` outside a 32 pt `Menu`
         // clipped UIKit's `HostingUIButton` to 32 x 32 (defeating an outset
         // `contentShape`) and attached `_UIFlexInteractionPanGestureRecognizer`.
@@ -215,7 +243,7 @@ extension ComposerFullEditorTests {
         let appState = AppState(defaults: defaults, loadSavedConnection: false)
         appState.activeSessionId = "send-hit-test"
         appState.turnState = .idle
-        appState.prefillComposer("Hello")
+        stage(appState)
 
         let host = UIHostingController(
             rootView: ComposerBar(appState: appState)
@@ -225,9 +253,9 @@ extension ComposerFullEditorTests {
         let window: UIWindow
         if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
             window = UIWindow(windowScene: scene)
-            window.frame = CGRect(x: 0, y: 0, width: 393, height: 260)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 320)
         } else {
-            window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 260))
+            window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 320))
         }
         window.rootViewController = host
         window.isHidden = false
@@ -274,6 +302,7 @@ extension ComposerFullEditorTests {
 
         XCTAssertGreaterThanOrEqual(attachFrame.width, 44, "Attach button width clipped: \(attachFrame)")
         XCTAssertGreaterThanOrEqual(attachFrame.height, 44, "Attach button height clipped: \(attachFrame)")
+        XCTAssertGreaterThan(sendFrame.maxX, 340, "the last button isn't Send, at the row's end: \(sendFrame)")
         XCTAssertGreaterThanOrEqual(sendFrame.width, 44, "Send button width clipped: \(sendFrame)")
         XCTAssertGreaterThanOrEqual(sendFrame.height, 44, "Send button height clipped: \(sendFrame)")
         XCTAssertNotEqual(attachButton, sendButton)
