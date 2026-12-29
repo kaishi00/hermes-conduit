@@ -8492,6 +8492,16 @@ enum MessageNormalizer {
         return carried(message.rawContent) == carried(source)
     }
 
+    /// The same for a prompt whose row may be the stored one, which lost what
+    /// `storedUserText` leaves out: a picture's stand-in, and the text after
+    /// a typed `[image]` line, a call's with it.
+    static func carriesSameVoiceText(_ message: ChatMessage, asStored source: String) -> Bool {
+        carriesSameVoiceText(message, as: source) || [0, nil].contains { rowId in
+            let stored = splitUserAttachmentReferences(source, messageId: "", rowId: rowId, stored: true)
+            return carriesSameVoiceText(message, as: stored.rawContent)
+        }
+    }
+
     /// The user's words inside a stored row, as a bubble shows them, and
     /// whether files came with them (WorkstreamBrief.pieces). Hermes' own
     /// stand-ins for pictures at their end count as files, as on any row

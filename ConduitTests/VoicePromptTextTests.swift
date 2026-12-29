@@ -88,6 +88,9 @@ final class VoicePromptTextTests: XCTestCase {
             .object(["role": .string("user"), "content": .string(typedImage)])
         ])[0]
         XCTAssertTrue(AppState.rowShowsSubmittedText(noID, submittedText: typedImage))
+        // After the lines, it's a picture's stand-in and they stay.
+        XCTAssertTrue(AppState.rowShowsSubmittedText(row(sent + "\n[image]"), submittedText: sent + "\n[image]"))
+        XCTAssertFalse(AppState.rowShowsSubmittedText(row(sent + "\n[image]"), submittedText: "(voice) look\n[image]"))
         // Another request that shows the same words isn't this one.
         let other = "(voice) look" + theirs + "Brand only."
         XCTAssertFalse(AppState.rowShowsSubmittedText(shown, submittedText: other))
