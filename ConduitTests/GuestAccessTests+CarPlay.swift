@@ -806,6 +806,44 @@ extension GuestAccessTests {
         }
     }
 
+    /// The screen on its way back after a refusal is taken off the car: the call ends, as with one that's up.
+    @MainActor
+    func testTheScreenComingBackTakenOffEndsTheCall() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening && car.guest.isTemplatePresented }
+        let had = try XCTUnwrap(car.guest.template)
+        car.spy.completesImmediately = false
+        car.tap(.mute)
+        try await waitUntil { car.spy.parkedInstallCount == 1 }
+        car.spy.completeParkedInstall(success: false)
+        try await waitUntil { car.guest.template === had && !car.guest.isTemplatePresented && car.spy.parkedInstallCount == 1 }
+        // Maps over it changes nothing.
+        car.guest.templateDidDisappear(had)
+        XCTAssertEqual(car.guest.surface, .voice)
+        car.spy.simulateTemplateRemovedFromStack(had)
+        car.guest.templateDidDisappear(had)
+        XCTAssertEqual(car.guest.surface, .list)
+        XCTAssertNil(car.guest.call)
+        car.spy.completeParkedInstall(success: true)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(car.guest.surface, .list, "its late answer brings nothing back")
+    }
+
+    /// End before anything was said: there's no chat to go on in.
+    @MainActor
+    func testEndBeforeAnythingWasSaidOffersNoContinue() async throws {
+        let car = try car()
+        car.guest.show(on: car.spy)
+        try car.pick()
+        try await waitUntil { car.guest.shownState == .listening }
+        car.guest.end()
+        let items = car.guest.list?.sections.flatMap(\.items).compactMap { $0 as? CPListItem } ?? []
+        XCTAssertFalse(items.isEmpty)
+        XCTAssertFalse(items.contains { $0.detailText?.hasPrefix(AppLocalization.string("Continue")) == true })
+    }
+
     /// A Listen from an earlier muted screen comes after a newer Mute, or while the old screen is still being put back:
     /// it opens nothing. A Mute tapped then doesn't cost the call either, and Listen works once a screen is there.
     @MainActor

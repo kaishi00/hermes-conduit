@@ -472,6 +472,33 @@ extension GuestAccessTests {
         try await waitUntil { parts.count("guest.live.on") == 1 }
     }
 
+    /// Sound at a rate the Watch can't play or record: over, saying so, rather than a call nobody hears.
+    @MainActor
+    func testWatchLiveCallRefusesSoundItCantPlay() async throws {
+        for (input, output) in [(24_000, 24_000), (16_000, 16_000)] {
+            let parts = try watchLiveParts()
+            parts.start()
+            try await waitUntil { !parts.lines.isEmpty }
+            parts.line.onEvent?("open", [:])
+            try parts.line.give(Data(#"{"type":"started","engine":"gpt_live","input_rate":\#(input),"output_rate":\#(output),"events":"ga"}"#.utf8), .control)
+            XCTAssertEqual(parts.call.phase, .over("audio_format"))
+            parts.session.stop()
+        }
+    }
+
+    /// "Hang", handed over before its last word: never a request.
+    @MainActor
+    func testWatchLiveCallNeverHandsOverTheStartOfAHangUp() async throws {
+        let parts = try watchLiveParts()
+        defer { parts.call.end(); parts.session.stop() }
+        try await onWatchCall(parts)
+        try parts.line.event(["type": "session.input_transcript.delta", "delta": "Hang"])
+        try parts.line.event(["type": "session.delegation.created", "delegation": ["id": "item_1", "target": "client"]])
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(parts.count("guest.live.turn"), 0)
+        XCTAssertEqual(parts.call.phase, .on)
+    }
+
     /// Away longer than the owner's Hermes waits: over, and the sound is let go.
     @MainActor
     func testWatchLiveCallGivesUpWhenAwayTooLong() async throws {

@@ -280,13 +280,94 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
         leaving.modelFinished(at: 21)
         XCTAssertFalse(leaving.isUnsettled(at: 21), "settled long before")
 
-        XCTAssertTrue(leaving.takesBack(at: 21))
+        let ends = ["goodbye"]
+        XCTAssertTrue(leaving.takesBack("Goodbye", at: 21, endPhrases: ends))
         leaving.start(at: 21)
         leaving.modelEnds(at: 21)
-        XCTAssertFalse(leaving.takesBack(at: 22))
-        XCTAssertTrue(leaving.takesBack(at: 23.5))
+        XCTAssertFalse(leaving.takesBack(finished: "I have to go, talk later.", at: 21.5, endPhrases: ends), "what the model closed it on")
+        for piece in ["Okay,", " good", "bye", " then, talk to you soon."] {
+            XCTAssertFalse(leaving.takesBack(piece, at: 22, endPhrases: ends), piece)
+        }
+        XCTAssertFalse(leaving.takesBack(finished: "Okay, goodbye then, talk to you soon.", at: 22, endPhrases: ends))
+        XCTAssertTrue(leaving.takesBack("Goodbye", at: 23.5, endPhrases: ends))
         leaving.cancel()
-        XCTAssertTrue(leaving.takesBack(at: 22))
+        XCTAssertTrue(leaving.takesBack("Goodbye", at: 22, endPhrases: ends))
+
+        // A word cut in two by the model's end is read whole; one that was all there isn't joined to the next.
+        for (open, piece, takesBack) in [("Okay, Goodb", "ye then, talk to you soon.", false), ("Okay, goodbye", " Wait, don't hang up.", true),
+                                         ("", "ye then, talk to you soon.", true)] {
+            leaving.start(at: 25)
+            leaving.modelEnds(at: 25, open: open)
+            XCTAssertEqual(leaving.takesBack(piece, at: 25.5, endPhrases: ends), takesBack, open + piece)
+        }
+        // One said first doesn't cover what they say after it.
+        leaving.start(at: 26)
+        leaving.modelEnds(at: 26)
+        XCTAssertFalse(leaving.takesBack("Goodbye.", at: 26.2, endPhrases: ends))
+        XCTAssertTrue(leaving.takesBack(" Wait, don't hang up.", at: 26.4, endPhrases: ends))
+        leaving.modelEnds(at: 26)
+        XCTAssertFalse(leaving.takesBack("Goodbye.", at: 26.2, endPhrases: ends))
+        XCTAssertFalse(leaving.takesBack(finished: "Goodbye.", at: 26.3, endPhrases: ends))
+        XCTAssertTrue(leaving.takesBack("Wait, one more thing.", at: 26.5, endPhrases: ends))
+        // "Goodbye" counts whatever their list holds, whole or in pieces.
+        leaving.start(at: 27)
+        leaving.modelEnds(at: 27)
+        for piece in ["Good", "bye then, talk to you soon."] {
+            XCTAssertFalse(leaving.takesBack(piece, at: 27.5, endPhrases: ["later"]), piece)
+        }
+
+        // Anything else keeps the call, however soon after.
+        for words in ["Wait, don't hang up.", "One more thing.", "Goo"] {
+            leaving.start(at: 30)
+            leaving.modelEnds(at: 30)
+            XCTAssertEqual(leaving.takesBack(words, at: 31, endPhrases: ends), words != "Goo", words)
+            XCTAssertTrue(leaving.takesBack(finished: words, at: 31, endPhrases: ends), words)
+        }
+    }
+
+    /// A turn can come whole, with no pieces before it: one that asks to stay
+    /// keeps the call, any other is what the model closed it on.
+    func testATurnThatComesWholeAndAsksToStayKeepsTheCall() {
+        var leaving = LiveLeaveTaking()
+        for (turn, takesBack) in [("Wait, don't hang up.", true), ("Goodbye. No, wait!", true), ("Please don't say goodbye yet.", true),
+                                  ("Hold on a second.", true), ("Hang on just a second.", true), ("Wait a while.", true), ("Goodbye.", false), ("I have to go, talk later.", false),
+                                  ("Wait, never mind. Goodbye.", false), ("Wait a second goodbye.", false), ("No, I don't. Hang up.", false), ("I don't, bye!", false)] {
+            leaving.start(at: 30)
+            leaving.modelEnds(at: 30)
+            XCTAssertEqual(leaving.takesBack(finished: turn, at: 31, endPhrases: ["goodbye"]), takesBack, turn)
+        }
+    }
+
+    /// Words that were no goodbye give the next one its whole wait.
+    func testAnOldDeadlineNeverEndsANewGoodbye() {
+        var leaving = LiveLeaveTaking()
+        leaving.asks(at: 0)
+        leaving.start(at: 1)
+        leaving.cancel()
+        leaving.wentOn()
+        leaving.start(at: 15)
+        XCTAssertFalse(leaving.isDue(at: 29))
+        XCTAssertTrue(leaving.isDue(at: 30))
+    }
+
+    /// The answer to other work leaves the wait as it is.
+    func testAnotherAnswerNeverLengthensTheWait() {
+        var leaving = LiveLeaveTaking()
+        leaving.handedOver("ordinary", at: 0)
+        leaving.asks(at: 1)
+        leaving.start(at: 2)
+        leaving.modelFinished(at: 3)
+        leaving.told("ordinary", at: 5.5)
+        XCTAssertTrue(leaving.isDue(at: 6))
+    }
+
+    func testWhatMayBeAGoodbye() {
+        for words in ["Bye, talk to you soon.", "Okay, goodbye then", "Hang", "Good", "Okay", "Thank", "All", "That's", "\u{90A3}\u{5C31}\u{518D}\u{89C1}\u{5566}"] {
+            XCTAssertTrue(VoiceSpokenCommands.mayBeGoodbye(words, endPhrases: ["goodbye", "that's all", "\u{518D}\u{89C1}"]), words)
+        }
+        for words in ["Wait, don't hang up", "Don't say goodbye yet", "Good idea", "Hang the coat", "Byers"] {
+            XCTAssertFalse(VoiceSpokenCommands.mayBeGoodbye(words, endPhrases: ["goodbye", "that's all"]), words)
+        }
     }
 
     /// "On it." isn't the end of a request it handed over: its answer is, or

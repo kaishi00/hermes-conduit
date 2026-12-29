@@ -351,7 +351,8 @@ extension GuestAccessTests {
     func testANewChatInTheTappedScreenIsKeptByItsID() throws {
         let t = try tapped()
         t.app.refresh()
-        t.app.tapScreenChat = t.app.bound(GuestRoute(owner: t.ana, bot: "furina", chat: nil))
+        t.app.tapScreenShown = t.app.bound(GuestRoute(owner: t.ana, bot: "furina", chat: nil))
+        t.app.tapScreenChat = t.app.tapScreenShown
         let open = UUID()
         t.app.tapScreenOpen = open
         t.app.tapScreenChatNamed("c9", open: UUID())
@@ -361,6 +362,16 @@ extension GuestAccessTests {
         XCTAssertEqual(t.app.tapScreenChat?.share, "share-ana")
         t.app.tapScreenChatNamed("c10", open: open)
         XCTAssertEqual(t.app.tapScreenChat?.chat, "c9", "a chat with an id stays that one")
+
+        // Another tap's chat was still being found when something newer was tapped.
+        t.app.tapScreenChat = t.app.bound(GuestRoute(owner: t.ana, bot: "furina", chat: "c2"))
+        t.app.dropWaitingTap()
+        XCTAssertEqual(t.app.tapScreenChat?.chat, "c9", "back on the one that's open")
+        t.app.closeTapScreen()
+        XCTAssertNil(t.app.tapScreenChat)
+        t.app.tapScreenChat = t.app.bound(GuestRoute(owner: t.ana, bot: "furina", chat: "c2"))
+        t.app.dropWaitingTap()
+        XCTAssertNil(t.app.tapScreenChat, "none is open: the home")
     }
 
     /// A dashboard's chat or call still waiting for Hermes doesn't open behind the guest's; a Reply's words still go.

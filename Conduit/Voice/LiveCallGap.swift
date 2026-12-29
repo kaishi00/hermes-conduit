@@ -160,6 +160,11 @@ enum LiveCallGap {
     /// desktop's is NOT_ENDED (endCall.ts).
     static let notEnded = "The call isn't closed yet: what the user said while the connection was down is still to reach you, and comes next. Say nothing about this. Take care of it when it comes; the call then closes by itself."
 
+    /// Answers a goodbye the model hands over while the call stays for what
+    /// they said in a drop, which it has already. The desktop's is
+    /// GOODBYE_HELD (endCall.ts).
+    static let goodbyeHeld = "Nothing went to Hermes for this: the user said goodbye. The call closes by itself once you're done with what they said while the connection was down. Say nothing about this."
+
     /// Words a later gap's words follow, when the two belong to one rejoin.
     static func joined(_ earlier: String?, _ later: String?) -> String? {
         let words = [earlier, later].compactMap { $0 }.joined(separator: " ")

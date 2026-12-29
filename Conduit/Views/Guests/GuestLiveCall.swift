@@ -255,10 +255,10 @@ final class GuestLiveCall: ObservableObject {
         repeat {
             try? await Task.sleep(for: times.lateWords)
             guard isOn(call), !Task.isCancelled else { return }
-            // Words that ask to hang up are never a request: the call ends, or more words make them one.
-        } while (words.isEmpty || words.hangUp) && ContinuousClock.now < until
+            // Words that ask to hang up, or start to ("Hang"), are never a request: the call ends, or more words make them one.
+        } while !words.isRequest && ContinuousClock.now < until
         // With no words, the owner's Hermes tells the voice that nothing came of it.
-        guard let marker, !words.isEmpty, !words.hangUp else { return }
+        guard let marker, words.isRequest else { return }
         let said = words.take()
         let before = sending
         // Its own task: hanging up doesn't cancel a request already on its way.

@@ -179,6 +179,41 @@ final class ChatScrollHostedTests: XCTestCase {
         }
     }
 
+    /// Waits until `value` has stayed the same through 25 turns with a layout
+    /// each, and returns it. Counted in turns, not seconds: on a busy Mac a
+    /// fixed wait can end while an animation is still under way, and what's
+    /// read then is no place to measure from.
+    private func atRest<Value: Equatable>(
+        _ view: UIView, _ what: String, file: StaticString = #filePath, line: UInt = #line, _ value: () -> Value
+    ) -> Value {
+        var last = value()
+        var still = 0
+        let rested = PerformanceFixtureWait.eventually(pumpingLayoutOf: view) {
+            let now = value()
+            still = now == last ? still + 1 : 0
+            last = now
+            return still >= 25
+        }
+        XCTAssertTrue(rested, "\(what) comes to rest", file: file, line: line)
+        return last
+    }
+
+    /// Waits until a message just sent has moved up to the top, and returns
+    /// the offset it rests at. The move is animated.
+    private func landedOffset(
+        of id: String, in mounted: Mounted, _ recorder: ScrollRecorder, file: StaticString = #filePath, line: UInt = #line
+    ) throws -> CGFloat {
+        let top = mounted.scrollView.adjustedContentInset.top + TranscriptScroller.replyStartTopGap
+        PerformanceFixtureWait.eventually(pumpingLayoutOf: mounted.host.view) {
+            self.screenY(of: id, in: mounted).map { abs($0 - top) <= 2 } ?? false
+        }
+        let offset = atRest(mounted.host.view, "the sent message", file: file, line: line) { mounted.scrollView.contentOffset.y }
+        let rowTop = try XCTUnwrap(screenY(of: id, in: mounted), "the user's message is laid out", file: file, line: line)
+        XCTAssertEqual(rowTop, top, accuracy: 2, "the sent message sits at the top\n\(recorder.dump())", file: file, line: line)
+        assertAtLatest(mounted, "the room makes the stop the bottom", file: file, line: line)
+        return offset
+    }
+
     private func maxOffset(_ scrollView: UIScrollView) -> CGFloat {
         max(
             -scrollView.adjustedContentInset.top,
@@ -909,19 +944,10 @@ final class ChatScrollHostedTests: XCTestCase {
 
         appState.messages.append(ChatMessage(id: "turn-user", role: .user, content: "Do the thing.", timestamp: "2026-01-01T00:00:00Z"))
         // The room is laid out and the message moves up, animated.
-        settle(mounted.host.view, seconds: 0.8)
+        let landed = try landedOffset(of: "turn-user", in: mounted, recorder)
         checkpoint("landed", mounted, recorder)
-        let rowTop = try XCTUnwrap(screenY(of: "turn-user", in: mounted), "the user's message is laid out")
-        XCTAssertEqual(
-            rowTop,
-            mounted.scrollView.adjustedContentInset.top + TranscriptScroller.replyStartTopGap,
-            accuracy: 2,
-            "the sent message sits at the top\n\(recorder.dump())"
-        )
-        assertAtLatest(mounted, "the room makes the stop the bottom")
         XCTAssertTrue(mounted.scroller.isFollowingLatest)
 
-        let landed = mounted.scrollView.contentOffset.y
         let mark = recorder.mark()
         for step in 0..<4 {
             appState.messages.append(ChatMessage(
@@ -1284,8 +1310,7 @@ final class ChatScrollHostedTests: XCTestCase {
         let appState = mounted.appState
 
         appState.messages.append(ChatMessage(id: "turn-user", role: .user, content: "Say hi.", timestamp: "2026-01-01T00:00:00Z"))
-        settle(mounted.host.view, seconds: 0.8)
-        let landed = mounted.scrollView.contentOffset.y
+        let landed = try landedOffset(of: "turn-user", in: mounted, recorder)
         let mark = recorder.mark()
         appState.setStreamingTextForTesting("Hi there.")
         settle(mounted.host.view, seconds: 0.3)
@@ -1706,19 +1731,23 @@ final class ChatScrollHostedTests: XCTestCase {
                 guard let field = find(view) else { return -1 }
                 return view.bounds.maxY - field.convert(field.bounds, to: view).maxY
             }
+            /// The field's place once its card's animations are over.
+            func rested(_ what: String) -> (under: CGFloat, size: CGSize) {
+                let place = atRest(view, "the field, \(what), rests: \(composerRests)") {
+                    [under(), find(view)?.bounds.width ?? 0, find(view)?.bounds.height ?? 0]
+                }
+                return (place[0], CGSize(width: place[1], height: place[2]))
+            }
             XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: view) { find(view) != nil })
             find(view)?.insertText("A draft")
-            settle(view)
-            let short = under()
-            let height = find(view)?.bounds.height ?? 0
-            let width = find(view)?.bounds.width ?? 0
+            let (short, size) = rested("a short draft")
+            let (width, height) = (size.width, size.height)
             XCTAssertGreaterThan(short, 40, "the buttons are under it")
 
             find(view)?.insertText(" for the room, longer than one line.")
             UserDefaults.standard.set(ChatTextSize.largest.rawValue, forKey: ChatTypography.preferenceKey)
             XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: view) { (find(view)?.bounds.height ?? 0) > height * 2 }, "the draft grew")
-            settle(view)
-            XCTAssertEqual(under(), short, accuracy: 1, "rests: \(composerRests)")
+            XCTAssertEqual(rested("a longer draft").under, short, accuracy: 1, "rests: \(composerRests)")
 
             // With a keyboard's height gone those few words scroll, and the
             // full editor's button takes its 32 pt beside them.
@@ -1733,15 +1762,14 @@ final class ChatScrollHostedTests: XCTestCase {
             find(view)?.insertText(String(repeating: " More of the draft.", count: 20))
             for bar: CGFloat in [0, 96] {
                 mounted.host.additionalSafeAreaInsets = UIEdgeInsets(top: bar, left: 0, bottom: 336, right: 0)
+                let place = "bar \(bar), rests: \(composerRests)"
                 // The field shrinks over a few passes as the room's height
                 // comes in, so its last place counts.
-                PerformanceFixtureWait.eventually(pumpingLayoutOf: view, cap: 5) { abs(under() - short - 336) <= 1 }
-                settle(view)
-                let place = "bar \(bar), rests: \(composerRests)"
+                let last = rested(place).under
                 XCTAssertEqual(find(view)?.isScrollEnabled, true, place)
                 XCTAssertLessThanOrEqual(find(view)?.bounds.height ?? 0, ComposerPasteTextView.tallest, place)
                 XCTAssertGreaterThanOrEqual(find(view)?.bounds.height ?? 0, find(view)?.font?.lineHeight ?? .infinity, place)
-                XCTAssertEqual(under(), short + 336, accuracy: 1, "keyboard, \(place)")
+                XCTAssertEqual(last, short + 336, accuracy: 1, "keyboard, \(place)")
             }
         }
     }
