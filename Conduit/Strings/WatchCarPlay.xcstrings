@@ -4592,6 +4592,88 @@
           }
         }
       }
+    },
+    "To call now, pick Bot Chat on the Watch." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um jetzt anzurufen, wähle auf der Watch „Bot-Chat“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para llamar ahora, elige «Chat del bot» en el Apple Watch."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour appeler maintenant, choisissez « Chat du bot » sur l'Apple Watch."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untuk menelepon sekarang, pilih Bot Chat di Watch."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per chiamare ora, scegli “Chat del bot” su Apple Watch."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今すぐ通話するには、Watch で「ボットチャット」を選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 통화하려면 Watch에서 ‘봇 채팅’을 고르세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aby zadzwonić teraz, wybierz na zegarku „Czat bota”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para ligar agora, escolha “Chat do bot” no Watch."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы позвонить сейчас, выберите на часах «Чат бота»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdi aramak için Watch'ta “Bot Sohbeti”ni seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如需立即通话，请在 Watch 上选择“机器人聊天”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如要立即通話，請在 Apple Watch 上選擇「機器人聊天」。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
