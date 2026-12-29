@@ -1636,6 +1636,78 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(engine.peopleProblems.isEmpty)
     }
 
+    /// A date on a picked person's card beside the birthday reaches the host
+    /// only once turned on for them, and leaves with the next sync after it's
+    /// turned off.
+    func testAPickedPersonsDateGoesOnlyWhileTurnedOn() async throws {
+        let contacts = FakePhoneContactsSource()
+        contacts.granted = .full
+        let host = FakePhoneHost()
+        let engine = makePhoneEngine(source: FakePhoneCalendarSource(), contacts: contacts)
+        var preferences = phonePreferences()
+        preferences.contacts = true
+        engine.savePreferences(preferences)
+        let id = PhonePerson.id(forContact: "C-mei")
+        engine.savePeople([PhonePerson(id: id, name: "Mei", relation: "sister", contactID: "C-mei")])
+        await engine.requestContactsAccess()
+        var card = PhonePerson(id: id, name: "Mei")
+        card.otherDates = [try XCTUnwrap(PhoneContactDate(kind: .birthday, parts: DateComponents(
+            calendar: Calendar(identifier: .chinese), month: 8, day: 15)))]
+        contacts.people["C-mei"] = .person(card)
+
+        // On the card, so the row can offer it, but not on its way.
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(engine.people.first?.otherDates, card.otherDates)
+        XCTAssertNil(try XCTUnwrap((host.batches.last?["contacts"] as? [[String: Any]])?.first)["dates"])
+
+        func turn(_ on: Bool) async throws -> [String: Any] {
+            var people = engine.people
+            people[0].share(try XCTUnwrap(people[0].otherDates?.first), on)
+            engine.savePeople(people)
+            _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+            return try XCTUnwrap((host.batches.last?["contacts"] as? [[String: Any]])?.first)
+        }
+        let on = try await turn(true)
+        let sent = try XCTUnwrap((on["dates"] as? [[String: Any]])?.first)
+        XCTAssertEqual(sent["calendar"] as? String, "chinese")
+        XCTAssertEqual((sent["occurrences"] as? [String])?.count, PhoneContactDate.daysSent)
+        // Nothing changed: nothing more goes.
+        let count = host.batches.count
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(host.batches.count, count)
+        let off = try await turn(false)
+        XCTAssertNil(off["dates"])
+        XCTAssertEqual(off["relation"] as? String, "sister")
+    }
+
+    /// A switch turned off while the phone can't write is said, and written
+    /// at the next sync, so a relaunch doesn't turn it back on.
+    func testATurnedOffDateThatCouldntBeSavedIsSavedLater() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("phone-sync-\(UUID().uuidString)", isDirectory: true)
+        let url = folder.appendingPathComponent("people.json")
+        let engine = makePhoneEngine(source: FakePhoneCalendarSource(), folder: folder)
+        let date = try XCTUnwrap(PhoneContactDate(kind: .anniversary, parts: DateComponents(month: 6, day: 12)))
+        var person = PhonePerson(id: "p_mei", name: "Mei")
+        person.otherDates = [date]
+        person.share(date, true)
+        engine.savePeople([person])
+        XCTAssertFalse(engine.peopleUnsaved)
+
+        // A folder where the file goes: nothing can be written there.
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url.appendingPathComponent("blocked"), withIntermediateDirectories: true)
+        person.share(date, false)
+        engine.savePeople([person])
+        XCTAssertTrue(engine.peopleUnsaved)
+        XCTAssertNil(engine.people.first?.json["dates"])
+
+        try FileManager.default.removeItem(at: url)
+        await engine.refreshPeople()
+        XCTAssertFalse(engine.peopleUnsaved)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "phone-sync-\(UUID().uuidString)"))
+        XCTAssertEqual(PhonePeopleStore.load(from: defaults, url: url), [person])
+    }
+
     /// Someone picked before Conduit kept the contact's identifier is found
     /// by their hashed id, then read like the rest; one not found is flagged.
     func testPhonePeoplePickedBeforeTheIdentifierAreFoundByTheirID() async {

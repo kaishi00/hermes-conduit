@@ -221,6 +221,9 @@ final class PhoneSyncEngine: ObservableObject {
     @Published private(set) var people: [PhonePerson]
     /// Picked people the last read from Contacts missed, by id, with why.
     @Published private(set) var peopleProblems: [String: PhonePersonProblem] = [:]
+    /// The last change to the people couldn't be written to this phone: it
+    /// holds until Conduit quits, and is written again before each read.
+    @Published private(set) var peopleUnsaved = false
     /// Whether the picked people can be read again from Contacts.
     @Published private(set) var contactsAccess: PhoneContactsAccess
 
@@ -357,7 +360,7 @@ final class PhoneSyncEngine: ObservableObject {
 
     func savePeople(_ people: [PhonePerson]) {
         let kept = Array(people.prefix(PhonePerson.maximum))
-        PhonePeopleStore.save(kept, to: defaults, url: peopleURL)
+        peopleUnsaved = !PhonePeopleStore.save(kept, to: defaults, url: peopleURL)
         self.people = kept
         peopleProblems = peopleProblems.filter { id, _ in kept.contains { $0.id == id } }
     }
@@ -367,6 +370,7 @@ final class PhoneSyncEngine: ObservableObject {
     /// and someone who can't be read keeps their last copy and is listed in
     /// `peopleProblems`.
     func refreshPeople() async {
+        if peopleUnsaved { savePeople(people) }
         contactsAccess = contactsSource.access
         guard contactsAccess.canRead, !people.isEmpty else {
             peopleProblems = [:]

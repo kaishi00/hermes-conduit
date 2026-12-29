@@ -65,6 +65,8 @@ final class GuestApp: ObservableObject {
     @Published var tapScreen: GuestTapScreen?
     /// The chat open in it, or being opened, so one put away and shown again comes back on that chat.
     var tapScreenChat: GuestRoute?
+    /// The one of those that is open: a tap dropped while its chat was still being found goes back to it.
+    var tapScreenShown: GuestRoute?
     /// Which opening of a chat there that is: a new chat's id can come once its view has gone.
     var tapScreenOpen: UUID?
     /// The tap a guest home (not the tap's own) took last, and when.

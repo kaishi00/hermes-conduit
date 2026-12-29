@@ -28,7 +28,7 @@ final class WatchAudio {
         var activatesSession = true
     }
 
-    static let captureRate: Double = 16_000
+    static let captureRate = Double(WatchAudioBridgeWire.watchInputRate)
     /// Speech waits this long (or for this much audio) before it starts,
     /// so a late packet doesn't leave a gap mid-sentence.
     static let playbackPreRoll: TimeInterval = 0.15

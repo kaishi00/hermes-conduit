@@ -236,6 +236,10 @@ enum WatchAudioBridgeWire {
         try WatchToolSeal.json(["type": "conduit.approval.answer", "id": id, "choice": approve ? approveOnce : deny])
     }
 
+    /// The rates the Watch's microphone and speaker run at: a call at any other can't be heard.
+    static let watchInputRate = 16_000
+    static let watchOutputRate = 24_000
+
     struct Started: Equatable {
         var engine: String
         var voice: String?
@@ -262,6 +266,11 @@ enum WatchAudioBridgeWire {
         /// GPT-Live: who the host says pays for the session, when it isn't
         /// the subscription (a `GPTLiveBilling`).
         var billing: String? = nil
+
+        /// The Watch's microphone and speaker can run at this start's rates.
+        var hasWatchRates: Bool {
+            inputRate == WatchAudioBridgeWire.watchInputRate && outputRate == WatchAudioBridgeWire.watchOutputRate
+        }
 
         /// The event set a GPT-Live session on this start speaks.
         var gptLiveDialect: GPTLiveProtocol.Dialect {
@@ -318,8 +327,8 @@ enum WatchAudioBridgeWire {
             return .started(Started(
                 engine: object["engine"] as? String ?? "",
                 voice: object["voice"] as? String,
-                inputRate: object["input_rate"] as? Int ?? 16_000,
-                outputRate: object["output_rate"] as? Int ?? 24_000,
+                inputRate: object["input_rate"] as? Int ?? watchInputRate,
+                outputRate: object["output_rate"] as? Int ?? watchOutputRate,
                 briefingApplied: object["briefing_applied"] as? Bool ?? false,
                 greetingApplied: object["greeting_applied"] as? Bool ?? false,
                 sessionID: (object["session_id"] as? String).flatMap { $0.isEmpty ? nil : $0 },
