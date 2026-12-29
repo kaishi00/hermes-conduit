@@ -220,13 +220,15 @@ extension GuestAccessTests {
         XCTAssertEqual(missed.calls.phase, .notSaid("This reminder was taken back."))
         XCTAssertEqual(missed.calls.ring?.text, "")
 
-        // While its answer is on the way: should that fail, they don't come back.
+        // While its answer is on the way: whatever that says, it isn't read.
         let answering = try ringRig()
         offer(answering)
         answering.calls.answer()
         guard case .answering = answering.calls.phase else { return XCTFail("\(answering.calls.phase)") }
         answering.calls.over(id: Self.ringID, outcome: "withdrawn", from: answering.session)
+        XCTAssertEqual(answering.calls.phase, .notSaid("This reminder was taken back."))
         XCTAssertEqual(answering.calls.ring?.text, "")
+        XCTAssertFalse(answering.audio.hasGuestCall)
     }
 
     /// Heard before its card could be saved: the card doesn't come up later.
@@ -295,6 +297,20 @@ extension GuestAccessTests {
         XCTAssertTrue(rig.sound.on)
         XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
         XCTAssertTrue(rig.calls.offer(first), "the first one's own push stays silent")
+    }
+
+    /// A tap on a silent notification whose ring is up already quiets it too.
+    @MainActor
+    func testATapOnASilentNotificationQuietsTheRingThatIsUp() throws {
+        let rig = try ringRig()
+        offer(rig)
+        rig.calls.shown()
+        XCTAssertTrue(rig.sound.on)
+        var silent = tap(rig)
+        silent.isSilent = true
+        XCTAssertTrue(rig.calls.open(silent, answer: false))
+        XCTAssertEqual(rig.calls.phase, .ringing)
+        XCTAssertFalse(rig.sound.on)
     }
 
     /// A push without a sound shows its ring without one, whichever half comes first.
