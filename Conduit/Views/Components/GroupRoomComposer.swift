@@ -1150,8 +1150,14 @@ struct GroupRoomComposer: View {
                 // Through the room's kept draft: this composer may be gone,
                 // or another one shows the room now. A room gone meanwhile
                 // takes nothing: the recording stays for a Retry elsewhere.
-                func deliver() -> Bool { appState.appendToRoomDraft(words, dashboardID: dashboardID, roomID: roomID) }
-                let taken = if let farRuntime { appState.act(onRuntime: farRuntime, deliver) } else { deliver() }
+                let taken: Bool
+                if let farRuntime {
+                    taken = appState.act(onRuntime: farRuntime) {
+                        appState.appendToRoomDraft(words, dashboardID: dashboardID, roomID: roomID)
+                    }
+                } else {
+                    taken = appState.appendToRoomDraft(words, dashboardID: dashboardID, roomID: roomID)
+                }
                 guard taken else { return }
                 dictationClips.delivered(clip.id)
             } catch is CancellationError {
