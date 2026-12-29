@@ -8463,8 +8463,10 @@ enum MessageNormalizer {
     /// added for Hermes (`VoicePromptText`): what tells two of a call's
     /// requests apart. Its attachments are out, as in `content`.
     static func sentText(_ message: ChatMessage) -> String {
-        guard let raw = message.rawContent, VoicePromptText.shown(raw) != raw else { return message.content }
-        return resendText(raw)
+        guard let raw = message.rawContent else { return message.content }
+        // Without its files first: their lines stand ahead of a job's brief.
+        let sent = resendText(raw)
+        return VoicePromptText.shown(sent) == sent ? message.content : sent
     }
 
     /// A message's words to send again, without its files: what a call

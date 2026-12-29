@@ -79,6 +79,11 @@ final class VoicePromptTextTests: XCTestCase {
         XCTAssertEqual(pictured.attachments?.count, 1)
         XCTAssertEqual(MessageNormalizer.sentText(pictured), sent)
         XCTAssertEqual(MessageNormalizer.sentText(row("typed\n[screenshot]")), "typed")
+        // A job's files stand ahead of its brief.
+        let job = VoiceBackgroundJobSupervisor.jobPrompt(for: "Book it")
+        let filed = row("@file:/tmp/a.pdf\n\n" + job)
+        XCTAssertEqual(filed.content, "Book it")
+        XCTAssertEqual(MessageNormalizer.sentText(filed), job)
         // The row drawn as it's sent reads as the stored one will.
         let local = ChatMessage(id: "local", role: .user, content: sent, timestamp: "").showingVoiceRequest()
         XCTAssertEqual(local.content, shown.content)
