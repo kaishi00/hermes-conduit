@@ -41,6 +41,9 @@ extension AppState {
     static let phoneShortcutsCapability = "phone-shortcuts"
     /// Plugin 0.160.0: contacts Hermes asks to add, change or delete.
     static let phoneContactEditsCapability = "phone-contact-edits"
+    /// A picked person's birthday in another calendar and anniversary, each
+    /// shared on its own switch.
+    static let phoneContactDatesCapability = "phone-contact-dates"
     /// Plugin 0.161.0: photo descriptions Hermes searches, and a photo sent on a yes.
     static let phonePhotosCapability = "phone-photos"
     /// Plugin 0.167.0: the phone's state goes with each message sent from

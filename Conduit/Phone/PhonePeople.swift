@@ -41,6 +41,13 @@ struct PhonePerson: Codable, Equatable, Identifiable {
     var emails: [Email] = []
     /// `YYYY-MM-DD`, or `--MM-DD` without a year.
     var birthday: String?
+    /// The card's birthday in another calendar and its anniversaries, for
+    /// the People rows; only what `sharedDates` names is sent. Nil when they
+    /// weren't read. Optional, like `sharedDates`, so a list saved before
+    /// Conduit read them still loads.
+    var otherDates: [PhoneContactDate]?
+    /// The ones among them the user turned on, each as it was shown.
+    var sharedDates: [PhoneContactDate]?
     /// The contact's identifier on this phone, to read them again. Never
     /// sent. Nil for someone picked before Conduit kept it.
     var contactID: String?
@@ -71,6 +78,8 @@ struct PhonePerson: Codable, Equatable, Identifiable {
             }
         }
         if let birthday { value["birthday"] = birthday }
+        let dates = sharedDatesJSON()
+        if !dates.isEmpty { value["dates"] = dates }
         return value
     }
 
@@ -135,6 +144,21 @@ extension PhonePerson {
             }.filter { $0.address.contains("@") && !$0.address.contains(" ") && $0.address.count <= 254 }.prefix(10))
         }
         if has(CNContactBirthdayKey), let parts = contact.birthday { birthday = Self.birthday(parts) }
+        if has(CNContactNonGregorianBirthdayKey), has(CNContactDatesKey) { otherDates = Self.dates(on: contact) }
+    }
+
+    /// Their birthday in another calendar, and the dates under Contacts' own
+    /// Anniversary label. A label someone typed is never guessed at, and no
+    /// other date is read.
+    private static func dates(on contact: CNContact) -> [PhoneContactDate] {
+        let birthday = contact.nonGregorianBirthday.flatMap { PhoneContactDate(kind: .birthday, parts: $0) }
+        var anniversaries: [PhoneContactDate] = []
+        for value in contact.dates where value.label == CNLabelDateAnniversary {
+            guard let date = PhoneContactDate(kind: .anniversary, parts: value.value as DateComponents),
+                  !anniversaries.contains(date) else { continue }
+            anniversaries.append(date)
+        }
+        return [birthday].compactMap { $0 } + anniversaries.prefix(PhoneContactDate.maximumAnniversaries)
     }
 }
 
@@ -196,7 +220,8 @@ struct SystemContactsSource: PhoneContactsSource {
     private static func keys() -> [CNKeyDescriptor] {
         [CNContactFormatter.descriptorForRequiredKeys(for: .fullName)]
             + [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactNicknameKey, CNContactOrganizationNameKey,
-               CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactBirthdayKey].map { $0 as CNKeyDescriptor }
+               CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactBirthdayKey,
+               CNContactNonGregorianBirthdayKey, CNContactDatesKey].map { $0 as CNKeyDescriptor }
     }
 
     func read(_ identifiers: [String]) async -> [String: PhoneContactRead] {
@@ -302,13 +327,14 @@ enum PhonePeopleStore {
     }
 
     /// The picked contacts added to `people`: someone picked again keeps
-    /// their relation and gets what the contact says now.
+    /// their relation and the dates turned on for them, and gets what the
+    /// contact says now.
     static func merging(_ picked: [PhonePerson], into people: [PhonePerson]) -> [PhonePerson] {
         var result = people
         for person in picked {
             if let index = result.firstIndex(where: { $0.id == person.id }) {
                 var updated = person
-                updated.relation = result[index].relation
+                updated.keepChoices(of: result[index])
                 result[index] = updated
             } else {
                 result.append(person)
@@ -317,8 +343,8 @@ enum PhonePeopleStore {
         return Array(result.prefix(PhonePerson.maximum))
     }
 
-    /// `people` with what Contacts says now, each keeping their id and
-    /// relation; someone not read keeps what Conduit last read, with why
+    /// `people` with what Contacts says now, each keeping their id, relation
+    /// and the dates turned on for them; someone not read keeps what Conduit last read, with why
     /// in `problems`. `found`: identifiers found for people picked before
     /// Conduit kept them, nil when Contacts couldn't be searched for them.
     static func refreshed(_ people: [PhonePerson], reads: [String: PhoneContactRead], found: [String: String]?,
@@ -337,7 +363,7 @@ enum PhonePeopleStore {
             case .person(var fresh)?:
                 fresh.id = person.id
                 fresh.contactID = identifier
-                fresh.relation = person.relation
+                fresh.keepChoices(of: person)
                 return fresh
             case .problem(let problem)?:
                 problems[person.id] = problem

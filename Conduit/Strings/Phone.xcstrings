@@ -19948,6 +19948,446 @@
           }
         }
       }
+    },
+    "If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. If one is missing, pick the person again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steht auf einer Karte ein Jahrestag oder ein Geburtstag in einem anderen Kalender, etwa dem chinesischen oder hebräischen, erscheint er mit einem Schalter unter dem Namen. Hermes erhält ihn nur, solange dieser Schalter an ist. Fehlt einer, wähle die Person erneut aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. If one is missing, pick the person again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si una ficha tiene un aniversario, o un cumpleaños en otro calendario como el chino o el hebreo, aparece bajo su nombre con un interruptor. Hermes lo recibe solo mientras ese interruptor esté activado. Si falta alguno, vuelve a elegir a la persona."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si une fiche contient une date anniversaire (de mariage, par exemple) ou un anniversaire de naissance dans un autre calendrier, comme le calendrier chinois ou hébraïque, elle apparaît sous le nom avec un interrupteur. Hermes ne la reçoit que tant que cet interrupteur est activé. S’il en manque une, choisissez à nouveau la personne."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jika kartu memiliki hari jadi, atau ulang tahun dalam kalender lain seperti kalender Tionghoa atau Ibrani, tanggal itu muncul di bawah namanya dengan sakelar. Hermes hanya mendapatkannya selama sakelar itu aktif. Jika ada yang tidak muncul, pilih orang itu lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se una scheda ha un anniversario, o un compleanno in un altro calendario come quello cinese o ebraico, compare sotto il nome con un interruttore. Hermes lo riceve solo finché l’interruttore è attivo. Se ne manca uno, scegli di nuovo la persona."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連絡先に記念日や、中国暦やヘブライ暦などほかの暦の誕生日があると、名前の下にスイッチ付きで表示されます。Hermesに届くのは、そのスイッチがオンの間だけです。表示されないものがあれば、その人を選び直してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연락처에 기념일이나 중국력, 히브리력 같은 다른 달력의 생일이 있으면 이름 아래에 스위치와 함께 표시됩니다. Hermes는 그 스위치가 켜져 있는 동안에만 받습니다. 빠진 것이 있으면 그 사람을 다시 선택하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeśli karta zawiera rocznicę albo urodziny w innym kalendarzu, np. chińskim lub hebrajskim, pojawiają się one pod imieniem z przełącznikiem. Hermes dostaje je tylko wtedy, gdy ten przełącznik jest włączony. Jeśli czegoś brakuje, wybierz tę osobę ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se um cartão tiver uma data comemorativa, como a de casamento, ou um aniversário em outro calendário, como o chinês ou o hebraico, ela aparece abaixo do nome com um botão. O Hermes só a recebe enquanto esse botão estiver ativado. Se faltar alguma, escolha a pessoa de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если в карточке есть годовщина или день рождения по другому календарю, например китайскому или еврейскому, она появится под именем с переключателем. Hermes получает её, только пока переключатель включён. Если чего-то нет, выберите человека снова."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir kartta yıl dönümü ya da Çin veya İbrani takvimi gibi başka bir takvimde doğum günü varsa adın altında bir anahtarla görünür. Hermes bunu yalnızca o anahtar açıkken alır. Eksik olan varsa kişiyi yeniden seçin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果名片上有纪念日，或以农历、希伯来历等其他历法记录的生日，它会显示在姓名下方并带有开关。只有开关打开时，Hermes 才会收到。如果缺少某一项，请重新选择此人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果名片上有紀念日，或以農曆、希伯來曆等其他曆法記錄的生日，它會顯示在姓名下方並附有開關。只有開關開啟時，Hermes 才會收到。如果缺少某一項，請重新選擇此人。"
+          }
+        }
+      }
+    },
+    "Pulse brings up the ones you turn on the same way." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An die eingeschalteten erinnert Pulse genauso."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse brings up the ones you turn on the same way."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse te recuerda del mismo modo los que actives."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse vous rappelle de la même façon celles que vous activez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse mengingatkan yang Anda aktifkan dengan cara yang sama."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse ti ricorda allo stesso modo quelli che attivi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オンにしたものは、Pulseが同じようにお知らせします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜 둔 날짜도 Pulse가 같은 방식으로 알려 줍니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O włączonych Pulse przypomina w ten sam sposób."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Pulse lembra da mesma forma as que você ativar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "О включённых датах Pulse напоминает так же."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulse, açtıklarınızı da aynı şekilde hatırlatır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对于你打开的日期，Pulse 会以同样的方式提醒你。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對於你開啟的日期，Pulse 會以同樣的方式提醒你。"
+          }
+        }
+      }
+    },
+    "Share birthday (%@)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geburtstag teilen (%@)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share birthday (%@)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir cumpleaños (%@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager l’anniversaire de naissance (%@)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bagikan ulang tahun (%@)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condividi compleanno (%@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "誕生日を共有（%@）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "생일 공유(%@)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udostępniaj urodziny (%@)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartilhar aniversário (%@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Передавать день рождения (%@)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğum gününü paylaş (%@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享生日（%@）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享生日（%@）"
+          }
+        }
+      }
+    },
+    "Share anniversary" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jahrestag teilen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share anniversary"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir aniversario"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager la date anniversaire"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bagikan hari jadi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condividi anniversario"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記念日を共有"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기념일 공유"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Udostępniaj rocznicę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartilhar data comemorativa"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Передавать годовщину"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yıl dönümünü paylaş"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享纪念日"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享紀念日"
+          }
+        }
+      }
+    },
+    "Next: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nächster Termin: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Próxima fecha: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prochaine date : %@"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berikutnya: %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prossima data: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次回：%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음: %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Najbliższa data: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Próxima data: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ближайшая дата: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sıradaki: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一次：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一次：%@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
