@@ -239,6 +239,7 @@ extension AppState {
             && candidate.id.hasPrefix("local-")
             && candidate.content.trimmingCharacters(in: .whitespacesAndNewlines)
                 == persisted.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            && MessageNormalizer.carriesSameVoiceText(persisted, as: candidate.rawContent)
     }
 
     /// The gateway applied its busy policy and steered a prompt Conduit sent
@@ -263,6 +264,7 @@ extension AppState {
             $0.isSteer
                 && !$0.id.hasPrefix("local-")
                 && $0.content.trimmingCharacters(in: .whitespacesAndNewlines) == visible
+                && MessageNormalizer.carriesSameVoiceText($0, as: text)
         }.map(\.id))
     }
 

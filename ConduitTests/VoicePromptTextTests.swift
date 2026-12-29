@@ -80,6 +80,28 @@ final class VoicePromptTextTests: XCTestCase {
         XCTAssertEqual(shown.rawContent, sent, "a branch replays all of it")
         XCTAssertEqual(MessageNormalizer.sentText(shown), sent)
         XCTAssertTrue(AppState.rowShowsSubmittedText(shown, submittedText: sent))
+        // A typed `[image]` line cuts the stored row's lines off with it.
+        let typedImage = "(voice) look\n[image]" + recent + lines
+        XCTAssertTrue(AppState.rowShowsSubmittedText(row(typedImage), submittedText: typedImage))
+        // Without a row id, its `[image]` stays as text.
+        let noID = MessageNormalizer.normalizeMessages([
+            .object(["role": .string("user"), "content": .string(typedImage)])
+        ])[0]
+        XCTAssertTrue(AppState.rowShowsSubmittedText(noID, submittedText: typedImage))
+        // After the lines, it's a picture's stand-in and they stay.
+        XCTAssertTrue(AppState.rowShowsSubmittedText(row(sent + "\n[image]"), submittedText: sent + "\n[image]"))
+        XCTAssertFalse(AppState.rowShowsSubmittedText(row(sent + "\n[image]"), submittedText: "(voice) look\n[image]"))
+        // Another request that shows the same words isn't this one.
+        let other = "(voice) look" + theirs + "Brand only."
+        XCTAssertFalse(AppState.rowShowsSubmittedText(shown, submittedText: other))
+        XCTAssertFalse(AppState.rowShowsSubmittedText(shown, submittedText: "(voice) look"))
+        var steer = ChatMessage(id: "local-steer-1", role: .user, content: other, timestamp: "").showingVoiceRequest()
+        steer.displayKind = ChatMessage.steerDisplayKind
+        XCTAssertFalse(AppState.isLocalSteerTwin(steer, of: shown))
+        XCTAssertTrue(AppState.isLocalSteerTwin(steer, of: row(other)))
+        var steered = ChatMessage(id: "local-steer-2", role: .user, content: sent + "\n[image]", timestamp: "").showingVoiceRequest()
+        steered.displayKind = ChatMessage.steerDisplayKind
+        XCTAssertTrue(AppState.isLocalSteerTwin(steered, of: row(sent + "\n[image]")))
         // A shared screenshot's stand-in comes after the lines.
         let pictured = row(sent + "\n[screenshot]")
         XCTAssertEqual(pictured.content, "(voice) look")

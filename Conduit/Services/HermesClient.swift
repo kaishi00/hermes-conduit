@@ -8483,6 +8483,23 @@ enum MessageNormalizer {
         return VoicePromptText.shown(sent) == sent ? nil : source
     }
 
+    /// Whether a row carries what `source` does for Hermes from a call, or
+    /// neither has any: two of a call's requests can show the same words.
+    /// The row may be the stored one, which lost what `storedUserText` leaves
+    /// out: a picture's stand-in, and the text after a typed `[image]` line,
+    /// a call's with it.
+    static func carriesSameVoiceText(_ message: ChatMessage, as source: String?) -> Bool {
+        func carried(_ raw: String?) -> String? {
+            raw.flatMap(rawVoiceText).map { resendText($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        let held = carried(message.rawContent)
+        if held == carried(source) { return true }
+        guard let source else { return false }
+        return [0, nil].contains { rowId in
+            held == carried(splitUserAttachmentReferences(source, messageId: "", rowId: rowId, stored: true).rawContent)
+        }
+    }
+
     /// The user's words inside a stored row, as a bubble shows them, and
     /// whether files came with them (WorkstreamBrief.pieces). Hermes' own
     /// stand-ins for pictures at their end count as files, as on any row
