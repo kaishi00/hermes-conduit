@@ -1222,15 +1222,17 @@ extension AppState {
     /// its pictures, so it counts only on a row that holds them: another
     /// prompt that is just the words before `[image]` isn't this one.
     static func rowShowsSubmittedText(_ message: ChatMessage, submittedText: String) -> Bool {
-        guard message.role == .user,
-              MessageNormalizer.carriesSameVoiceText(message, as: submittedText) else { return false }
+        guard message.role == .user else { return false }
+        // The cut after `[image]` takes a call's text for Hermes with it.
+        let holdsPictures = message.attachments?.contains { $0.kind == .image } ?? false
+        guard MessageNormalizer.carriesSameVoiceText(message, as: submittedText)
+                || (holdsPictures && MessageNormalizer.carriesSameVoiceText(message, as: nil)) else { return false }
         func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
         let content = trimmed(message.content)
         let visible = trimmed(MessageNormalizer.visibleUserText(submittedText))
         if content == visible { return true }
         // A row without a durable id keeps its stand-ins as text.
         if content == trimmed(MessageNormalizer.storedUserText(submittedText, durable: false)) { return true }
-        let holdsPictures = message.attachments?.contains { $0.kind == .image } ?? false
         return holdsPictures && content == trimmed(MessageNormalizer.storedUserText(submittedText))
     }
 

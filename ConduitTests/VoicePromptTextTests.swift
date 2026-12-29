@@ -80,6 +80,9 @@ final class VoicePromptTextTests: XCTestCase {
         XCTAssertEqual(shown.rawContent, sent, "a branch replays all of it")
         XCTAssertEqual(MessageNormalizer.sentText(shown), sent)
         XCTAssertTrue(AppState.rowShowsSubmittedText(shown, submittedText: sent))
+        // A typed `[image]` line cuts the stored row's lines off with it.
+        let cut = row("(voice) look\n[image]" + recent + lines)
+        XCTAssertTrue(AppState.rowShowsSubmittedText(cut, submittedText: "(voice) look\n[image]" + recent + lines))
         // Another request that shows the same words isn't this one.
         let other = "(voice) look" + theirs + "Brand only."
         XCTAssertFalse(AppState.rowShowsSubmittedText(shown, submittedText: other))
