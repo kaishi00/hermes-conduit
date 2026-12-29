@@ -124,7 +124,8 @@ final class VoicePromptTextTests: XCTestCase {
         XCTAssertEqual(VoicePromptText.line(next + "And the NAS"), "And the NAS")
         XCTAssertEqual(VoicePromptText.line("First " + next.trimmingCharacters(in: .whitespacesAndNewlines) + " and the NAS"), "First and the NAS")
         XCTAssertEqual(VoicePromptText.line("First [Background job started from a Conduit voice conversation. Nob..."), "First")
-        for text in ["see [1]", "[SILENT] The build", "a [draft…", "a [Rec…"] {
+        XCTAssertEqual(VoicePromptText.line("Book a table When asked whether to send this, the user sa…"), "Book a table")
+        for text in ["He was silent When asked whether to go…", "see [1]", "[SILENT] The build", "a [draft…", "a [Rec…"] {
             XCTAssertEqual(VoicePromptText.line(text), text)
         }
 

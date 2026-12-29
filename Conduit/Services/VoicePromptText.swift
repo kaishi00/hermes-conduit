@@ -123,12 +123,14 @@ enum VoicePromptText {
     /// Fewer letters than this of an opening at a cut line's end are left:
     /// they could be anything the user wrote.
     private static let openingMinimum = 7
+    /// The least of `askedLead`, plain words, that a cut line's end must hold.
+    private static let askedOpening = "When asked whether"
 
     /// A chat list's line or a chat's title, which Hermes folds onto one
     /// line and cuts anywhere, without the text above. Empty when all of it
     /// was a job's brief.
     static func line(_ text: String) -> String {
-        guard text.contains("[") || text.contains(askedLead) else { return text }
+        guard text.contains("[") || text.contains(askedOpening) else { return text }
         var visible = text
         for opening in openings.prefix(2) where visible.drop(while: \.isWhitespace).hasPrefix(opening) {
             guard let close = visible.firstIndex(of: "]") else { return "" }
@@ -151,13 +153,23 @@ enum VoicePromptText {
         }
         if let last = visible.lastIndex(of: "["),
            last == visible.startIndex || visible[visible.index(before: last)].isWhitespace {
-            var tail = String(visible[last...])
-            while let end = tail.last, end == "…" || end == "." || end.isWhitespace { tail.removeLast() }
+            let tail = uncut(visible[last...])
             if tail.count >= openingMinimum, openings.contains(where: { $0.hasPrefix(tail) }) {
                 visible = String(visible[..<last])
             }
         }
+        if let last = visible.range(of: " " + askedOpening, options: .backwards),
+           askedLead.hasPrefix(uncut(visible[visible.index(after: last.lowerBound)...])) {
+            visible = String(visible[..<last.lowerBound])
+        }
         return visible == text ? text : visible.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A cut line's end without the dots that say it was cut.
+    private static func uncut(_ end: Substring) -> String {
+        var tail = String(end)
+        while let last = tail.last, last == "…" || last == "." || last.isWhitespace { tail.removeLast() }
+        return tail
     }
 
     private enum Held { case userWords, chatTurns, callLines }
