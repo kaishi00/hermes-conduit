@@ -64,9 +64,10 @@ shares one or more bots with them (docs/FEATURE_MAP.md, Guest access).
   in the app or through Siri, and nothing is written. If they switch to
   another app before the answer, their own calendar or reminders can still
   answer that question in a private chat for about a minute while the phone
-  is unlocked; location, and anything in a chat others can see, waits until
-  they're back. Location, and anything in a chat others can see, asks each
-  time unless the guest allows it. Conduit's developer gets none of it.
+  is unlocked. Location, and anything in a chat others can see, is refused
+  then, and the bot asks them to open Conduit and ask again. Both ask each
+  time in the app too, unless the guest allows it. Conduit's developer gets
+  none of it.
 - **Trying it.** An invite is good for one join within 24 hours, so there's
   no standing code to put here. When a build that changes guest access goes
   to review, make an invite on `dshtest` (Bots > a bot's menu > Share with a

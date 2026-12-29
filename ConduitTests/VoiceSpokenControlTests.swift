@@ -330,7 +330,7 @@ final class VoiceSpokenCommandMatchingTests: XCTestCase {
     func testATurnThatComesWholeAndAsksToStayKeepsTheCall() {
         var leaving = LiveLeaveTaking()
         for (turn, takesBack) in [("Wait, don't hang up.", true), ("Goodbye. No, wait!", true), ("Please don't say goodbye yet.", true),
-                                  ("Hold on a second.", true), ("Hang on just a second.", true), ("Goodbye.", false), ("I have to go, talk later.", false),
+                                  ("Hold on a second.", true), ("Hang on just a second.", true), ("Wait a while.", true), ("Goodbye.", false), ("I have to go, talk later.", false),
                                   ("Wait, never mind. Goodbye.", false), ("Wait a second goodbye.", false), ("No, I don't. Hang up.", false), ("I don't, bye!", false)] {
             leaving.start(at: 30)
             leaving.modelEnds(at: 30)
