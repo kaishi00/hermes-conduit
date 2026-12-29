@@ -79,6 +79,22 @@ extension HermesVoiceGatewayTimeoutTests {
                        .directStart(callID: 7, version: WatchVoiceWire.version, profile: nil))
     }
 
+    /// The choice of a fresh chat travels with every start; a start without
+    /// it, as an older Watch sends, goes into the Bot Chat.
+    func testWatchStartsCarryTheChoiceOfAFreshChat() throws {
+        let messages: [WatchVoiceWire.Message] = [
+            .directStart(callID: 7, version: WatchVoiceWire.version, profile: "work", freshChat: true),
+            .bridgeStart(callID: 7, version: WatchVoiceWire.version, engine: WatchAudioBridgeWire.gptLive, freshChat: true),
+            .grokStart(callID: 7, version: WatchVoiceWire.version, freshChat: true),
+            .localLiveStart(callID: 7, version: WatchVoiceWire.version, freshChat: true),
+        ]
+        for message in messages {
+            XCTAssertEqual(WatchVoiceWire.decode(WatchVoiceWire.encode(message)), message)
+        }
+        let plain = try XCTUnwrap(WatchVoiceWire.encode(.grokStart(callID: 7, version: WatchVoiceWire.version))[WatchVoiceWire.messageKey] as? Data)
+        XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("freshChat"))
+    }
+
     func testWatchDirectMessagesRoundTripThroughTheMessageDictionary() {
         let token = WatchVoiceWire.DirectToken(
             token: "auth_tokens/one-use",

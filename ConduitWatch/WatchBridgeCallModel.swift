@@ -141,6 +141,8 @@ final class WatchBridgeCallModel: ObservableObject {
     private var ring: String?
     /// The bot tapped on Home; nil for the hands-free profile.
     private var profile: String?
+    /// The user picked a fresh chat for the call, not the bot's Bot Chat.
+    private var freshChat = false
     /// Answered from the call screen, where the link to the iPhone is down:
     /// the iPhone's answer comes through the relay too (HermesRingHandoff).
     private var answer: HermesRingAnswer?
@@ -349,11 +351,12 @@ final class WatchBridgeCallModel: ObservableObject {
 
     // MARK: Controls
 
-    func start(ring: String? = nil, answer: HermesRingAnswer? = nil, profile: String? = nil) async {
+    func start(ring: String? = nil, answer: HermesRingAnswer? = nil, profile: String? = nil, freshChat: Bool = false) async {
         guard !isActive else { return }
         reset()
         self.ring = ring
         self.profile = profile
+        self.freshChat = freshChat
         // The id the start sent through the relay named.
         self.answer = answer
         if let answer { callID = answer.callID }
@@ -535,15 +538,15 @@ final class WatchBridgeCallModel: ObservableObject {
 
     // MARK: The call from the iPhone
 
-    static func startRequest(callID: UInt32, ring: String?, profile: String? = nil) -> WatchVoiceWire.Message {
-        .bridgeStart(callID: callID, version: WatchVoiceWire.version, engine: engine, ring: ring, profile: profile, showsBilling: true)
+    static func startRequest(callID: UInt32, ring: String?, profile: String? = nil, freshChat: Bool = false) -> WatchVoiceWire.Message {
+        .bridgeStart(callID: callID, version: WatchVoiceWire.version, engine: engine, ring: ring, profile: profile, showsBilling: true, freshChat: freshChat ? true : nil)
     }
 
     private func requestSession() {
         sessionRequests += 1
         let id = callID
         if sessionRequests == 1, let answer { fetchHandoff(answer) }
-        link.send(Self.startRequest(callID: id, ring: ring, profile: profile), reply: { [weak self] answer in
+        link.send(Self.startRequest(callID: id, ring: ring, profile: profile, freshChat: freshChat), reply: { [weak self] answer in
             guard let self, self.callID == id, self.phase == .preparing else { return }
             self.sessionAnswered(answer)
         }, failure: { [weak self] error in

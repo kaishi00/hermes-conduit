@@ -100,6 +100,9 @@ enum WatchVoiceWire {
         var hostJobProfiles: [String]? = nil
         /// Only present when the host echoed this call's scope AND tool.
         var memoryScope: UUID? = nil
+        /// The host keeps the call out of the bot's Bot Chat, as asked. Nil
+        /// when it wasn't asked, or from a plugin that doesn't know how.
+        var freshChat: Bool? = nil
     }
 
     /// One of the user's profiles as a job may name it: the profile
@@ -361,8 +364,10 @@ enum WatchVoiceWire {
         /// opens with what Hermes called about. `profile`, on every start:
         /// the bot the user tapped on the Watch's Home (a profile of the
         /// iPhone's dashboard); nil for the hands-free profile, as from an
-        /// older Watch.
-        case directStart(callID: UInt32, version: Int, ring: String? = nil, provider: DirectLiveProvider? = nil, profile: String? = nil)
+        /// older Watch. `freshChat`, on every start: the user picked a fresh
+        /// chat on the Watch, so the call stays out of the bot's Bot Chat; nil
+        /// goes into it, as from an older Watch.
+        case directStart(callID: UInt32, version: Int, ring: String? = nil, provider: DirectLiveProvider? = nil, profile: String? = nil, freshChat: Bool? = nil)
         /// One-way per-call veto. Either device can send it. Never enables.
         case memoryOff(ticket: UUID, confirmed: Bool = false)
         /// For confirmed legacy plugins only. Nil query asks for a note.
@@ -385,13 +390,13 @@ enum WatchVoiceWire {
         /// A Watch call through the host's audio bridge (GPT-Live) wants
         /// its grant and briefing. `showsBilling`: its call screen says who
         /// pays; an older Watch's doesn't, so its call never uses credits.
-        case bridgeStart(callID: UInt32, version: Int, engine: String, ring: String? = nil, profile: String? = nil, showsBilling: Bool? = nil)
+        case bridgeStart(callID: UInt32, version: Int, engine: String, ring: String? = nil, profile: String? = nil, showsBilling: Bool? = nil, freshChat: Bool? = nil)
         /// A Watch call to Grok wants its setup and the grant that opens
         /// the host's audio bridge.
-        case grokStart(callID: UInt32, version: Int, ring: String? = nil, profile: String? = nil)
+        case grokStart(callID: UInt32, version: Int, ring: String? = nil, profile: String? = nil, freshChat: Bool? = nil)
         /// A Watch call to Local Live wants the grant that opens the host's
         /// audio bridge. Calls from Hermes don't ring a Watch on Local Live.
-        case localLiveStart(callID: UInt32, version: Int, ring: String? = nil, profile: String? = nil)
+        case localLiveStart(callID: UInt32, version: Int, ring: String? = nil, profile: String? = nil, freshChat: Bool? = nil)
         /// The Watch's own PushKit token, which calls from Hermes ring on
         /// (designs/hermes-calls-watch.md); nil once it has none. Queued, so
         /// it reaches a sleeping iPhone. `key`: the Watch's handoff key,
