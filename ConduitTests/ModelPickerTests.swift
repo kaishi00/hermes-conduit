@@ -457,6 +457,20 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(row.title(for: sol, hiding: ModelVisibility(hiddenProviders: ["home"])), "cloud-gpt")
     }
 
+    func testANameThatIsAHiddenModelsIdIsNotShown() throws {
+        // The hidden one is still on screen as its id: the provider page's default, the current model.
+        let hidden = ModelInfo(id: "Shared", label: nil, reasoningCapable: false)
+        let named = ModelInfo(id: "b", label: "Shared", reasoningCapable: false)
+        let row = ProviderInfo(name: "home", models: [hidden, named])
+        let visibility = ModelVisibility(hiddenModels: [ModelVisibility.key(provider: "home", model: hidden.id)])
+
+        let listed = ProviderDetailPage.listedModels(row: row, selection: ("home", hidden.id), visibility: visibility)
+        XCTAssertEqual(listed.map { row.title(for: $0, hiding: visibility) }, ["Shared", "b"])
+        // The tiles and lists, on the filtered row, say the same.
+        let shown = try XCTUnwrap(visibility.visible([row]).first)
+        XCTAssertEqual(shown.models.map { shown.title(for: $0) }, ["b"])
+    }
+
     // MARK: - Reasoning levels
 
     func testReasoningLevelReadsTheRuntimeEffortWord() {

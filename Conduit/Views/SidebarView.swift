@@ -2713,6 +2713,7 @@ struct CronList: View {
                 let zoneLabel = ProfileTimeZone.scheduleZoneLabel(profileSetting: appState.activeProfileTimeZoneSetting)
                 // Read once, for the model lines of jobs that pin one.
                 let providers = shown.contains(where: \.pinsModel) ? appState.keptModelProviders() : []
+                let modelVisibility = appState.modelVisibility
                 HStack {
                     Text("Jobs").scaledFont(.headline)
                     Spacer()
@@ -2723,7 +2724,7 @@ struct CronList: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 ForEach(shown) { job in
-                    Button { selectedJob = job } label: { CronJobRow(job: job, notifies: appState.cronJobNotifies(job), zoneLabel: zoneLabel, model: job.pinsModel ? job.modelSummary(in: providers, hiding: appState.modelVisibility) : nil) }
+                    Button { selectedJob = job } label: { CronJobRow(job: job, notifies: appState.cronJobNotifies(job), zoneLabel: zoneLabel, model: job.pinsModel ? job.modelSummary(in: providers, hiding: modelVisibility) : nil) }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }

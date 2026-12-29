@@ -290,6 +290,8 @@ struct V2ScheduledList: View {
         let busy: Bool
         let canEdit: Bool
         let zoneLabel: String?
+        /// The shown dashboard's Edit filters, beside its models.
+        let modelVisibility: ModelVisibility
     }
 
     /// Runs `body` on the profile Tasks shows as it's tapped, or nowhere
@@ -314,7 +316,8 @@ struct V2ScheduledList: View {
         let state = RowState(
             busy: appState.cronJobActionID != nil,
             canEdit: appState.dashboardTicketBridge != nil,
-            zoneLabel: scheduleZoneLabel
+            zoneLabel: scheduleZoneLabel,
+            modelVisibility: appState.modelVisibility
         )
         return Group {
             if all.isEmpty && !appState.cronJobsLoading {
@@ -618,7 +621,7 @@ struct V2ScheduledList: View {
                     .foregroundStyle(job.isActive ? Color.conduitScheduled : Color.primary.opacity(0.45))
                     // A job on a model or reasoning of its own says which;
                     // the rest run on the profile's.
-                    if job.pinsModel, let model = job.modelSummary(in: providers, hiding: appState.modelVisibility) {
+                    if job.pinsModel, let model = job.modelSummary(in: providers, hiding: state.modelVisibility) {
                         HStack(spacing: 5) {
                             Image(systemName: "cpu")
                                 .scaledFont(.caption.weight(.semibold))
