@@ -173,7 +173,7 @@ enum VoiceSpokenCommands {
     }
 
     /// One clause of it: "No wait", "Hold on a second", "Please don't hang up yet".
-    private static let stayPattern: String = "^(?:(?:no|oh|okay|ok|please|actually) )*(?:wait|hold on)(?: (?:a|one) \\w+)?$"
+    private static let stayPattern: String = "^(?:(?:no|oh|okay|ok|please|actually) )*(?:wait|hold on|hang on)(?: (?:just )?(?:a|one)(?: \\w+){1,3})?$"
         + "|\\b(?:don't|dont|do not|not|never) (?:(?:say|saying) (?:goodbye|bye)|(?:" + hangUpPhrases.joined(separator: "|") + "))\\b"
 
     /// A goodbye anywhere in `said`, words parted by one space.

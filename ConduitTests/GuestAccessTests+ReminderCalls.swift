@@ -297,6 +297,20 @@ extension GuestAccessTests {
         XCTAssertTrue(rig.calls.offer(first), "the first one's own push stays silent")
     }
 
+    /// A tap on a silent notification whose ring is up already quiets it too.
+    @MainActor
+    func testATapOnASilentNotificationQuietsTheRingThatIsUp() throws {
+        let rig = try ringRig()
+        offer(rig)
+        rig.calls.shown()
+        XCTAssertTrue(rig.sound.on)
+        var silent = tap(rig)
+        silent.isSilent = true
+        XCTAssertTrue(rig.calls.open(silent, answer: false))
+        XCTAssertEqual(rig.calls.phase, .ringing)
+        XCTAssertFalse(rig.sound.on)
+    }
+
     /// A push without a sound shows its ring without one, whichever half comes first.
     @MainActor
     func testASilentPushRingsWithoutASound() throws {
