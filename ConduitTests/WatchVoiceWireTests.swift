@@ -83,16 +83,24 @@ extension HermesVoiceGatewayTimeoutTests {
     /// it, as an older Watch sends, goes into the Bot Chat.
     func testWatchStartsCarryTheChoiceOfAFreshChat() throws {
         let messages: [WatchVoiceWire.Message] = [
-            .directStart(callID: 7, version: WatchVoiceWire.version, profile: "work", freshChat: true),
-            .bridgeStart(callID: 7, version: WatchVoiceWire.version, engine: WatchAudioBridgeWire.gptLive, freshChat: true),
-            .grokStart(callID: 7, version: WatchVoiceWire.version, freshChat: true),
-            .localLiveStart(callID: 7, version: WatchVoiceWire.version, freshChat: true),
+            .directStart(callID: 7, version: WatchVoiceWire.freshChatVersion, profile: "work", freshChat: true),
+            .bridgeStart(callID: 7, version: WatchVoiceWire.freshChatVersion, engine: WatchAudioBridgeWire.gptLive, freshChat: true),
+            .grokStart(callID: 7, version: WatchVoiceWire.freshChatVersion, freshChat: true),
+            .localLiveStart(callID: 7, version: WatchVoiceWire.freshChatVersion, freshChat: true),
         ]
         for message in messages {
             XCTAssertEqual(WatchVoiceWire.decode(WatchVoiceWire.encode(message)), message)
         }
         let plain = try XCTUnwrap(WatchVoiceWire.encode(.grokStart(callID: 7, version: WatchVoiceWire.version))[WatchVoiceWire.messageKey] as? Data)
         XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("freshChat"))
+        // An iPhone from before the choice takes only its own version, so it
+        // refuses a fresh start rather than use the Bot Chat.
+        XCTAssertNotEqual(WatchVoiceWire.freshChatVersion, WatchVoiceWire.version)
+        XCTAssertTrue(WatchVoiceWire.serves(WatchVoiceWire.freshChatVersion, freshChat: true))
+        XCTAssertFalse(WatchVoiceWire.serves(WatchVoiceWire.freshChatVersion, freshChat: nil))
+        XCTAssertTrue(WatchVoiceWire.serves(WatchVoiceWire.version, freshChat: nil))
+        XCTAssertFalse(WatchVoiceWire.serves(WatchVoiceWire.localLiveVersion, freshChat: nil))
+        XCTAssertTrue(WatchVoiceWire.serves(WatchVoiceWire.localLiveVersion, freshChat: nil, localLive: true))
     }
 
     func testWatchDirectMessagesRoundTripThroughTheMessageDictionary() {

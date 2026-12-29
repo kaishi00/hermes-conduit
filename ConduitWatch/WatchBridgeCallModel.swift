@@ -539,7 +539,7 @@ final class WatchBridgeCallModel: ObservableObject {
     // MARK: The call from the iPhone
 
     static func startRequest(callID: UInt32, ring: String?, profile: String? = nil, freshChat: Bool = false) -> WatchVoiceWire.Message {
-        .bridgeStart(callID: callID, version: WatchVoiceWire.version, engine: engine, ring: ring, profile: profile, showsBilling: true, freshChat: freshChat ? true : nil)
+        .bridgeStart(callID: callID, version: freshChat ? WatchVoiceWire.freshChatVersion : WatchVoiceWire.version, engine: engine, ring: ring, profile: profile, showsBilling: true, freshChat: freshChat ? true : nil)
     }
 
     private func requestSession() {

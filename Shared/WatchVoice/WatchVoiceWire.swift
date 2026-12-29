@@ -18,6 +18,16 @@ enum WatchVoiceWire {
     static let version = 5
     // Local Live never carried a private briefing. Keep its v4 link working.
     static let localLiveVersion = 4
+    /// A start on a fresh chat goes by its own version: an iPhone that
+    /// doesn't know the choice refuses it instead of using the Bot Chat.
+    static let freshChatVersion = 6
+
+    /// Whether this iPhone serves a start of `version`.
+    static func serves(_ version: Int, freshChat: Bool?, localLive: Bool = false) -> Bool {
+        if freshChat == true { return version == freshChatVersion }
+        return version == Self.version || (localLive && version == localLiveVersion)
+    }
+
     /// The message dictionary's only key.
     static let messageKey = "wv"
 

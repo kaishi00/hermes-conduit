@@ -729,11 +729,12 @@ final class WatchDirectCallModel: ObservableObject {
 
     static func startRequest(engine: Engine, callID: UInt32, ring: String?, profile: String? = nil, freshChat: Bool = false) -> WatchVoiceWire.Message {
         let fresh: Bool? = freshChat ? true : nil
+        let version = freshChat ? WatchVoiceWire.freshChatVersion : WatchVoiceWire.version
         switch engine {
-        case .gemini: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile, freshChat: fresh)
-        case .qwen: return .directStart(callID: callID, version: WatchVoiceWire.version, ring: ring, provider: .qwen, profile: profile, freshChat: fresh)
-        case .grok: return .grokStart(callID: callID, version: WatchVoiceWire.version, ring: ring, profile: profile, freshChat: fresh)
-        case .localLive: return .localLiveStart(callID: callID, version: WatchVoiceWire.localLiveVersion, ring: ring, profile: profile, freshChat: fresh)
+        case .gemini: return .directStart(callID: callID, version: version, ring: ring, profile: profile, freshChat: fresh)
+        case .qwen: return .directStart(callID: callID, version: version, ring: ring, provider: .qwen, profile: profile, freshChat: fresh)
+        case .grok: return .grokStart(callID: callID, version: version, ring: ring, profile: profile, freshChat: fresh)
+        case .localLive: return .localLiveStart(callID: callID, version: freshChat ? version : WatchVoiceWire.localLiveVersion, ring: ring, profile: profile, freshChat: fresh)
         }
     }
 

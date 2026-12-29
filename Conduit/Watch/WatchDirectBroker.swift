@@ -312,7 +312,7 @@ final class WatchDirectBroker {
         }
         switch message {
         case .directStart(let id, let version, let ring, let requestedProvider, let profile, let freshChat):
-            guard version == WatchVoiceWire.version else {
+            guard WatchVoiceWire.serves(version, freshChat: freshChat) else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
@@ -332,7 +332,7 @@ final class WatchDirectBroker {
                 end()
             }
         case .bridgeStart(let id, let version, let engine, let ring, let profile, let showsBilling, let freshChat):
-            guard version == WatchVoiceWire.version else {
+            guard WatchVoiceWire.serves(version, freshChat: freshChat) else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
@@ -355,7 +355,7 @@ final class WatchDirectBroker {
                 end()
             }
         case .grokStart(let id, let version, let ring, let profile, let freshChat):
-            guard version == WatchVoiceWire.version else {
+            guard WatchVoiceWire.serves(version, freshChat: freshChat) else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
@@ -374,7 +374,7 @@ final class WatchDirectBroker {
                 end()
             }
         case .localLiveStart(let id, let version, let ring, let profile, let freshChat):
-            guard version == WatchVoiceWire.localLiveVersion || version == WatchVoiceWire.version else {
+            guard WatchVoiceWire.serves(version, freshChat: freshChat, localLive: true) else {
                 answer(.callRefused(callID: id, reason: WatchVoiceStartFailure.versionMismatch))
                 return
             }
