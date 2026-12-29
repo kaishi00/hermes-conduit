@@ -7775,8 +7775,8 @@ and CarPlay (not needed: no composer)
   the field's edge (#2657). A notice's 28 pt dismiss glyph taps at 44 pt
   too (Eric, 2026-11-16, #2649, issue 2525).
 - The chat composer's Send, Steer, Queue and Interrupt are always the menu
-  whose tap is the action, with files or a slash command too, where touch
-  and hold lists only that action. As a plain SwiftUI button, which it was
+  whose tap is the action, with files or a slash command too; where there
+  is no other way to send, touch and hold lists that action alone. As a plain SwiftUI button, which it was
   with nothing else to list, Send never got the tap on some iPhones while
   the menu in its place did: text went and a photo or a document didn't
   (issue 4716, #5649). Only Stop and the dimmed look are a plain button.
