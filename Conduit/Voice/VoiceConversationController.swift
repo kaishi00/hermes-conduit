@@ -1103,6 +1103,12 @@ final class VoiceConversationController: ObservableObject {
         }
     }
 
+    /// How much the open turn has recorded. Muting restarts the turn's clock
+    /// but keeps its recording, so the limit goes by both.
+    private var recordedDuration: TimeInterval {
+        Double(capture.recordedPCM16.count) / (VoiceAudioSessionConfiguration.capture.outputSampleRate * 2)
+    }
+
     /// The silence after speech that ends a hands-free turn: the profile's
     /// choice, read as each level arrives, so a change applies at once.
     private var turnEndingPause: TimeInterval {
@@ -1123,7 +1129,8 @@ final class VoiceConversationController: ObservableObject {
             case .none: break
             }
             pumpLiveTranscription()
-            if let started = utteranceStartedAt, date.timeIntervalSince(started) >= configuration.maximumUtterance {
+            if let started = utteranceStartedAt,
+               max(date.timeIntervalSince(started), recordedDuration) >= configuration.maximumUtterance {
                 scheduleFinishUtterance(capped: true)
             } else if isPushToTalkHeld {
                 // Held: silence never ends the turn; release does. The cap

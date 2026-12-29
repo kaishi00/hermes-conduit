@@ -10271,7 +10271,7 @@ Hermes) and push to talk · guest Classic calls · docs/VOICE_SETTINGS.md
 **Rulings**
 - Dictation and voice messages stop by themselves at 15 minutes and keep what was said; Hermes dictation keeps at most that much audio for its upload (2026-10-24, #1222, from #1004).
 - A voice message's 15 minutes count recorded time: a paused locked recording doesn't use them up (2026-12-02, issue 3512).
-- A Classic turn, hands-free or push to talk, ends at 5 minutes and sends what was said; before, 60 seconds and 3 minutes, which cut off someone reading aloud. Not dictation's 15: a television or people talking nearby can hold a hands-free turn open until the limit, and Hermes refuses a recording over 25 MB, about 13 minutes at Classic's 16 kHz (2026-12-29, #5618; Eric asked for the cutoff fixed, the 5 minutes not yet confirmed by him).
+- A Classic turn, hands-free or push to talk, ends at 5 minutes and sends what was said, counting what was recorded before a mute; before, 60 seconds and 3 minutes, which cut off someone reading aloud. Not dictation's 15: a television or people talking nearby can hold a hands-free turn open until the limit, and Hermes refuses a recording over 25 MB, about 13 minutes at Classic's 16 kHz (2026-12-29, #5618; Eric asked for the cutoff fixed, the 5 minutes not yet confirmed by him).
 
 **Open gaps**
 - Dictation stopping at the limit says nothing; the words are in the draft.

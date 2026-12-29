@@ -102,6 +102,33 @@ extension ContinuousConversationPreferenceTests {
         controller.stop()
     }
 
+    /// Muting restarts the turn's clock, but the recording goes on growing
+    /// toward what Hermes takes.
+    func testTheTurnLimitCountsWhatWasRecordedBeforeAMute() async {
+        let capture = MockCapture(permissionGranted: true)
+        let gateway = MockGateway(transcript: "In two parts")
+        let submitted = SubmitSpy()
+        let controller = VoiceConversationController(
+            capture: capture, playback: MockPlayback(), gateway: gateway,
+            submit: { await submitted.submit($0) }, interrupt: { true }
+        )
+        controller.beginVoiceTurn(sessionID: "session")
+        await controller.startListening()
+        controller.pauseMicrophone()
+        await controller.resumeMicrophone()
+        let start = Date()
+        capture.recordedPCM16 = Data(count: 299 * 32_000)
+        controller.ingestAudioLevel(0.1, at: start)
+        await drainPendingMainActorWork()
+        XCTAssertEqual(gateway.transcriptionCount, 0)
+
+        capture.recordedPCM16 = Data(count: 300 * 32_000)
+        controller.ingestAudioLevel(0.4, at: start.addingTimeInterval(1))
+        await submitted.waitUntilSubmitted(1)
+        XCTAssertEqual(submitted.texts, ["In two parts"])
+        controller.stop()
+    }
+
     func testPushToTalkSlideAwayCancelsWithoutSending() async {
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: "Never mind")
