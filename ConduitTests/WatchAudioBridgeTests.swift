@@ -366,6 +366,14 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(WatchToolGrantClient.usesBotChatAnyway(lookups, freshChat: true, localLive: true), "Local Live always opens one")
     }
 
+    /// The refusal says what still works, whoever updates the plugin.
+    func testAFreshChatRefusalAlwaysOffersBotChat() {
+        let own = WatchDirectBroker.freshChatRefusal(managedBy: nil)
+        XCTAssertEqual(own, AppLocalization.string("A fresh chat needs a newer Conduit notifier plugin on your Hermes host. Update it, or pick Bot Chat on the Watch.", table: .watchCarPlay))
+        let managed = WatchDirectBroker.freshChatRefusal(managedBy: "Nix")
+        XCTAssertEqual(managed, PluginUpdateAsk.managedAsk(by: "Nix") + " " + AppLocalization.string("To call now, pick Bot Chat on the Watch.", table: .watchCarPlay))
+    }
+
     /// A call whose Watch died ends on the phone after the silence limit
     /// (#1008), but not while a grant its Watch may use wrist down is open.
     @MainActor
