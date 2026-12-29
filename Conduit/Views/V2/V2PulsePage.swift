@@ -456,7 +456,7 @@ struct V2PulsePage: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(verbatim: review.action + " · " + review.offer.profile).font(.headline)
+                        Text(verbatim: review.action + " · " + review.offer.profile).scaledFont(.headline)
                         Text(verbatim: review.text).textSelection(.enabled)
                         Text(AppLocalization.string("Runs separately. Bot Chat can see the task without getting a message.", table: .pulse))
                             .foregroundStyle(.secondary)
