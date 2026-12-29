@@ -178,6 +178,10 @@ struct V2PulsePage: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
 
     @State private var page: PulseFeedPage?
+    @State private var feedOwner: AppState.DashboardRuntimeOwner?
+    @State private var backgroundRequest: UUID?
+    @State private var backgroundReview: BackgroundReview?
+    @State private var backgroundNote: String?
     @State private var loadError: String?
     @State private var errorMessage: String?
     /// A refusal that landed while the page was hidden, so VoiceOver held
@@ -407,6 +411,10 @@ struct V2PulsePage: View {
             errorMessage = nil
             // Another dashboard: its own cards.
             page = nil
+            feedOwner = nil
+            backgroundRequest = nil
+            backgroundReview = nil
+            backgroundNote = nil
             loadError = nil
             learnedNote = nil
             focusedCard = nil
@@ -439,6 +447,38 @@ struct V2PulsePage: View {
 
     private var pageWithDialogs: some View {
         pageSheets
+        .onChange(of: visit) { _, _ in
+            backgroundRequest = nil
+            backgroundReview = nil
+            backgroundNote = nil
+        }
+        .sheet(item: $backgroundReview) { review in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(verbatim: review.action + " · " + review.offer.profile).scaledFont(.headline)
+                        Text(verbatim: review.text).textSelection(.enabled)
+                        Text(AppLocalization.string("Runs separately. Bot Chat can see the task without getting a message.", table: .pulse))
+                            .foregroundStyle(.secondary)
+                        Button(AppLocalization.string("Start task", table: .pulse)) {
+                            guard backgroundReview?.id == review.id else { return }
+                            backgroundReview = nil
+                            backgroundStep(review, confirm: review.token)
+                        }.buttonStyle(.borderedProminent)
+                    }.padding()
+                }
+                .navigationTitle(AppLocalization.string("Background task", table: .pulse))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(AppLocalization.string("Cancel")) { backgroundReview = nil }
+                    }
+                }
+            }
+        }
+        .alert(AppLocalization.string("Background task", table: .pulse),
+               isPresented: Binding(get: { backgroundNote != nil }, set: { if !$0 { backgroundNote = nil } })) {
+            Button(AppLocalization.string("OK")) { backgroundNote = nil }
+        } message: { Text(verbatim: backgroundNote ?? "") }
         .confirmationDialog(
             AppLocalization.string("What was wrong with it?", table: .pulse),
             isPresented: Binding(get: { reasonCard != nil }, set: { if !$0 { reasonCard = nil } }),
@@ -1976,11 +2016,32 @@ struct V2PulsePage: View {
         case .act: doItButton(card, bar: bar)
         case .hidden: EmptyView()
         }
+        if case .hidden = shown.doIt {
+            EmptyView()
+        } else {
+            backgroundButton(card)
+                .modifier(PulseActionStyle(bar: bar, prominent: false, tint: .conduitAccent))
+        }
         if shown.done { doneButton(card, bar: bar) }
         ForEach(Array(shown.extras.enumerated()), id: \.offset) { _, action in
             pickActionButton(action, bar: bar)
         }
         if shown.later { laterButton(card, bar: bar) }
+    }
+
+    @ViewBuilder
+    private func backgroundButton(_ card: PulseCard) -> some View {
+        if let offer = card.background, let owner = feedOwner,
+                  offer.profile == (card.profile.isEmpty ? page?.profile : card.profile) {
+            let action = card.look?.ask?.label ?? AppLocalization.string("Do it")
+            Button {
+                backgroundStep(BackgroundReview(card: card.id, offer: offer, owner: owner, visit: visit, action: action))
+            } label: {
+                Label(AppLocalization.string("Background task…", table: .pulse), systemImage: "rectangle.stack")
+            }
+            .accessibilityLabel(Text(verbatim: action + " · " + AppLocalization.string("Background task", table: .pulse)))
+            .disabled(backgroundRequest != nil || actingCard != nil || isBusy(card))
+        }
     }
 
     @ViewBuilder
@@ -2185,7 +2246,7 @@ struct V2PulsePage: View {
             .scaledFont(bar ? .subheadline.weight(.semibold) : .footnote.weight(.semibold))
         }
         .modifier(PulseActionStyle(bar: bar, prominent: true, tint: .conduitAccent))
-        .conduitContextMenu(when: !bots.isEmpty || ownChat) {
+        .conduitContextMenu(when: !bots.isEmpty || ownChat || card.background != nil) {
             Section(AppLocalization.string("Do it in", table: .pulse)) {
                 if ownChat {
                     Button {
@@ -2200,6 +2261,7 @@ struct V2PulsePage: View {
                 } label: {
                     Label(AppLocalization.string("New chat"), systemImage: "square.and.pencil")
                 }
+                backgroundButton(card)
                 ForEach(bots, id: \.name) { choice in
                     Button {
                         doIt(card, ask: ask, in: .bot(choice.name))
@@ -2404,6 +2466,7 @@ struct V2PulsePage: View {
         await appState.readyShownPulseRuntime()
         guard appState.pulseDashboardID == dashboard else { return }
         do {
+            let readOwner = appState.readingPulseRuntime { appState.currentDashboardRuntimeOwner() }
             let loaded = try await client.feed(proposals: appState.pulseSuggests, looks: appState.pulseLooks)
             guard appState.pulseDashboardID == dashboard, Self.showsRead(started: started, shownStarted: shownReadStart) else { return }
             shownReadStart = started
@@ -2412,6 +2475,7 @@ struct V2PulsePage: View {
                 guard let tap = tappedHere[card.id], tap.createdAt == card.createdAt else { return card }
                 return card.withTapHere(tap.at)
             }
+            feedOwner = readOwner
             page = shown
             // The read has the brief line marks confirmed before it started.
             briefLineMarks = briefLineMarks.filter { Self.keepsLineMark(confirmedAt: $0.value.at, readStarted: started) }
@@ -2447,6 +2511,54 @@ struct V2PulsePage: View {
         expandedWhy.insert(card)
         // A card a folded brief brought opens that brief while it's focused
         // (briefRows), and the brief folds again once the card is handled.
+    }
+
+    private struct BackgroundReview: Identifiable {
+        let id = UUID()
+        let card: Int
+        let offer: PulseBackground
+        let owner: AppState.DashboardRuntimeOwner
+        let visit: UUID
+        let action: String
+        var text = ""
+        var token = ""
+    }
+
+    private func backgroundStep(_ review: BackgroundReview, confirm: String? = nil) {
+        guard backgroundRequest == nil else { return }
+        let request = UUID()
+        backgroundRequest = request
+        let target = client
+        Task { @MainActor in
+            defer { if backgroundRequest == request { backgroundRequest = nil } }
+            @MainActor func current() -> Bool {
+                guard backgroundRequest == request, isVisible, isOnScreen(in: review.visit),
+                      appState.pulseDashboardID == review.owner.dashboardID,
+                      let card = page?.cards.first(where: { $0.id == review.card }),
+                      !card.isCleared, card.background == review.offer else { return false }
+                return appState.readingPulseRuntime { appState.ownsDashboardRuntime(review.owner) }
+            }
+            guard current() else { return }
+            do {
+                let answer = try await review.offer.read(target, card: review.card, confirm: confirm)
+                guard current() else { return }
+                switch answer {
+                case let .review(text, token):
+                    var next = review
+                    next.text = text
+                    next.token = token
+                    backgroundReview = next
+                case .task(let ref):
+                    backgroundNote = AppLocalization.string("Check Work for this task.", table: .pulse)
+                        + " " + review.offer.profile + " · " + ref
+                }
+            } catch {
+                guard current() else { return }
+                backgroundNote = confirm == nil
+                    ? AppLocalization.string("Cannot review this task. Refresh Pulse and check that the bot has Work enabled.", table: .pulse)
+                    : AppLocalization.string("Start unconfirmed. Check Work before doing this another way.", table: .pulse)
+            }
+        }
     }
 
     private func rate(_ card: PulseCard, up: Bool, reason: PulseDownReason?) {

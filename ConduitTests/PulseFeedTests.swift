@@ -13,6 +13,47 @@ import XCTest
 
 @MainActor
 final class PulseFeedTests: XCTestCase {
+    func testBackgroundPulseRequiresTheReviewedCardAndProfile() async throws {
+        let revision = String(repeating: "a", count: 64)
+        let token = String(repeating: "b", count: 64)
+        XCTAssertNil(PulseBackground(json: nil))
+        XCTAssertNil(PulseBackground(json: ["profile": "x", "revision": ""]))
+        let offer = try XCTUnwrap(PulseBackground(json: ["profile": "lab&test", "revision": revision]))
+        var calls = 0
+        let client = PulseClient { path, method, body in
+            calls += 1
+            XCTAssertEqual(path, PulseClient.path + "/background?conduit_profile=lab%26test")
+            XCTAssertEqual(method, "POST")
+            XCTAssertEqual(body?["card"] as? Int, 19)
+            XCTAssertEqual(body?["revision"] as? String, revision)
+            XCTAssertNil(body?["text"])
+            if calls == 1 {
+                XCTAssertNil(body?["confirm"])
+                return ["ok": true, "profile": "lab&test", "confirm": token, "text": "Draft only"]
+            }
+            XCTAssertEqual(body?["confirm"] as? String, token)
+            return ["ok": true, "ref": "W7"]
+        }
+        let preview = try await offer.read(client, card: 19)
+        XCTAssertEqual(preview, .review("Draft only", token))
+        XCTAssertEqual(calls, 1)
+        let started = try await offer.read(client, card: 19, confirm: token)
+        XCTAssertEqual(started, .task("W7"))
+        XCTAssertEqual(calls, 2)
+        var failures = 0
+        let other = PulseClient { _, _, _ in
+            failures += 1
+            return ["ok": true, "profile": "other", "confirm": token, "text": "Wrong"]
+        }
+        do { _ = try await offer.read(other, card: 19); XCTFail() } catch {}
+        let uncertain = PulseClient { _, _, _ in
+            failures += 1
+            throw URLError(.timedOut)
+        }
+        do { _ = try await offer.read(uncertain, card: 19, confirm: token); XCTFail() } catch {}
+        XCTAssertEqual(failures, 2)
+    }
+
     /// A visited Pulse tab kept mounted behind another tab isn't on screen
     /// (issue 2515). The polling and card marking that key on this aren't
     /// tested at the view level; the visit rule they share is, below.
