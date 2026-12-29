@@ -25,6 +25,16 @@ extension GuestAccessTests {
         }
     }
 
+    /// A guest reading aloud has as long as the owner does.
+    func testClassicUtteranceLastsWhileTheGuestKeepsTalking() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var spoken = GuestUtterance(at: start)
+        for half in 0..<600 {
+            XCTAssertEqual(spoken.heard(half.isMultiple(of: 2) ? 0.1 : 0.4, at: start.addingTimeInterval(Double(half) / 2)), .listening)
+        }
+        XCTAssertEqual(spoken.heard(0.4, at: start.addingTimeInterval(300)), .finished)
+    }
+
     @MainActor
     func testClassicUsesCurrentGrantAndOnlyFinalReply() async throws {
         let marker = String(repeating: "a", count: 64)

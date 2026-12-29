@@ -83,7 +83,7 @@ final class ClassicAdmissionTests: XCTestCase {
         controller.beginVoiceTurn(sessionID: "session")
         defer { controller.stop() }
         await controller.startListening()
-        controller.ingestAudioLevel(0.1, at: Date().addingTimeInterval(61))
+        controller.ingestAudioLevel(0.1, at: Date().addingTimeInterval(301))
         await spy.waitUntilSubmitted(1)
         XCTAssertEqual(closed.value, 0)
         controller.receiveAssistantEvent(.started(sessionID: "session"))

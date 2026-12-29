@@ -904,7 +904,7 @@ final class VoiceConversationControllerTests: XCTestCase {
         let opened = await controller.waitForState(.listening)
         XCTAssertTrue(opened)
         // Nothing more is said: the idle-silence limit (12 s, under the
-        // 60 s utterance cap) closes the window.
+        // utterance cap) closes the window.
         let quiet = Date().addingTimeInterval(20)
         controller.ingestAudioLevel(0, at: quiet)
 
@@ -1364,7 +1364,7 @@ final class VoiceConversationControllerTests: XCTestCase {
         XCTAssertEqual(configuration.bargeInActivityThreshold, 0.075)
         XCTAssertEqual(configuration.trailingSilence, 1.25)
         XCTAssertEqual(configuration.idleSilence, 12)
-        XCTAssertEqual(configuration.maximumUtterance, 60)
+        XCTAssertEqual(configuration.maximumUtterance, 300)
         XCTAssertEqual(configuration.bargeInDuration, 0.3)
         // The adaptive listening detector's ceiling can never exceed the
         // conservative barge-in threshold.
@@ -2251,7 +2251,7 @@ final class VoiceConversationControllerTests: XCTestCase {
         // Notifier issue 596: the user answers the moment the window opens,
         // so the detector's cold start hears speech before the room and
         // keeps the minimum floor. The room's noise, above that floor's
-        // continuation level, held the turn open until the 60 s cap.
+        // continuation level, held the turn open until the length cap.
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: "Right away")
         let submitted = SubmitSpy()
