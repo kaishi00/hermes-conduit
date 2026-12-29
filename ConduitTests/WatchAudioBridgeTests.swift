@@ -327,13 +327,43 @@ extension HermesVoiceGatewayTimeoutTests {
             jobOptions: [:],
             voiceApprovals: false,
             grantIDs: ["grant-1"],
-            audio: true
+            audio: true,
+            freshChat: true
         )
         ledger.setGrant(scope, for: 7)
         XCTAssertEqual(WatchDirectCallLedger(defaults: defaults).call(7)?.grant?.audio, true)
+        XCTAssertEqual(WatchDirectCallLedger(defaults: defaults).call(7)?.grant?.freshChat, true, "A restarted Conduit keeps the call out of the Bot Chat")
 
         let stored = Data(#"{"tools":[],"jobTools":[],"liveToken":false,"maxJobs":0,"jobOptions":{},"voiceApprovals":false,"grantIDs":[]}"#.utf8)
         XCTAssertNil(try JSONDecoder().decode(WatchDirectCallLedger.GrantScope.self, from: stored).audio)
+        XCTAssertNil(try JSONDecoder().decode(WatchDirectCallLedger.GrantScope.self, from: stored).freshChat)
+    }
+
+    /// A call the user wants in a fresh chat never lands in the Bot Chat of
+    /// a plugin that doesn't know the ask: it leaves `fresh_chat` out.
+    @MainActor
+    func testAFreshChatIsAskedOfTheHostAndAnOlderPluginIsCaught() async throws {
+        var bodies: [[String: Any]?] = []
+        var reply: [String: Any] = ["ok": true, "grant_id": "g", "relay_url": "https://relay.example.test", "key": "k", "watch_key": "w",
+                                    "tools": ["web_search", "start_job"], "max_calls": 5, "fresh_chat": true]
+        let client = WatchToolGrantClient(request: { _, _, body, _ in
+            bodies.append(body)
+            return reply
+        })
+        let fresh = try await client.grant(tools: ["web_search", "start_job"], profile: "default", freshChat: true)
+        XCTAssertEqual(bodies.last??["fresh_chat"] as? Bool, true)
+        XCTAssertFalse(WatchToolGrantClient.usesBotChatAnyway(fresh, freshChat: true))
+
+        reply["fresh_chat"] = nil
+        let older = try await client.grant(tools: ["web_search", "start_job"], profile: "default", freshChat: true)
+        XCTAssertTrue(WatchToolGrantClient.usesBotChatAnyway(older, freshChat: true))
+        XCTAssertFalse(WatchToolGrantClient.usesBotChatAnyway(older, freshChat: false), "A call into the Bot Chat goes on")
+
+        reply["tools"] = ["web_search"]
+        let lookups = try await client.grant(tools: ["web_search"], profile: "default")
+        XCTAssertNil(bodies.last??["fresh_chat"], "Only asked for when picked")
+        XCTAssertFalse(WatchToolGrantClient.usesBotChatAnyway(lookups, freshChat: true), "The host opens no chat for lookups")
+        XCTAssertTrue(WatchToolGrantClient.usesBotChatAnyway(lookups, freshChat: true, localLive: true), "Local Live always opens one")
     }
 
     /// A call whose Watch died ends on the phone after the silence limit

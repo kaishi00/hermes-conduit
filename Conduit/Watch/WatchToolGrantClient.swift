@@ -59,7 +59,9 @@ final class WatchToolGrantClient {
     /// `answerSessions`: the chat of the call from Hermes the grant's
     /// answer_call may answer (WatchCallAnswer), with that tool only;
     /// `answerApprovals` lets it approve or deny there (plugin 0.70).
-    func grant(tools: [String], profile: String, maxJobs: Int? = nil, jobOptions: [String: String] = [:], carryJobsFrom: String? = nil, jobProfiles: [String] = [], audio: Bool = false, audioBilling: GPTLiveBilling = .subscription, audioLimitMinutes: Int = 0, answerSessions: [String] = [], answerApprovals: Bool = false, memoryScope: UUID? = nil, memoryRecall: Bool = false) async throws -> WatchVoiceWire.DirectToolGrant {
+    /// `freshChat` keeps the call out of the bot's Bot Chat; a host that
+    /// knows how repeats it in the grant (`usesBotChatAnyway`).
+    func grant(tools: [String], profile: String, maxJobs: Int? = nil, jobOptions: [String: String] = [:], carryJobsFrom: String? = nil, jobProfiles: [String] = [], audio: Bool = false, audioBilling: GPTLiveBilling = .subscription, audioLimitMinutes: Int = 0, answerSessions: [String] = [], answerApprovals: Bool = false, memoryScope: UUID? = nil, memoryRecall: Bool = false, freshChat: Bool = false) async throws -> WatchVoiceWire.DirectToolGrant {
         // A legacy host ignores these fields. Never give it a standalone
         // recall_memory grant masquerading as revocable memory.
         var body: [String: Any] = ["tools": tools.filter { $0 != WatchToolAnswer.recallMemory }]
@@ -67,6 +69,7 @@ final class WatchToolGrantClient {
             body["memory_scope"] = memoryScope.uuidString.lowercased()
             body["memory_recall"] = memoryRecall
         }
+        if freshChat { body["fresh_chat"] = true }
         if audio { body["audio"] = true }
         if audio, audioBilling == .nous {
             body["audio_billing"] = audioBilling.rawValue
@@ -160,7 +163,16 @@ final class WatchToolGrantClient {
             maxJobs: response["max_jobs"] as? Int,
             jobsCarriedFrom: response["jobs_carried_from"] as? String,
             audio: bridge,
-            hostJobProfiles: response["job_profiles"] as? [String]
+            hostJobProfiles: response["job_profiles"] as? [String],
+            freshChat: response["fresh_chat"] as? Bool == true ? true : nil
         )
+    }
+
+    /// Whether the host would put a call the user wants in a fresh chat into
+    /// the bot's Bot Chat all the same: a plugin that doesn't know the ask
+    /// leaves it out of the grant. Only a grant that opens chats on the host
+    /// counts: one with jobs, or a Local Live call's.
+    static func usesBotChatAnyway(_ grant: WatchVoiceWire.DirectToolGrant, freshChat: Bool, localLive: Bool = false) -> Bool {
+        freshChat && grant.freshChat != true && (localLive || !WatchJobAnswer.tools.isDisjoint(with: grant.tools))
     }
 }
