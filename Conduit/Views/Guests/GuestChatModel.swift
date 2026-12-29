@@ -953,7 +953,7 @@ final class GuestChatModel: ObservableObject {
 
     /// The whole second a date falls in. 64 bits: no page yet is `.distantPast`, which an older Apple Watch's
     /// 32-bit `Int` can't hold, and converting it there ends the app.
-    static func second(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970) }
+    nonisolated static func second(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970) }
 
     /// Whether a turn's words are to be drawn, with only these saved messages on screen: not when one of
     /// them is that turn's own.
