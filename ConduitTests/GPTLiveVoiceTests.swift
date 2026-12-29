@@ -3983,6 +3983,36 @@ extension VoiceConversationControllerTests {
         pending.answer(0, nil)
     }
 
+    /// Said right after the model closed the call itself: no goodbye, so the
+    /// call stays.
+    func testGPTLiveAVetoRightAfterTheModelsOwnEndKeepsTheCall() async {
+        let (controller, sessions, _, transcriber, clock) = await makeWritingGPTCall()
+        sessions[1].onEvent?(.turnDone(role: "user", transcript: "Okay, I have to go."))
+        sessions[1].onEvent?(.delegation(id: "del_end", text: "End call: they said goodbye"))
+        clock.now += 1
+        for piece in ["Wait", ", don't", " hang", " up"] { sessions[1].onEvent?(.inputTranscript(piece)) }
+        sessions[1].onEvent?(.turnDone(role: "user", transcript: "Wait, don't hang up."))
+        transcriber.answer(0, "Take the next exit.")
+        await settle(until: { sessions[1].appended.contains { $0.text.contains("Take the next exit.") } })
+        clock.now += 1
+        sessions[1].onEvent?(.turnDone(role: "assistant", transcript: "Sure."))
+        clock.now += 60
+        XCTAssertFalse(controller.endIfLeavingIsDue())
+        XCTAssertNotEqual(controller.phase, .ending)
+        controller.stop()
+    }
+
+    func testGPTLiveAGoodbyeHandedOverAfterTheDropsWordsHearsTheyCame() async {
+        let (controller, sessions, _, transcriber, _) = await makeWritingGPTCall()
+        transcriber.answer(0, "Take the next exit.")
+        await settle(until: { sessions[1].appended.contains { $0.text.contains("Take the next exit.") } })
+        sessions[1].onEvent?(.turnDone(role: "user", transcript: "Goodbye."))
+        sessions[1].onEvent?(.delegation(id: "del_bye", text: "Goodbye."))
+        XCTAssertEqual(sessions[1].appended.filter { $0.delegationID == "del_bye" }.map(\.text), [LiveCallGap.goodbyeHeld])
+        XCTAssertNotEqual(controller.phase, .ending)
+        controller.stop()
+    }
+
     /// The request in hand when they say goodbye still goes, once and without
     /// the goodbye: handed over in the middle of it, with the drop's words
     /// landing before or in the middle of it too.

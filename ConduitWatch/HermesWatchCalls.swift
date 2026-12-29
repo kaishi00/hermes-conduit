@@ -164,8 +164,9 @@ final class HermesWatchCalls: NSObject {
         }
         let ring = HermesRing.from(userInfo)
         let late = HermesRingPush.sentAt(userInfo).map { Date().timeIntervalSince($0) > Self.lateAfter } ?? false
-        // One call at a time; a Watch voice call already on keeps it.
-        let busy = !calls.isEmpty || WatchVoiceCall.shared.isActive
+        // One call at a time; a Watch voice call already on keeps it, and so does a call with a bot shared
+        // with them: a ring would pause its microphone. The iPhone rings either way.
+        let busy = !calls.isEmpty || WatchVoiceCall.shared.isActive || WatchGuestLiveCall.isAnyOn
         // The iPhone's stop came first.
         let settled = ring.map { settledRings[$0.id] != nil } ?? false
         let id = UUID()

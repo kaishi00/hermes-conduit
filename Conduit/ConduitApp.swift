@@ -193,7 +193,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A guest's reminder that calls (stage 5): Answer and a tap open it, Decline is done from here. One
         // that's over, or whose sharing is, opens as any guest notification does.
         if request.trigger is UNPushNotificationTrigger, response.actionIdentifier != UNNotificationDismissActionIdentifier,
-           let tap = GuestNotifications.ringTap(userInfo: request.content.userInfo) {
+           let tap = GuestNotifications.ringTap(content: request.content) {
             let action = response.actionIdentifier
             if action == GuestRingNotifications.declineActionIdentifier {
                 Task { @MainActor in
@@ -246,6 +246,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                 var waitsToRing = false
                 if case .unreadable = tap { waitsToRing = request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier }
                 let ringWaits = waitsToRing
+                let isSilent = request.content.sound == nil
                 Task { @MainActor in
                     let openChat: @MainActor (Int) -> Void = { tries in GuestApp.shared.openTapped(
                         first: tap,
@@ -266,7 +267,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
                     if ringWaits {
                         GuestApp.shared.openRingTapped(
                             answer: ringAnswer,
-                            read: { GuestNotifications.ringTap(userInfo: userInfo) },
+                            read: { GuestNotifications.ringTap(userInfo: userInfo, isSilent: isSilent) },
                             opened: { PushNotificationService.shared.standDownWaitingTap { HermesNativeCalls.shared.isAnswered($0) } },
                             otherwise: { openChat(1) })
                     } else {
@@ -466,7 +467,7 @@ final class ConduitAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         // A guest's reminder that calls: Conduit in front rings itself, so no second sound, but its Answer and
         // Decline stay within reach (behind a sign-in, or once Conduit is left).
         if notification.request.content.categoryIdentifier == GuestRingNotifications.categoryIdentifier {
-            let tap = GuestNotifications.ringTap(userInfo: notification.request.content.userInfo)
+            let tap = GuestNotifications.ringTap(content: notification.request.content)
             Task { @MainActor in
                 completionHandler(GuestReminderCalls.presentation(inUse: tap.map { GuestApp.shared.reminderCalls.offer($0) } ?? false))
             }
@@ -594,11 +595,19 @@ struct ConduitApp: App {
         }
     }
 
+    /// Links in a chat window go to the system, but for a Gmail
+    /// conversation with its setting on. One action, kept: a new one each
+    /// time would redraw every view that reads it.
+    @MainActor private static let chatWindowOpenURL = OpenURLAction { url in
+        GmailAppLink.openIfApplicable(url) ? .handled : .systemAction
+    }
+
     /// A chat window's view, with what the main window's root gives every
     /// view under it: the app's state, language, theme and accent.
     private func chatWindowContent(_ key: String?) -> some View {
         V2ChatWindow(key: key)
             .environmentObject(appState)
+            .environment(\.openURL, Self.chatWindowOpenURL)
             .environment(\.conduitBackgroundOwner, ConduitBackgroundOwner(dashboard: appState.activeDashboardID, profile: appState.activeProfile))
             .environment(\.locale, appLanguage.resolvedLocale)
             .preferredColorScheme(appState.themePreference.colorScheme)
@@ -710,7 +719,10 @@ struct ConduitApp: App {
                 guard let link = ConduitAppLink(url: url) else {
                     // The scheme is registered, so the system would hand a
                     // conduit link Conduit can't read straight back to it.
-                    return url.scheme?.lowercased() == ConduitAppLink.scheme ? .discarded : .systemAction
+                    if url.scheme?.lowercased() == ConduitAppLink.scheme { return .discarded }
+                    // Settings > Chat > Gmail.
+                    if GmailAppLink.openIfApplicable(url) { return .handled }
+                    return .systemAction
                 }
                 Task { @MainActor in appState.openAppLink(link) }
                 return .handled

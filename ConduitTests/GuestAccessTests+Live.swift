@@ -386,6 +386,7 @@ extension GuestAccessTests {
     @MainActor
     func testLiveCallEndsOnAWholeHangUpAndNeverHandsItOver() async throws {
         let cases: [([String], Bool)] = [(["Hang up."], true), (["Okay, hang up please."], true), (["Goodbye!"], true), (["Hang", " up"], true),
+                                         (["End", " the", " call"], true),
                                          (["Don't hang up, check the weather."], false), (["Hang up the laundry reminder."], false)]
         for (said, ends) in cases {
             for handedOver in [true, false] {
@@ -417,6 +418,8 @@ extension GuestAccessTests {
         XCTAssertFalse(words.hangUp)
         XCTAssertEqual(words.take(), "Hang up the laundry")
         words.heard("Hang", now: 10)
+        XCTAssertTrue(words.startsHangUp)
+        XCTAssertFalse(words.isRequest, "its last word may still come")
         _ = words.take()  // handed over before its last word
         words.heard(" up", now: 10.5)
         XCTAssertTrue(words.hangUp)

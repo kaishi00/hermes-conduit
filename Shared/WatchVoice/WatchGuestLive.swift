@@ -405,6 +405,8 @@ final class WatchGuestLiveCall: ObservableObject {
                 return
             }
             switch WatchAudioBridgeWire.control(opened.plain) {
+            case .started(let started) where started.engine == WatchAudioBridgeWire.gptLive && !started.hasWatchRates:
+                end("audio_format")
             case .started(let started) where started.engine == WatchAudioBridgeWire.gptLive:
                 if !lineLive { sound?.forget() }
                 lineLive = true
@@ -474,8 +476,8 @@ final class WatchGuestLiveCall: ObservableObject {
         repeat {
             try? await Task.sleep(for: times.lateWords)
             guard isOn(call), !Task.isCancelled else { return }
-        } while (words.isEmpty || words.hangUp) && ContinuousClock.now < until
-        guard let marker, !words.isEmpty, !words.hangUp else { return }
+        } while !words.isRequest && ContinuousClock.now < until
+        guard let marker, words.isRequest else { return }
         let said = words.take()
         let before = sending
         sending = Task { [weak self] in

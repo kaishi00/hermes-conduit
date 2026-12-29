@@ -1083,7 +1083,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
                 isMainFrame: navigationAction.targetFrame?.isMainFrame ?? true,
                 userTapped: navigationAction.navigationType == .linkActivated
             )
-            if let url = decision.openExternally { UIApplication.shared.open(url) }
+            if let url = decision.openExternally { GmailAppLink.open(url) }
             decisionHandler(decision.allow ? .allow : .cancel)
         }
 
@@ -1094,7 +1094,7 @@ struct HTMLPreviewWebView: UIViewRepresentable {
                 isMainFrame: true,
                 userTapped: navigationAction.navigationType == .linkActivated
             )
-            if let url = decision.openExternally { UIApplication.shared.open(url) }
+            if let url = decision.openExternally { GmailAppLink.open(url) }
             return nil
         }
     }

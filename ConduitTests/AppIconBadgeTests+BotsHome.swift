@@ -142,9 +142,10 @@ extension NotificationCopyTests {
             version: NotifierPluginStatus.recommendedVersion, capabilities: [BotsReadSync.capability]))
         appState.updateChatReadState { $0.keepUnsentRoomRead("room-1", seq: 5) }
         let sent = Task { await appState.syncBotsRead(on: appState.runtimeOnScreen) }
-        try await held.waitForRequests(1, method: "POST")
-        let request = try XCTUnwrap(held.requests(method: "POST").first)
-        XCTAssertEqual(request.path, BotsReadSync.path)
+        // The Bot Chat's open also tells the host to clear its notifications
+        // on the other devices (`notifications/clear`), before this.
+        let requests = try await held.requests(1, method: "POST", path: BotsReadSync.path)
+        let request = try XCTUnwrap(requests.first)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])
         XCTAssertEqual(body["bots"] as? [String: Double], ["atlas": 0], "how long ago, not when")
         XCTAssertEqual(body["rooms"] as? [String: Int], ["room-1": 5])

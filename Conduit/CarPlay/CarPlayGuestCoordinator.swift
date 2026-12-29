@@ -155,9 +155,10 @@ final class CarPlayGuestCoordinator {
         shownRows = nil
     }
 
-    /// CarPlay took the voice screen off its stack, as opposed to showing Maps over it.
+    /// CarPlay took the voice screen off its stack, as opposed to showing Maps over it. One on its way back
+    /// after a refusal counts too: until it's there, nothing on the car shows that the microphone is open.
     func templateDidDisappear(_ disappeared: CPTemplate) {
-        guard surface == .voice, isTemplatePresented, let template, disappeared === template,
+        guard surface == .voice, isTemplatePresented || restoring != nil, let template, disappeared === template,
               !(interfacing?.templates.contains { $0 === template } ?? false) else { return }
         showList()
     }
@@ -187,7 +188,7 @@ final class CarPlayGuestCoordinator {
     }
 
     private var rows: [CarPlayGuestRow] {
-        CarPlayGuestRow.rows(bots: Self.shared(in: app), continuing: canGoOn ? picked : nil,
+        CarPlayGuestRow.rows(bots: Self.shared(in: app), continuing: canGoOn && model?.chat != nil ? picked : nil,
                              hasOwnHome: showOwnHome != nil, limit: CarPlayBrowse.drivingItemCap)
     }
 
@@ -407,7 +408,8 @@ final class CarPlayGuestCoordinator {
         case .failed:
             if announced != "no_permission" { silence() }
             activate(.error)
-            if call.reason == "no_permission" { say(Self.errorWords(call.reason), once: "no_permission") }
+            // Not over Siri or a phone call: said once the sound is back.
+            if call.reason == "no_permission", !isQuiet { say(Self.errorWords(call.reason), once: "no_permission") }
         case .connecting:
             if !hasListened { activate(.processing) }
         case .listening, .muted:

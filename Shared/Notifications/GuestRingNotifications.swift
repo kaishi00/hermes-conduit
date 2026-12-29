@@ -10,7 +10,7 @@ enum GuestRingNotifications {
     static let categoryIdentifier = "GUEST_REMINDER_RING"
     static let answerActionIdentifier = "GUEST_REMINDER_ANSWER"
     static let declineActionIdentifier = "GUEST_REMINDER_DECLINE"
-    /// In the app's bundle: under 30 seconds, or iOS plays its default sound (scripts/make-ringtones.py).
+    /// In the app's bundle and the extension's, which sets it: under 30 seconds, or iOS plays its default sound (scripts/make-ringtones.py).
     static let soundFile = "guest-reminder-ring.wav"
 
     /// `ring` in a verified guest push.

@@ -1380,7 +1380,9 @@ private struct SettingsHome: View {
             }
         }
         // A section the page doesn't draw (Guests without the guests plugin) isn't found by search.
-        let hidden: Set<SettingsSearch.Words> = appState.canShareWithGuests ? [] : [.key("Guests", .rooms)]
+        var hidden: Set<SettingsSearch.Words> = appState.canShareWithGuests ? [] : [.key("Guests", .rooms)]
+        // Nor is Gmail on a Mac.
+        if !GmailAppLink.isAvailable() { hidden.insert(.key("Gmail", .settings)) }
         results += SettingsSearch.cardResults(pageTitles: pageTitles, scopes: scopes, excluding: hidden)
         // The config pages, built from their fields.
         // Only the fields this Hermes has: its pages leave the others out.
@@ -1866,6 +1868,7 @@ struct ChatSettingsDetail: View {
                     ChatTextSizeSettings()
                     ChatFontStyleSettings()
                     ReplyStartSettings()
+                    if GmailAppLink.isAvailable() { GmailLinkSettings() }
                     ComposerReturnKeySettings()
                     AttachmentLimitSettings()
                     ChatTakeoverSettings()
@@ -2072,6 +2075,27 @@ private struct ReplyStartSettings: View {
             Toggle("Stop at the start of long replies", isOn: $stopsAtStart)
                 .tint(.conduitAccent)
                 .accessibilityHint("When off, the chat follows each reply to its end as it arrives.")
+        }
+    }
+}
+
+/// Gmail conversations tapped in Conduit open in the Gmail app
+/// (GmailAppLink). Kept on this device, off by default; no Mac has the app.
+private struct GmailLinkSettings: View {
+    @ObservedObject var appLanguage = AppLanguageStore.shared
+    @AppStorage(GmailAppLink.preferenceKey) private var opensApp = false
+
+    var body: some View {
+        ConduitSettingsSection(
+            title: AppLocalization.string("Gmail", table: .settings),
+            symbol: "envelope",
+            tint: .conduitAura
+        ) {
+            Text(AppLocalization.string("When you tap a link to a Gmail conversation, it opens in the Gmail app instead of your browser. The app has to be installed, and the link has to name the account. Other links open as usual, and copying a link still gives its web address.", table: .settings))
+                .scaledFont(.footnote)
+                .foregroundStyle(.secondary)
+            Toggle(AppLocalization.string("Open conversations in the Gmail app", table: .settings), isOn: $opensApp)
+                .tint(.conduitAccent)
         }
     }
 }
