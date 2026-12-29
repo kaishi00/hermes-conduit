@@ -10,7 +10,9 @@ import Foundation
 /// byte. `JSONSerialization` would lose the order, so this parses too.
 indirect enum GuestJSON: Equatable, Sendable {
     case string(String)
-    case int(Int)
+    /// 64 bits wherever this runs: an older Apple Watch's `Int` has 32, and a number the iPhone reads must not
+    /// make the whole message unreadable there.
+    case integer(Int64)
     case double(Double)
     case bool(Bool)
     case null
@@ -25,6 +27,8 @@ indirect enum GuestJSON: Equatable, Sendable {
             self.value = value
         }
     }
+
+    static func int(_ value: Int) -> GuestJSON { .integer(Int64(value)) }
 
     /// An object from key-value pairs, in that order.
     static func obj(_ members: KeyValuePairs<String, GuestJSON>) -> GuestJSON {
@@ -43,7 +47,9 @@ indirect enum GuestJSON: Equatable, Sendable {
     }
 
     var string: String? { if case .string(let value) = self { return value } else { return nil } }
-    var int: Int? { if case .int(let value) = self { return value } else { return nil } }
+    /// For counts, sizes and places in a list. Times go by `int64`.
+    var int: Int? { int64.flatMap { Int(exactly: $0) } }
+    var int64: Int64? { if case .integer(let value) = self { return value } else { return nil } }
     var bool: Bool? { if case .bool(let value) = self { return value } else { return nil } }
     var array: [GuestJSON]? { if case .array(let value) = self { return value } else { return nil } }
     var members: [Member]? { if case .object(let value) = self { return value } else { return nil } }
@@ -88,7 +94,7 @@ indirect enum GuestJSON: Equatable, Sendable {
     private func write(into out: inout String) {
         switch self {
         case .string(let value): Self.writeString(value, into: &out)
-        case .int(let value): out += String(value)
+        case .integer(let value): out += String(value)
         case .double(let value): out += Self.pythonFloat(value)
         case .bool(let value): out += value ? "true" : "false"
         case .null: out += "null"
@@ -313,8 +319,8 @@ indirect enum GuestJSON: Equatable, Sendable {
             let text = String(String.UnicodeScalarView(scalars[start..<index]))
             if isInteger {
                 // Python ints are unbounded; an integer past Int64 is refused rather than rounded through Double.
-                guard let value = Int(text) else { throw ParseError.invalid }
-                return .int(value)
+                guard let value = Int64(text) else { throw ParseError.invalid }
+                return .integer(value)
             }
             guard let value = Double(text), value.isFinite else { throw ParseError.invalid }
             return .double(value)

@@ -64,9 +64,10 @@ enum RoomEnvelope {
     static let version = 1
     static let maxBytes = 262_144
     static let label = Data("conduit-rooms-envelope-v1".utf8)
-    static let maxAt = 4_102_444_800
-    static let clockSkew = 3600
-    static let maxAge = 7 * 86400 + 3600
+    // Seconds since 1970 are 64 bits here: an older Apple Watch's `Int` has 32, which ends in 2038.
+    static let maxAt: Int64 = 4_102_444_800
+    static let clockSkew: Int64 = 3600
+    static let maxAge: Int64 = 7 * 86400 + 3600
 
     struct Opened: Equatable, Sendable {
         let link: String
@@ -74,7 +75,7 @@ enum RoomEnvelope {
         let to: String
         let id: String
         let kind: String
-        let at: Int
+        let at: Int64
         let body: GuestJSON
         let senderSign: Data
     }
@@ -86,7 +87,7 @@ enum RoomEnvelope {
     /// `body` (a JSON object) sealed to the recipient and signed by `from`, as the bytes to send.
     /// `ephemeral` and `nonce` are for the vector tests only: real sends leave them nil.
     static func seal(_ body: GuestJSON, kind: String, id: String, link: String, from: GuestKeys,
-                     toSign: Data, toSeal: Data, at: Int,
+                     toSign: Data, toSeal: Data, at: Int64,
                      ephemeral: Curve25519.KeyAgreement.PrivateKey? = nil,
                      nonce: ChaChaPoly.Nonce? = nil) throws -> Data {
         guard body.isObject, toSign.count == 32, toSeal.count == 32 else { throw EnvelopeError.malformed }
@@ -103,7 +104,7 @@ enum RoomEnvelope {
         let signature = try from.signingKey().signature(for: signed(header, epk: epk, nonce: nonceText, ciphertext: ciphertext))
         let envelope = GuestJSON.obj([
             "v": .int(version), "link": .string(header.link), "from": .string(header.from), "to": .string(header.to),
-            "id": .string(header.id), "kind": .string(header.kind), "at": .int(header.at), "epk": .string(epk),
+            "id": .string(header.id), "kind": .string(header.kind), "at": .integer(header.at), "epk": .string(epk),
             "nonce": .string(nonceText), "ct": .string(ciphertext), "sig": .string(signature.base64URLEncoded()),
         ]).encoded()
         guard envelope.count <= maxBytes else { throw EnvelopeError.tooLarge }
@@ -118,7 +119,7 @@ enum RoomEnvelope {
 
     /// The checked header and body. `senderSign` is the sender's known signing key, or nil for a
     /// first message whose key rides inside the body (`sign`). With `now`, `at` must be fresh.
-    static func open(_ data: Data, as keys: GuestKeys, senderSign: Data?, now: Int? = nil) throws -> Opened {
+    static func open(_ data: Data, as keys: GuestKeys, senderSign: Data?, now: Int64? = nil) throws -> Opened {
         let (header, fields) = try parse(data)
         guard header.to == keys.inbox else { throw EnvelopeError.notForMe }
         let signedBytes = signed(header, epk: fields.epk, nonce: fields.nonce, ciphertext: fields.ct)
@@ -144,7 +145,7 @@ enum RoomEnvelope {
 
     private struct Header {
         let link, from, to, id, kind: String
-        let at: Int
+        let at: Int64
 
         func check() throws {
             guard RoomEnvelope.matches(link, "^[A-Za-z0-9_-]{1,48}$"),
@@ -173,7 +174,7 @@ enum RoomEnvelope {
               Set(members.map(\.key)) == fieldNames, members.count == fieldNames.count,
               json["v"]?.int == version else { throw EnvelopeError.malformed }
         guard let link = json["link"]?.string, let from = json["from"]?.string, let to = json["to"]?.string,
-              let id = json["id"]?.string, let kind = json["kind"]?.string, let at = json["at"]?.int
+              let id = json["id"]?.string, let kind = json["kind"]?.string, let at = json["at"]?.int64
         else { throw EnvelopeError.malformed }
         let header = Header(link: link, from: from, to: to, id: id, kind: kind, at: at)
         try header.check()

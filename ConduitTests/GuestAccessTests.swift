@@ -75,7 +75,7 @@ final class GuestAccessTests: XCTestCase {
             let sealed = try RoomEnvelope.seal(
                 XCTUnwrap(vector["body"]), kind: kind, id: XCTUnwrap(vector["id"]?.string),
                 link: XCTUnwrap(vector["link"]?.string), from: from, toSign: to.signPublic, toSeal: to.sealPublic,
-                at: XCTUnwrap(vector["at"]?.int),
+                at: XCTUnwrap(vector["at"]?.int64),
                 ephemeral: Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Self.data(vector["ephemeral_private"]?.string)),
                 nonce: ChaChaPoly.Nonce(data: Self.data(vector["nonce"]?.string)))
             let ours = try GuestJSON.parse(sealed)
@@ -105,7 +105,7 @@ final class GuestAccessTests: XCTestCase {
             let keys = try Self.keys(XCTUnwrap(vector["as"]?.string))
             let senderSign = try (vector["sender_sign"]?.string).map { try Self.data($0) }
             XCTAssertThrowsError(try RoomEnvelope.open(Data(XCTUnwrap(vector["data"]?.string).utf8), as: keys, senderSign: senderSign,
-                                                       now: vector["now"]?.int)) {
+                                                       now: vector["now"]?.int64)) {
                 XCTAssertEqual(($0 as? EnvelopeError)?.code, code)
             }
             codes.insert(code)
@@ -126,14 +126,61 @@ final class GuestAccessTests: XCTestCase {
         let vector = try XCTUnwrap(try Self.vectors()["envelopes"]?.array?.first)
         let owner = try Self.keys("owner")
         let data = Data(try XCTUnwrap(vector["data"]?.string).utf8)
-        let at = try XCTUnwrap(vector["at"]?.int)
+        let at = try XCTUnwrap(vector["at"]?.int64)
         XCTAssertNoThrow(try RoomEnvelope.open(data, as: owner, senderSign: nil, now: at + 60))
         XCTAssertThrowsError(try RoomEnvelope.open(data, as: owner, senderSign: nil, now: at + RoomEnvelope.maxAge + 1)) {
             XCTAssertEqual($0 as? EnvelopeError, .stale)
         }
     }
 
+    /// The last second an envelope may name is one a 32-bit `Int` can't hold (older Apple Watches). It's sealed,
+    /// written and read as it is, the next one is refused, and freshness is worked out past 2038 too.
+    func testEnvelopeTimesGoPastWhatA32BitIntHolds() throws {
+        let owner = try Self.keys("owner"), guest = try Self.keys("guest")
+        func sealed(_ at: Int64) throws -> Data {
+            try RoomEnvelope.seal(.obj(["req": .string("req_00000001")]), kind: "guest.bots", id: "r.req_00000001", link: "dev_1", from: guest,
+                                  toSign: owner.signPublic, toSeal: owner.sealPublic, at: at)
+        }
+        XCTAssertEqual(RoomEnvelope.maxAt, 4_102_444_800)
+        for at in [0, Int64(Int32.max), Int64(Int32.max) + 1, RoomEnvelope.maxAt] {
+            let data = try sealed(at)
+            XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("\"at\":\(at),"))
+            XCTAssertEqual(try RoomEnvelope.open(data, as: owner, senderSign: guest.signPublic, now: at).at, at)
+            XCTAssertNoThrow(try RoomEnvelope.open(data, as: owner, senderSign: guest.signPublic, now: at + RoomEnvelope.maxAge))
+            XCTAssertThrowsError(try RoomEnvelope.open(data, as: owner, senderSign: guest.signPublic, now: at + RoomEnvelope.maxAge + 1)) {
+                XCTAssertEqual($0 as? EnvelopeError, .stale)
+            }
+        }
+        for at in [-1, RoomEnvelope.maxAt + 1] {
+            XCTAssertThrowsError(try sealed(at)) { XCTAssertEqual($0 as? EnvelopeError, .malformed) }
+        }
+    }
+
     // MARK: - GuestJSON
+
+    /// Whole numbers are 64 bits on every device: one too long for a Watch's `Int` keeps its value and
+    /// leaves the rest of the message readable.
+    func testWholeNumbersAre64BitsEverywhere() throws {
+        for value in [Int64.min, Int64(Int32.min) - 1, -1, 0, Int64(Int32.max), Int64(Int32.max) + 1, 4_102_444_800, .max] {
+            let text = "{\"at\":\(value),\"n\":7}"
+            let json = try GuestJSON.parse(Data(text.utf8))
+            XCTAssertEqual(json["at"], .integer(value))
+            XCTAssertEqual(json["at"]?.int64, value)
+            XCTAssertEqual(json["at"]?.int, Int(exactly: value))
+            XCTAssertEqual(json["n"]?.int, 7)
+            XCTAssertEqual(json.text(), text)
+        }
+        XCTAssertThrowsError(try GuestJSON.parse(Data("9223372036854775808".utf8)))
+    }
+
+    /// A chat with no page yet works from `.distantPast`, which a 32-bit `Int` can't hold.
+    @MainActor
+    func testChatSecondsHoldEveryDate() {
+        let past: Int64 = GuestChatModel.second(.distantPast)
+        XCTAssertLessThan(past, Int64(Int32.min))
+        let last: Int64 = GuestChatModel.second(Date(timeIntervalSince1970: 4_102_444_800.9))
+        XCTAssertEqual(last, 4_102_444_800)
+    }
 
     func testGuestJSONWritesAsPythonDoes() throws {
         let body = GuestJSON.obj(["b": .string("é\"\\\n\t\u{01}😀"), "a": .int(-3), "c": .array([.bool(true), .null])])
