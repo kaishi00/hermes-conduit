@@ -163,14 +163,13 @@ final class GuestReminderCalls: ObservableObject {
         settle(id, session.access.ownerInbox)
         if outcome == "withdrawn" { session.dismissArrivedReminder(id: id) }
         guard let ring, ring.id == id, ring.guest.owner == session.access.ownerInbox else { return }
-        // An answer that failed leaves its words up to read.
+        // An answer that failed leaves its words up to read. One still on the way isn't read once they're taken back.
         var isUnread = false
-        if case .notSaid = phase { isUnread = true }
-        guard isWaiting || (isUnread && outcome == "withdrawn") else {
-            // Its answer is on the way: should that fail, they don't come back.
-            if outcome == "withdrawn", case .answering = phase { self.ring?.text = "" }
-            return
+        switch phase {
+        case .notSaid, .answering: isUnread = true
+        default: break
         }
+        guard isWaiting || (isUnread && outcome == "withdrawn") else { return }
         // Taken back: its words aren't shown any more either.
         if outcome == "withdrawn" { self.ring?.text = "" }
         finish(.notSaid(GuestRingNotifications.overText(outcome)))

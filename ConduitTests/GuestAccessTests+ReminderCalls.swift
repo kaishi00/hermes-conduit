@@ -220,13 +220,15 @@ extension GuestAccessTests {
         XCTAssertEqual(missed.calls.phase, .notSaid("This reminder was taken back."))
         XCTAssertEqual(missed.calls.ring?.text, "")
 
-        // While its answer is on the way: should that fail, they don't come back.
+        // While its answer is on the way: whatever that says, it isn't read.
         let answering = try ringRig()
         offer(answering)
         answering.calls.answer()
         guard case .answering = answering.calls.phase else { return XCTFail("\(answering.calls.phase)") }
         answering.calls.over(id: Self.ringID, outcome: "withdrawn", from: answering.session)
+        XCTAssertEqual(answering.calls.phase, .notSaid("This reminder was taken back."))
         XCTAssertEqual(answering.calls.ring?.text, "")
+        XCTAssertFalse(answering.audio.hasGuestCall)
     }
 
     /// Heard before its card could be saved: the card doesn't come up later.
