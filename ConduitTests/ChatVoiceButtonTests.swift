@@ -60,6 +60,23 @@ extension ComposerFullEditorTests {
         XCTAssertFalse(ComposerVoiceMessageButton.canAct(canRecord: true, isActive: true, isHeld: false, isLocked: false))
     }
 
+    func testVoiceMessageNoticeOnlyForFilesInThisChatsDraft() {
+        func visible(_ mic: ChatVoiceButtonAction, files: Bool = true, recording: Bool = false, here: Bool = true) -> Bool {
+            ComposerBar.showsVoiceAttachmentNotice(
+                hasDraftFiles: files, mic: ComposerBar.micAction(mic, writesToChatOnScreen: here),
+                showsRecording: recording, writesToChatOnScreen: here
+            )
+        }
+        XCTAssertTrue(visible(.voiceMessage)) // Before hold to send.
+        XCTAssertTrue(visible(.voiceMessage, recording: true))
+        XCTAssertTrue(visible(.dictation, recording: true)) // An existing recording has its own Send.
+        XCTAssertFalse(visible(.dictation))
+        XCTAssertFalse(visible(.voiceMessage, files: false)) // Also a waiting screenshot alone.
+        XCTAssertFalse(visible(.voiceMessage, files: false, recording: true))
+        XCTAssertFalse(visible(.voiceMessage, here: false))
+        XCTAssertFalse(visible(.voiceMessage, recording: true, here: false))
+    }
+
     func testTheComposersOneMicFollowsTheChoiceKeyboardUpOrDown() {
         // Issue 3807: one mic, doing what Chat voice button says; a chat
         // beside the one on screen dictates, as voice messages go to the

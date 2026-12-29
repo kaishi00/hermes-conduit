@@ -1004,6 +1004,18 @@ struct ComposerBar: View {
 
             if !attachments.isEmpty || pendingScreenshot != nil || isStagingDrop {
                 attachmentStrip
+                if Self.showsVoiceAttachmentNotice(
+                    hasDraftFiles: !attachments.isEmpty, mic: micAction,
+                    showsRecording: showsVoiceMessage, writesToChatOnScreen: writesToChatOnScreen
+                ) {
+                    Text(AppLocalization.string("Voice messages don’t include files you add to the draft.", table: .chat))
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 4)
+                }
             }
 
             if showsSlashSuggestionList {
@@ -3004,6 +3016,14 @@ struct ComposerBar: View {
 
     static func micAction(_ chosen: ChatVoiceButtonAction, writesToChatOnScreen: Bool) -> ChatVoiceButtonAction {
         writesToChatOnScreen ? chosen : .dictation
+    }
+
+    // Show this before a hold starts and through lock or preview. A waiting
+    // screenshot belongs to the chat's next turn, outside the draft files.
+    static func showsVoiceAttachmentNotice(
+        hasDraftFiles: Bool, mic: ChatVoiceButtonAction, showsRecording: Bool, writesToChatOnScreen: Bool
+    ) -> Bool {
+        writesToChatOnScreen && hasDraftFiles && (mic == .voiceMessage || showsRecording)
     }
 
     /// The mic shows, unless dictation's Stop holds Send's slot, or a voice
