@@ -80,6 +80,14 @@ final class VoicePromptTextTests: XCTestCase {
         XCTAssertEqual(shown.rawContent, sent, "a branch replays all of it")
         XCTAssertEqual(MessageNormalizer.sentText(shown), sent)
         XCTAssertTrue(AppState.rowShowsSubmittedText(shown, submittedText: sent))
+        // Another request that shows the same words isn't this one.
+        let other = "(voice) look" + theirs + "Brand only."
+        XCTAssertFalse(AppState.rowShowsSubmittedText(shown, submittedText: other))
+        XCTAssertFalse(AppState.rowShowsSubmittedText(shown, submittedText: "(voice) look"))
+        var steer = ChatMessage(id: "local-steer-1", role: .user, content: other, timestamp: "").showingVoiceRequest()
+        steer.displayKind = ChatMessage.steerDisplayKind
+        XCTAssertFalse(AppState.isLocalSteerTwin(steer, of: shown))
+        XCTAssertTrue(AppState.isLocalSteerTwin(steer, of: row(other)))
         // A shared screenshot's stand-in comes after the lines.
         let pictured = row(sent + "\n[screenshot]")
         XCTAssertEqual(pictured.content, "(voice) look")

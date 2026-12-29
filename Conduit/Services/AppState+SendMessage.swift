@@ -1222,7 +1222,8 @@ extension AppState {
     /// its pictures, so it counts only on a row that holds them: another
     /// prompt that is just the words before `[image]` isn't this one.
     static func rowShowsSubmittedText(_ message: ChatMessage, submittedText: String) -> Bool {
-        guard message.role == .user else { return false }
+        guard message.role == .user,
+              MessageNormalizer.carriesSameVoiceText(message, as: submittedText) else { return false }
         func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
         let content = trimmed(message.content)
         let visible = trimmed(MessageNormalizer.visibleUserText(submittedText))

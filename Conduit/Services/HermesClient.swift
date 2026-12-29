@@ -8483,6 +8483,15 @@ enum MessageNormalizer {
         return VoicePromptText.shown(sent) == sent ? nil : source
     }
 
+    /// Whether a row carries what `source` does for Hermes from a call, or
+    /// neither has any: two of a call's requests can show the same words.
+    static func carriesSameVoiceText(_ message: ChatMessage, as source: String?) -> Bool {
+        func carried(_ raw: String?) -> String? {
+            raw.flatMap(rawVoiceText).map { resendText($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        return carried(message.rawContent) == carried(source)
+    }
+
     /// The user's words inside a stored row, as a bubble shows them, and
     /// whether files came with them (WorkstreamBrief.pieces). Hermes' own
     /// stand-ins for pictures at their end count as files, as on any row
