@@ -35,6 +35,14 @@ enum VoicePromptText {
         #"\n\n\[(?:(The user's own words on the call since their last request, as transcribed\.[^\]\n]*)|Recent voice conversation, for context only\.[^\]\n]*|(This call (?:started in|was placed by) [^\n]*, for context only:))\](?:\n|\z)"#
     )
 
+    /// What leads the user's answer to "send this?" when it goes with the
+    /// request (`GPTLiveDelegationBridge.adding`): their words for Hermes
+    /// too, up to the quote that ends the text or a paragraph.
+    static let askedLead = "When asked whether to send this, the user said: \""
+    private static let asked = expression(
+        #"\n\nWhen asked whether to send this, the user said: "[\s\S]*?"(?=\n\n|\z)"#
+    )
+
     private static func expression(_ pattern: String) -> NSRegularExpression? {
         try? NSRegularExpression(pattern: pattern)
     }
@@ -43,13 +51,17 @@ enum VoicePromptText {
     /// follow-up said while the request waited, another message Hermes
     /// joined to it) stay, and text without any of it comes back as it is.
     static func shown(_ text: String) -> String {
-        guard text.contains("Conduit voice conversation.") || text.contains("\n\n[") else { return text }
+        guard text.contains("Conduit voice conversation.") || text.contains("\n\n[")
+            || text.contains(askedLead) else { return text }
         var visible = text
         while let match = first(brief, in: visible, from: visible.startIndex) {
             // One that opens the text leaves nothing; a later one, the
             // blank line that sets its message apart.
             let opens = visible[..<match.range.lowerBound].allSatisfy(\.isWhitespace)
             visible.replaceSubrange(match.range, with: opens ? "" : "\n\n")
+        }
+        while let match = first(asked, in: visible, from: visible.startIndex) {
+            visible.removeSubrange(match.range)
         }
         var from = visible.startIndex
         while let match = first(block, in: visible, from: from) {
@@ -116,13 +128,23 @@ enum VoicePromptText {
     /// line and cuts anywhere, without the text above. Empty when all of it
     /// was a job's brief.
     static func line(_ text: String) -> String {
-        guard text.contains("[") else { return text }
+        guard text.contains("[") || text.contains(askedLead) else { return text }
         var visible = text
         for opening in openings.prefix(2) where visible.drop(while: \.isWhitespace).hasPrefix(opening) {
             guard let close = visible.firstIndex(of: "]") else { return "" }
             visible = String(visible[visible.index(after: close)...])
         }
-        for opening in openings.dropFirst(2) {
+        // One before a message Hermes joined to another, up to its bracket.
+        for opening in openings.prefix(2) {
+            while let at = visible.range(of: " " + opening) {
+                guard let close = visible[at.upperBound...].firstIndex(of: "]") else {
+                    visible = String(visible[..<at.lowerBound])
+                    break
+                }
+                visible.removeSubrange(at.lowerBound...close)
+            }
+        }
+        for opening in openings.dropFirst(2) + [askedLead] {
             for space in [" ", "\n"] {
                 if let cut = visible.range(of: space + opening) { visible = String(visible[..<cut.lowerBound]) }
             }

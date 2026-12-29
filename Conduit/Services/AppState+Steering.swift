@@ -285,7 +285,7 @@ extension AppState {
             // The persisted row's visible text (image tokens moved out), so
             // the local row and its persisted twin compare equal.
             content: MessageNormalizer.visibleUserText(text),
-            rawContent: nil,
+            rawContent: MessageNormalizer.rawVoiceText(text),
             timestamp: Self.localTimestamp(),
             author: nil,
             displayKind: ChatMessage.steerDisplayKind

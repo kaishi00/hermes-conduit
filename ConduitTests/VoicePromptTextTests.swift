@@ -24,6 +24,12 @@ final class VoicePromptTextTests: XCTestCase {
         let said = "(voice) แคปเฉพาะแอปนี้นะ"
         XCTAssertEqual(VoicePromptText.shown(said + recent + lines), said)
         XCTAssertEqual(VoicePromptText.shown("(voice) Post them." + theirs + "Brand only.\nThe new ones"), "(voice) Post them.")
+        // Their answer to "send this?", before the blocks or alone.
+        let answered = GPTLiveDelegationBridge.adding("Yes, make it \"four\"", to: "Book a table")
+        XCTAssertEqual(VoicePromptText.shown(answered), "Book a table")
+        XCTAssertEqual(VoicePromptText.shown(answered + theirs + "a table"), "Book a table")
+        XCTAssertEqual(VoicePromptText.shown(answered + recent + lines + "\n\nby the window"), "Book a table\n\nby the window")
+        XCTAssertEqual(VoicePromptText.line(answered.split(whereSeparator: \.isWhitespace).joined(separator: " ")), "Book a table")
         let job = VoiceBackgroundJobSupervisor.jobPrompt(for: "Book the dentist" + recent + lines + sideChat())
         XCTAssertEqual(VoicePromptText.shown(job), "Book the dentist")
         XCTAssertEqual(VoicePromptText.shown(VoiceBackgroundJobSupervisor.jobPrompt(for: "Book it" + theirs + "book it please" + sideChat(""))), "Book it")
@@ -96,6 +102,9 @@ final class VoicePromptTextTests: XCTestCase {
         let sent = "(voice) Post them." + theirs + "Brand only."
         XCTAssertEqual(MessageNormalizer.resendText("@file:/tmp/a.pdf\n" + sent), sent)
         XCTAssertEqual(MessageNormalizer.visibleUserText(sent), "(voice) Post them.")
+        // A row made here for a send into a running turn keeps it too.
+        XCTAssertEqual(MessageNormalizer.rawVoiceText(sent), sent)
+        XCTAssertNil(MessageNormalizer.rawVoiceText("@file:/tmp/a.pdf\nPost them."))
     }
 
     /// A call's job finds its own reply by the whole message it sent.
@@ -113,6 +122,8 @@ final class VoicePromptTextTests: XCTestCase {
         XCTAssertEqual(VoicePromptText.line("Post them. [The user's own words on the call since…"), "Post them.")
         XCTAssertEqual(VoicePromptText.line("[Background job started from a Conduit voice conversation. Nob..."), "")
         XCTAssertEqual(VoicePromptText.line(next + "And the NAS"), "And the NAS")
+        XCTAssertEqual(VoicePromptText.line("First " + next.trimmingCharacters(in: .whitespacesAndNewlines) + " and the NAS"), "First and the NAS")
+        XCTAssertEqual(VoicePromptText.line("First [Background job started from a Conduit voice conversation. Nob..."), "First")
         for text in ["see [1]", "[SILENT] The build", "a [draft…", "a [Rec…"] {
             XCTAssertEqual(VoicePromptText.line(text), text)
         }

@@ -204,7 +204,7 @@ struct AuthorityQueueDock: View {
                 .scaledFont(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
             if !row.text.isEmpty {
-                Text(verbatim: VoicePromptText.shown(row.text))
+                Text(verbatim: AuthorityQueueAlternates.shown(row))
                     .typedTextFont(.subheadline, default: .subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)

@@ -105,7 +105,7 @@ struct AuthorityQueueRows: View {
                             .background(Capsule().fill(Color.conduitAccent.opacity(0.15)))
                     }
                 }
-                Text(verbatim: VoicePromptText.shown(row.text))
+                Text(verbatim: AuthorityQueueAlternates.shown(row))
                     .typedTextFont(.subheadline, default: .subheadline)
                     .foregroundStyle(row.automated ? .secondary : .primary)
                     .lineLimit(2)

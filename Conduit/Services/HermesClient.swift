@@ -8475,6 +8475,14 @@ enum MessageNormalizer {
         splitUserAttachmentReferences(source, messageId: "", keepsVoiceText: true).content
     }
 
+    /// The `rawContent` of a row made here showing `visibleUserText`: the
+    /// words as sent when a call's text for Hermes is in them, so its echo
+    /// and stored row match it.
+    static func rawVoiceText(_ source: String) -> String? {
+        let sent = resendText(source)
+        return VoicePromptText.shown(sent) == sent ? nil : source
+    }
+
     /// The user's words inside a stored row, as a bubble shows them, and
     /// whether files came with them (WorkstreamBrief.pieces). Hermes' own
     /// stand-ins for pictures at their end count as files, as on any row

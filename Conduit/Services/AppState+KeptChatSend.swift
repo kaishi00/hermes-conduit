@@ -587,7 +587,7 @@ extension AppState {
             id: id,
             role: .user,
             content: MessageNormalizer.visibleUserText(words),
-            rawContent: nil,
+            rawContent: MessageNormalizer.rawVoiceText(words),
             timestamp: Self.localTimestamp(),
             author: nil,
             attachments: attachments.isEmpty ? nil : attachments,
