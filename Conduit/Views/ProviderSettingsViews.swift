@@ -718,7 +718,7 @@ struct ProviderDetailPage: View {
                         makeDefault(provider: row.name, model: model.id)
                     } label: {
                         HStack {
-                            Text(verbatim: row.title(for: model))
+                            Text(verbatim: row.title(for: model, hiding: context.visibility))
                                 .scaledFont(.subheadline)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)

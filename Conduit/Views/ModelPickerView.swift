@@ -779,7 +779,7 @@ struct ModelPickerView: View {
     private var currentModelSection: some View {
         let provider = catalog.providers.row(named: selectedProvider)
         let model = selectedModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = provider?.models.first { $0.id == model }.map { provider?.title(for: $0) ?? model } ?? model
+        let title = provider?.models.first { $0.id == model }.map { provider?.title(for: $0, hiding: visibility) ?? model } ?? model
         return ModelPickerSection(title: AppLocalization.string("Model"), symbol: "cpu", tint: .conduitAccent, flush: true) {
             HStack(spacing: 12) {
                 // The provider's logo, as on All providers; a cube for a model on no listed provider.

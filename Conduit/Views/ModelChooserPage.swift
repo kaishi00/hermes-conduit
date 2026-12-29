@@ -251,7 +251,7 @@ struct ModelChooserPage: View {
         if let row = pickedRow {
             let hidden = appState.modelVisibility.isHidden(model: row.model.id, provider: row.provider)
             let provider = hidden ? row.provider.title + " · " + AppLocalization.string("Hidden") : row.provider.title
-            return (row.provider.title(for: row.model), provider)
+            return (row.provider.title(for: row.model, hiding: appState.modelVisibility), provider)
         }
         if pick.model.isEmpty {
             // A provider pinned without a model runs on its default one.
@@ -627,11 +627,13 @@ struct ModelChooserLinkRow: View {
 
     /// The row's lines for a pick: the model's name, and its provider's,
     /// as the catalog spells them; a reasoning level after the provider.
+    /// `hiding`: Edit's filters, so the name is the one the page shows.
     static func lines(
         pick: ModelChooserPick?,
         providers: [ProviderInfo],
         defaultTitle: String,
-        reasoning: String? = nil
+        reasoning: String? = nil,
+        hiding visibility: ModelVisibility = ModelVisibility()
     ) -> (value: String, detail: String?) {
         guard let pick else {
             return (defaultTitle, reasoning)
@@ -644,7 +646,7 @@ struct ModelChooserLinkRow: View {
         let model = row?.models.first { $0.id == pick.model }
         let value = pick.model.isEmpty
             ? VoiceJobModelSettingsSection.providerDefaultTitle(row?.title ?? pick.provider)
-            : model.flatMap { row?.title(for: $0) } ?? pick.model
+            : model.flatMap { row?.title(for: $0, hiding: visibility) } ?? pick.model
         let provider = pick.model.isEmpty ? nil : (row?.title ?? (pick.provider.isEmpty ? nil : pick.provider))
         let detail = [provider, reasoning].compactMap { $0 }.joined(separator: " · ")
         return (value, detail.isEmpty ? nil : detail)

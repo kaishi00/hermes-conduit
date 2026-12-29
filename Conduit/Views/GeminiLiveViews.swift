@@ -640,7 +640,12 @@ struct TaggedModelChoice {
     /// The Settings row's lines: the default's title, the listed row, or a
     /// held pick as saved ("model · provider", or "Default · provider" for
     /// a provider pinned without a model).
-    func lines(in providers: [ProviderInfo], defaultTitle: String, reasoning: String? = nil) -> (value: String, detail: String?) {
+    func lines(
+        in providers: [ProviderInfo],
+        defaultTitle: String,
+        reasoning: String? = nil,
+        hiding visibility: ModelVisibility = ModelVisibility()
+    ) -> (value: String, detail: String?) {
         guard let pick else { return (defaultTitle, reasoning) }
         if pick.model.isEmpty {
             // Named as its row names it, as the Model page's top card does.
@@ -651,12 +656,13 @@ struct TaggedModelChoice {
         let model = provider?.models.first { $0.id == pick.model }
         let providerTitle = provider?.title ?? (pick.provider.isEmpty ? nil : pick.provider)
         let detail = [providerTitle, reasoning].compactMap { $0 }.joined(separator: " · ")
-        return (model.flatMap { provider?.title(for: $0) } ?? pick.model, detail.isEmpty ? nil : detail)
+        return (model.flatMap { provider?.title(for: $0, hiding: visibility) } ?? pick.model, detail.isEmpty ? nil : detail)
     }
 }
 
 /// A tagged model setting's row, opening its Model page.
 struct TaggedModelChooserLink: View {
+    @EnvironmentObject private var appState: AppState
     var rowTitle = AppLocalization.string("Model")
     var pageTitle = AppLocalization.string("Model")
     let defaultTitle: String
@@ -691,7 +697,7 @@ struct TaggedModelChooserLink: View {
                 footer: footer
             )
         } label: {
-            let lines = choice.lines(in: catalog.providers, defaultTitle: defaultTitle, reasoning: reasoningTitle)
+            let lines = choice.lines(in: catalog.providers, defaultTitle: defaultTitle, reasoning: reasoningTitle, hiding: appState.modelVisibility)
             ModelChooserLinkRow(title: rowTitle, value: lines.value, detail: lines.detail)
         }
         .buttonStyle(.plain)

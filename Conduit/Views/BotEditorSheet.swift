@@ -902,7 +902,8 @@ struct BotEditorSheet: View {
                                 pick: ModelChooserPick(provider: provider, model: model),
                                 providers: appState.keptModelProviders(),
                                 defaultTitle: "",
-                                reasoning: reasoning
+                                reasoning: reasoning,
+                                hiding: appState.modelVisibility
                             )
                             ModelChooserLinkRow(title: AppLocalization.string("Model"), value: lines.value, detail: lines.detail)
                         }

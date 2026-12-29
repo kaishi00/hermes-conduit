@@ -431,10 +431,30 @@ final class ModelPickerTests: XCTestCase {
         ]
         let row = ProviderInfo(name: "home", models: models)
 
-        XCTAssertEqual(models.map(row.title(for:)), ["cloud-gpt", "cloud-gpt-fast", "Other", "plain", "named-as-plain"])
+        XCTAssertEqual(models.map { row.title(for: $0) }, ["cloud-gpt", "cloud-gpt-fast", "Other", "plain", "named-as-plain"])
         XCTAssertEqual(modelSearchMatches(in: [row], query: "sol").map(\.model.id), ["cloud-gpt", "cloud-gpt-fast"])
         let line = ModelChooserLinkRow.lines(pick: ModelChooserPick(provider: "home", model: "cloud-gpt-fast"), providers: [row], defaultTitle: "Default")
         XCTAssertEqual(line.value, "cloud-gpt-fast")
+    }
+
+    func testAModelHiddenWithEditTakesNoNameFromOneThatIsShown() throws {
+        let sol = ModelInfo(id: "cloud-gpt", label: "GPT-6.1 Sol", reasoningCapable: false)
+        let fast = ModelInfo(id: "cloud-gpt-fast", label: "GPT-6.1 Sol", reasoningCapable: false)
+        let row = ProviderInfo(name: "home", models: [sol, fast])
+        let visibility = ModelVisibility(hiddenModels: [ModelVisibility.key(provider: "home", model: fast.id)])
+
+        // The tiles read the filtered row; the current model and a setting's row the whole one.
+        let shown = try XCTUnwrap(visibility.visible([row]).first)
+        XCTAssertEqual(shown.title(for: sol), "GPT-6.1 Sol")
+        XCTAssertEqual(row.title(for: sol, hiding: visibility), "GPT-6.1 Sol")
+        let pick = ModelChooserPick(provider: "home", model: sol.id)
+        XCTAssertEqual(ModelChooserLinkRow.lines(pick: pick, providers: [row], defaultTitle: "", hiding: visibility).value, "GPT-6.1 Sol")
+        let tagged = TaggedModelChoice(defaultTag: "", selection: VoiceJobModelSettingsSection.tag(provider: "home", model: sol.id))
+        XCTAssertEqual(tagged.lines(in: [row], defaultTitle: "", hiding: visibility).value, "GPT-6.1 Sol")
+        // The hidden one, still found by a setting's search or held as a pick, shows its id.
+        XCTAssertEqual(row.title(for: fast, hiding: visibility), "cloud-gpt-fast")
+        // With the whole provider hidden, two of one name are still told apart.
+        XCTAssertEqual(row.title(for: sol, hiding: ModelVisibility(hiddenProviders: ["home"])), "cloud-gpt")
     }
 
     // MARK: - Reasoning levels

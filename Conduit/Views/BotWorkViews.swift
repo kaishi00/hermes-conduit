@@ -1683,14 +1683,15 @@ private struct BotWorkRow: View {
     @ViewBuilder
     private var modelLine: some View {
         if let picked = item.model {
-            let providers = appState.readOnWorkDashboard(farDashboardID, unreachable: []) {
-                appState.keptModelProviders(inProfile: profile)
+            let (providers, visibility) = appState.readOnWorkDashboard(farDashboardID, unreachable: ([], ModelVisibility())) {
+                (appState.keptModelProviders(inProfile: profile), appState.modelVisibility)
             }
             let lines = ModelChooserLinkRow.lines(
                 pick: ModelChooserPick(provider: picked.provider, model: picked.model),
                 providers: providers,
                 defaultTitle: picked.model,
-                reasoning: picked.reasoningEffort.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: picked.reasoningEffort)
+                reasoning: picked.reasoningEffort.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: picked.reasoningEffort),
+                hiding: visibility
             )
             let named = [lines.value, lines.detail].compactMap { $0 }.joined(separator: " · ")
             Label(AppLocalization.string("Runs on \(named)", table: .bots), systemImage: "cpu")

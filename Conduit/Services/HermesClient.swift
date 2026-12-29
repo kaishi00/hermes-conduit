@@ -6771,9 +6771,14 @@ struct ProviderInfo: Equatable {
 
     /// What a model is called where its id isn't beside it: its label, or
     /// its id when it has none or it's another model's label or id here.
-    func title(for model: ModelInfo) -> String {
+    /// Models hidden with Edit take no label from one that's shown, so the
+    /// whole row with its filters names a model as the filtered lists do.
+    func title(for model: ModelInfo, hiding visibility: ModelVisibility = ModelVisibility()) -> String {
+        let isHidden = { (id: String) in visibility.isHidden(model: id, provider: self) }
         guard let label = model.label,
-              !models.contains(where: { $0.id != model.id && ($0.label == label || $0.id == label) }) else { return model.id }
+              !models.contains(where: {
+                  $0.id != model.id && ($0.label == label || $0.id == label) && (!isHidden($0.id) || isHidden(model.id))
+              }) else { return model.id }
         return label
     }
 

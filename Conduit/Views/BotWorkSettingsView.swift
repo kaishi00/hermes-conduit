@@ -220,7 +220,8 @@ struct BotWorkSettingsView: View {
                         pick: settings.workstreamModel.flatMap { $0.followsBotChat ? nil : ModelChooserPick(provider: $0.provider, model: $0.model) },
                         providers: appState.keptModelProviders(),
                         defaultTitle: AppLocalization.string("Same as Bot Chat", table: .bots),
-                        reasoning: effortBinding.wrappedValue.flatMap { $0.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: $0) }
+                        reasoning: effortBinding.wrappedValue.flatMap { $0.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: $0) },
+                        hiding: appState.modelVisibility
                     )
                     ModelChooserLinkRow(title: AppLocalization.string("Model"), value: lines.value, detail: lines.detail)
                 }

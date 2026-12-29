@@ -2623,6 +2623,7 @@ enum KeptAnswerGate {
 }
 
 private struct ProfileModelSettingsDetail: View {
+    @EnvironmentObject private var appState: AppState
     @ObservedObject var appLanguage = AppLanguageStore.shared
     /// The catalog and defaults Hermes gave last time, kept on the phone:
     /// the page opens on them while it asks again (#1533).
@@ -2698,7 +2699,8 @@ private struct ProfileModelSettingsDetail: View {
                             pick: provider.isEmpty && model.isEmpty ? nil : ModelChooserPick(provider: provider, model: model),
                             providers: defaults?.providers ?? [],
                             defaultTitle: AppLocalization.string("Not set"),
-                            reasoning: ReasoningEffortLevel.displayTitle(for: reasoning)
+                            reasoning: ReasoningEffortLevel.displayTitle(for: reasoning),
+                            hiding: appState.modelVisibility
                         )
                         ModelChooserLinkRow(title: AppLocalization.string("Model"), value: lines.value, detail: lines.detail)
                     }
@@ -2791,6 +2793,7 @@ private struct ProfileModelSettingsDetail: View {
 }
 
 private struct DelegationModelSettings: View {
+    @EnvironmentObject private var appState: AppState
     @ObservedObject var appLanguage = AppLanguageStore.shared
     /// The catalog and settings Hermes gave last time, kept on the phone:
     /// the card opens on them while it asks again (#1533).
@@ -2880,7 +2883,8 @@ private struct DelegationModelSettings: View {
                         pick: chooserPick,
                         providers: defaults?.providers ?? [],
                         defaultTitle: AppLocalization.string("Inherit chat model", table: .settings),
-                        reasoning: reasoning.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: reasoning)
+                        reasoning: reasoning.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: reasoning),
+                        hiding: appState.modelVisibility
                     )
                     ModelChooserLinkRow(title: AppLocalization.string("Delegate model", table: .settings), value: lines.value, detail: lines.detail)
                 }
@@ -3058,6 +3062,7 @@ private struct DelegationPauseSettings: View {
 /// fallbacks (`delegation.fallback_providers`) too, which follow the
 /// chat's until they have their own (`offersInherit`).
 private struct FallbackModelsSettings: View {
+    @EnvironmentObject private var appState: AppState
     @ObservedObject var appLanguage = AppLanguageStore.shared
     var title = AppLocalization.string("Fallback models", table: .settings)
     var caption = AppLocalization.string("If the default model fails, Hermes tries these in order.", table: .settings)
@@ -3233,7 +3238,8 @@ private struct FallbackModelsSettings: View {
                 let lines = ModelChooserLinkRow.lines(
                     pick: ModelChooserPick(provider: entry.provider, model: entry.model),
                     providers: providers,
-                    defaultTitle: AppLocalization.string("Not set")
+                    defaultTitle: AppLocalization.string("Not set"),
+                    hiding: appState.modelVisibility
                 )
                 ModelChooserLinkRow(title: AppLocalization.string("Model"), value: lines.value, detail: lines.detail)
             }

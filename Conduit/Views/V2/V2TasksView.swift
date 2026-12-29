@@ -618,7 +618,7 @@ struct V2ScheduledList: View {
                     .foregroundStyle(job.isActive ? Color.conduitScheduled : Color.primary.opacity(0.45))
                     // A job on a model or reasoning of its own says which;
                     // the rest run on the profile's.
-                    if job.pinsModel, let model = job.modelSummary(in: providers) {
+                    if job.pinsModel, let model = job.modelSummary(in: providers, hiding: appState.modelVisibility) {
                         HStack(spacing: 5) {
                             Image(systemName: "cpu")
                                 .scaledFont(.caption.weight(.semibold))

@@ -370,11 +370,11 @@ extension CronJob {
     /// What the job runs on, in the words of the Model page's row: the
     /// model and its reasoning ("Claude Sonnet · High"), or "Profile
     /// default". Nil for a job that runs no agent.
-    func modelSummary(in providers: [ProviderInfo], withProvider: Bool = false) -> String? {
+    func modelSummary(in providers: [ProviderInfo], withProvider: Bool = false, hiding visibility: ModelVisibility = ModelVisibility()) -> String? {
         guard noAgent != true else { return nil }
         let choice = TaggedModelChoice(defaultTag: "", selection: modelTag)
         let reasoning = pinnedReasoningEffort.map(ReasoningEffortLevel.displayTitle(for:))
-        let lines = choice.lines(in: providers, defaultTitle: AppLocalization.string("Profile default"))
+        let lines = choice.lines(in: providers, defaultTitle: AppLocalization.string("Profile default"), hiding: visibility)
         var parts = [lines.value]
         if withProvider, let provider = lines.detail { parts.append(provider) }
         if let reasoning { parts.append(reasoning) }
