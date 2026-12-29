@@ -10284,7 +10284,7 @@ Whose mic a chat's composer has: what it does (Chat voice button) and which
 Hermes profile transcribes it belong to the bot whose chat is open, not to
 the profile in use, which another bot's notification can change.
 
-**Siblings:** composer dictation with the Hermes engine, and its Retry (done, #PRNUM) · voice messages, their words as they record and the ones asked for after a send, to a chat that was left too (done, #PRNUM) · voice messages Hermes writes out on arrival (not changed, they already name the chat's profile) · Chat voice button's per-profile choice in the composer (done, #PRNUM; Settings > Voice and the agent setting `voice.chat_button` still edit the profile in use's, the setting's description says its Bot Chat is included) · a workstream's chat (done, its bot's) · another combined dashboard's chat open in place (done, #PRNUM: its own Hermes and bot; it was the dashboard on screen's) · a kept chat's composer (not changed, its own Hermes and profile, #4044; it always dictates) · group rooms (a room has many bots, so the profile in use of the room's own dashboard listens; #PRNUM for a far room, which used the dashboard on screen's) · Apple's engines (not needed, on the iPhone) · Read replies aloud and calls (their own entries, issue 2768) · Classic voice (not changed: it listens through the profile in use by its own ruling, see Starting a call) · the Watch and CarPlay (not needed, no composer) · the notifier (not needed) · docs/VOICE_SETTINGS.md "Dictate into the composer" (done)
+**Siblings:** composer dictation with the Hermes engine, and its Retry (done, #5625) · voice messages, their words as they record and the ones asked for after a send, to a chat that was left too (done, #5625) · voice messages Hermes writes out on arrival (not changed, they already name the chat's profile) · Chat voice button's per-profile choice in the composer (done, #5625; Settings > Voice and the agent setting `voice.chat_button` still edit the profile in use's, the setting's description says its Bot Chat is included) · a workstream's chat (done, its bot's) · another combined dashboard's chat open in place (done, #5625: its own Hermes and bot; it was the dashboard on screen's) · a kept chat's composer (not changed, its own Hermes and profile, #4044; it always dictates) · group rooms (a room has many bots, so the profile in use of the room's own dashboard listens; #5625 for a far room, which used the dashboard on screen's) · Apple's engines (not needed, on the iPhone) · Read replies aloud and calls (their own entries, issue 2768) · Classic voice (not changed: it listens through the profile in use by its own ruling, see Starting a call) · the Watch and CarPlay (not needed, no composer) · the notifier (not needed) · docs/VOICE_SETTINGS.md "Dictate into the composer" (done)
 
 **Desktop app:** partly: dictation and voice messages are transcribed on the open chat's own profile (`desktop/src/renderer/src/App.tsx` and `desktop/src/renderer/src/components/ChatScreen.tsx`, the composer's `voice`); it has no Chat voice button, its dictation and voice message are separate buttons.
 
@@ -10293,14 +10293,14 @@ the profile in use, which another bot's notification can change.
 - Tests: `ConduitTests/AppStateReadAloudTests.swift` (testABotChatsMicIsItsBotsWhicheverProfileIsActive), `ConduitTests/CrossProfilePresentationCacheTests.swift` (testAFarChatsBotProfileReadsOnlyItsOwnDashboard)
 
 **Rulings**
-- A Bot Chat's or a workstream's mic is its bot's, whichever profile is in use; a bot with no choice of its own follows the app's, never the profile in use's (issue 5623, 2026-12-29, #PRNUM).
-- A bot whose profile can't transcribe says so, and a dictation keeps its recording for Retry: the audio never goes to another profile instead, as in a kept chat's composer (2026-12-29, #PRNUM).
+- A Bot Chat's or a workstream's mic is its bot's, whichever profile is in use; a bot with no choice of its own follows the app's, never the profile in use's (issue 5623, 2026-12-29, #5625).
+- A bot whose profile can't transcribe says so, and a dictation keeps its recording for Retry: the audio never goes to another profile instead, as in a kept chat's composer (2026-12-29, #5625).
 
 **Open gaps**
 - A dictation kept for Retry from a Bot Chat by an earlier build was filed under the profile in use then, so it's offered in that profile's own chats.
 - Not yet checked on a device.
 
-**Checked:** 2026-12-29, #PRNUM (new entry, issue 5623).
+**Checked:** 2026-12-29, #5625 (new entry, issue 5623).
 
 ## Voice message transcription engine
 
