@@ -284,6 +284,9 @@ targets:
       # has the files with its folder too, for the relay's `sound`.
       - path: Conduit/Resources/NotificationSounds
         buildPhase: resources
+      # A guest's reminder that calls (GuestRingNotifications), the same.
+      - path: Conduit/Resources/GuestReminderRing
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.milim.relay.NotificationService

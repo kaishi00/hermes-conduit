@@ -86,6 +86,8 @@ final class GuestReminderCalls: ObservableObject {
     private var settled: [String] = []
     /// When an owner took a bot back: a reminder from before that isn't the later sharing's.
     private var takenBack: [String: Date] = [:]
+    /// Its push makes no sound: it's on screen, and quiet.
+    private var isSilent = false
     private var lease: VoiceAudioLease?
     private var work: Task<Void, Never>?
     private var timer: Task<Void, Never>?
@@ -127,30 +129,48 @@ final class GuestReminderCalls: ObservableObject {
     static func presentation(inUse: Bool) -> UNNotificationPresentationOptions { inUse ? [.banner, .list] : [.banner, .list, .sound] }
 
     /// A `guest.reminder` with `ring`. Rings only on a Conduit that's in use, and never over another call or
-    /// ring: its notification and its card on the guest home are there either way.
-    func offer(id: String, bot: String, text: String, until: Date, from session: GuestSession) {
+    /// ring: its notification and its card on the guest home are there either way. False when it didn't.
+    @discardableResult
+    func offer(id: String, bot: String, text: String, until: Date, silent: Bool = false, from session: GuestSession) -> Bool {
         guard isActive(), until > now(), !isBusy, !isOnPhone(), !isSettled(id, session.access.ownerInbox),
-              let ring = make(id: id, bot: bot, text: text, until: until, session: session), claim() else { return }
+              let ring = make(id: id, bot: bot, text: text, until: until, session: session), claim() else { return false }
+        isSilent = silent
         begin(ring, .ringing)
+        return true
     }
 
     /// Its push, come while Conduit is in use: rings here too, for the mailbox may be out of reach. False when
-    /// it can't, and its notification has to.
+    /// it can't, another call or ring being on included, and its notification has to.
     func offer(_ tap: GuestRingTap) -> Bool {
         guard isActive() else { return false }
         guard tap.ring.isRinging(at: now()), !isSettled(tap.ring.id, tap.owner) else { return true }
         if app.store.unreadable { app.store.reload() }
         app.refresh()
         guard let session = app.session(ownerInbox: tap.owner), session.isLive else { return false }
-        offer(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, from: session)
-        return true
+        // Its other half came first.
+        if ring?.id == tap.ring.id, ring?.guest.owner == tap.owner {
+            if tap.isSilent, phase == .ringing {
+                isSilent = true
+                sound.stop()
+            }
+            return true
+        }
+        return offer(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, silent: tap.isSilent, from: session)
     }
 
     /// `guest.ring_over`: another device settled it, or nobody did.
     func over(id: String, outcome: String, from session: GuestSession) {
         settle(id, session.access.ownerInbox)
         if outcome == "withdrawn" { session.dismissArrivedReminder(id: id) }
-        guard let ring, ring.id == id, ring.guest.owner == session.access.ownerInbox, isWaiting else { return }
+        guard let ring, ring.id == id, ring.guest.owner == session.access.ownerInbox else { return }
+        // An answer that failed leaves its words up to read.
+        var isUnread = false
+        if case .notSaid = phase { isUnread = true }
+        guard isWaiting || (isUnread && outcome == "withdrawn") else {
+            // Its answer is on the way: should that fail, they don't come back.
+            if outcome == "withdrawn", case .answering = phase { self.ring?.text = "" }
+            return
+        }
         // Taken back: its words aren't shown any more either.
         if outcome == "withdrawn" { self.ring?.text = "" }
         finish(.notSaid(GuestRingNotifications.overText(outcome)))
@@ -166,7 +186,8 @@ final class GuestReminderCalls: ObservableObject {
     // MARK: - From its notification
 
     /// Answer, or a tap on the notification itself: the same screen, answered already or still ringing.
-    /// False when that sharing is over: nothing to answer, and no other bot does.
+    /// False when that sharing is over (nothing to answer, and no other bot does), or while another one rings
+    /// or is read: that one stays, and the guest home has this one's card.
     @discardableResult
     func open(_ tap: GuestRingTap, answer: Bool) -> Bool {
         if app.store.unreadable { app.store.reload() }
@@ -177,12 +198,17 @@ final class GuestReminderCalls: ObservableObject {
         // Already up, or answered already: a second tap asks nothing again. One that couldn't be
         // answered (the owner out of reach, another call on) is tried again.
         if isUp, isBusy || !answer || isSettled(ring.id, tap.owner) {
+            if tap.isSilent, phase == .ringing {
+                isSilent = true
+                sound.stop()
+            }
             if answer { self.answer() }
             return true
         }
         guard !isSettled(ring.id, tap.owner) else { return false }
-        guard !isBusy, !isOnPhone(), claim() else {
-            guard !isBusy else { return true }
+        guard !isBusy else { return false }
+        isSilent = tap.isSilent
+        guard !isOnPhone(), claim() else {
             begin(ring, .notSaid(Self.soundTaken))
             return true
         }
@@ -221,7 +247,7 @@ final class GuestReminderCalls: ObservableObject {
         switch phase {
         // Up only as its minute ended: missed, not a last short ring.
         case .ringing where ring.map { now() >= $0.until } ?? true: finish(.notSaid(missed))
-        case .ringing: sound.start()
+        case .ringing: if !isSilent { sound.start() }
         case .answering(asked: false): ask()
         default: break
         }
@@ -448,6 +474,8 @@ struct GuestRingTap: Equatable, Sendable {
     let bot: String
     let text: String
     let ring: GuestRingNotifications.Ring
+    /// Its notification makes no sound (`content.sound`): a ring in Conduit doesn't either.
+    var isSilent = false
 }
 
 extension GuestApp {
@@ -475,6 +503,18 @@ extension GuestApp {
 }
 
 extension GuestNotifications {
+    /// The ring a shown notification is of, silent as it is.
+    nonisolated static func ringTap(content: UNNotificationContent) -> GuestRingTap? {
+        ringTap(userInfo: content.userInfo, isSilent: content.sound == nil)
+    }
+
+    /// The same from a kept `userInfo`, for one that couldn't be read at once.
+    nonisolated static func ringTap(userInfo: [AnyHashable: Any], isSilent: Bool) -> GuestRingTap? {
+        var tap = ringTap(userInfo: userInfo)
+        tap?.isSilent = isSilent
+        return tap
+    }
+
     /// nil for any other push, one that can't be opened, or one whose guest record can't be read: those go the
     /// ordinary way. Reading it uses nothing up: the ring's own id makes answering it twice harmless.
     nonisolated static func ringTap(userInfo: [AnyHashable: Any], store: E2EKeyStoring = KeychainE2EKeyStore(),

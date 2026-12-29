@@ -174,6 +174,8 @@ struct WatchGuestLiveView: View {
             return String(localized: "This bot has no more Live calls today. Its host's settings limit them.")
         case "not_yours", "revoked", "stale_bot", "access_changed":
             return String(localized: "The call ended because your access to this bot changed.")
+        case "audio_format":
+            return String(localized: "Hermes sends GPT-Live's audio in a format this Watch build can't play. Update Conduit and the conduit_push plugin together.")
         case "live_failed", "unreachable", "unavailable", "no_sound":
             return String(localized: "The call couldn't start. Try again in a moment.")
         default:
