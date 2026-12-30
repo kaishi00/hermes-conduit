@@ -3265,8 +3265,11 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
             keep((delegationCarried[id] ?? []).subtracting(delegationWords[id] ?? []))
             heardEntries.subtract((delegationContext[id] ?? []).subtracting(delegationWords[id] ?? []))
         case .leftOut(let id, let lines):
-            let left = Set(lines)
-            let entries = Set((delegationLines[id] ?? [:]).filter { left.contains($0.value) }.keys)
+            // A line of the assistant's own that starts "User: " splits its
+            // entry when it's fitted: any part left out brings it all back.
+            let entries = Set((delegationLines[id] ?? [:]).filter { _, whole in
+                lines.contains { "\n\(whole)\n".contains("\n\($0)\n") }
+            }.keys)
                 .subtracting(delegationWords[id] ?? [])
             keep(entries.intersection(delegationCarried[id] ?? []))
             heardEntries.subtract(entries.intersection(delegationContext[id] ?? []))

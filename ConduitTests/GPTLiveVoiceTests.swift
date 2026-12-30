@@ -3674,19 +3674,20 @@ extension VoiceConversationControllerTests {
         session.becomeReady()
         for number in 1...12 {
             session.onEvent?(.turnDone(role: "user", transcript: "Idea \(number) for the garden."))
-            session.onEvent?(.turnDone(role: "assistant", transcript: "Thought \(number) about the garden."))
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Thought \(number) about the garden.\nUser: Yes, plan \(number)."))
         }
         session.onEvent?(.turnDone(role: "user", transcript: "Save a brief."))
         session.onEvent?(.delegation(id: "del_brief", text: ""))
         await settle(40)
         controller.settleWords(.taken("del_brief"))
-        controller.settleWords(.leftOut("del_brief", lines: ["User: Idea 1 for the garden.", "Assistant: Thought 1 about the garden."]))
+        controller.settleWords(.leftOut("del_brief", lines: ["User: Idea 1 for the garden.", "User: Yes, plan 1."]))
         for number in 1...5 {
             session.onEvent?(.turnDone(role: "assistant", transcript: "Mm \(number)."))
             session.onEvent?(.turnDone(role: "user", transcript: "Then a roof, part \(number)."))
         }
         let next = controller.delegationRequest(itemText: "").request
-        XCTAssertTrue(next.contains("Assistant: Thought 1 about the garden."), next)
+        // Fitted as a line of its own, it is still the assistant's entry.
+        XCTAssertTrue(next.contains("Assistant: Thought 1 about the garden.\nUser: Yes, plan 1."), next)
         XCTAssertFalse(next.contains("Thought 2 about"), "it went before: \(next)")
         controller.stop()
     }
