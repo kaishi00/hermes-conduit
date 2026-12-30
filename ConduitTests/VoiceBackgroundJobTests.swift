@@ -863,6 +863,16 @@ extension VoiceConversationControllerTests {
         XCTAssertEqual(AppState.fittedToWorkstream("Save it."), "Save it.")
     }
 
+    func testAWorkstreamWaitingOnTheUserGetsTheirAnswerAlone() {
+        let request = "the second one" + WatchBridgeDelegation.contextMarker + "User (handled separately): the raised beds"
+        let answer = AppState.workstreamWords(request, status: "needs_you")
+        XCTAssertEqual(answer.words, "the second one")
+        XCTAssertTrue(answer.leftContext)
+        let running = AppState.workstreamWords(request, status: "running")
+        XCTAssertEqual(running.words, request)
+        XCTAssertFalse(running.leftContext)
+    }
+
     func testAWorkstreamsRefusalIsToldToGPTLiveAsItCame() async {
         let (supervisor, fake) = makeSupervisor()
         fake.workstreamChats = ["rt-work"]

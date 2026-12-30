@@ -527,11 +527,7 @@ extension AppState {
             }
             return nil
         }
-        // Waiting on the user, it takes their words as the answer, as they
-        // said it: no context with them.
-        let parts = request.components(separatedBy: WatchBridgeDelegation.contextMarker)
-        let leftContext = parts.count > 1 && item.status == "needs_you"
-        let words = (leftContext ? parts[0] : Self.fittedToWorkstream(request)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let (words, leftContext) = Self.workstreamWords(request, status: item.status)
         guard !words.isEmpty else { return VoiceWorkstreamSend(message: "There were no words to pass on.", passedOn: false) }
         // Another action on it is on its way (a Stop or Reply from the Work
         // panel): nothing was sent, so a retry can't send it twice.
@@ -557,6 +553,15 @@ extension AppState {
             return VoiceWorkstreamSend(message: Self.workstreamCallSent + " " + Self.workstreamCallLeftPicture, passedOn: true, leftContext: leftContext)
         }
         return VoiceWorkstreamSend(message: Self.workstreamCallSent, passedOn: true, leftContext: leftContext)
+    }
+
+    /// What a workstream gets of `request`. Waiting on the user, it takes
+    /// their words as the answer, as they said it: no context with them.
+    static func workstreamWords(_ request: String, status: String) -> (words: String, leftContext: Bool) {
+        let parts = request.components(separatedBy: WatchBridgeDelegation.contextMarker)
+        let leftContext = parts.count > 1 && status == "needs_you"
+        let words = leftContext ? parts[0] : fittedToWorkstream(request)
+        return (words.trimmingCharacters(in: .whitespacesAndNewlines), leftContext)
     }
 
     /// The most a workstream's send takes, as JSON: its plugin reads 16 KB.

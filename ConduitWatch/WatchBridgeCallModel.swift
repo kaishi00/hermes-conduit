@@ -1857,7 +1857,10 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             switch outcome {
             case .answered(let body):
-                if body["status"] as? String == "answered" { self.wordsWent(of: delegationID, withKept: false) }
+                // Unconfirmed, Hermes may have it: it counts as sent.
+                if let status = body["status"] as? String, ["answered", "unconfirmed"].contains(status) {
+                    self.wordsWent(of: delegationID, withKept: false)
+                }
                 text = WatchCallAnswer.delegatedReply(body: body)
             case .timedOut:
                 // Hermes may have it: it counts as sent.
