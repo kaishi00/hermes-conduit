@@ -18,12 +18,12 @@ enum GuestJoinError: Error, Equatable {
 
 extension GuestAccess {
     /// `body` sealed to this owner from this device, its link the device id.
-    func sealed(kind: String, id: String, body: GuestJSON, at: Int) throws -> Data {
+    func sealed(kind: String, id: String, body: GuestJSON, at: Int64) throws -> Data {
         try RoomEnvelope.seal(body, kind: kind, id: id, link: deviceID, from: keys, toSign: ownerSign, toSeal: ownerSeal, at: at)
     }
 
     /// An envelope from this owner's lane, opened and checked, or nil (logged by kind only).
-    func open(_ delivered: GuestDelivered, now: Int) -> RoomEnvelope.Opened? {
+    func open(_ delivered: GuestDelivered, now: Int64) -> RoomEnvelope.Opened? {
         guard delivered.sender == GuestJoin.laneSender,
               let opened = try? RoomEnvelope.open(delivered.data, as: keys, senderSign: ownerSign, now: now),
               opened.from == ownerInbox else { return nil }
@@ -95,7 +95,7 @@ enum GuestJoin {
             "seal": .string(access.keys.sealPublic.base64URLEncoded()), "token": .string(access.laneToken),
             "mailbox": .string(access.mailbox.absoluteString), "device": .obj(["name": .string(pending.deviceName)]),
         ])
-        let envelope = try access.sealed(kind: "guest.join", id: pending.envelopeID, body: body, at: Int(now().timeIntervalSince1970))
+        let envelope = try access.sealed(kind: "guest.join", id: pending.envelopeID, body: body, at: Int64(now().timeIntervalSince1970))
         let started = now()
         var sentAt: Date?
         var resent = false
@@ -134,7 +134,7 @@ enum GuestJoin {
             try current()
             guard now().timeIntervalSince(started) < totalWait else { throw GuestJoinError.timedOut }
             for delivered in page.envelopes {
-                guard let opened = access.open(delivered, now: Int(now().timeIntervalSince1970)) else { continue }
+                guard let opened = access.open(delivered, now: Int64(now().timeIntervalSince1970)) else { continue }
                 // A device-level revoke carries no req: it ends this join whatever it was for.
                 if opened.kind == "guest.revoked" {
                     try current()

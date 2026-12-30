@@ -120,7 +120,7 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
         let (sign, seal) = lock.withLock { (guestSign, guestSeal) }
         let data = try RoomEnvelope.seal(body, kind: kind, id: "o." + GuestJoin.randomID(12), link: link, from: owner,
                                          toSign: XCTUnwrap(sign), toSeal: XCTUnwrap(seal),
-                                         at: Int(clock.now.timeIntervalSince1970))
+                                         at: Int64(clock.now.timeIntervalSince1970))
         lock.withLock {
             seq += 1
             pending.append(GuestDelivered(seq: seq, sender: sender, data: data))
@@ -131,7 +131,7 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
         let (sign, seal) = lock.withLock { (guestSign, guestSeal) }
         let data = try RoomEnvelope.seal(body, kind: kind, id: "o." + GuestJoin.randomID(12), link: link, from: owner,
                                          toSign: XCTUnwrap(sign), toSeal: XCTUnwrap(seal),
-                                         at: Int(clock.now.timeIntervalSince1970))
+                                         at: Int64(clock.now.timeIntervalSince1970))
         return GuestDelivered(seq: seq, sender: sender, data: data)
     }
 }
