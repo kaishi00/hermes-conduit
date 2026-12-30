@@ -483,7 +483,7 @@ their request.
 
 **Siblings:** Gemini Live · Qwen Live · Grok Live · GPT-Live · Local Live · Classic
 (phone, CarPlay) · Watch calls · the composer's Steer, Interrupt and Queue ·
-the outcome text each model is told
+the outcome text each model is told · `docs/VOICE_BACKGROUND_JOBS.md`
 
 | Where | Add to the work | Change or stop it |
 |---|---|---|
