@@ -325,6 +325,7 @@ extension AppState {
     private func endStepBars() {
         for index in messages.indices.reversed() {
             if let tool = messages[index].tool, tool.status == .running, tool.limit != nil || tool.progress != nil {
+                messages[index].tool?.turnEnded = true
                 messages[index].tool?.limit = nil
                 messages[index].tool?.progress = nil
             }

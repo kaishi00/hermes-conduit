@@ -31,8 +31,8 @@ struct V2TabLayout: Equatable {
     /// optional ones wait before Settings, so one turned on lands there.
     static let allTabs: [V2Tab] = [.bots, .chats, .tasks, .places, .pulse, .artifacts, .inbox, .pages, .studio, .code, .settings]
 
-    /// The most tabs the bar shows: five labelled items are what fits
-    /// beside the main button on a phone.
+    /// The most tabs the bar shows: five items are what fits beside the
+    /// main button on a phone.
     static let mostShown = 5
 
     /// Tabs the bar always shows. Settings is the only way back to this

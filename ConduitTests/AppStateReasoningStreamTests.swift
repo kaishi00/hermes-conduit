@@ -935,9 +935,12 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertNil(card.progress)
 
         // Its start replayed after a resync doesn't bring the bar back
-        // (issue 5668).
-        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "wait", toolInput: nil, toolID: "t1",
-                                           limit: ToolStepLimit(seconds: 60, isWait: true)))
+        // (issue 5668), nor does a second replay once the first said the
+        // chat runs.
+        for _ in 0..<2 {
+            state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "wait", toolInput: nil, toolID: "t1",
+                                               limit: ToolStepLimit(seconds: 60, isWait: true)))
+        }
         let replayed = state.messages.filter { $0.tool?.id == "t1" }
         XCTAssertEqual(replayed.count, 1)
         XCTAssertNil(replayed.first?.tool?.limit)

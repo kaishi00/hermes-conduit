@@ -2721,28 +2721,20 @@ private struct V2CapsuleTabBar: View {
                         selection = tab
                     }
                 } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: tab.symbol)
-                            .font(.system(size: 17, weight: .semibold))
-                            .conduitFixedGlyph()
-                            .overlay(alignment: .topTrailing) { V2TabDot(mark: mark) }
-                        Text(tab.title)
-                            .scaledFont(.caption2.weight(.semibold))
-                            .lineLimit(1)
-                            // Five tabs share the bar: a long name shrinks
-                            // a little before it's cut.
-                            .minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(isSelected ? Color.conduitAccent : Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(Color.primary.opacity(0.08))
-                                .matchedGeometryEffect(id: "selection", in: highlight)
+                    Image(systemName: tab.symbol)
+                        .font(.system(size: 19, weight: .semibold))
+                        .conduitFixedGlyph()
+                        .overlay(alignment: .topTrailing) { V2TabDot(mark: mark) }
+                        .foregroundStyle(isSelected ? Color.conduitAccent : Color.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(Color.primary.opacity(0.08))
+                                    .matchedGeometryEffect(id: "selection", in: highlight)
+                            }
                         }
-                    }
-                    .contentShape(Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel(tab.title)
@@ -2751,6 +2743,7 @@ private struct V2CapsuleTabBar: View {
                 .accessibilityShowsLargeContentViewer {
                     Label(tab.title, systemImage: tab.symbol)
                 }
+                .macTooltip(tab.title)
             }
         }
         .padding(4)

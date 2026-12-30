@@ -294,6 +294,9 @@ struct ToolActivity: Codable, Equatable {
     var limit: ToolStepLimit? = nil
     /// How far it last said it is, while it runs.
     var progress: ToolStepProgress? = nil
+    /// Its turn ended with the call still running: a replayed start doesn't
+    /// give it its limit back (issue 5668).
+    var turnEnded: Bool? = nil
 
     enum Status: String, Codable {
         case running
