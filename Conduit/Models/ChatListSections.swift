@@ -2,10 +2,11 @@
 //  ChatListSections.swift
 //  Conduit
 //
-//  The Chats list's collapsible sections (#696): Group Chats
-//  (desktop#2649), Pinned, then the recent chats by day like Hermes
-//  Desktop's sidebar (Today, Yesterday, Last 7 days, Older). Pure list shaping, so the day boundaries and the saved
-//  open/closed state stay testable without a view.
+//  The Chats list's collapsible sections (#696): Pinned, then the recent
+//  chats by day like Hermes Desktop's sidebar (Today, Yesterday, Last 7
+//  days, Older), with Group Chats (desktop#2649) after Today. Pure list
+//  shaping, so the day boundaries and the saved open/closed state stay
+//  testable without a view.
 //
 
 import Foundation
@@ -217,6 +218,22 @@ enum ProjectChatsInChats: String, CaseIterable, Identifiable {
             let section = ChatListSection.dateSection(for: lastActivity, now: now, calendar: calendar)
             return section == .today || section == .yesterday
         }
+    }
+}
+
+/// Whether the Chats list has the Group Chats section (issue 5660). Hidden,
+/// the rooms stay in Bots, and a search of Chats still finds them by name.
+enum GroupChatsInChats {
+    static let key = "conduit.v2.groupChatsInChats"
+    static let defaultValue = true
+
+    static func isOn(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? defaultValue
+    }
+
+    /// Whether the list looks for them at all.
+    static func lists(in defaults: UserDefaults, searching: Bool) -> Bool {
+        searching || isOn(in: defaults)
     }
 }
 

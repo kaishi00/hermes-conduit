@@ -4121,6 +4121,7 @@ private struct AppearanceSettingsDetail: View {
     @AppStorage(V2SessionsBarPreferences.showsProjectsKey) private var sessionsBarProjects = V2SessionsBarPreferences.showsProjectsDefault
     @AppStorage(ChatVoiceButtonAction.key) private var chatVoiceButton = ChatVoiceButtonAction.defaultValue.rawValue
     @AppStorage(ProjectChatsInChats.key) private var projectChats = ProjectChatsInChats.defaultValue
+    @AppStorage(GroupChatsInChats.key) private var groupChatsInChats = GroupChatsInChats.defaultValue
     @AppStorage(ConduitAccent.storageKey) private var accentChoice = ConduitAccent.defaultValue
     @AppStorage(ConduitBackdropMotionPolicy.preferenceKey) private var backdropDrift = ConduitBackdropMotionPolicy.preferenceDefault
     @State private var selected: ThemePreference
@@ -4357,6 +4358,18 @@ private struct AppearanceSettingsDetail: View {
                         Text("All").tag(ProjectChatsInChats.all)
                     }
                     .pickerStyle(.segmented)
+                }
+
+                // Issue 5660: the rooms out of Chats, without leaving them.
+                ConduitSettingsSection(title: AppLocalization.string("Group Chats"), symbol: "person.3", tint: .conduitAccent) {
+                    Toggle("Show in Chats", isOn: Binding(get: { groupChatsInChats }, set: {
+                        Haptics.selection()
+                        groupChatsInChats = $0
+                    }))
+                    .tint(.conduitAccent)
+                    Text("Lists your group chats in Chats, under Pinned and Today. Hiding them leaves no group: they stay in Bots, and searching Chats by name still finds them.")
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
 

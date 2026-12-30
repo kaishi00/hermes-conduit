@@ -209,8 +209,7 @@ struct ChatReadState: Equatable {
     private func isUnreadWhileRunning(_ session: SessionSummary, profile: String, now: Date) -> Bool {
         if isExplicitlyUnread(session, profile: profile, now: now) { return true }
         let id = Self.durableID(for: session)
-        var seenAt = max(ledger.seenTimes[profile]?[id] ?? 0, session.readWatermark ?? 0,
-                         desktopSeenTime(for: session, profile: profile) ?? 0)
+        var seenAt = lastSeen(session, profile: profile) ?? 0
         if seenAt == 0 { seenAt = firstListedAt[profile]?[id] ?? 0 }
         let shownAt = lastShownAt[profile]?[id]
         if seenAt > 0, let shownAt, shownAt > seenAt + Self.activityClockSlack { return true }
@@ -376,6 +375,15 @@ struct ChatReadState: Equatable {
         guard let views = desktopSeenThrough[profile], !views.isEmpty else { return nil }
         let ids = [session.id, session.storedSessionId, session.lineageRootId].compactMap { $0 } + session.alternateIds
         return ids.compactMap { views[$0] }.max()
+    }
+
+    /// When the user last saw the chat, here, on another device (Hermes'
+    /// watermark) or on Desktop: the replies since are the unread ones
+    /// (issue 5670). Nil when nothing says.
+    func lastSeen(_ session: SessionSummary, profile: String) -> TimeInterval? {
+        let seenAt = max(ledger.seenTimes[profile]?[Self.durableID(for: session)] ?? 0, session.readWatermark ?? 0,
+                         desktopSeenTime(for: session, profile: profile) ?? 0)
+        return seenAt > 0 ? seenAt : nil
     }
 
     // MARK: Updating

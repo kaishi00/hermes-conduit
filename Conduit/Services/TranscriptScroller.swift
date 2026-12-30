@@ -113,6 +113,15 @@ final class TranscriptScrollChrome: ObservableObject {
     @Published fileprivate(set) var inputs = ChatScrollChromeInputs()
 }
 
+/// Which reply a chat opened with something unread lands on.
+enum ReplyStartLanding: Equatable {
+    /// The newest: a tapped reply push's, which names no message, and a
+    /// chat nothing says when was last seen.
+    case latestReply
+    /// The first since the chat was last seen (seconds since 1970).
+    case firstUnread(since: TimeInterval)
+}
+
 /// Settings > Chat: a reply longer than the screen stops at its start
 /// instead of following its end (#365). Device setting, shared through
 /// Sync across devices; on by default.
@@ -298,6 +307,7 @@ final class TranscriptScroller: ObservableObject {
             if !replyHoldArmed {
                 replyRoomArmed = false
                 roomReplyStartID = nil
+                unreadReplyStartID = nil
             }
             refreshReplyRoom()
         }
@@ -341,6 +351,12 @@ final class TranscriptScroller: ObservableObject {
     /// (`roomTranscriptChanged`): the message itself goes to the top, where
     /// a chat's stop puts the user's message above its reply.
     private var roomReplyStartID: String?
+    /// The reply an unread chat landed on when replies already read stand
+    /// between it and the user's last message (issue 5670): the reply
+    /// itself is at the top, as a room's message is.
+    private var unreadReplyStartID: String?
+    /// Which reply the landing is for.
+    private var replyStartLanding = ReplyStartLanding.latestReply
     /// An unread chat just opened: once its transcript is in, it lands at
     /// the start of its latest reply instead of the end.
     private var replyStartLandingPending = false
@@ -822,6 +838,7 @@ final class TranscriptScroller: ObservableObject {
         replyRoomArmed = armsReplyHold
         replyStartLandingPending = false
         landedAtReplyStart = false
+        unreadReplyStartID = nil
         cancelDisclosureSettle()
         emit(.cancelAutomaticRestoration)
         setMode(.following)
@@ -913,13 +930,17 @@ final class TranscriptScroller: ObservableObject {
     // MARK: - Opening an unread reply
 
     /// An unread chat was opened and its transcript is in: it lands at the
-    /// start of its latest reply, where the reply would have stopped had
-    /// the chat been open (#365). Runs on the next turn, so the transcript,
+    /// start of `landing`'s reply, where the reply would have stopped had
+    /// the chat been open (#365), see `replyLandingIndex`. Runs on the next turn, so the transcript,
     /// and the end of a notification's handoff, reach the scroller first.
     /// `viewportTransitionGeneration`: the open's transition, when it asks
     /// before its switch reaches the scroller (it lands from saved rows).
-    func replyStartLandingRequested(viewportTransitionGeneration: UInt64? = nil) {
+    func replyStartLandingRequested(
+        _ landing: ReplyStartLanding = .latestReply,
+        viewportTransitionGeneration: UInt64? = nil
+    ) {
         guard holdsRepliesAtStart() else { return }
+        replyStartLanding = landing
         replyStartLandingPending = true
         replyStartAwaitingFrame = nil
         replyStartLandingGeneration = viewportTransitionGeneration
@@ -936,37 +957,76 @@ final class TranscriptScroller: ObservableObject {
     var earlierReplyStartGeneration: UInt64? {
         guard replyStartLandingPending, let generation = replyStartLandingGeneration,
               generation == mirroredViewportTransitionGeneration, !isPaused, !transcriptIsProvisional,
-              mode == .following, restoration == nil, !targets.isEmpty, latestUserRowID == nil else { return nil }
+              mode == .following, restoration == nil, !targets.isEmpty, replyLandingIndex() == nil else { return nil }
         return generation
+    }
+
+    /// The row an unread chat lands on: the user's last message, with the
+    /// reply to it under it, or the reply the landing is for when others
+    /// came between them. Background work (a process, a scheduled job, a
+    /// workstream) replies with no message of the user's, and going back to
+    /// the last one took the reader through all they had read since (issue
+    /// 5670). Nil while the rows in hand don't reach either.
+    private func replyLandingIndex() -> Int? {
+        let targets = targetCache.targets
+        let user = targets.lastIndex(where: { $0.message.role == .user })
+        var landing: Int?
+        switch replyStartLanding {
+        case .latestReply:
+            landing = targets.lastIndex(where: Self.isReply)
+        case .firstUnread(let seenAt):
+            // From the end, so only the unread rows' times are read.
+            for index in targets.indices.reversed() where Self.isReply(targets[index]) {
+                guard let time = MessageTimestampFormatter.date(from: targets[index].message.timestamp) else { continue }
+                guard time.timeIntervalSince1970 > seenAt else { break }
+                landing = index
+            }
+        }
+        let start = user.map { $0 + 1 } ?? targets.startIndex
+        guard let landing, landing >= start else { return user }
+        // A note a step follows is the same turn still at work: its reply
+        // stays under the message it answers.
+        let repliedBetween = targets[start..<landing].indices.contains {
+            Self.isReply(targets[$0]) && ![.tool, .reasoning].contains(targets[$0 + 1].message.role)
+        }
+        return repliedBetween ? landing : user
+    }
+
+    /// Hermes' words on a row of their own, not a note folded into a run.
+    private static func isReply(_ target: ChatMessageScrollTarget) -> Bool {
+        target.message.role == .assistant && target.step == nil
+            && !target.message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func landAtReplyStartIfPending() {
         // With no surface yet, attaching one lands; in the background, the
-        // return does; a transcript without the user's message yet, its
+        // return does; a transcript without the row to land on yet, its
         // arrival.
         let targets = targetCache.targets
         guard replyStartLandingPending, let surface, !isPaused,
-              let userIndex = targets.lastIndex(where: { $0.message.role == .user }) else { return }
+              let landingIndex = replyLandingIndex() else { return }
         replyStartLandingPending = false
         // Switched off since the request.
         guard holdsRepliesAtStart() else { return }
         // A reader who already scrolled, or a restoration placing them,
         // keeps their place.
         guard mode == .following, !isUserScrolling, restoration == nil else { return }
-        let userRowID = targets[userIndex].id
+        let landingRowID = targets[landingIndex].id
         // The page can reach the scroller before its rows have frames.
         // Keep the explicit landing: ordinary following won't move back
         // up from the end of the page the reader opened on.
-        guard surface.frame(ofRow: userRowID) != nil else {
-            replyStartAwaitingFrame = userRowID
+        guard surface.frame(ofRow: landingRowID) != nil else {
+            replyStartAwaitingFrame = landingRowID
             replyStartLandingPending = true
             return
         }
         replyStartAwaitingFrame = nil
-        latestUserRowID = userRowID
-        latestUserRowText = targets[userIndex].message.content
-        latestUserStoredRowID = targets[userIndex].message.rowId
-        latestUserRowTime = targets[userIndex].message.timestamp
+        let user = targets.last(where: { $0.message.role == .user })
+        latestUserRowID = user?.id
+        latestUserRowText = user?.message.content
+        latestUserStoredRowID = user?.message.rowId
+        latestUserRowTime = user?.message.timestamp
+        unreadReplyStartID = landingRowID == user?.id ? nil : landingRowID
         replyHoldArmed = true
         // The reply is already there: no room under it.
         replyRoomArmed = false
@@ -983,7 +1043,7 @@ final class TranscriptScroller: ObservableObject {
         if abs(surface.contentOffsetY - target) > 0.5 {
             write(target, animated: false, on: surface, by: "reply start")
         }
-        if mode == .browsing { captureAnchor(on: surface, choosing: .row(userRowID)) }
+        if mode == .browsing { captureAnchor(on: surface, choosing: .row(landingRowID)) }
         refreshTrackedMessageVisibility()
         refreshJumpButton()
     }
@@ -1375,14 +1435,16 @@ final class TranscriptScroller: ObservableObject {
     /// viewport, `replyStartTopGap` below it, with the reply under it
     /// (#1436). A message taller than a third of the screen shows only its
     /// last third there. In a group room it's the new member message
-    /// itself that goes there. Nil while unarmed, switched off, or for a
+    /// itself that goes there, and so does an unread reply with others read
+    /// above it (`replyLandingIndex`). Nil while unarmed, switched off, or for a
     /// message the transcript doesn't draw (following then pins the end).
     /// `insetBottom` stands in for the surface's while a smaller one is
     /// about to apply (`bottomInsetWillShrink`).
     private func replyHoldOffset(on surface: TranscriptScrollSurface, insetBottom: CGFloat? = nil) -> CGFloat? {
         guard replyHoldArmed, holdsRepliesAtStart() else { return nil }
-        // A group room's member message: its own start at the top.
-        if let id = roomReplyStartID {
+        // A group room's member message, or an unread reply with others
+        // read above it: its own start at the top.
+        if let id = roomReplyStartID ?? unreadReplyStartID {
             guard let frame = surface.frame(ofRow: id) else { return nil }
             return max(surface.minOffsetY, frame.minY - surface.insetTop - Self.replyStartTopGap)
         }
@@ -1513,6 +1575,7 @@ final class TranscriptScroller: ObservableObject {
             && (previous?.hasPrefix("local-") == true
                 || MessageTimestampFormatter.sameMoment(previousTime ?? "", latestTarget?.message.timestamp ?? ""))
         if arming, previous != nil, latest != nil, !rekeyed {
+            unreadReplyStartID = nil
             replyHoldArmed = true
             replyRoomArmed = true
         }

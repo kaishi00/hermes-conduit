@@ -22,7 +22,7 @@ CONDUIT_QWEN_LIVE_VOICE=Tina
 ### On a Bailian (百炼) Token Plan
 
 One Token Plan key can serve Hermes' main model and Qwen Live. Put the plan's
-`sk-sp-` key in `DASHSCOPE_API_KEY` (the key Hermes' `alibaba` provider reads,
+key (`sk-sp-`, or a team seat's `sk-spd-`) in `DASHSCOPE_API_KEY` (the key Hermes' `alibaba` provider reads,
 with `DASHSCOPE_BASE_URL` set to the plan's `/compatible-mode/v1` address). No
 workspace or region is needed, and `CONDUIT_QWEN_LIVE_MODEL` and
 `CONDUIT_QWEN_LIVE_VOICE` are best left unset (an omni model such as the one

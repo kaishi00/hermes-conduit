@@ -2539,6 +2539,79 @@ final class TranscriptScrollerTests: XCTestCase {
         XCTAssertEqual(scroller.mode, .browsing)
     }
 
+    /// The user's m0, then replies at one a minute with no message of
+    /// theirs, m1 to m9, 400 tall each (issue 5670).
+    private func makeBackgroundReplies(steps: Set<Int> = []) -> (TranscriptScroller, FakeTranscriptSurface) {
+        let rows = (0..<10).map { i in
+            ChatMessage(id: "m\(i)", role: i == 0 ? .user : steps.contains(i) ? .tool : .assistant,
+                        content: "Row \(i)", timestamp: "\(1_000_000 + i * 60)")
+        }
+        let surface = FakeTranscriptSurface()
+        let (scroller, _) = makeScroller(surface: surface, attached: false)
+        scroller.holdsRepliesAtStart = { true }
+        scroller.transcriptChanged(messages: rows, transcriptRevision: 2, viewportTransitionGeneration: 1, isInitialSync: true)
+        scroller.attach(surface)
+        return (scroller, surface)
+    }
+
+    /// Replies that came with no message of the user's open at the first
+    /// one they haven't read, not back at their last message.
+    func testAnUnreadChatLandsAtItsFirstUnreadReply() {
+        let (scroller, surface) = makeBackgroundReplies()
+        scroller.replyStartLandingRequested(.firstUnread(since: 1_000_000 + 5 * 60 + 5))
+        runScheduled()
+        XCTAssertEqual(surface.contentOffsetY, surface.frame(ofRow: "m6")!.minY - 37)
+        XCTAssertEqual(scroller.mode, .browsing)
+        XCTAssertEqual(scroller.replyRoomHeight, 0)
+    }
+
+    /// Nothing read since their message: it lands there, the first reply
+    /// under it.
+    func testAFirstReplyUnreadLandsAtTheMessageItAnswers() {
+        let (scroller, surface) = makeBackgroundReplies()
+        scroller.replyStartLandingRequested(.firstUnread(since: 1_000_000 + 5))
+        runScheduled()
+        XCTAssertEqual(surface.contentOffsetY, 0)
+        XCTAssertEqual(scroller.mode, .browsing)
+    }
+
+    /// Notes of the turn that answers them, read as it worked, don't make
+    /// its reply another turn's.
+    func testAReplyAfterReadNotesOfItsTurnLandsAtTheMessage() {
+        let (scroller, surface) = makeBackgroundReplies(steps: [2, 4, 5, 6, 7, 8])
+        scroller.replyStartLandingRequested(.firstUnread(since: 1_000_000 + 3 * 60 + 5))
+        runScheduled()
+        XCTAssertEqual(surface.contentOffsetY, 0)
+    }
+
+    /// A tapped reply push lands at the newest reply, read ones or not
+    /// above it.
+    func testAPushedReplyLandsAtTheNewest() {
+        let (scroller, surface) = makeBackgroundReplies()
+        surface.setHeight("m9", 1600)
+        surface.layOut()
+        scroller.replyStartLandingRequested()
+        runScheduled()
+        XCTAssertEqual(surface.contentOffsetY, surface.frame(ofRow: "m9")!.minY - 37)
+    }
+
+    /// With the user's message on an older page, a read reply in hand is
+    /// enough: nothing older is asked for.
+    func testAnUnreadLandingStopsLookingBackAtAReadReply() {
+        let rows = (0..<120).map {
+            ChatMessage(id: "r\($0)", role: .assistant, content: "Row \($0)", timestamp: "\(1_000_000 + $0 * 60)")
+        }
+        let surface = FakeTranscriptSurface(ids: rows.map(\.id), rowHeight: 40)
+        let (scroller, _) = makeScroller(surface: surface, attached: false)
+        scroller.holdsRepliesAtStart = { true }
+        scroller.transcriptChanged(messages: rows, transcriptRevision: 2, viewportTransitionGeneration: 1, isInitialSync: true)
+        scroller.attach(surface)
+        scroller.replyStartLandingRequested(.firstUnread(since: 1_000_000 + 60 * 60 + 5), viewportTransitionGeneration: 1)
+        XCTAssertNil(scroller.earlierReplyStartGeneration)
+        runScheduled()
+        XCTAssertEqual(surface.contentOffsetY, surface.frame(ofRow: "r61")!.minY - 37)
+    }
+
     /// An unread chat opened at its reply has no room under it: the reply
     /// is already there.
     func testAnUnreadLandingMakesNoRoom() {

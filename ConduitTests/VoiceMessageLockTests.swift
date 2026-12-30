@@ -437,6 +437,65 @@ final class VoiceMessageLockTests: XCTestCase {
         }
     }
 
+    // MARK: - With the composer's files (issue 5631)
+
+    private func photo() throws -> Attachment {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("receipt-\(UUID().uuidString).jpg")
+        try Data([1]).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return Attachment(id: UUID().uuidString, name: "receipt.jpg", uri: url.absoluteString, mimeType: "image/jpeg", kind: .image)
+    }
+
+    func testTheComposersPhotosGoWithAVoiceMessageAndKeepItFromSteering() async throws {
+        for running in [false, true] {
+            let rig = Rig()
+            let harness = makeHarness()
+            openChat("chat-a", in: harness)
+            harness.appState.busyInputMode = .steer
+            if running { harness.appState.turnState = .running }
+            await harness.appState.startVoiceMessage(recorder: rig.recorder)
+            rig.recorder.isHeld = true
+            rig.recorder.lock()
+            rig.feed(seconds: 1)
+
+            let picture = try photo()
+            let sent = await harness.appState.sendVoiceMessageWhenStopped(
+                take: rig.recorder.take, files: [picture], recorder: rig.recorder
+            )
+
+            XCTAssertTrue(sent)
+            XCTAssertEqual(harness.transport.uploads, ["chat-a", "chat-a"], "the audio and the photo")
+            XCTAssertEqual(harness.transport.prompts.count, 1, "one message")
+            XCTAssertTrue(harness.transport.steers.isEmpty)
+            XCTAssertEqual(harness.transport.queuedPrompts.isEmpty, !running, "files wait their turn")
+            XCTAssertEqual(harness.appState.messages.last { $0.role == .user }?.attachments?.count, 2)
+        }
+    }
+
+    /// The plugin sends one file, so with a photo along the phone sends it.
+    func testAMessageHermesWritesOutGoesFromThePhoneWithItsPhotos() async throws {
+        for other in [nil, "chat-b"] {
+            let rig = Rig(fails: .settling)
+            let (harness, asked) = arrivalHarness([["state": "sent", "status": "started", "text": "x"]])
+            // Its words as heard here stand in, with no Hermes to ask.
+            await harness.appState.startVoiceMessage(recorder: rig.recorder)
+            rig.recorder.isHeld = true
+            rig.recorder.lock()
+            rig.feed(seconds: 1)
+            let take = rig.recorder.take
+            if let other { harness.appState.activeSessionId = other }
+
+            let picture = try photo()
+            let sent = await harness.appState.sendVoiceMessageWhenStopped(take: take, files: [picture], recorder: rig.recorder)
+
+            XCTAssertTrue(sent)
+            XCTAssertTrue(asked.calls.isEmpty)
+            XCTAssertEqual(harness.transport.uploads, ["chat-a", "chat-a"])
+            XCTAssertEqual(harness.transport.prompts.map(\.session), ["chat-a"])
+            XCTAssertTrue(rig.store.messages().isEmpty)
+        }
+    }
+
     // MARK: - Written out by Hermes (issue 5291)
 
     /// A chat on a Hermes that writes voice messages out, whose answers are

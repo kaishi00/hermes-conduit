@@ -2394,7 +2394,7 @@ struct BotRosterView: View {
     @ViewBuilder
     private var groupSection: some View {
         if showsGroupSection {
-            Section(AppLocalization.string("Group Chats", table: .bots)) {
+            Section(AppLocalization.string("Group Chats")) {
                 groupRows
                     .modifier(HomeRoomLooksReader())
                 if showsNewGroup {
@@ -2419,7 +2419,7 @@ struct BotRosterView: View {
     private var homeGroupSection: some View {
         if showsHomeGroupSection {
             HStack(alignment: .center) {
-                BotsHomeBandLabel(text: AppLocalization.string("Group Chats", table: .bots))
+                BotsHomeBandLabel(text: AppLocalization.string("Group Chats"))
                 Spacer(minLength: 8)
                 if showsNewGroup {
                     BotsHomeNewGroupButton(action: startNewGroup)

@@ -592,7 +592,7 @@ struct V2ChatsView: View {
     /// The saved settings the list and its top bar read through `updates`.
     static let defaultsKeys = [
         presentationKey, filterKey, expandedNestsKey, V2MainButtonPreference.key,
-        ProjectChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
+        ProjectChatsInChats.key, GroupChatsInChats.key, HiddenChatProjects.key, HiddenChatSources.key,
         V2SessionsBarPreferences.Profiles.key, V2SessionsBarPreferences.showsProjectsKey,
         OtherAppOffer.pairedComputerKey,
     ]
@@ -1350,11 +1350,13 @@ struct V2ChatsView: View {
                 systemImage: "envelope.open",
                 // The saved rows aren't the live list it marks.
                 disabled: appState.isShowingSavedChatList || !(sourceRows(nil).contains { appState.isSessionUnread($0) }
-                    || appState.chatListGroupChats(openRoomID: nil).contains(where: \.isUnread))
+                    || (GroupChatsInChats.isOn(in: updates.defaults)
+                        && appState.chatListGroupChats(openRoomID: nil).contains(where: \.isUnread)))
             ) {
                 Haptics.light()
                 appState.markAllSessionsRead()
-                appState.markChatListGroupChatsRead()
+                // Hidden here, they keep their dots in Bots.
+                if GroupChatsInChats.isOn(in: updates.defaults) { appState.markChatListGroupChatsRead() }
             }
         ]))
         return items
@@ -1434,7 +1436,7 @@ struct V2ChatsView: View {
     /// the ones unticked leave the list, for this profile on this dashboard
     /// (issue 3483). Their own filter above still lists them.
     private func sourcesShownMenu(refresh: @escaping HeldMenu.Refresh) -> UIMenuElement {
-        HeldMenu.submenu(AppLocalization.string("Show in Chats", table: .chat), systemImage: "eye") {
+        HeldMenu.submenu(AppLocalization.string("Show in Chats"), systemImage: "eye") {
             let hidden = hiddenSources
             let toggles = hideableSources.map { source in
                 HeldMenu.toggle(
@@ -1890,7 +1892,7 @@ struct V2ChatsView: View {
         let expanded = expandedNestIDs
         let layout = SidebarOfflineLayout.visibility(
             showingProjects: false,
-            // Browsing, a list with no chats says so under the group chats.
+            // Browsing, a list with no chats says so over the group chats.
             displayedSessionsEmpty: displayed.isEmpty && workMatches.isEmpty && contentRows.isEmpty && pageRows.isEmpty
                 && (groupChats.isEmpty || sectionsCollapsible),
             isLoadingList: appState.isLoadingChatList
@@ -1944,10 +1946,6 @@ struct V2ChatsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 12, trailing: 16))
-            }
-
-            if layout.liveSections && !groupChats.isEmpty {
-                groupChatsSection(groupChats)
             }
 
             if layout.loadingState {
@@ -2022,6 +2020,7 @@ struct V2ChatsView: View {
                 ForEach(dashboards, id: \.id) { group in
                     combinedDashboardSection(group.dashboardID, profile: group.profile, nodes: group.items, expanded: expanded)
                 }
+                if !groupChats.isEmpty { groupChatsSection(groupChats) }
             } else {
                 if layout.liveSections && !sections.pinned.isEmpty {
                     collapsibleSection(.pinned, nodes: sections.pinned, expanded: expanded)
@@ -2032,6 +2031,8 @@ struct V2ChatsView: View {
                     ForEach(dateGroups.above) { group in
                         collapsibleSection(group.section, nodes: group.nodes, expanded: expanded)
                     }
+                    // Under the pinned chats and today's (issue 5660).
+                    if !groupChats.isEmpty { groupChatsSection(groupChats) }
                     ForEach(categorized.headings) { heading in
                         categorySection(heading, shown: shown, expanded: expanded)
                     }
@@ -2224,11 +2225,14 @@ struct V2ChatsView: View {
 
     /// What the group chats' poll reads for; nil while nothing shows them.
     private var groupChatsPollID: String? {
-        guard appState.isConnected, scenePhase == .active, isShown, listInView else { return nil }
+        guard appState.isConnected, scenePhase == .active, isShown, listInView,
+              GroupChatsInChats.lists(in: updates.defaults, searching: isSearching) else { return nil }
         return "\(appState.activeDashboardID?.uuidString ?? "")|\(appState.isAllProfilesChatsOn)"
     }
 
     private func groupChats(_ selection: V2FilterSelection, query: String) -> [ChatListGroupChat] {
+        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard GroupChatsInChats.lists(in: updates.defaults, searching: searching) else { return [] }
         var openRoomID: String?
         if case .room(let id) = openBeside { openRoomID = id }
         return ChatListGroupChat.matching(
@@ -2239,7 +2243,7 @@ struct V2ChatsView: View {
         )
     }
 
-    /// Group chats over the chats (desktop#2649), as Bots Home's rows: the
+    /// Group chats among the chats (desktop#2649), as Bots Home's rows: the
     /// first few until Show more, or every match of a search or Unread.
     private func groupChatsSection(_ chats: [ChatListGroupChat]) -> some View {
         let preview = sectionsCollapsible ? ChatListGroupChat.preview(chats) : chats

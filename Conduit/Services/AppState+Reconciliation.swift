@@ -3486,7 +3486,10 @@ extension AppState {
             sessionIDs: sessionIDs,
             includePendingClarifications: restorePendingDecisionCards,
             includePendingApprovals: restorePendingDecisionCards,
-            includePendingTools: result.snapshot.running != false
+            includePendingTools: result.snapshot.running != false,
+            // A host that doesn't say may have stopped the turn meanwhile
+            // (issue 5668); a start it replays brings a running one's back.
+            restoresToolLimits: result.snapshot.running == true
         )
         // Hermes' rows don't hold the chat's own notes: a refresh of the same
         // chat keeps them, a resume of another chat leaves them behind.

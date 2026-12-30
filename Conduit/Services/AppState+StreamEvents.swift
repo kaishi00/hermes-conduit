@@ -613,8 +613,10 @@ extension AppState {
                 // it: the same words replayed after a resync aren't a live
                 // reply (issue 3216).
                 dropStreamedWordsSaved(beforeToolAt: known)
-                // A running card kept by an older version has no limit.
-                if let limit, messages[known].tool?.status == .running, messages[known].tool?.limit == nil {
+                // A running card kept by an older version has no limit. Nor
+                // has one its turn stopped on (`endStepBars`), and a replay
+                // after that leaves it so (issue 5668).
+                if let limit, turnState.isRunning, messages[known].tool?.status == .running, messages[known].tool?.limit == nil {
                     messages[known].tool?.limit = limit
                 }
                 return

@@ -84,9 +84,11 @@ extension AppState {
     /// Returns false when it couldn't: the recording stays, with a reason,
     /// so it can be sent again or thrown away. Another chat opened since
     /// Send was tapped doesn't get it, and doesn't stop it: it goes on to
-    /// its own chat (`sendVoiceMessageToItsChat`).
+    /// its own chat (`sendVoiceMessageToItsChat`). `files`: what was
+    /// attached in its chat's composer, which goes with it as it does with
+    /// typed words (issue 5631); the composer takes them back on false.
     @discardableResult
-    func sendRecordedVoiceMessage(recorder: VoiceMessageRecorder = .shared) async -> Bool {
+    func sendRecordedVoiceMessage(files: [Attachment] = [], recorder: VoiceMessageRecorder = .shared) async -> Bool {
         // The composer's own limit (Settings), as for any attached file.
         let limitMegabytes = AttachmentSizeLimit.clampedMegabytes(
             UserDefaults.standard.object(forKey: AttachmentSizeLimit.preferenceKey) as? Int
@@ -108,7 +110,7 @@ extension AppState {
             await waitForChatOnScreenToSettle()
         }
         guard voiceMessageIsForChatOnScreen(recorder) else {
-            return await sendVoiceMessageToItsChat(recorder: recorder, limitMegabytes: limitMegabytes)
+            return await sendVoiceMessageToItsChat(files: files, recorder: recorder, limitMegabytes: limitMegabytes)
         }
         if let reason = voiceMessageUnavailableReason {
             recorder.errorMessage = reason
@@ -152,7 +154,7 @@ extension AppState {
         }
         // Another chat opened while it was copied: it goes to its own.
         guard activeSessionId == context.sessionID else {
-            return await sendVoiceMessageToItsChat(recorder: recorder, limitMegabytes: limitMegabytes, staged: attachment)
+            return await sendVoiceMessageToItsChat(files: files, recorder: recorder, limitMegabytes: limitMegabytes, staged: attachment)
         }
         Haptics.medium()
         // From here the message may reach the chat even when the send
@@ -161,9 +163,11 @@ extension AppState {
         recorder.noteSendStarted()
         // The chat's own Hermes, on another combined dashboard too.
         if onChatRuntimeValue(unreachable: false, { hermesWritesVoiceMessage(recording) }) {
-            return await submitVoiceMessageForWriting(recording, attachment: attachment, context: context, recorder: recorder)
+            return await submitVoiceMessageForWriting(
+                recording, attachment: attachment, files: files, context: context, recorder: recorder
+            )
         }
-        let sent = await submitVoiceMessage(recording, attachment: attachment, context: context)
+        let sent = await submitVoiceMessage(recording, attachment: attachment, files: files, context: context)
         guard sent else {
             // Another chat opened while it was on its way: it may have
             // reached Hermes all the same, so it isn't sent again on its
@@ -192,11 +196,12 @@ extension AppState {
     /// The recording as the open chat's next turn, its audio with it. With a
     /// reply running it follows the chat's During a response, as typed words
     /// do (issue 5246): Steer and Interrupt take text alone, so the words go
-    /// without the audio; with Queue, or without all of its words, the
-    /// recording waits its turn as any file does.
+    /// without the audio; with Queue, without all of its words, or with
+    /// other files along, the recording waits its turn as any file does.
     private func submitVoiceMessage(
         _ recording: VoiceMessageRecorder.Recording,
         attachment: Attachment,
+        files: [Attachment],
         context: ComposerSubmissionContext
     ) async -> Bool {
         let prompt = VoiceMessage.promptText(
@@ -207,8 +212,8 @@ extension AppState {
         let words = recording.transcriptIsComplete
             ? recording.transcript.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let mode = chatBusyInputMode
-        guard mode != .queue, !words.isEmpty else {
-            return await submitComposer(text: prompt, attachments: [attachment], context: context)
+        guard mode != .queue, !words.isEmpty, files.isEmpty else {
+            return await submitComposer(text: prompt, attachments: [attachment] + files, context: context)
         }
         // Whether a reply runs is the send's to say: it asks Hermes first
         // when this phone's own idea may be old.
@@ -239,6 +244,7 @@ extension AppState {
     private func submitVoiceMessageForWriting(
         _ recording: VoiceMessageRecorder.Recording,
         attachment: Attachment,
+        files: [Attachment],
         context: ComposerSubmissionContext,
         recorder: VoiceMessageRecorder
     ) async -> Bool {
@@ -248,7 +254,7 @@ extension AppState {
         attachment.voiceSeconds = recording.duration
         attachment.voiceHeard = recording.transcript
         let sent = await submitComposer(
-            text: VoiceMessage.unwrittenText(duration: recording.duration), attachments: [attachment], context: context
+            text: VoiceMessage.unwrittenText(duration: recording.duration), attachments: [attachment] + files, context: context
         )
         guard sent else {
             keepVoiceMessageForItsChat(handedOff, kept: kept, recorder: recorder, mayHaveGone: true)
@@ -340,8 +346,10 @@ extension AppState {
     /// chat, or the send failed), it
     /// stays kept for its chat and comes back there, ready to send
     /// (issue 4223's KeptVoiceMessageStore), and the composer says so.
-    /// `staged`: its attachment, already copied for the send.
+    /// `files` go with it; `staged`: its attachment, already copied for
+    /// the send.
     private func sendVoiceMessageToItsChat(
+        files: [Attachment],
         recorder: VoiceMessageRecorder,
         limitMegabytes: Int,
         staged: Attachment? = nil
@@ -354,12 +362,19 @@ extension AppState {
         // couldn't be marked (`noteSendStarted`'s write can fail quietly),
         // so this, not only the kept copy's `sendStarted`, says so.
         var promptTried = false
+        // Left staged, the pictures would ride on that chat's next message.
+        var stagedImagePaths: [String] = []
+        let sender = self.client
         func notSent(_ reason: String? = nil) -> Bool {
             if let copy = attachment.flatMap({ URL(string: $0.uri) }) { try? FileManager.default.removeItem(at: copy) }
+            if !stagedImagePaths.isEmpty, let target, let sender {
+                let paths = stagedImagePaths
+                Task { for path in paths { try? await sender.detachImage(target, path: path) } }
+            }
             keepVoiceMessageForItsChat(recording, kept: kept, recorder: recorder, reason: reason, mayHaveGone: promptTried)
             return false
         }
-        guard let target, let kept, let client else { return notSent() }
+        guard let target, let kept, let client = sender else { return notSent() }
         // The server, profile and connection it was recorded on, still: a
         // switch while its audio went up would send it from another. And
         // its runtime id still its chat's: a read-back may hand that id to
@@ -385,7 +400,11 @@ extension AppState {
         do {
             // The check just above covers before its audio goes up;
             // `isCurrent` covers after (an upload under way isn't stopped).
-            fileReferences = try await stageAttachments([file], client: client, sessionId: target, isCurrent: stillWhereItWasRecorded).fileReferences
+            let up = try await stageAttachments(
+                [file] + files, client: client, sessionId: target, isCurrent: stillWhereItWasRecorded
+            )
+            fileReferences = up.fileReferences
+            stagedImagePaths = up.stagedImagePaths
         } catch {
             lifecycleLog.notice("voice message for a left chat: attachment failed \(String(describing: type(of: error)), privacy: .public)")
             return notSent()
@@ -393,10 +412,14 @@ extension AppState {
         var transcript = recording.transcript
         var isComplete = recording.transcriptIsComplete
         if hermesWritesVoiceMessage(recording) {
-            recorder.noteSendStarted(of: recording)
-            promptTried = true
+            // The plugin sends one file: with others along, the words are
+            // written out for here and it all goes in one prompt.
+            if files.isEmpty {
+                recorder.noteSendStarted(of: recording)
+                promptTried = true
+            }
             do {
-                if try await sendVoiceMessageOnArrival(
+                if files.isEmpty, try await sendVoiceMessageOnArrival(
                     seconds: recording.duration, reference: fileReferences.first, sessionID: target, client: client,
                     // Never steering the reply of a chat that was left, as below.
                     busy: .queue
@@ -524,6 +547,7 @@ extension AppState {
     @discardableResult
     func sendVoiceMessageWhenStopped(
         take: UInt64,
+        files: [Attachment] = [],
         recorder: VoiceMessageRecorder = .shared,
         startWait: Duration = .seconds(5),
         finishWait: Duration = .seconds(10)
@@ -564,6 +588,6 @@ extension AppState {
             }
         }
         guard !Task.isCancelled, recorder.take == take, recorder.phase == .recorded else { return false }
-        return await sendRecordedVoiceMessage(recorder: recorder)
+        return await sendRecordedVoiceMessage(files: files, recorder: recorder)
     }
 }

@@ -52,17 +52,24 @@ enum CarPlayVoiceState: String, CaseIterable, Equatable {
     /// The titles for this state on a template built for `controls`. Ready
     /// also names the chat Listen talks in, so the driver knows where the
     /// next words go; the plain title stays as the short variant.
+    /// Listening with the microphone off says so instead (issue 5637):
+    /// Paused in classic Voice, which also pauses it after a long silence,
+    /// Muted in a live call, as its button offers Listen or Unmute.
     func titleVariants(controls: CarPlayVoiceControls) -> [String] {
+        var plain = titleVariants
+        if self == .listening, controls.isMicrophoneMuted {
+            plain = [controls.isClassic ? AppLocalization.string("Paused") : AppLocalization.string("Muted")]
+        }
         if self == .error, let words = controls.guest?.error { return [words, titleVariants.last ?? words] }
         // A guest's call names the bot and its owner throughout: two owners can share bots of one name.
         if let guest = controls.guest, [.listening, .processing, .responding].contains(self) {
             let named = controls.chatTitle.flatMap { title in
-                titleVariants.last.map { $0 + " · " + Self.shortenedChatTitle(title) }
+                plain.last.map { $0 + " · " + Self.shortenedChatTitle(title) }
             }
-            return [self == .processing ? guest.processing : nil, named].compactMap { $0 } + titleVariants
+            return [self == .processing ? guest.processing : nil, named].compactMap { $0 } + plain
         }
         guard self == .ready, let chatTitle = controls.chatTitle else {
-            return titleVariants(errorIssue: controls.errorIssue)
+            return self == .error ? titleVariants(errorIssue: controls.errorIssue) : plain
         }
         let shortened = Self.shortenedChatTitle(chatTitle)
         return [AppLocalization.string("Ready · \(shortened)", table: .watchCarPlay)] + titleVariants

@@ -206,6 +206,17 @@ extension SessionNestingModelTests {
 
     // MARK: - Group Chats (desktop#2649)
 
+    /// Issue 5660: shown until hidden, and a search still finds them then.
+    func testHiddenGroupChatsAreListedOnlyByASearch() {
+        let suite = "ChatListSectionsTests.groupChats.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(GroupChatsInChats.lists(in: defaults, searching: false))
+        defaults.set(false, forKey: GroupChatsInChats.key)
+        XCTAssertFalse(GroupChatsInChats.lists(in: defaults, searching: false))
+        XCTAssertTrue(GroupChatsInChats.lists(in: defaults, searching: true))
+    }
+
     private func listedRoom(_ id: String, unread: Bool = false, open: Bool = false, far: UUID? = nil) -> ChatListGroupChat {
         let room = GroupRoom(roomID: id, name: id.capitalized, members: [], authorityGatewayID: "gw", authorityEpoch: 1,
                              revision: 1, createdAt: 0, updatedAt: 0, disbandedAt: nil, latestSeq: nil)

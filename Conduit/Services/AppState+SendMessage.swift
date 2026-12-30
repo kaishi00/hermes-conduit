@@ -325,10 +325,14 @@ extension AppState {
         do {
             var arrived: VoiceMessageArrival.Sent?
             if let voice = unwrittenVoice, let seconds = voice.voiceSeconds {
-                arrived = try await sendVoiceMessageOnArrival(
-                    seconds: seconds, reference: fileReferences.first, sessionID: sessionId, client: client,
-                    busy: chatBusyInputMode
-                )
+                // The plugin sends one file: with others along (issue
+                // 5631), the words are asked for and it goes from here.
+                if attachments.count == 1 {
+                    arrived = try await sendVoiceMessageOnArrival(
+                        seconds: seconds, reference: fileReferences.first, sessionID: sessionId, client: client,
+                        busy: chatBusyInputMode
+                    )
+                }
                 let written: String
                 if let arrived {
                     written = arrived.bubbleText

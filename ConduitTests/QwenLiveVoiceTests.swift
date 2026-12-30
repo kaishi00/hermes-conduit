@@ -556,14 +556,17 @@ extension HermesVoiceGatewayTimeoutTests {
         let short = Self.tokenPlanToken()
         XCTAssertTrue(short.isQwenTokenPlan)
         XCTAssertEqual(try QwenLiveSocket.request(token: short).value(forHTTPHeaderField: "Authorization"), "Bearer st-plan")
-        let plan = Self.tokenPlanToken("sk-sp-plan")
-        XCTAssertEqual(try QwenLiveSocket.request(token: plan).value(forHTTPHeaderField: "Authorization"), "Bearer sk-sp-plan")
-        XCTAssertFalse(plan.connectURL.absoluteString.contains("sk-sp-plan"))
-        let elsewhere = GeminiLiveToken(token: "sk-sp-plan", expiresAt: nil, newSessionExpiresAt: nil,
-            model: "qwen3.8-omni-flash-realtime",
-            webSocketURL: URL(string: "wss://workspace.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime")!, provider: .qwen)
-        XCTAssertFalse(elsewhere.isQwenTokenPlan)
-        XCTAssertThrowsError(try QwenLiveSocket.request(token: elsewhere), "a plan key never goes to a workspace host")
+        // A personal plan's key and a team seat's (issue 5664).
+        for key in ["sk-sp-plan", "sk-spd-team"] {
+            let plan = Self.tokenPlanToken(key)
+            XCTAssertEqual(try QwenLiveSocket.request(token: plan).value(forHTTPHeaderField: "Authorization"), "Bearer " + key)
+            XCTAssertFalse(plan.connectURL.absoluteString.contains(key))
+            let elsewhere = GeminiLiveToken(token: key, expiresAt: nil, newSessionExpiresAt: nil,
+                model: "qwen3.8-omni-flash-realtime",
+                webSocketURL: URL(string: "wss://workspace.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime")!, provider: .qwen)
+            XCTAssertFalse(elsewhere.isQwenTokenPlan)
+            XCTAssertThrowsError(try QwenLiveSocket.request(token: elsewhere), "a plan key never goes to a workspace host")
+        }
         let permanent = GeminiLiveToken(token: "sk-other", expiresAt: nil, newSessionExpiresAt: nil,
             model: short.model, webSocketURL: short.webSocketURL, provider: .qwen)
         XCTAssertThrowsError(try QwenLiveSocket.request(token: permanent))
