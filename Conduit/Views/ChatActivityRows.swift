@@ -770,8 +770,7 @@ struct ChatStepGroup: Equatable {
             }
             guard !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             // Words that draw a board stay out with it (LineBoards).
-            flags[index] = !introduces && (message.historyCommentary != nil
-                || message.aside == .live
+            flags[index] = !introduces && (message.historyCommentary != nil || message.aside == .live
                 || (message.aside == .beforeTool && answered))
                 && !(message.content.contains("::conduit-board") && !LineBoards.ids(in: message.content).isEmpty)
             if !flags[index] { answered = true }

@@ -239,6 +239,29 @@ extension ChatTypographyTests {
         XCTAssertEqual(ChatStepSummaries.sideQuestionAnswer(["ok": true, "text": "I checked the relay."]), "I checked the relay.")
     }
 
+    /// The words saved with a call fold while the turn runs, so Explain on a
+    /// section they start reads the section the row drew (#5641).
+    @MainActor
+    func testARunningTurnsSectionStartingWithSavedWordsIsExplained() async throws {
+        let defaults = makeScratchDefaults("StepSummaryRunningSectionTests")
+        let state = AppState(
+            defaults: defaults,
+            loadSavedConnection: false,
+            sessionPresentationCache: SessionPresentationCache(defaults: defaults)
+        )
+        state.stepSummarySender = { _ in ["ok": true, "text": "  "] }
+        state.activeSessionId = "s1"
+        state.chatDisplayPreferences.foldsProgressNotes = true
+        state.isBusy = true
+        let user = ChatMessage(id: "u", role: .user, content: "Deploy it", timestamp: "2026-12-30T09:00:00Z")
+        var words = ChatMessage(id: "n", role: .assistant, content: "Checking the relay", timestamp: "2026-12-30T09:00:10Z")
+        words.aside = .beforeTool
+        state.messages = [user, words, summaryStep("call_abcdefghijkl1")]
+
+        state.explainStepRun(firstMessageID: "n")
+        XCTAssertEqual(state.stepSummaryRequested.count, 1, "the section's call is asked about")
+    }
+
     func testProgressNotesBoundTheWorkedRunWithoutCountingAsSteps() {
         let user = ChatMessage(id: "u", role: .user, content: "Find dinner", timestamp: "2026-10-24T09:00:00Z")
         let reply = ChatMessage(id: "a", role: .assistant, content: "Here you go", timestamp: "2026-10-24T09:01:00Z")
