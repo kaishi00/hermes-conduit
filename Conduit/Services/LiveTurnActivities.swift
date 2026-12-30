@@ -24,7 +24,7 @@ enum LiveTurnProgress {
             // Interim commentary is the Codex runtime's only text carrier.
             next.phase = HermesTurnPhase.writing.rawValue
             next.tool = nil
-        case .toolStart(_, let name, _, _):
+        case .toolStart(_, let name, _, _, _):
             if name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "clarify" {
                 next.phase = HermesTurnPhase.input.rawValue
                 next.tool = nil

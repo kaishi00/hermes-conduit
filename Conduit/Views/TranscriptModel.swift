@@ -100,6 +100,8 @@ struct TranscriptWorkingLine: Equatable {
     var startedAt: Date?
     /// Another device is getting this chat's reply.
     var repliesElsewhere = false
+    /// How far the tool running now is.
+    var bar: ToolStepBar?
 }
 
 /// What an update changed, by row id: rows that came, rows that went,

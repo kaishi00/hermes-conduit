@@ -181,7 +181,12 @@ enum StreamEventParser {
             // A wrapper resolved here shows the tool's own arguments, as saved
             // history does, not the envelope (whose `name` read as the subject).
             if let call = Self.wrappedCall(payload) {
-                return .toolStart(sessionId: sessionId, toolName: call.name, toolInput: call.arguments, toolID: toolID)
+                return .toolStart(
+                    sessionId: sessionId, toolName: call.name, toolInput: call.arguments, toolID: toolID,
+                    limit: ToolStepLimit.of(
+                        toolName: call.name, arguments: call.arguments, deadline: payload?["deadline_s"]?.doubleValue
+                    )
+                )
             }
             let name = payload?["name"]?.stringValue ?? ""
             let input = payload?["args_text"]?.descriptiveStringValue
@@ -189,7 +194,23 @@ enum StreamEventParser {
                 ?? payload?["input"]?.descriptiveStringValue
                 ?? payload?["arguments"]?.descriptiveStringValue
                 ?? payload?["args"]?.descriptiveStringValue
-            return .toolStart(sessionId: sessionId, toolName: name, toolInput: input, toolID: toolID)
+            let limit = ToolStepLimit.of(
+                toolName: name,
+                arguments: (payload?["args"] ?? payload?["arguments"])?.anyValue,
+                deadline: payload?["deadline_s"]?.doubleValue
+            )
+            return .toolStart(sessionId: sessionId, toolName: name, toolInput: input, toolID: toolID, limit: limit)
+
+        case "tool.progress":
+            guard let toolID = payload?["tool_id"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !toolID.isEmpty,
+                  let progress = ToolStepProgress(
+                      progress: payload?["progress"]?.doubleValue,
+                      total: payload?["total"]?.doubleValue,
+                      percent: payload?["percent"]?.doubleValue,
+                      message: payload?["message"]?.stringValue
+                  ) else { return nil }
+            return .toolProgress(sessionId: sessionId, toolID: toolID, progress: progress)
 
         case "tool.complete", "tool_result":
             let name = Self.liveToolName(payload)

@@ -878,6 +878,34 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertNil(state.messages[answer].aside)
     }
 
+    /// A running call's own progress lands on its card, and ends with it.
+    func testToolProgressLandsOnItsRunningCard() throws {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        let limit = ToolStepLimit(seconds: 60, isWait: true)
+
+        state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "upscale", toolInput: nil, toolID: "t1", limit: limit))
+        XCTAssertEqual(state.messages.last?.tool?.limit, limit)
+        state.handleStreamEvent(try frame(#"""
+        {"type": "tool.progress", "session_id": "stored-a", "payload": {"tool_id": "t1", "percent": 40, "message": "Picture 2 of 5"}}
+        """#))
+        // Words alone keep the share it last gave.
+        state.handleStreamEvent(try frame(#"""
+        {"type": "tool.progress", "session_id": "stored-a", "payload": {"tool_id": "t1", "message": "Saving"}}
+        """#))
+        XCTAssertEqual(state.messages.last?.tool?.progress?.fraction, 0.4)
+        XCTAssertEqual(state.messages.last?.tool?.progress?.message, "Saving")
+
+        state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "upscale", toolOutput: "ok", toolID: "t1"))
+        let finished = state.messages
+        XCTAssertNil(finished.last?.tool?.progress)
+        state.handleStreamEvent(try frame(#"""
+        {"type": "tool.progress", "session_id": "stored-a", "payload": {"tool_id": "t1", "percent": 90}}
+        """#))
+        XCTAssertEqual(state.messages, finished, "one that lands late says nothing")
+    }
+
     /// Streamed commentary beside a tool call (`already_streamed: true`) is
     /// sealed once and kept when the turn completes, instead of vanishing
     /// with the partials.

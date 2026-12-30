@@ -93,7 +93,7 @@ final class StreamEventParserTests: XCTestCase {
             case .messageDelta(_, let text): return text
             case .messageInterim(_, let text, _): return "|interim:\(text)"
             case .messageComplete(_, _, let content, _, _): return "|complete:\(content ?? "nil")"
-            case .toolStart(_, let name, _, _): return "|tool:\(name)"
+            case .toolStart(_, let name, _, _, _): return "|tool:\(name)"
             default: return "|other"
             }
         }.joined()
@@ -462,18 +462,88 @@ final class StreamEventParserTests: XCTestCase {
         let event = parse(#"""
         {"type": "tool.start", "session_id": "s1", "payload": {"name": "web_search", "args_text": "query=test"}}
         """#)
-        guard case .toolStart(_, let toolName, let toolInput, _) = event else {
+        guard case .toolStart(_, let toolName, let toolInput, _, _) = event else {
             return XCTFail("Expected toolStart")
         }
         XCTAssertEqual(toolName, "web_search")
         XCTAssertEqual(toolInput, "query=test")
     }
 
+    /// A wait's length and a command's time limit come from the call's own
+    /// arguments; nothing is guessed (desktop#2691).
+    func testToolStartSaysHowLongTheCallCanLast() {
+        func limit(_ payload: String) -> ToolStepLimit? {
+            let event = parse(#"{"type": "tool.start", "session_id": "s1", "payload": "# + payload + "}")
+            guard case .toolStart(_, _, _, _, let limit) = event else {
+                XCTFail("Expected toolStart")
+                return nil
+            }
+            return limit
+        }
+        let wait = ToolStepLimit(seconds: 20, isWait: true)
+        XCTAssertEqual(limit(#"{"name": "process_manage", "context": "wait p1", "args": {"action": "wait", "timeout": 20}}"#), wait)
+        XCTAssertEqual(limit(#"{"name": "process", "args": "{\"action\": \"wait\", \"timeout\": 20}"}"#), wait)
+        XCTAssertEqual(limit(#"{"name": "wait", "args": {"seconds": 20}}"#), wait)
+        XCTAssertEqual(limit(#"{"name": "terminal", "args": {"command": "make", "timeout": 300}}"#), ToolStepLimit(seconds: 300))
+        XCTAssertEqual(limit(#"{"name": "terminal", "args": {"command": "make"}, "deadline_s": 180}"#), ToolStepLimit(seconds: 180))
+        XCTAssertEqual(
+            limit(#"{"name": "tool_call", "args": {"name": "process_manage", "arguments": {"action": "wait", "timeout": 20}}}"#),
+            wait, "a call Tool Search made is read as the tool it ran"
+        )
+        XCTAssertNil(limit(#"{"name": "process_manage", "args": {"action": "list", "timeout": 20}}"#))
+        XCTAssertNil(limit(#"{"name": "terminal", "args": {"command": "make"}}"#))
+        XCTAssertNil(limit(#"{"name": "terminal", "args": {"command": "make", "timeout": 900}}"#), "Hermes moves it to the background")
+        XCTAssertNil(limit(#"{"name": "terminal", "args": {"command": "make", "timeout": 60, "background": true}}"#))
+    }
+
+    func testACommandsLimitShowsOnlyOnceItHasRunAWhile() throws {
+        let start = "2026-12-30T09:00:00Z"
+        let began = try XCTUnwrap(MessageTimestampFormatter.date(from: start))
+        func bar(_ limit: ToolStepLimit?, status: ToolActivity.Status = .running) -> ToolStepBar? {
+            ToolStepBar(ToolActivity(id: "t", name: "terminal", input: nil, output: nil, status: status, limit: limit), timestamp: start)
+        }
+        let command = try XCTUnwrap(bar(ToolStepLimit(seconds: 20)))
+        XCTAssertNil(command.share(at: began.addingTimeInterval(4)))
+        XCTAssertEqual(command.share(at: began.addingTimeInterval(10)), 0.5)
+        XCTAssertEqual(command.share(at: began.addingTimeInterval(60)), 1, "full past its limit")
+        XCTAssertEqual(bar(ToolStepLimit(seconds: 20, isWait: true))?.share(at: began), 0, "a wait shows from its start")
+        XCTAssertNil(bar(nil))
+        XCTAssertNil(bar(ToolStepLimit(seconds: 20), status: .complete))
+    }
+
+    func testACommandThatMovedToTheBackgroundIsTold() {
+        func moved(_ output: String?, tool: String = "terminal") -> Bool {
+            ToolStepLimit.movedToBackground(toolName: tool, output: output)
+        }
+        XCTAssertTrue(moved(#"{"status": "yielded_to_background", "session_id": "p1", "exit_code": null}"#))
+        XCTAssertTrue(moved(#"{"session_id": "p1", "promoted_from_foreground": true}"#))
+        XCTAssertTrue(moved(#"{"session_id": "p1", "background_reason": "long command"}"#))
+        XCTAssertFalse(moved(#"{"session_id": "p1", "output": "started"}"#), "started there on purpose")
+        XCTAssertFalse(moved(#"{"status": "yielded_to_background"}"#))
+        XCTAssertFalse(moved(#"{"status": "yielded_to_background", "session_id": "p1"}"#, tool: "process_manage"))
+        XCTAssertFalse(moved("session_id"))
+        XCTAssertFalse(moved(nil))
+    }
+
+    func testToolProgressIsReadAsAShareAndWords() {
+        func progress(_ payload: String) -> ToolStepProgress? {
+            guard case .toolProgress(_, "t1", let progress)? = parse(
+                #"{"type": "tool.progress", "session_id": "s1", "payload": "# + payload + "}"
+            ) else { return nil }
+            return progress
+        }
+        XCTAssertEqual(progress(#"{"tool_id": "t1", "progress": 3, "total": 4, "message": " Picture 3\n of 4 "}"#)?.fraction, 0.75)
+        XCTAssertEqual(progress(#"{"tool_id": "t1", "progress": 3, "total": 4, "message": " Picture 3\n of 4 "}"#)?.message, "Picture 3 of 4")
+        XCTAssertEqual(progress(#"{"tool_id": "t1", "percent": 140}"#)?.fraction, 1)
+        XCTAssertNil(progress(#"{"tool_id": "t1", "progress": 3}"#), "no total and no words: nothing to draw")
+        XCTAssertNil(progress(#"{"percent": 40}"#), "names no call")
+    }
+
     func testToolStartWithInputField() {
         let event = parse(#"""
         {"type": "tool.start", "session_id": "s1", "payload": {"name": "terminal", "input": "ls -la"}}
         """#)
-        guard case .toolStart(_, _, let toolInput, _) = event else {
+        guard case .toolStart(_, _, let toolInput, _, _) = event else {
             return XCTFail("Expected toolStart")
         }
         XCTAssertEqual(toolInput, "ls -la")
@@ -483,7 +553,7 @@ final class StreamEventParserTests: XCTestCase {
         let event = parse(#"""
         {"type": "tool_call", "session_id": "s1", "payload": {"name": "terminal", "arguments": {"command": "pwd"}}}
         """#)
-        guard case .toolStart(_, _, let toolInput, _) = event else {
+        guard case .toolStart(_, _, let toolInput, _, _) = event else {
             return XCTFail("Expected toolStart")
         }
         XCTAssertNotNil(toolInput)
@@ -494,7 +564,7 @@ final class StreamEventParserTests: XCTestCase {
         let start = parse(#"""
         {"type": "tool.start", "session_id": "s1", "payload": {"tool_id": " tool-1 ", "name": "terminal"}}
         """#)
-        guard case .toolStart(_, _, _, let startID) = start else {
+        guard case .toolStart(_, _, _, let startID, _) = start else {
             return XCTFail("Expected toolStart")
         }
         XCTAssertEqual(startID, "tool-1")
@@ -512,7 +582,7 @@ final class StreamEventParserTests: XCTestCase {
         let event = parse(#"""
         {"type": "tool.start", "session_id": "s1", "payload": {"tool_id": "  ", "name": "terminal"}}
         """#)
-        guard case .toolStart(_, _, _, let toolID) = event else {
+        guard case .toolStart(_, _, _, let toolID, _) = event else {
             return XCTFail("Expected toolStart")
         }
         XCTAssertNil(toolID)

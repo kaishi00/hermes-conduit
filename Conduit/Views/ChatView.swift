@@ -271,7 +271,8 @@ struct ChatView: View {
             // Its input, so a Tool Search batch names what it runs.
             toolInput: tool?.input,
             toolTitle: tool.flatMap(runningToolTitle(for:)),
-            startedAt: scan.startedAt
+            startedAt: scan.startedAt,
+            bar: scan.bar
         )
     }
 
@@ -291,12 +292,17 @@ struct ChatView: View {
     }
 
     static func runningTool(in messages: [ChatMessage]) -> ToolActivity? {
+        runningStep(in: messages)?.tool
+    }
+
+    /// The running tool's row.
+    static func runningStep(in messages: [ChatMessage]) -> ChatMessage? {
         // Back to the turn's start: a long turn can run many tools. A steer
         // joins the running turn rather than starting one.
         for message in messages.reversed() {
             if message.role == .user && !message.isSteer { return nil }
             if message.role == .tool, let tool = message.tool, tool.status == .running {
-                return tool
+                return message
             }
         }
         return nil
@@ -948,7 +954,8 @@ struct ChatView: View {
                 currentToolTitle: line.toolTitle,
                 isThinking: line.isThinking,
                 startedAt: line.startedAt,
-                repliesElsewhere: line.repliesElsewhere
+                repliesElsewhere: line.repliesElsewhere,
+                bar: line.bar
             )
         case .awaitingAgents(let count):
             ChatAwaitingAgentsLine(count: count) { appState.showAgentsSheet = true }
@@ -4825,6 +4832,7 @@ private struct SettledToolCardContent: View, Equatable {
             // Run on this computer: the step ran (or was refused) on the
             // user's computer, not the Hermes host.
             let place = ChatStepPlace(input: tool.input, output: running ? nil : tool.output)
+            let bar = ToolStepBar(tool, timestamp: message.timestamp)
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     let opens = !expanded
@@ -4854,6 +4862,13 @@ private struct SettledToolCardContent: View, Equatable {
                                     grouped: grouped,
                                     tone: .supporting
                                 )
+                                if let bar { ToolStepBarText(bar: bar) }
+                                if ToolStepLimit.movedToBackground(toolName: tool.name, output: tool.output) {
+                                    Text(AppLocalization.string("Moved to background", table: .chat))
+                                        .scaledFont(.caption2.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
                             }
                             // A started workstream's card says where it is
                             // now ("Working · Running df -h /", "Done ·
@@ -4865,6 +4880,8 @@ private struct SettledToolCardContent: View, Equatable {
                                                     fallback: label.action ?? ChatStepSubject.line(from: tool.input))
                                     .transition(.rowFoldSwap)
                             } else if !expanded, let subject = delivery?.message.flatMap({ ChatStepSubject.line(from: $0) })
+                                // What a running call says it is doing now.
+                                ?? tool.progress?.message
                                 ?? label.subjectLine
                                 ?? ChatStepSubject.line(from: tool.input)
                                 ?? ChatStepSubject.line(from: tool.output) {
@@ -4876,6 +4893,9 @@ private struct SettledToolCardContent: View, Equatable {
                                 ChatStepPlaceLine(place: place, subject: nil)
                                     .transition(.rowFoldSwap)
                             }
+                        }
+                        .overlay(alignment: .bottomLeading) {
+                            if let bar { ToolStepBarTrack(bar: bar).offset(y: 6) }
                         }
 
                         Spacer(minLength: 8)
@@ -6909,19 +6929,26 @@ final class ChatTurnScanCache {
         let isBusy: Bool
     }
     private var key: Key?
-    private var value: (tool: ToolActivity?, startedAt: Date?) = (nil, nil)
+    private var value: (tool: ToolActivity?, startedAt: Date?, bar: ToolStepBar?) = (nil, nil, nil)
     /// How many times the transcript was looked through, for tests.
     private(set) var lookups = 0
 
-    func scan(_ appState: AppState) -> (tool: ToolActivity?, startedAt: Date?) {
+    func scan(_ appState: AppState) -> (tool: ToolActivity?, startedAt: Date?, bar: ToolStepBar?) {
         let now = Key(chat: ObjectIdentifier(appState.shownChat), revision: appState.chatTranscriptRevision,
                       isBusy: appState.isBusy)
         if now == key { return value }
         key = now
         if now.isBusy { lookups += 1 }
-        value = now.isBusy
-            ? (ChatView.runningTool(in: appState.messages), ChatView.turnStart(in: appState.messages))
-            : (nil, nil)
+        guard now.isBusy else {
+            value = (nil, nil, nil)
+            return value
+        }
+        let step = ChatView.runningStep(in: appState.messages)
+        value = (
+            step?.tool,
+            ChatView.turnStart(in: appState.messages),
+            step.flatMap { step in step.tool.flatMap { ToolStepBar($0, timestamp: step.timestamp) } }
+        )
         return value
     }
 }

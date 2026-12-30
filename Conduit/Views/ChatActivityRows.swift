@@ -455,6 +455,8 @@ struct ChatWorkingLine: View {
     var startedAt: Date?
     /// Another device is getting the reply (it took the chat's stream).
     var repliesElsewhere = false
+    /// How far the running tool is, when it or its limit says.
+    var bar: ToolStepBar? = nil
     @Environment(\.chatRowState) private var rowState
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -492,6 +494,12 @@ struct ChatWorkingLine: View {
         if repliesElsewhere { return .connecting }
         if let currentToolName { return ConduitOrb.state(forTool: currentToolName) }
         return isThinking ? .composing : .working
+    }
+
+    /// The step's own card says it in words, so this is only drawn.
+    @ViewBuilder
+    private var barUnderWords: some View {
+        if let bar, !repliesElsewhere, petSaid == nil { ToolStepBarTrack(bar: bar).offset(y: 6) }
     }
 
     /// Counts on its own; this view doesn't re-render each second.
@@ -569,12 +577,14 @@ struct ChatWorkingLine: View {
                 line
                 timer
             }
+            .overlay(alignment: .bottomLeading) { barUnderWords }
         } else {
             HStack(spacing: 9) {
                 line
                 Spacer(minLength: 8)
                 timer.fixedSize()
             }
+            .overlay(alignment: .bottomLeading) { barUnderWords }
         }
     }
 }
