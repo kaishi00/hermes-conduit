@@ -740,11 +740,12 @@ struct ChatStepGroup: Equatable {
     }
 
     /// Which rows a worked section folds: steps, saved and live notes, and
-    /// words stored with the tool call they led into once a reply follows
-    /// them in the turn. Words nothing followed are the reply itself.
-    static func workFlags(_ messages: [ChatMessage]) -> [Bool] {
+    /// words stored with the tool call they led into while the turn runs or
+    /// once a reply follows them in the turn. Words nothing followed are the
+    /// reply itself.
+    static func workFlags(_ messages: [ChatMessage], running: Bool = false) -> [Bool] {
         var flags = [Bool](repeating: false, count: messages.count)
-        var answered = false
+        var answered = running
         // The turn's next call is a question or a board, past any words,
         // thinking or notices between: the words leading into it are part of
         // what it says. Read here, off the rows: a call can become a board
@@ -769,7 +770,8 @@ struct ChatStepGroup: Equatable {
             }
             guard !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             // Words that draw a board stay out with it (LineBoards).
-            flags[index] = !introduces && (message.historyCommentary != nil || message.aside == .live
+            flags[index] = !introduces && (message.historyCommentary != nil
+                || message.aside == .live
                 || (message.aside == .beforeTool && answered))
                 && !(message.content.contains("::conduit-board") && !LineBoards.ids(in: message.content).isEmpty)
             if !flags[index] { answered = true }

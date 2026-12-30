@@ -769,6 +769,7 @@ final class TranscriptScroller: ObservableObject {
         isInitialSync: Bool = false,
         isProvisional: Bool = false,
         foldsNotes: Bool = false,
+        running: Bool = false,
         activeSessionKey: ChatScrollSessionKey? = nil
     ) {
         ChatViewportTrace.shared.log("transcript n=\(messages.count) revision \(transcriptRevision)")
@@ -777,7 +778,7 @@ final class TranscriptScroller: ObservableObject {
         if let activeSessionKey {
             self.activeSessionKey = activeSessionKey
         }
-        let update = targetCache.update(for: messages, foldsNotes: foldsNotes)
+        let update = targetCache.update(for: messages, foldsNotes: foldsNotes, running: running)
         renderedTranscriptRevision = transcriptRevision
         mirroredViewportTransitionGeneration = viewportTransitionGeneration
         let followsProvisionalRows = transcriptIsProvisional

@@ -72,12 +72,20 @@ struct ChatMessageScrollTargetCache: Equatable {
     @EqualityIgnored private var lastMessages: [ChatMessage] = []
     /// Settings > Chat's Fold progress notes, as the runs were last placed.
     private var foldsNotes = false
+    /// Whether the chat's turn is running, as the worked sections were last
+    /// placed: a note with a tool call after it folds while the turn runs.
+    private var running = false
 
     @discardableResult
-    mutating func update(for messages: [ChatMessage], foldsNotes: Bool = false) -> ChatMessageScrollTargetCacheUpdate {
-        guard foldsNotes != self.foldsNotes else { return update(rows: messages) }
+    mutating func update(
+        for messages: [ChatMessage],
+        foldsNotes: Bool = false,
+        running: Bool = false
+    ) -> ChatMessageScrollTargetCacheUpdate {
+        guard foldsNotes != self.foldsNotes || running != self.running else { return update(rows: messages) }
         // The same rows fold another way: every run is placed again.
         self.foldsNotes = foldsNotes
+        self.running = running
         let change = update(rows: messages)
         guard !targets.isEmpty else { return change }
         placeSteps(from: 0)
@@ -304,7 +312,7 @@ struct ChatMessageScrollTargetCache: Equatable {
     private mutating func placeWork(from index: Int) {
         let start = targets[..<min(index, targets.count)].lastIndex { $0.message.startsATurn } ?? 0
         let rows = targets[start...].map(\.message)
-        let work = ChatStepGroup.workFlags(rows)
+        let work = ChatStepGroup.workFlags(rows, running: running)
         var prompts: [String: Int] = [:]
         for target in targets[..<start] where target.message.startsATurn {
             prompts[ChatStepGroup.Worked.prompt(of: target.message), default: 0] += 1
