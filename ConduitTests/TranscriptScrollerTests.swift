@@ -2542,9 +2542,12 @@ final class TranscriptScrollerTests: XCTestCase {
     /// The user's m0, then replies at one a minute with no message of
     /// theirs, m1 to m9, 400 tall each (issue 5670).
     private func makeBackgroundReplies(steps: Set<Int> = []) -> (TranscriptScroller, FakeTranscriptSurface) {
-        let rows = (0..<10).map { i in
-            ChatMessage(id: "m\(i)", role: i == 0 ? .user : steps.contains(i) ? .tool : .assistant,
-                        content: "Row \(i)", timestamp: "\(1_000_000 + i * 60)")
+        let rows = (0..<10).map { i -> ChatMessage in
+            var row = ChatMessage(id: "m\(i)", role: i == 0 ? .user : steps.contains(i) ? .tool : .assistant,
+                                  content: "Row \(i)", timestamp: "\(1_000_000 + i * 60)")
+            // Hermes' words whose tool calls came next.
+            if row.role == .assistant, steps.contains(i + 1) { row.aside = .beforeTool }
+            return row
         }
         let surface = FakeTranscriptSurface()
         let (scroller, _) = makeScroller(surface: surface, attached: false)

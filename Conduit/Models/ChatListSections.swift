@@ -148,15 +148,20 @@ enum ChatListSection: String, CaseIterable, Hashable {
     /// The day sections around the headings: today's roots, filed or not,
     /// as Today over them; the older roots in no category by day under
     /// them. With a Today band none of those is in Today, so a root without
-    /// a timestamp at their top joins Yesterday; with none, the day
-    /// sections are as before.
+    /// a timestamp at their top joins Yesterday. With no chat filed every
+    /// root is in `unfiled`, and its Today goes above too: what comes
+    /// between (Group Chats, the headings) is under Today either way.
     static func dayGroups(
         today: [SessionNesting.Node],
         unfiled: [SessionNesting.Node],
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> (above: [DateGroup], below: [DateGroup]) {
-        guard !today.isEmpty else { return ([], byDate(unfiled, now: now, calendar: calendar)) }
+        guard !today.isEmpty else {
+            let days = byDate(unfiled, now: now, calendar: calendar)
+            let above = days.prefix { $0.section == .today }
+            return (Array(above), Array(days.dropFirst(above.count)))
+        }
         return ([DateGroup(section: .today, nodes: today)], byDate(unfiled, first: .yesterday, now: now, calendar: calendar))
     }
 

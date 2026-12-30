@@ -984,17 +984,13 @@ final class TranscriptScroller: ObservableObject {
         }
         let start = user.map { $0 + 1 } ?? targets.startIndex
         guard let landing, landing >= start else { return user }
-        // A note a step follows is the same turn still at work: its reply
-        // stays under the message it answers.
-        let repliedBetween = targets[start..<landing].indices.contains {
-            Self.isReply(targets[$0]) && ![.tool, .reasoning].contains(targets[$0 + 1].message.role)
-        }
-        return repliedBetween ? landing : user
+        return targets[start..<landing].contains(where: Self.isReply) ? landing : user
     }
 
-    /// Hermes' words on a row of their own, not a note folded into a run.
+    /// What a turn ended with, not a note on the way to more work: that
+    /// one's reply stays under the message it answers.
     private static func isReply(_ target: ChatMessageScrollTarget) -> Bool {
-        target.message.role == .assistant && target.step == nil
+        target.message.isAssistantReply && target.message.aside == nil && target.step == nil
             && !target.message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
