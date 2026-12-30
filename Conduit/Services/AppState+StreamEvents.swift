@@ -241,7 +241,7 @@ extension AppState {
             sessionId = id
         case .messageComplete(let id, _, _, _, _):
             sessionId = id
-        case .toolStart(let id, _, _, _):
+        case .toolStart(let id, _, _, _, _):
             sessionId = id
         default:
             return
@@ -460,7 +460,7 @@ extension AppState {
                 .userMessage(let sessionId, _, _, _),
                 .messageInterrupted(let sessionId), .sessionBusy(let sessionId, _),
                 .sessionInfo(let sessionId, _), .sessionTitle(let sessionId, _, _),
-                .toolStart(let sessionId, _, _, _),
+                .toolStart(let sessionId, _, _, _, _), .toolProgress(let sessionId, _, _),
                 .toolComplete(let sessionId, _, _, _), .reviewSummary(let sessionId, _), .clarify(let sessionId, _), .clarifyExpire(let sessionId, _, _),
                 .approval(let sessionId, _), .approvalWithdrawn(let sessionId, _, _),
                 .inputPrompt(let sessionId, _), .inputPromptExpire(let sessionId, _, _),
@@ -580,7 +580,9 @@ extension AppState {
     /// A tool's start: its running card, after the reasoning and words
     /// before it. On a chat left mid-reply too (all-live stage 2), without
     /// what the start asks of the screen.
-    func applyToolStart(name: String, input: String?, eventToolID: String?, streamSessionId: String) {
+    func applyToolStart(
+        name: String, input: String?, eventToolID: String?, streamSessionId: String, limit: ToolStepLimit? = nil
+    ) {
         if actingOnChatOnScreen, name.lowercased() == "conduit_present" {
             // The tool may wait for the answer: show it once stored, from
             // the chat's own profile (a Bot Chat's bot).
@@ -611,6 +613,10 @@ extension AppState {
                 // it: the same words replayed after a resync aren't a live
                 // reply (issue 3216).
                 dropStreamedWordsSaved(beforeToolAt: known)
+                // A running card kept by an older version has no limit.
+                if let limit, messages[known].tool?.status == .running, messages[known].tool?.limit == nil {
+                    messages[known].tool?.limit = limit
+                }
                 return
             }
         } else if let running = messages.lastIndex(where: { $0.role == .tool && $0.tool?.status == .running }),
@@ -634,7 +640,7 @@ extension AppState {
             role: .tool,
             content: "",
             timestamp: Self.localTimestamp(),
-            tool: ToolActivity(id: stableToolID, name: name, input: input, output: nil, status: .running)
+            tool: ToolActivity(id: stableToolID, name: name, input: input, output: nil, status: .running, limit: limit)
         )
         messages.append(message)
         // A left chat's card is saved with its copy as its reply ends.
@@ -644,6 +650,17 @@ extension AppState {
             profile: presentationProfile(for: streamSessionId),
             sessionIDs: presentationCacheSessionIDs(for: streamSessionId)
         )
+    }
+
+    /// How far a running call says it is. One that lands after its call
+    /// ended, or names no card here, has nothing left to say.
+    func applyToolProgress(toolID: String, progress: ToolStepProgress) {
+        guard let index = messages.lastIndex(where: { $0.role == .tool && $0.tool?.id == toolID }),
+              let tool = messages[index].tool, tool.status == .running else { return }
+        let merged = progress.merged(over: tool.progress)
+        // Written only when it changes: every write redraws the transcript.
+        guard merged != tool.progress else { return }
+        messages[index].tool?.progress = merged
     }
 
     /// A tool's result: its card completes in place. On a chat left
@@ -1012,10 +1029,13 @@ extension AppState {
             // active-session stream gate in handleStreamEvent(_:).
             break
 
-        case .toolStart(_, let name, let input, let eventToolID):
+        case .toolStart(_, let name, let input, let eventToolID, let limit):
             finalizePendingStreamingCompletion()
-            applyToolStart(name: name, input: input, eventToolID: eventToolID, streamSessionId: streamSessionId)
+            applyToolStart(name: name, input: input, eventToolID: eventToolID, streamSessionId: streamSessionId, limit: limit)
             setRunning(true)
+
+        case .toolProgress(_, let toolID, let progress):
+            applyToolProgress(toolID: toolID, progress: progress)
 
         case .toolComplete(_, let name, let output, let eventToolID):
             applyToolComplete(name: name, output: output, eventToolID: eventToolID, streamSessionId: streamSessionId)

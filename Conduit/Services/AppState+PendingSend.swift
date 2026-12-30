@@ -643,6 +643,13 @@ extension AppState {
         isBusy && savedCopyScrollSessionKey == nil
     }
 
+    /// Whether the last rows are the running turn's, for Fold progress
+    /// notes: not while a turn another device started has no message drawn
+    /// here yet, as they are still the finished turn's and its reply.
+    var foldsRunningTurn: Bool {
+        chatOnScreenIsBusy && turnElsewhereMessageMissingIn != activeSessionId
+    }
+
     /// The conversation the chat view draws while the saved copy on screen
     /// isn't the live chat's: a chat picked in the saved list before it
     /// opens, or a launch's copy before its chat resumes. Nil while no copy

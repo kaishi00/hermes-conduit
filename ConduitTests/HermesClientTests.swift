@@ -5363,7 +5363,7 @@ final class HermesClientTests: XCTestCase {
             ]
         ], to: socket)
 
-        guard case .toolStart(_, _, let input, _)? = events.first else {
+        guard case .toolStart(_, _, let input, _, _)? = events.first else {
             return XCTFail("Expected a tool start, got \(events)")
         }
         let decoded = try XCTUnwrap(input.flatMap { try? JSONDecoder().decode(AnyCodable.self, from: Data($0.utf8)) })

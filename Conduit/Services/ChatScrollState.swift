@@ -82,10 +82,12 @@ struct ChatMessageScrollTargetCache: Equatable {
         foldsNotes: Bool = false,
         running: Bool = false
     ) -> ChatMessageScrollTargetCacheUpdate {
-        guard foldsNotes != self.foldsNotes || running != self.running else { return update(rows: messages) }
-        // The same rows fold another way: every run is placed again.
+        // Only a worked section reads whether the turn runs.
+        let foldsAnew = foldsNotes != self.foldsNotes || (foldsNotes && running != self.running)
         self.foldsNotes = foldsNotes
         self.running = running
+        guard foldsAnew else { return update(rows: messages) }
+        // The same rows fold another way: every run is placed again.
         let change = update(rows: messages)
         guard !targets.isEmpty else { return change }
         placeSteps(from: 0)

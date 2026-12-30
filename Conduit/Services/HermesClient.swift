@@ -469,7 +469,10 @@ enum StreamEvent {
     case sessionBusy(sessionId: String, busy: Bool)
     case sessionInfo(sessionId: String, snapshot: SessionRuntimeSnapshot)
     case sessionTitle(runtimeSessionId: String, storedSessionId: String, title: String)
-    case toolStart(sessionId: String, toolName: String, toolInput: String?, toolID: String? = nil)
+    /// `limit`: the longest the call can last, when its arguments say.
+    case toolStart(sessionId: String, toolName: String, toolInput: String?, toolID: String? = nil, limit: ToolStepLimit? = nil)
+    /// `tool.progress`: how far a running call says it is.
+    case toolProgress(sessionId: String, toolID: String, progress: ToolStepProgress)
     case toolComplete(sessionId: String, toolName: String, toolOutput: String?, toolID: String? = nil)
     case reviewSummary(sessionId: String, activity: ReviewActivity)
     /// The complete normalized clarification — batch structure intact. The

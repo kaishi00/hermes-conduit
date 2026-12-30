@@ -290,6 +290,10 @@ struct ToolActivity: Codable, Equatable {
     /// How long the call took, in seconds, when Conduit saw it start and
     /// finish or Hermes' history times both ends. Nil when unknown.
     var duration: TimeInterval? = nil
+    /// The longest it can last, while it runs and when its arguments say.
+    var limit: ToolStepLimit? = nil
+    /// How far it last said it is, while it runs.
+    var progress: ToolStepProgress? = nil
 
     enum Status: String, Codable {
         case running

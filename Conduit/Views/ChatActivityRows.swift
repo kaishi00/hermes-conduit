@@ -455,6 +455,8 @@ struct ChatWorkingLine: View {
     var startedAt: Date?
     /// Another device is getting the reply (it took the chat's stream).
     var repliesElsewhere = false
+    /// How far the running tool is, when it or its limit says.
+    var bar: ToolStepBar? = nil
     @Environment(\.chatRowState) private var rowState
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -492,6 +494,13 @@ struct ChatWorkingLine: View {
         if repliesElsewhere { return .connecting }
         if let currentToolName { return ConduitOrb.state(forTool: currentToolName) }
         return isThinking ? .composing : .working
+    }
+
+    /// The bar while the line names the step it's for.
+    private var shownBar: ToolStepBar? { repliesElsewhere || petSaid != nil ? nil : bar }
+
+    private var spokenPhrase: String {
+        [phrase, shownBar?.words(spoken: true)].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Counts on its own; this view doesn't re-render each second.
@@ -542,7 +551,17 @@ struct ChatWorkingLine: View {
                         .lineLimit(petSaid == nil ? lineLimit : largeText ? nil : 2)
                         .contentTransition(.opacity)
                         .animation(ConduitMotion.settle, value: phrase)
+                    // With its card up too: a folded run draws none, and a
+                    // bar with no words says nothing.
+                    if let shownBar {
+                        ToolStepBarText(bar: shownBar).fixedSize()
+                    }
                 }
+            }
+            // Inside the room the taller face leaves under the words: a row
+            // is clipped at its own edge.
+            .overlay(alignment: .bottomLeading) {
+                if let shownBar { ToolStepBarTrack(bar: shownBar).offset(y: 3) }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -560,7 +579,7 @@ struct ChatWorkingLine: View {
             await pets.followSaid(profile, on: rowState.petDashboard)
         }
         .accessibilityLabel(AppLocalization.string("\(identity.name) is working", table: .chat))
-        .accessibilityValue(phrase)
+        .accessibilityValue(spokenPhrase)
 
         // The timer stays its own element, so VoiceOver reads it current.
         if largeText {

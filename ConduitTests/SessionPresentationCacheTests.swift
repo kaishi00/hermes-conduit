@@ -943,6 +943,18 @@ final class SessionPresentationCacheTests: XCTestCase {
         XCTAssertEqual(cache.merge([], profile: profile, sessionIDs: [sessionID], includePendingTools: true).map(\.id), [pending.id])
     }
 
+    func testARunningCallComesBackWithItsLimit() throws {
+        let (cache, _, _, _) = try makeIsolatedCache()
+        let sessionID = "limit-" + UUID().uuidString
+        let limit = ToolStepLimit(seconds: 60, isWait: true)
+        let running = ChatMessage(
+            id: "wait", role: .tool, content: "", timestamp: "2026-12-30T09:00:00Z",
+            tool: ToolActivity(id: "t1", name: "process_manage", input: nil, output: nil, status: .running, limit: limit)
+        )
+        cache.recordPendingToolStart(running, profile: "limit", sessionIDs: [sessionID])
+        XCTAssertEqual(cache.merge([], profile: "limit", sessionIDs: [sessionID], includePendingTools: true).map(\.tool?.limit), [limit])
+    }
+
     func testAmbiguousIdlessCompletionDoesNotRemovePendingCalls() throws {
         let (cache, _, _, _) = try makeIsolatedCache()
         let profile = "legacy-idless-pending"

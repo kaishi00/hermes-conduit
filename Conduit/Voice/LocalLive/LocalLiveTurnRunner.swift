@@ -337,12 +337,12 @@ final class LocalLiveTurnRunner {
 
     func observe(_ event: StreamEvent) {
         guard let current = reply else { return }
-        if case .toolStart(let id, let name, _, _) = event, id == current.runtimeID, name == PresentedCard.toolName {
+        if case .toolStart(let id, let name, _, _, _) = event, id == current.runtimeID, name == PresentedCard.toolName {
             showedCard = true
         }
         switch event {
         case .messageStart(let id), .reasoningDelta(let id, _), .messageInterim(let id, _, _),
-             .toolStart(let id, _, _, _), .toolComplete(let id, _, _, _):
+             .toolStart(let id, _, _, _, _), .toolComplete(let id, _, _, _):
             guard id == current.runtimeID else { return }
             // Hermes is writing again after the correction: a marker after
             // this ends the reply.

@@ -114,10 +114,12 @@ extension AppState {
             // The words so far stay the reply's: a completion that comes
             // after with no words of its own settles them as its row.
             setRunning(false)
-        case .toolStart(_, let name, let input, let eventToolID):
+        case .toolStart(_, let name, let input, let eventToolID, let limit):
             finalizePendingStreamingCompletion()
-            applyToolStart(name: name, input: input, eventToolID: eventToolID, streamSessionId: sessionID)
+            applyToolStart(name: name, input: input, eventToolID: eventToolID, streamSessionId: sessionID, limit: limit)
             setRunning(true)
+        case .toolProgress(_, let toolID, let progress):
+            applyToolProgress(toolID: toolID, progress: progress)
         case .toolComplete(_, let name, let output, let eventToolID):
             applyToolComplete(name: name, output: output, eventToolID: eventToolID, streamSessionId: sessionID)
         case .sessionInfo(_, let snapshot):

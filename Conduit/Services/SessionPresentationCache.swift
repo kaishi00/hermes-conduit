@@ -153,6 +153,9 @@ final class SessionPresentationCache {
         var toolOutputSignature: String?
         var toolPreview: String?
         var toolStatus: ToolActivity.Status?
+        /// How long a running call can last, for the bar its card comes back
+        /// with; how far it is comes again with its next word.
+        var toolLimit: ToolStepLimit?
         var attachments: [Attachment]?
         var clarify: ClarifyActivity?
         var approval: ApprovalActivity?
@@ -183,6 +186,7 @@ final class SessionPresentationCache {
             toolOutputSignature = tool?.output.map(SessionPresentationCache.fingerprint)
             toolPreview = preview
             toolStatus = tool?.status
+            toolLimit = tool?.status == .running ? tool?.limit : nil
             attachments = message.attachments
             clarify = message.clarify
             approval = message.approval
@@ -633,7 +637,8 @@ final class SessionPresentationCache {
                         name: presentation.toolDisplayName ?? presentation.toolName ?? AppLocalization.string("Tool"),
                         input: presentation.toolPreview,
                         output: nil,
-                        status: .running
+                        status: .running,
+                        limit: presentation.toolLimit
                     )
                 ))
             }

@@ -192,7 +192,7 @@ extension AppState {
     func notePresentedCardEvent(_ event: StreamEvent) {
         guard voiceConversationShowsCards else { return }
         switch event {
-        case .toolStart(_, let name, _, _):
+        case .toolStart(_, let name, _, _, _):
             guard name == PresentedCard.toolName else { return }
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1))

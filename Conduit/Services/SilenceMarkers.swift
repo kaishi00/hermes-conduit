@@ -287,7 +287,7 @@ struct SilenceMarkerStreamFilter {
                 reasoning: reasoning, alreadyShown: alreadyShown
             )
             return rest + [completed]
-        case .toolStart(let sessionId, _, _, _),
+        case .toolStart(let sessionId, _, _, _, _),
              .messageError(let sessionId, _),
              .messageInterrupted(let sessionId):
             return endSegment(sessionId) + [event]

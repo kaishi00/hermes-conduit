@@ -184,7 +184,7 @@ extension MessageNormalizerTests {
             "type": "tool.start", "session_id": "s1",
             "payload": ["name": "tool_call", "tool_id": "call-show", "args": envelope] as [String: Any]
         ]))
-        guard case .toolStart(_, let started, let input, _) = start else { return XCTFail("Expected toolStart") }
+        guard case .toolStart(_, let started, let input, _, _) = start else { return XCTFail("Expected toolStart") }
         XCTAssertEqual(started, "conduit_show")
         XCTAssertEqual(input, #"{"title":"Dinner"}"#, "the tool's own arguments, as saved history shows")
 
@@ -195,7 +195,7 @@ extension MessageNormalizerTests {
                 "name": "mcp__image__generate_image", "arguments": ["prompt": "A red fox"]
             ]] as [String: Any]
         ]))
-        guard case .toolStart(_, let legacyName, let legacyInput, _) = legacy else { return XCTFail("Expected toolStart") }
+        guard case .toolStart(_, let legacyName, let legacyInput, _, _) = legacy else { return XCTFail("Expected toolStart") }
         XCTAssertEqual(legacyName, "mcp__image__generate_image")
         XCTAssertEqual(ChatStepLabel(toolName: legacyName, input: legacyInput).subjectLine, "generate image · A red fox")
 
