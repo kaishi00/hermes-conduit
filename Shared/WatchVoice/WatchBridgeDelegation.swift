@@ -220,6 +220,8 @@ enum WatchBridgeDelegation {
     static let maxRequestBytes = 2_600
     /// The lines of conversation a request carries for context, at most.
     static let contextLines = 8
+    /// Less room than this isn't worth the start of a longer line.
+    static let minimumClippedLine = 200
 
     /// The relay or Hermes turned away a call that went out because its
     /// grant is over, so it didn't run: `WatchToolRelayClient`'s reasons
@@ -268,6 +270,14 @@ enum WatchBridgeDelegation {
         var text: String
         /// Already passed on with an earlier delegation.
         var handled: Bool
+        /// The user's, and Hermes never got it: Conduit answered that
+        /// delegation itself, or its request was refused.
+        var kept = false
+
+        var spoken: String {
+            let speaker = role == .user ? (handled ? "User (handled separately): " : "User: ") : "Assistant: "
+            return speaker + text + "\n"
+        }
     }
 
     /// The words a delegation asks for, on the phone and the Watch alike:
@@ -342,20 +352,38 @@ enum WatchBridgeDelegation {
     /// (GPTLiveConversationController.delegationRequest), within the host's
     /// limit. Empty when there's nothing to ask for.
     static func request(itemText: String, lines: [Line]) -> String {
+        requestWithKept(itemText: itemText, lines: lines).request
+    }
+
+    /// The request, and which of the kept `lines` it carries.
+    static func requestWithKept(itemText: String, lines: [Line]) -> (request: String, kept: [Int]) {
         let userWords = lines.filter { $0.role == .user && !$0.handled }.map(\.text).joined(separator: " ")
         let request = clipped(requestWords(itemText: itemText, userWords: userWords), bytes: maxRequestBytes)
-        guard !request.isEmpty else { return "" }
-        var budget = maxRequestBytes - request.utf8.count - contextMarker.utf8.count
-        var context = ""
-        for line in lines.suffix(contextLines).reversed() {
-            let speaker = line.role == .user ? (line.handled ? "User (handled separately): " : "User: ") : "Assistant: "
-            let text = speaker + line.text + "\n"
-            guard text.utf8.count <= budget else { break }
-            budget -= text.utf8.count
-            context = text + context
+        guard !request.isEmpty else { return ("", []) }
+        var room = maxRequestBytes - request.utf8.count - contextMarker.utf8.count
+        // The lines Hermes never got come first, however far back: they are
+        // what a retry is about. Then the newest ones, while they fit.
+        var context: [Int: String] = [:]
+        for index in lines.indices.reversed() where lines[index].kept {
+            let text = lines[index].spoken
+            if text.utf8.count <= room {
+                context[index] = text
+                room -= text.utf8.count
+            } else if context.isEmpty, room > minimumClippedLine {
+                // One long line alone: its start rather than nothing.
+                context[index] = clipped(text, bytes: room - 1) + "\n"
+                room = 0
+            }
         }
-        guard !context.isEmpty else { return request }
-        return request + contextMarker + context
+        for index in lines.indices.suffix(contextLines).reversed() where !lines[index].kept {
+            let text = lines[index].spoken
+            guard text.utf8.count <= room else { break }
+            context[index] = text
+            room -= text.utf8.count
+        }
+        guard !context.isEmpty else { return (request, []) }
+        return (request + contextMarker + context.sorted { $0.key < $1.key }.map(\.value).joined(),
+                context.keys.filter { lines[$0].kept })
     }
 
     /// `text` cut to `bytes` UTF-8 bytes, never inside a character.

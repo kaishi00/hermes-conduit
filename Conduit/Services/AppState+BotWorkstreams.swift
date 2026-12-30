@@ -527,7 +527,11 @@ extension AppState {
             }
             return nil
         }
-        let words = request.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Waiting on the user, it takes their words as the answer, as they
+        // said it: no context with them.
+        let parts = request.components(separatedBy: WatchBridgeDelegation.contextMarker)
+        let leftContext = parts.count > 1 && item.status == "needs_you"
+        let words = (leftContext ? parts[0] : request).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return VoiceWorkstreamSend(message: "There were no words to pass on.", passedOn: false) }
         // Another action on it is on its way (a Stop or Reply from the Work
         // panel): nothing was sent, so a retry can't send it twice.
@@ -545,14 +549,14 @@ extension AppState {
         case .unknown:
             // It may have gone: counted as passed on, so a retry doesn't
             // send the same words twice.
-            return VoiceWorkstreamSend(message: Self.workstreamCallUnknown, passedOn: true)
+            return VoiceWorkstreamSend(message: Self.workstreamCallUnknown, passedOn: true, leftContext: leftContext)
         }
         // A screenshot or photo waiting on the chat goes with the chat's
         // next turn, never into a workstream's session.
         if leftPicture {
-            return VoiceWorkstreamSend(message: Self.workstreamCallSent + " " + Self.workstreamCallLeftPicture, passedOn: true)
+            return VoiceWorkstreamSend(message: Self.workstreamCallSent + " " + Self.workstreamCallLeftPicture, passedOn: true, leftContext: leftContext)
         }
-        return VoiceWorkstreamSend(message: Self.workstreamCallSent, passedOn: true)
+        return VoiceWorkstreamSend(message: Self.workstreamCallSent, passedOn: true, leftContext: leftContext)
     }
 
     /// What a workstream's call is told when its request went with no

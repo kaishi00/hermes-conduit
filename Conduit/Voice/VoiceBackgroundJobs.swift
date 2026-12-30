@@ -398,6 +398,9 @@ struct VoiceWorkstreamSend: Equatable {
     /// did the user's words with it reach Hermes, so a refused one's go
     /// with the retry (#3293's reviews).
     let passedOn: Bool
+    /// The words went alone, as the answer to its question: the recent
+    /// conversation sent with them stayed behind.
+    var leftContext = false
 }
 
 /// Hermes operations the supervisor needs. Closures (not a protocol) so
@@ -3386,6 +3389,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                     throw error
                 }
                 guard generation == self.generation else { return }
+                // Before its events are replayed: a failure among them is
+                // the turn's, not a send that didn't go.
+                update(next.id) { $0.requestTaken = true }
                 learnAdmission(next.id, receipt: receipt)
                 threadSubmitInFlight = nil
                 noticeMayBePending()
@@ -3405,6 +3411,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 // whatever they settled is that turn's, not this request's.
                 update(next.id) {
                     $0.status = .failed(error.message)
+                    $0.requestTaken = true // queued, or in the running turn
                     $0.result = nil
                     $0.failedInTurn = false
                     $0.outcomeDelivered = $0.isDetachedThreadTurn
@@ -3439,10 +3446,15 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 // Events that already moved it on mean Hermes took the turn
                 // (a lost acknowledgement), so only a turn still starting failed.
                 if job(next.id)?.status == .starting {
-                    update(next.id) { $0.status = .failed(UserFacingError.message(for: error)) }
+                    update(next.id) {
+                        $0.status = .failed(UserFacingError.message(for: error))
+                        // Not a chat that couldn't be reached: nothing was sent.
+                        $0.requestOutcomeUnknown = $0.threadTurnSubmitted && AppState.isAmbiguousPromptDelivery(error)
+                    }
                     noticeMayBePending()
-                } else if !contextLines.isEmpty {
-                    noteContextSent(contextLines, to: thread)
+                } else {
+                    update(next.id) { $0.requestTaken = true }
+                    if !contextLines.isEmpty { noteContextSent(contextLines, to: thread) }
                 }
             }
         }

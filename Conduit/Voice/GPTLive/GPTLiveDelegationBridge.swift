@@ -61,6 +61,9 @@ protocol GPTLiveSpokenWords: AnyObject {
     /// only on their own yes (#449 step 4).
     func lastUserLine() -> String
     func settleWords(_ words: GPTLiveDelegationBridge.SettledWords)
+    /// Whether this delegation's request brings words Hermes never got
+    /// before it, in its context.
+    func bringsKeptWords(_ id: String) -> Bool
 }
 
 @MainActor
@@ -146,6 +149,19 @@ final class GPTLiveDelegationBridge {
         case readBack(String)
         /// Those said by `wordsMark`'s mark: a request left waiting too long.
         case through(Int)
+        /// This delegation's own, but Hermes never got them: Conduit
+        /// answered it itself (a lookup), or the request was refused. They
+        /// go as context with the next request Hermes takes.
+        case kept(String)
+        /// This delegation's request is on its way, with the words kept
+        /// back before it: `.kept` brings them back if it fails.
+        case taken(String)
+        /// Only the delegation's own words went: what Hermes never got
+        /// before it waits for the next request.
+        case leftBehind(String)
+        /// Everything said so far: a held request goes for this delegation,
+        /// as all of the user's words, or as `held` for another one made.
+        case released(String, held: String?)
     }
 
     /// A second request for the last reply within this long is the same one.
@@ -203,7 +219,7 @@ final class GPTLiveDelegationBridge {
                 }
             }
             guard callGeneration == call, !isEnding else { return [] }
-            spokenWords?.settleWords(.delegation(id))
+            spokenWords?.settleWords(decision.isApproval ? .kept(id) : .delegation(id))
             return [.delegationReply(delegationID: id, text: outcome.modelMessage, channel: .commentary)]
         }
         // "Call me:" (#449): Hermes calls the user once the call's newest
@@ -247,7 +263,7 @@ final class GPTLiveDelegationBridge {
             }
             let outcome = supervisor.requestCallback(marker.scope)
             seenDelegations.insert(id)
-            spokenWords?.settleWords(.delegation(id))
+            spokenWords?.settleWords(.kept(id))
             return [.delegationReply(delegationID: id, text: outcome.modelMessage, channel: .commentary)]
         }
         guard seenDelegations.insert(id).inserted, !isEnding else { return [] }
@@ -264,6 +280,7 @@ final class GPTLiveDelegationBridge {
             if let job = supervisor.backgroundJob(numbered: marker.number) {
                 let adds = addition != nil || WatchBridgeDelegation.directedChange(spoken, number: marker.number, addition: true)
                 guard WatchBridgeDelegation.directedChange(spoken, number: marker.number, addition: adds) else {
+                    spokenWords?.settleWords(.kept(id))
                     return [.delegationReply(delegationID: id, text: WatchBridgeDelegation.changeNotSent, channel: .commentary)]
                 }
                 spokenWords?.settleWords(.delegation(id))
@@ -312,7 +329,7 @@ final class GPTLiveDelegationBridge {
                 spokenWords?.settleWords(.all)
                 text += " The request that was waiting wasn't sent: if the user still wants it, delegate it again."
             }
-            spokenWords?.settleWords(.delegation(id))
+            spokenWords?.settleWords(.kept(id))
             return [.delegationReply(delegationID: id, text: text, channel: .commentary)]
         }
         // "Find chat: GPU setup", "Open chat: 2" and "Read chat: 2": the
@@ -323,7 +340,7 @@ final class GPTLiveDelegationBridge {
         // host's backend, answered on the delegation in seconds rather than
         // as a Hermes job that searches and writes it up first.
         if let query = Self.lookUpMarker(in: markedWords) {
-            spokenWords?.settleWords(.delegation(id))
+            spokenWords?.settleWords(.kept(id))
             // GPT-Live can leave a delegation's text empty: the user's own words then.
             let reply = await lookUpReply(query.isEmpty ? spoken : query)
             guard callGeneration == call, !isEnding else { return [] }
@@ -332,13 +349,13 @@ final class GPTLiveDelegationBridge {
         // "Health: {...}": the user's shared data, read straight from the
         // host by Conduit, not a Hermes job.
         if let marked = VoiceHostTool.marked(in: markedWords, tools: supervisor.hostTools) {
-            spokenWords?.settleWords(.delegation(id))
+            spokenWords?.settleWords(.kept(id))
             let result = await supervisor.callHostTool(marked.tool, arguments: marked.tool.arguments(from: marked.arguments))
             guard callGeneration == call, !isEnding else { return [] }
             return [.delegationReply(delegationID: id, text: VoiceHostTool.delegatedReply(result), channel: .commentary)]
         }
         if let query = Self.findChatMarker(in: markedWords) {
-            spokenWords?.settleWords(.delegation(id))
+            spokenWords?.settleWords(.kept(id))
             // GPT-Live can leave a delegation's text empty: the user's own words then.
             let outcome = await supervisor.findChats(query: query.isEmpty ? spoken : query, retryingWords: true)
             guard callGeneration == call, !isEnding else { return [] }
@@ -346,11 +363,11 @@ final class GPTLiveDelegationBridge {
             return [.delegationReply(delegationID: id, text: Self.chatSearchReply(outcome), channel: .commentary)]
         }
         if let reference = Self.openChatMarker(in: markedWords) {
-            spokenWords?.settleWords(.delegation(id))
+            spokenWords?.settleWords(.kept(id))
             return [.delegationReply(delegationID: id, text: Self.chatOpenReply(supervisor.openFoundChat(reference)), channel: .commentary)]
         }
         if let reference = Self.readChatMarker(in: markedWords) {
-            spokenWords?.settleWords(.delegation(id))
+            spokenWords?.settleWords(.kept(id))
             let outcome = await supervisor.readFoundChat(reference)
             guard callGeneration == call, !isEnding else { return [] }
             return [.delegationReply(delegationID: id, text: Self.chatReadReply(outcome), channel: .commentary)]
@@ -414,7 +431,7 @@ final class GPTLiveDelegationBridge {
             switch decide(waiting, ownText: ownAnswer, isSend: isSend, instructions: instructions, answer: spoken) {
             case .send(let request):
                 draft = nil
-                let sent = await release(released(request, from: waiting), intoJob: intoJob, delegationID: id, call: call)
+                let sent = await release(released(request, from: waiting, for: id), intoJob: intoJob, delegationID: id, call: call)
                 return sent.isEmpty ? [] : older + sent
             case .wait:
                 return waitForAnswer(id, isSend: isSend)
@@ -430,7 +447,7 @@ final class GPTLiveDelegationBridge {
             case .change(let request):
                 if let held = heldForOK(id: id, request: request, userWords: spoken, intoJob: intoJob) { return older + held }
                 // Changed and sent in one go ("…and send it to Hermes").
-                let sent = await release(released(request, from: waiting), intoJob: intoJob, delegationID: id, call: call)
+                let sent = await release(released(request, from: waiting, for: id), intoJob: intoJob, delegationID: id, call: call)
                 return sent.isEmpty ? [] : older + sent
             }
         }
@@ -518,27 +535,32 @@ final class GPTLiveDelegationBridge {
         if supervisor.liveThread != nil, !VoiceThreadRouting.wantsBackgroundJob(routingWords) {
             // A workstream's chat: its session takes the request, never a
             // chat turn queued behind the question it waits on.
-            // Only the request: an answer to its question is taken as written.
-            let said = await supervisor.sendToWorkstream(routingWords.trimmingCharacters(in: .whitespacesAndNewlines))
+            // Only the request, unless it brings words Hermes never got: an
+            // answer to its question is taken as written, without them.
+            let brings = spokenWords?.bringsKeptWords(id) == true
+            let said = await supervisor.sendToWorkstream(brings ? instructions : routingWords.trimmingCharacters(in: .whitespacesAndNewlines))
             guard callGeneration == call, !isEnding else { return [] }
             if let said {
                 // Not passed on (busy, unreachable): the user's retry isn't
                 // "already sent".
                 if !said.passedOn {
                     if confirmed { lastSentAt = nil }
-                    lastUntaken = id
+                    noteUntaken(id)
+                } else if brings, !said.leftContext {
+                    spokenWords?.settleWords(.taken(id))
                 }
                 return [.delegationReply(delegationID: id, text: Self.relay(said.message), channel: .speakable)]
             }
             let sent = supervisor.startThreadTurn(request: instructions)
             guard let jobID = sent.jobID else {
                 if confirmed { lastSentAt = nil }
-                lastUntaken = id
+                noteUntaken(id)
                 return [.delegationReply(delegationID: id, text: Self.relay(sent.refusal ?? ""), channel: .speakable)]
             }
             openDelegations[jobID] = id
             if callEpoch == startedInCall { jobsStartedByThisCall.insert(jobID) }
             lastTaker = (id, jobID)
+            spokenWords?.settleWords(.taken(id))
             return [.delegationReply(
                 delegationID: id,
                 text: confirmed ? Self.sentToChat : Self.workingInChat,
@@ -547,6 +569,9 @@ final class GPTLiveDelegationBridge {
         }
         // The "Quick:" marker routes; it isn't part of the task.
         let task = VoiceThreadRouting.removingQuickMarker(instructions)
+        // Spoken for while it's on its way, so a request made meanwhile
+        // doesn't bring the same words again.
+        spokenWords?.settleWords(.taken(id))
         // A workstream's call keeps a background job's request in its
         // session too: what it did with it decides whether the user's retry
         // counts as already sent (#3337's review).
@@ -554,7 +579,9 @@ final class GPTLiveDelegationBridge {
             guard callGeneration == call, !isEnding else { return [] }
             if !said.passedOn {
                 if confirmed { lastSentAt = nil }
-                lastUntaken = id
+                noteUntaken(id)
+            } else if said.leftContext {
+                spokenWords?.settleWords(.leftBehind(id))
             }
             return [.delegationReply(delegationID: id, text: Self.relay(said.message), channel: .speakable)]
         }
@@ -587,10 +614,13 @@ final class GPTLiveDelegationBridge {
         guard let jobID = createdJobID else {
             // Refused (too many jobs): tell the user now. Nothing went.
             if confirmed { lastSentAt = nil }
-            lastUntaken = id
+            noteUntaken(id)
             return [.delegationReply(delegationID: id, text: Self.relay(reply), channel: .speakable)]
         }
         lastTaker = (id, jobID)
+        if let job = supervisor.jobs.first(where: { $0.id == jobID }), Self.neverRan(job) {
+            spokenWords?.settleWords(.kept(id))
+        }
         guard openDelegations[jobID] == id else { return [] }
         var outgoing: [Outgoing] = []
         if let job = supervisor.jobs.first(where: { $0.id == jobID }), job.status.isActive, job.isThreadTurn {
@@ -1029,7 +1059,7 @@ final class GPTLiveDelegationBridge {
                 if VoiceThreadRouting.saysSendToHermes(words) || !supervisor.asksBeforeSending {
                     draft = nil
                     lastSentAt = now()
-                    return .send(request: released(finished, from: waiting), intoJob: intoJob, delegationID: pending, call: callGeneration)
+                    return .send(request: released(finished, from: waiting, for: pending), intoJob: intoJob, delegationID: pending, call: callGeneration)
                 }
                 return keepFinished(finished, words: words, in: waiting)
             }
@@ -1039,7 +1069,7 @@ final class GPTLiveDelegationBridge {
             case .send(let request):
                 draft = nil
                 lastSentAt = now()
-                return .send(request: released(request, from: waiting), intoJob: intoJob, delegationID: pending, call: callGeneration)
+                return .send(request: released(request, from: waiting, for: pending), intoJob: intoJob, delegationID: pending, call: callGeneration)
             case .drop:
                 draft = nil
                 spokenWords?.settleWords(.all)
@@ -1052,7 +1082,7 @@ final class GPTLiveDelegationBridge {
                 if VoiceThreadRouting.saysSendToHermes(words) || !supervisor.asksBeforeSending {
                     draft = nil
                     lastSentAt = now()
-                    return .send(request: released(request, from: waiting), intoJob: intoJob, delegationID: pending, call: callGeneration)
+                    return .send(request: released(request, from: waiting, for: pending), intoJob: intoJob, delegationID: pending, call: callGeneration)
                 }
                 draft = Draft(request: request, userWords: words, delegationID: pending, heldAt: now(), intoJob: intoJob, mark: spokenWords?.wordsMark(),
                               callsBack: waiting.callsBack)
@@ -1065,12 +1095,12 @@ final class GPTLiveDelegationBridge {
             // Finishing the words it was held from ("Book a table for", then
             // "… for four, send it to Hermes"): they are the request.
             if let finished = finishedRequest(waiting, with: words) {
-                return .send(request: released(finished, from: waiting), intoJob: intoJob, delegationID: waiting.delegationID, call: callGeneration)
+                return .send(request: released(finished, from: waiting, for: waiting.delegationID), intoJob: intoJob, delegationID: waiting.delegationID, call: callGeneration)
             }
             // "…, but make it for four" goes with it; the request's own
             // words ending "send it to Hermes" add nothing.
             let extra = VoiceThreadRouting.heldRequestAnswer(words).isBare || Self.sameRequest(words, waiting.request) ? nil : words
-            return .send(request: released(Self.adding(extra, to: waiting.request), from: waiting), intoJob: intoJob, delegationID: waiting.delegationID, call: callGeneration)
+            return .send(request: released(Self.adding(extra, to: waiting.request), from: waiting, for: waiting.delegationID), intoJob: intoJob, delegationID: waiting.delegationID, call: callGeneration)
         }
         // Held before the user's words for it arrived: these are they, not
         // an answer to a question the model hasn't asked yet.
@@ -1093,7 +1123,7 @@ final class GPTLiveDelegationBridge {
         case .yes(nil):
             draft = nil
             lastSentAt = now()
-            return .send(request: released(waiting.request, from: waiting), intoJob: intoJob, delegationID: waiting.delegationID, call: callGeneration)
+            return .send(request: released(waiting.request, from: waiting, for: waiting.delegationID), intoJob: intoJob, delegationID: waiting.delegationID, call: callGeneration)
         case .no(nil):
             draft = nil
             spokenWords?.settleWords(.all)
@@ -1111,16 +1141,15 @@ final class GPTLiveDelegationBridge {
     /// conversation for context. As held when the call keeps no record of
     /// their words, or when those words lost the request's own. Their
     /// words are spoken for from here.
-    private func released(_ request: String, from waiting: Draft) -> String {
+    private func released(_ request: String, from waiting: Draft, for id: String) -> String {
         lastHeldRequest = waiting.request
         releaseCallsBack = waiting.callsBack
         let words = spokenWords?.unsentWords() ?? ""
-        spokenWords?.settleWords(.all)
-        guard !words.isEmpty else { return request }
         let own = Self.normalizedRequest(waiting.userWords)
-        guard own.isEmpty || VoiceThreadRouting.heldRequestAnswer(waiting.userWords).isBare
-                || (" " + Self.normalizedRequest(words) + " ").contains(" " + own + " ") else { return request }
-        return words
+        let whole = !words.isEmpty && (own.isEmpty || VoiceThreadRouting.heldRequestAnswer(waiting.userWords).isBare
+            || (" " + Self.normalizedRequest(words) + " ").contains(" " + own + " "))
+        spokenWords?.settleWords(.released(id, held: whole ? nil : waiting.delegationID))
+        return whole ? words : request
     }
 
     /// Text a delegation right after a send carries that is that request
@@ -1585,12 +1614,26 @@ final class GPTLiveDelegationBridge {
         .sessionContext(text: "[Call request: \(text)]", channel: .commentary, whenIdle: false, jobID: nil)
     }
 
+    /// Hermes didn't take a delegation's work: its words are kept for the
+    /// next request, so a bare "try again" still brings them.
+    private func noteUntaken(_ id: String) {
+        lastUntaken = id
+        spokenWords?.settleWords(.kept(id))
+    }
+
+    /// The job never got to Hermes. One that may have (a lost answer)
+    /// counts as sent, so its words never go twice.
+    private static func neverRan(_ job: VoiceBackgroundJob) -> Bool {
+        if case .failed = job.status { return !job.requestWordsSpent && !job.failedInTurn }
+        return false
+    }
+
     /// A running job took a delegation's words as a change.
     private func noteTaker(_ outcome: VoiceFollowUpOutcome, jobID: UUID, delegationID id: String) {
         switch outcome {
         // Words that may have gone count as taken: a retry never sends them twice (#3361).
         case .interrupted, .queued, .joined, .mayHaveGone: lastTaker = (id, jobID)
-        case .finished, .failed: lastUntaken = id
+        case .finished, .failed: noteUntaken(id)
         }
     }
 
@@ -1615,6 +1658,9 @@ final class GPTLiveDelegationBridge {
                 outgoing.append(.delegationReply(delegationID: delegationID, text: Self.chatDeletedNote, channel: .commentary))
                 continue
             }
+            // A send that failed after it was accepted here: Hermes never
+            // had the words.
+            if Self.neverRan(job) { spokenWords?.settleWords(.kept(delegationID)) }
             outgoing.append(.delegationReply(delegationID: delegationID, text: Self.outcome(of: job), channel: .speakable))
         }
         return outgoing

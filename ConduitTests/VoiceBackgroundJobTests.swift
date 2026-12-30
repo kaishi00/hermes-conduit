@@ -835,6 +835,25 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(elsewhere)
     }
 
+    /// A request the workstream refused comes back with the retry, unless
+    /// the workstream takes the retry as an answer.
+    func testAWorkstreamGetsTheWordsItRefusedWithTheRetry() async {
+        let (supervisor, fake) = makeSupervisor()
+        fake.workstreamChats = ["rt-work"]
+        supervisor.attachLiveThread(VoiceThreadTarget(runtimeSessionID: "rt-work", storedSessionID: nil, title: "W3"))
+        let gpt = GPTLiveDelegationBridge(supervisor: supervisor)
+        let words = FakeGPTLiveSpokenWords()
+        gpt.spokenWords = words
+        let retry = "try again" + WatchBridgeDelegation.contextMarker + "User (handled separately): the raised beds\n"
+        words.bringing = ["del_1", "del_2"]
+        _ = await gpt.handleDelegation(id: "del_1", request: retry)
+        XCTAssertEqual(fake.workstreamSends.map(\.1), [retry])
+        XCTAssertEqual(words.settled.last, .taken("del_1"))
+        fake.workstreamReply = VoiceWorkstreamSend(message: AppState.workstreamCallSent, passedOn: true, leftContext: true)
+        _ = await gpt.handleDelegation(id: "del_2", request: retry)
+        XCTAssertNotEqual(words.settled.last, .taken("del_2"), "it went as the answer alone")
+    }
+
     func testAWorkstreamsRefusalIsToldToGPTLiveAsItCame() async {
         let (supervisor, fake) = makeSupervisor()
         fake.workstreamChats = ["rt-work"]

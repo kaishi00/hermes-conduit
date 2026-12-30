@@ -301,6 +301,17 @@ final class WatchBridgeCallModel: ObservableObject {
     /// How many of the user's lines each delegation was made after, to
     /// tell when they kept talking before its result (#379).
     private var delegationUserLines: [String: Int] = [:]
+    /// The user's lines Hermes never got, as the phone keeps them
+    /// (GPTLiveConversationController.keptEntries), by their place in the
+    /// whole call: trimmed lines count.
+    private var keptLines: Set<Int> = []
+    /// Each delegation's own lines, and the kept ones its request took along.
+    private var delegationWords: [String: Set<Int>] = [:]
+    private var delegationCarried: [String: Set<Int>] = [:]
+    /// Delegations whose words Hermes doesn't have, and the one made on the
+    /// line still being heard: its line gets a place once it settles.
+    private var untakenDelegations: Set<String> = []
+    private var openLineDelegation: String?
     /// Jobs answering a delegation, by job id.
     private var jobDelegations: [String: String] = [:]
     /// Jobs this call started that still run, with their titles: the job
@@ -688,6 +699,7 @@ final class WatchBridgeCallModel: ObservableObject {
         if openLineDelegated {
             userLine = ""
             openLineDelegated = false
+            openLineDelegation = nil
         }
         turns = GPTLiveProtocol.TurnAssembler(endPhrases: endPhrases)
         turnGrewAt = nil
@@ -1041,7 +1053,8 @@ final class WatchBridgeCallModel: ObservableObject {
                 lastModelTurnEndedAt = now
             }
             // A held handoff needs the words an empty final leaves out.
-            let line = role == "user" && !heldHandoffs.isEmpty ? said.trimmingCharacters(in: .whitespacesAndNewlines) : text
+            // So does a delegation made on them, for its retry.
+            let line = role == "user" && (!heldHandoffs.isEmpty || openLineDelegation != nil) ? said.trimmingCharacters(in: .whitespacesAndNewlines) : text
             let before = role == "user" ? handedOver.finish(at: now) : nil
             if !line.isEmpty {
                 transcript.append(.init(role: role == "user" ? .user : .assistant, text: line, at: Date()))
@@ -1056,7 +1069,11 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             if role == "user", openLineDelegated {
                 openLineDelegated = false
-                if !line.isEmpty { handledLines = transcript.count }
+                if !line.isEmpty {
+                    handledLines = transcript.count
+                    placeOpenLine()
+                }
+                openLineDelegation = nil
             } else if role == "user" {
                 workClaim.heard(said, at: now, answering: relay?.canRun(WatchCallAnswer.tool) ?? false)
             }
@@ -1391,10 +1408,16 @@ final class WatchBridgeCallModel: ObservableObject {
         delegations += 1
         delegationConnection[id] = connection
         var lines = transcript.enumerated().map { index, turn in
-            WatchBridgeDelegation.Line(role: turn.role, text: turn.text, handled: index < handledLines)
+            WatchBridgeDelegation.Line(role: turn.role, text: turn.text, handled: index < handledLines,
+                                       kept: keptLines.contains(transcriptLinesDropped + index))
         }
         let open = userLine.trimmingCharacters(in: .whitespacesAndNewlines)
         if !open.isEmpty { lines.append(.init(role: .user, text: open, handled: false)) }
+        let firstLine = transcriptLinesDropped
+        delegationWords[id] = Set(lines.indices.prefix(transcript.count).filter { lines[$0].role == .user && !lines[$0].handled }.map { firstLine + $0 })
+        openLineDelegation = open.isEmpty ? nil : id
+        // Until a request with them goes, Hermes doesn't have them.
+        keepWords(of: id)
         handledLines = transcript.count
         openLineDelegated = !open.isEmpty
         delegationUserLines[id] = userLinesDropped + lines.filter { $0.role == .user }.count
@@ -1402,7 +1425,13 @@ final class WatchBridgeCallModel: ObservableObject {
         guard continuation || !userWords.isEmpty else { return }
         if started?.gptLiveDialect == .ga, !userWords.isEmpty { handedOver.took(userWords, at: now) }
         let grounded = WatchBridgeDelegation.groundedItem(itemText, userWords: userWords)
-        let request = WatchBridgeDelegation.request(itemText: grounded, lines: lines)
+        // The kept lines that fit go; the others wait for the next request.
+        func composed(_ text: String) -> String {
+            let composed = WatchBridgeDelegation.requestWithKept(itemText: text, lines: lines)
+            delegationCarried[id] = Set(composed.kept.map { firstLine + $0 })
+            return composed.request
+        }
+        let request = composed(grounded)
         let ownWords = WatchBridgeDelegation.requestWords(itemText: grounded, userWords: userWords)
         note("bridgeDelegation", [
             "hasText": !itemText.isEmpty,
@@ -1433,6 +1462,8 @@ final class WatchBridgeCallModel: ObservableObject {
         // A fresh delegation ID isn't permission to duplicate uncertain
         // work. Check before interpreting model-supplied routing markers.
         if !continuation, starts.needsCheck(userWords) {
+            // The same words as a start Hermes may have: sent already.
+            wordsWent(of: id, withKept: false)
             if relay.canRun(WatchJobAnswer.listJobs), relay.callsLeft > Self.callsKeptForApprovals,
                let check = starts.retry(grant: relay.grantID, spoken: userWords) {
                 startJob(for: id, request: check, relay: relay)
@@ -1505,7 +1536,7 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             // A bare "Job 9:" asks for nothing, as on the phone: the user's
             // lines would only repeat the marker.
-            let request = marker.rest.isEmpty ? "" : WatchBridgeDelegation.request(itemText: marker.rest, lines: lines)
+            let request = marker.rest.isEmpty ? "" : composed(marker.rest)
             guard !request.isEmpty else {
                 answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
                 return
@@ -1525,7 +1556,7 @@ final class WatchBridgeCallModel: ObservableObject {
                                              granted: relay.tools.contains(WatchCallAnswer.tool),
                                              canRun: relay.canRun(WatchCallAnswer.tool)) {
         case .newJob(let rest):
-            let request = rest.isEmpty ? "" : WatchBridgeDelegation.request(itemText: rest, lines: lines)
+            let request = rest.isEmpty ? "" : composed(rest)
             guard !request.isEmpty else {
                 answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
                 return
@@ -1541,6 +1572,29 @@ final class WatchBridgeCallModel: ObservableObject {
         case .newWork:
             startNewWork(for: id, request: request, userWords: userWords, ownWords: ownWords, relay: relay)
         }
+    }
+
+    /// Hermes doesn't have this delegation's words: the Watch answered it
+    /// itself, or its request was refused. The next request brings them.
+    private func keepWords(of id: String) {
+        untakenDelegations.insert(id)
+        keptLines.formUnion(delegationWords[id] ?? [])
+        keptLines.formUnion(delegationCarried[id] ?? [])
+    }
+
+    /// Hermes has them; a job's request took the kept lines along too.
+    private func wordsWent(of id: String, withKept: Bool) {
+        untakenDelegations.remove(id)
+        keptLines.subtract(delegationWords[id] ?? [])
+        if withKept { keptLines.subtract(delegationCarried[id] ?? []) }
+    }
+
+    /// The line a delegation was made on has settled as the newest.
+    private func placeOpenLine() {
+        guard let id = openLineDelegation else { return }
+        let place = transcriptLinesDropped + transcript.count - 1
+        delegationWords[id, default: []].insert(place)
+        if untakenDelegations.contains(id) { keptLines.insert(place) }
     }
 
     /// `spentOnProbe`: grant calls an `answer_call` probe the host took no
@@ -1634,6 +1688,8 @@ final class WatchBridgeCallModel: ObservableObject {
     private func startJob(for delegationID: String, request: WatchJobStarts.Request, relay: WatchToolRelayClient) {
         let id = callID
         let sentAt = now
+        // A receipt check carries no words of its own.
+        if !request.retry { wordsWent(of: delegationID, withKept: true) }
         Task { [weak self] in
             let outcome = await relay.start(request)
             guard let self, self.callID == id, self.isActive else { return }
@@ -1688,11 +1744,13 @@ final class WatchBridgeCallModel: ObservableObject {
                         if number != nil { self.sendJobStatus() }
                         self.followJobs()
                     } else {
+                        if !request.retry { self.keepWords(of: delegationID) }
                         let reason = result["message"] ?? result["error"] ?? "Hermes didn't take the job."
                         self.answer(delegationID, WatchBridgeDelegation.notStarted(reason), channel: .speakable)
                         for id in waiting { self.answer(id, WatchBridgeDelegation.notStarted(reason), channel: .commentary) }
                     }
                 case .unavailable(let reason, let gone, let sent):
+                    if !request.retry { self.keepWords(of: delegationID) }
                     let message = Self.grantRanOut(reason: reason, grantGone: gone, sent: sent)
                         ? WatchBridgeDelegation.grantRanOut : "Hermes couldn't be reached from the Watch."
                     self.answer(delegationID, WatchBridgeDelegation.notStarted(message), channel: .speakable)
@@ -1725,14 +1783,25 @@ final class WatchBridgeCallModel: ObservableObject {
             let outcome = await relay.run(name: WatchJobAnswer.interruptJob, arguments: arguments)
             guard let self, self.callID == id, self.isActive else { return }
             let result: WatchJobAnswer.FollowUp
+            // One Hermes may have counts as sent, so it never goes twice.
+            var mayHaveGone = false
             switch outcome {
             case .answered(let body): result = WatchJobAnswer.FollowUp(body: body)
-            case .timedOut: result = .failed("it took too long to answer")
+            case .timedOut:
+                mayHaveGone = true
+                result = .failed("it took too long to answer")
             case .unavailable(let reason, let grantGone, let sent):
-                result = .failed(Self.grantRanOut(reason: reason, grantGone: grantGone, sent: sent)
+                let ranOut = Self.grantRanOut(reason: reason, grantGone: grantGone, sent: sent)
+                mayHaveGone = sent && !ranOut
+                result = .failed(ranOut
                     ? WatchBridgeDelegation.grantRanOutClause
                     : sent ? "Hermes didn't confirm it got the words" : "Hermes couldn't be reached from the Watch")
             }
+            switch result {
+            case .interrupted, .queued, .unconfirmed: mayHaveGone = true
+            case .finished, .failed, .unknownJob: break
+            }
+            if mayHaveGone { self.wordsWent(of: delegationID, withKept: false) }
             let reply = WatchBridgeDelegation.followUpReply(result)
             self.note("bridgeFollowUp", ["outcome": outcome.logLabel, "result": Self.label(result), "ms": Int((self.now - sentAt) * 1000)])
             self.answer(delegationID, reply.text, channel: reply.speakable ? .speakable : .commentary)
@@ -1777,10 +1846,14 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             switch outcome {
             case .answered(let body):
+                if body["status"] as? String == "answered" { self.wordsWent(of: delegationID, withKept: false) }
                 text = WatchCallAnswer.delegatedReply(body: body)
             case .timedOut:
+                // Hermes may have it: it counts as sent.
+                self.wordsWent(of: delegationID, withKept: false)
                 text = WatchCallAnswer.timedOutReply
-            case .unavailable:
+            case .unavailable(let reason, let gone, let sent):
+                if sent, !Self.grantRanOut(reason: reason, grantGone: gone, sent: sent) { self.wordsWent(of: delegationID, withKept: false) }
                 text = WatchCallAnswer.unavailableReply
             }
             self.note("bridgeCallAnswer", ["outcome": outcome.logLabel, "ms": Int((self.now - sentAt) * 1000)])
@@ -1975,6 +2048,7 @@ final class WatchBridgeCallModel: ObservableObject {
         transcript.removeFirst(dropped)
         handledLines = max(0, handledLines - dropped)
         transcriptLinesDropped += dropped
+        keptLines = keptLines.filter { $0 >= transcriptLinesDropped }
     }
 
     private var isQuiet: Bool {
@@ -2393,6 +2467,11 @@ final class WatchBridgeCallModel: ObservableObject {
         admission = LiveDelegationAdmission()
         delegationConnection = [:]
         delegationUserLines = [:]
+        keptLines = []
+        delegationWords = [:]
+        delegationCarried = [:]
+        untakenDelegations = []
+        openLineDelegation = nil
         jobDelegations = [:]
         runningJobs = [:]
         jobNumbers = [:]
