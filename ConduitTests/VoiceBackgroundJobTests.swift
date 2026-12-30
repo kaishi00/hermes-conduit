@@ -851,22 +851,34 @@ extension VoiceConversationControllerTests {
         fake.workstreamReply = VoiceWorkstreamSend(message: AppState.workstreamCallSent, passedOn: true, leftContext: true)
         _ = await gpt.handleDelegation(id: "del_2", request: retry)
         XCTAssertNotEqual(words.settled.last, .taken("del_2"), "it went as the answer alone")
+        fake.workstreamReply = VoiceWorkstreamSend(message: AppState.workstreamCallSent, passedOn: true, leftLines: ["Assistant: Mm."])
+        _ = await gpt.handleDelegation(id: "del_3", request: retry)
+        XCTAssertEqual(words.settled.last, .leftOut("del_3", lines: ["Assistant: Mm."]))
     }
 
     func testAWorkstreamsSendDropsItsOldestContextLinesToFit() {
         let lines = (1...200).map { "Assistant: \($0) " + String(repeating: "é", count: 100) }
-        let sent = AppState.fittedToWorkstream("Save it." + WatchBridgeDelegation.contextMarker + lines.joined(separator: "\n") + "\n")
+        let (sent, left) = AppState.fittedToWorkstream("Save it." + WatchBridgeDelegation.contextMarker + lines.joined(separator: "\n") + "\n")
         XCTAssertLessThan(sent.utf8.count, 16 * 1_024)
         XCTAssertTrue(sent.hasPrefix("Save it." + WatchBridgeDelegation.contextMarker + "Assistant: "), sent)
         XCTAssertTrue(sent.contains("Assistant: 200 "))
         XCTAssertFalse(sent.contains("Assistant: 1 "))
-        XCTAssertEqual(AppState.fittedToWorkstream("Save it."), "Save it.")
+        XCTAssertEqual(left.first, lines[0], "it waits for the next request")
+        XCTAssertFalse(left.contains(lines[199]))
+        XCTAssertEqual(AppState.fittedToWorkstream("Save it.").words, "Save it.")
 
         let unsent = "User (handled separately): the raised beds"
-        let retry = AppState.fittedToWorkstream("Try again." + WatchBridgeDelegation.contextMarker + ([unsent] + lines).joined(separator: "\n") + "\n")
+        let retry = AppState.fittedToWorkstream("Try again." + WatchBridgeDelegation.contextMarker + ([unsent] + lines).joined(separator: "\n") + "\n").words
         XCTAssertTrue(retry.hasPrefix("Try again." + WatchBridgeDelegation.contextMarker + unsent + "\nAssistant: "), retry)
         XCTAssertTrue(retry.contains("Assistant: 200 "))
         XCTAssertLessThan(retry.utf8.count, 16 * 1_024)
+
+        // Two long ones don't fit together: the older waits, a short one goes.
+        let long = ["a", "b"].map { "User (handled separately): " + String(repeating: $0, count: 8_000) }
+        let both = AppState.fittedToWorkstream("Try again." + WatchBridgeDelegation.contextMarker + ([unsent] + long).joined(separator: "\n") + "\n")
+        XCTAssertEqual(both.left, [long[0]])
+        XCTAssertTrue(both.words.contains(unsent))
+        XCTAssertTrue(both.words.contains(long[1]))
     }
 
     func testAWorkstreamWaitingOnTheUserGetsTheirAnswerAlone() {

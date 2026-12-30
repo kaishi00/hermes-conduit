@@ -640,6 +640,10 @@ final class GPTLiveConversationController: ObservableObject {
     /// last context made.
     private var delegationContext: [String: Set<UUID>] = [:]
     private var lastContextEntries: Set<UUID> = []
+    /// Every line of each delegation's context, and of the last one made, as
+    /// it was written there.
+    private var delegationLines: [String: [UUID: String]] = [:]
+    private var lastContextLines: [UUID: String] = [:]
     /// The user's entries numbered in the order they began, so a held
     /// request can mark how far their words had got.
     private var userEntryNumbers: [UUID: Int] = [:]
@@ -786,6 +790,8 @@ final class GPTLiveConversationController: ObservableObject {
         heardEntries = []
         delegationContext = [:]
         lastContextEntries = []
+        delegationLines = [:]
+        lastContextLines = [:]
         userEntryNumbers = [:]
         userEntriesBegun = 0
         handledHere = []
@@ -2111,8 +2117,10 @@ final class GPTLiveConversationController: ObservableObject {
         }
         delegationCarried[id] = keptEntries
         lastContextEntries = []
+        lastContextLines = [:]
         let parts = delegationRequest(itemText: text)
         delegationContext[id] = lastContextEntries
+        delegationLines[id] = lastContextLines
         if session?.dialect == .ga, !parts.userWords.isEmpty {
             handedOver.took(parts.userWords, at: now().timeIntervalSinceReferenceDate)
         }
@@ -2732,6 +2740,7 @@ final class GPTLiveConversationController: ObservableObject {
         var room = Self.unheardContextCharacters
         var context = ""
         lastContextEntries = []
+        lastContextLines = [:]
         for entry in eligible.reversed() {
             let kept = keptEntries.contains(entry.id) && !handledHere.contains(entry.id)
             let unheard = !heardEntries.contains(entry.id) && !handledHere.contains(entry.id)
@@ -2749,6 +2758,7 @@ final class GPTLiveConversationController: ObservableObject {
                 room -= line.count
             }
             context = line + context
+            lastContextLines[entry.id] = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if unheard, entry.speaker == .user || !unfinished.contains(entry.id) { lastContextEntries.insert(entry.id) }
         }
         return context
@@ -3254,6 +3264,12 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
         case .leftBehind(let id):
             keep((delegationCarried[id] ?? []).subtracting(delegationWords[id] ?? []))
             heardEntries.subtract((delegationContext[id] ?? []).subtracting(delegationWords[id] ?? []))
+        case .leftOut(let id, let lines):
+            let left = Set(lines)
+            let entries = Set((delegationLines[id] ?? [:]).filter { left.contains($0.value) }.keys)
+                .subtracting(delegationWords[id] ?? [])
+            keep(entries.intersection(delegationCarried[id] ?? []))
+            heardEntries.subtract(entries.intersection(delegationContext[id] ?? []))
         case .released(let id, let held):
             let users = Set(transcript.filter { $0.speaker == .user }.map(\.id))
             let unsent = users.subtracting(settledEntries)
@@ -3261,11 +3277,13 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
                 // Sent as it was held: what was said since isn't in it.
                 delegationCarried[id] = carried(by: held)
                 delegationContext[id] = delegationContext[held]
+                delegationLines[id] = delegationLines[held]
                 keep(unsent.subtracting(carried(by: held)))
             } else {
                 delegationCarried[id] = keptEntries.union(unsent)
                 // `unsentWords` made it, just before.
                 delegationContext[id] = lastContextEntries
+                delegationLines[id] = lastContextLines
             }
             settledEntries.formUnion(users)
         }

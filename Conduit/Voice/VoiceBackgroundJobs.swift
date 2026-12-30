@@ -401,6 +401,8 @@ struct VoiceWorkstreamSend: Equatable {
     /// The words went alone, as the answer to its question: the recent
     /// conversation sent with them stayed behind.
     var leftContext = false
+    /// The lines of that conversation its send had no room for.
+    var leftLines: [String] = []
 }
 
 /// Hermes operations the supervisor needs. Closures (not a protocol) so

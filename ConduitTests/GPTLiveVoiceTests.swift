@@ -3666,6 +3666,31 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// A workstream's send had no room for a line: the next request brings
+    /// it, however much was said since, and none of what went.
+    func testGPTLiveRequestBringsTheLinesAWorkstreamHadNoRoomFor() async {
+        let (controller, session, _, _) = makeGPTController(clock: Date.init)
+        await controller.start()
+        session.becomeReady()
+        for number in 1...12 {
+            session.onEvent?(.turnDone(role: "user", transcript: "Idea \(number) for the garden."))
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Thought \(number) about the garden."))
+        }
+        session.onEvent?(.turnDone(role: "user", transcript: "Save a brief."))
+        session.onEvent?(.delegation(id: "del_brief", text: ""))
+        await settle(40)
+        controller.settleWords(.taken("del_brief"))
+        controller.settleWords(.leftOut("del_brief", lines: ["User: Idea 1 for the garden.", "Assistant: Thought 1 about the garden."]))
+        for number in 1...5 {
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Mm \(number)."))
+            session.onEvent?(.turnDone(role: "user", transcript: "Then a roof, part \(number)."))
+        }
+        let next = controller.delegationRequest(itemText: "").request
+        XCTAssertTrue(next.contains("Assistant: Thought 1 about the garden."), next)
+        XCTAssertFalse(next.contains("Thought 2 about"), "it went before: \(next)")
+        controller.stop()
+    }
+
     /// A lookup took the user's words and answered them itself: the next
     /// request brings them however much was said since, and only once.
     func testGPTLiveRequestBringsTheWordsALookupTook() async {

@@ -156,6 +156,9 @@ final class GPTLiveDelegationBridge {
         /// Only the delegation's own words went: what Hermes never got
         /// before it waits for the next request.
         case leftBehind(String)
+        /// The request went without these lines of its context: they wait
+        /// for the next one.
+        case leftOut(String, lines: [String])
         /// Everything said so far: a held request goes for this delegation,
         /// as all of the user's words, or as `held` for another one made.
         case released(String, held: String?)
@@ -544,7 +547,7 @@ final class GPTLiveDelegationBridge {
                     noteUntaken(id)
                 } else {
                     spokenWords?.settleWords(.taken(id))
-                    if said.leftContext { spokenWords?.settleWords(.leftBehind(id)) }
+                    noteLeft(said, by: id)
                 }
                 return [.delegationReply(delegationID: id, text: Self.relay(said.message), channel: .speakable)]
             }
@@ -577,8 +580,8 @@ final class GPTLiveDelegationBridge {
             if !said.passedOn {
                 if confirmed { lastSentAt = nil }
                 noteUntaken(id)
-            } else if said.leftContext {
-                spokenWords?.settleWords(.leftBehind(id))
+            } else {
+                noteLeft(said, by: id)
             }
             return [.delegationReply(delegationID: id, text: Self.relay(said.message), channel: .speakable)]
         }
@@ -1623,6 +1626,15 @@ final class GPTLiveDelegationBridge {
     private static func neverRan(_ job: VoiceBackgroundJob) -> Bool {
         if case .failed = job.status { return !job.requestWordsSpent && !job.failedInTurn }
         return false
+    }
+
+    /// What of a delegation's context a workstream's send went without.
+    private func noteLeft(_ said: VoiceWorkstreamSend, by id: String) {
+        if said.leftContext {
+            spokenWords?.settleWords(.leftBehind(id))
+        } else if !said.leftLines.isEmpty {
+            spokenWords?.settleWords(.leftOut(id, lines: said.leftLines))
+        }
     }
 
     /// A running job took a delegation's words as a change.
