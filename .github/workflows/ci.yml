@@ -916,6 +916,7 @@ jobs:
           rc=0
           run_classes "$RESULT_DIR/initial.xcresult" "${CLASSES[@]}" 2>&1 | tee "$UI_SMOKE_LOG" || rc=$?
           if [ "$rc" -ne 0 ]; then
+            echo "check/ branch: no retry"; exit "$rc"
             # A simulator lost before any UI test ran gets a new device for the
             # retry, as unit smoke does (issue 3687); the destination stays when
             # recovery doesn't apply.

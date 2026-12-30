@@ -148,6 +148,9 @@ struct WindowBackgroundSettingsSection: View {
         guard let current = background else { return }
         var next = current
         change(&next)
+        #if DEBUG
+        W115Probe.note("update from \(current.kind) to \(next.kind)")
+        #endif
         // A control reporting the value it already shows isn't a change.
         // Publishing it rebuilt the card, and the control reported it again.
         guard next != current else { return }
