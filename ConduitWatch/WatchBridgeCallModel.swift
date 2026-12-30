@@ -310,6 +310,8 @@ final class WatchBridgeCallModel: ObservableObject {
     /// request brought first.
     private var heardLines: Set<Int> = []
     private var delegationFresh: [String: Set<Int>] = [:]
+    /// The delegations whose job Hermes took.
+    private var takenDelegations: Set<String> = []
     /// Each delegation's own lines, and the kept ones its request took along.
     private var delegationWords: [String: Set<Int>] = [:]
     private var delegationCarried: [String: Set<Int>] = [:]
@@ -1420,6 +1422,7 @@ final class WatchBridgeCallModel: ObservableObject {
         let open = userLine.trimmingCharacters(in: .whitespacesAndNewlines)
         if !open.isEmpty { lines.append(.init(role: .user, text: open, handled: false, heard: false)) }
         let firstLine = transcriptLinesDropped
+        let settled = transcript.count
         delegationWords[id] = Set(lines.indices.prefix(transcript.count).filter { lines[$0].role == .user && !lines[$0].handled }.map { firstLine + $0 })
         openLineDelegation = open.isEmpty ? nil : id
         // Until a request with them goes, Hermes doesn't have them.
@@ -1435,7 +1438,8 @@ final class WatchBridgeCallModel: ObservableObject {
         func composed(_ text: String) -> String {
             let composed = WatchBridgeDelegation.requestWithKept(itemText: text, lines: lines)
             delegationCarried[id] = Set(composed.kept.map { firstLine + $0 })
-            delegationFresh[id] = Set(composed.fresh.map { firstLine + $0 })
+            // The line still open gets its place once it settles (placeOpenLine).
+            delegationFresh[id] = Set(composed.fresh.filter { $0 < settled }.map { firstLine + $0 })
             return composed.request
         }
         let request = composed(grounded)
@@ -1587,7 +1591,9 @@ final class WatchBridgeCallModel: ObservableObject {
         untakenDelegations.insert(id)
         keptLines.formUnion(delegationWords[id] ?? [])
         keptLines.formUnion(delegationCarried[id] ?? [])
+        takenDelegations.remove(id)
         heardLines.subtract(delegationFresh[id] ?? [])
+        heardLines.subtract(delegationWords[id] ?? [])
     }
 
     /// Hermes has them; a job's request took the kept lines along too.
@@ -1596,6 +1602,7 @@ final class WatchBridgeCallModel: ObservableObject {
         keptLines.subtract(delegationWords[id] ?? [])
         guard withKept else { return }
         keptLines.subtract(delegationCarried[id] ?? [])
+        takenDelegations.insert(id)
         heardLines.formUnion(delegationFresh[id] ?? [])
         heardLines.formUnion(delegationWords[id] ?? [])
     }
@@ -1606,6 +1613,7 @@ final class WatchBridgeCallModel: ObservableObject {
         let place = transcriptLinesDropped + transcript.count - 1
         delegationWords[id, default: []].insert(place)
         if untakenDelegations.contains(id) { keptLines.insert(place) }
+        if takenDelegations.contains(id) { heardLines.insert(place) }
     }
 
     /// `spentOnProbe`: grant calls an `answer_call` probe the host took no
@@ -2485,6 +2493,7 @@ final class WatchBridgeCallModel: ObservableObject {
         keptLines = []
         heardLines = []
         delegationFresh = [:]
+        takenDelegations = []
         delegationWords = [:]
         delegationCarried = [:]
         untakenDelegations = []

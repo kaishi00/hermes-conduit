@@ -861,6 +861,12 @@ extension VoiceConversationControllerTests {
         XCTAssertTrue(sent.contains("Assistant: 200 "))
         XCTAssertFalse(sent.contains("Assistant: 1 "))
         XCTAssertEqual(AppState.fittedToWorkstream("Save it."), "Save it.")
+
+        let unsent = "User (handled separately): the raised beds"
+        let retry = AppState.fittedToWorkstream("Try again." + WatchBridgeDelegation.contextMarker + ([unsent] + lines).joined(separator: "\n") + "\n")
+        XCTAssertTrue(retry.hasPrefix("Try again." + WatchBridgeDelegation.contextMarker + unsent + "\nAssistant: "), retry)
+        XCTAssertTrue(retry.contains("Assistant: 200 "))
+        XCTAssertLessThan(retry.utf8.count, 16 * 1_024)
     }
 
     func testAWorkstreamWaitingOnTheUserGetsTheirAnswerAlone() {

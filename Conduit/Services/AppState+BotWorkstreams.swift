@@ -568,7 +568,8 @@ extension AppState {
     static let workstreamSendBytes = 15_000
 
     /// `request` with its oldest context lines left out until a workstream
-    /// takes it. Never the request's own words.
+    /// takes it. Never the request's own words, and what the user said that
+    /// Hermes may never have got ("handled separately") goes in first.
     static func fittedToWorkstream(_ request: String) -> String {
         func size(_ text: String) -> Int {
             (try? JSONSerialization.data(withJSONObject: [text]).count) ?? text.utf8.count
@@ -586,13 +587,17 @@ extension AppState {
                 turns[turns.count - 1] += "\n" + line
             }
         }
-        var kept: [String] = []
-        for turn in turns.reversed() {
-            room -= size(turn)
-            guard room >= 0 else { break }
-            kept.insert(turn, at: 0)
+        var kept: Set<Int> = []
+        for handled in [true, false] {
+            for index in turns.indices.reversed() where turns[index].hasPrefix("User (handled separately): ") == handled {
+                let cost = size(turns[index])
+                guard cost <= room else { break }
+                room -= cost
+                kept.insert(index)
+            }
         }
-        return kept.isEmpty ? own : own + WatchBridgeDelegation.contextMarker + kept.joined(separator: "\n")
+        guard !kept.isEmpty else { return own }
+        return own + WatchBridgeDelegation.contextMarker + kept.sorted().map { turns[$0] }.joined(separator: "\n")
     }
 
     /// What a workstream's call is told when its request went with no

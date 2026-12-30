@@ -2726,6 +2726,9 @@ final class GPTLiveConversationController: ObservableObject {
             eligible = []
         }
         let newest = Set(eligible.suffix(8).map(\.id))
+        // What the model is still saying goes as far as it got, and whole
+        // with the next request.
+        let unfinished = unsettledTranscriptEntryIDs
         var room = Self.unheardContextCharacters
         var context = ""
         lastContextEntries = []
@@ -2746,7 +2749,7 @@ final class GPTLiveConversationController: ObservableObject {
                 room -= line.count
             }
             context = line + context
-            if unheard { lastContextEntries.insert(entry.id) }
+            if unheard, entry.speaker == .user || !unfinished.contains(entry.id) { lastContextEntries.insert(entry.id) }
         }
         return context
     }
