@@ -3108,7 +3108,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             return admissionID
         })
         guard withdrawn.count == 1, let admissionID = withdrawn.first else { return }
-        update(jobID) { $0.admissionID = admissionID }
+        // Hermes had it, so its words are spent, as after a receipt: they don't go with the next request.
+        update(jobID) {
+            $0.admissionID = admissionID
+            $0.requestTaken = true
+        }
     }
 
     /// Returns once no request of an ended call waits to be sent, or after

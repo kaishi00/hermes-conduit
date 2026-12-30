@@ -237,7 +237,11 @@ extension AppState {
     static func isLocalSteerTwin(_ candidate: ChatMessage, of persisted: ChatMessage) -> Bool {
         candidate.isSteer
             && candidate.id.hasPrefix("local-")
-            && rowShowsSubmittedText(persisted, submittedText: candidate.rawContent ?? candidate.content)
+            // Its bubble's words are already shown as a row shows them: read again as typed, they could lose more.
+            && (rowShowsSubmittedText(persisted, submittedText: candidate.rawContent ?? candidate.content)
+                || candidate.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                    == persisted.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                    && MessageNormalizer.carriesSameVoiceText(persisted, as: candidate.rawContent))
     }
 
     /// The gateway applied its busy policy and steered a prompt Conduit sent

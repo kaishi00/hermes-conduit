@@ -684,6 +684,14 @@ extension MessageNormalizerTests {
         XCTAssertTrue(AppState.isLocalSteerTwin(local, of: stored(typed, id: 64)))
         XCTAssertFalse(AppState.isLocalSteerTwin(local, of: stored("Look", id: 65)), "just the words before it is another")
 
+        // One whose bubble starts with a line that reads as a picture's stand-in still finds its row.
+        let shown = "[screenshot]\nkeep this"
+        func row(_ id: String) -> ChatMessage {
+            ChatMessage(id: id, role: .user, content: shown, rawContent: nil, timestamp: "", author: nil,
+                        displayKind: ChatMessage.steerDisplayKind)
+        }
+        XCTAssertTrue(AppState.isLocalSteerTwin(row("local-steer-2"), of: row("66")))
+
         let appState = AppState()
         appState.messages = [stored(typed, id: 64), stored("Look", id: 65), local]
         XCTAssertEqual(appState.persistedSteerIDs(matching: typed), [appState.messages[0].id])

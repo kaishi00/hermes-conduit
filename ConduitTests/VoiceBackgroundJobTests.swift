@@ -1844,6 +1844,7 @@ extension VoiceConversationControllerTests {
                 XCTAssertEqual(job?.status, .cancelled)
                 XCTAssertEqual(job?.requestOutcomeUnknown, false)
                 XCTAssertEqual(fake.cancelled, [], "nothing of it runs there")
+                XCTAssertEqual(job?.requestWordsSpent, true, "taken back, so never sent again with the next request")
                 XCTAssertEqual(reply, AppLocalization.string("\(job?.title ?? "") was cancelled."))
                 XCTAssertNil(supervisor.takePendingNotice(), "the reply said it")
             } else {
