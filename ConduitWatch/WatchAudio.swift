@@ -70,6 +70,9 @@ final class WatchAudio {
     /// When playback last moved: the player started or a buffer played out.
     private var playbackMovedAt: TimeInterval = 0
     private var stallNudged = false
+    /// Speech is queued for a player that couldn't start: the engine isn't
+    /// running.
+    private var waitsForEngine = false
     private var nudgedAt: TimeInterval = 0
     /// The longest buffer queued since playback last stopped: one buffer
     /// playing out takes that long without a completion.
@@ -144,10 +147,16 @@ final class WatchAudio {
         }
         startStep = "microphone"
         let input = engine.inputNode
-        let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+        guard let inputFormat = Self.tapFormat(of: input) else {
             throw WatchAudioError.noMicrophoneFormat
         }
+        // Before what can take the app down: a log that ends here says where
+        // it closed.
+        WatchCallLog.shared.note("audioStarting", [
+            "nodeRate": input.outputFormat(forBus: 0).sampleRate,
+            "hardwareRate": input.inputFormat(forBus: 0).sampleRate,
+            "tapRate": inputFormat.sampleRate,
+        ])
         installTap(on: input, format: inputFormat)
 
         let player = AVAudioPlayerNode()
@@ -174,6 +183,17 @@ final class WatchAudio {
             "outputLatencyMs": Int(session.outputLatency * 1000),
             "inputLatencyMs": Int(session.inputLatency * 1000),
         ])
+    }
+
+    /// The format to tap the microphone with, nil while it has none: the
+    /// hardware's where the engine still holds an earlier route's rate, as
+    /// just after the session comes up or a headset joins.
+    private static func tapFormat(of input: AVAudioInputNode) -> AVAudioFormat? {
+        let hardware = input.inputFormat(forBus: 0)
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return nil }
+        let nodeOutput = input.outputFormat(forBus: 0)
+        guard nodeOutput.sampleRate > 0, nodeOutput.channelCount > 0 else { return nil }
+        return AudioTapFormat.correction(nodeOutput: nodeOutput, hardware: hardware) ?? nodeOutput
     }
 
     private func installTap(on input: AVAudioInputNode, format inputFormat: AVAudioFormat) {
@@ -208,8 +228,7 @@ final class WatchAudio {
     /// (`captureGeneration`), nor what its converter kept. Taps can be changed while the engine runs.
     func renewTap() {
         guard isRunning, hasInputTap, let input = engine?.inputNode else { return }
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { return }
+        guard let format = Self.tapFormat(of: input) else { return }
         input.removeTap(onBus: 0)
         installTap(on: input, format: format)
     }
@@ -310,7 +329,8 @@ final class WatchAudio {
                     WatchCallLog.shared.note("playbackNudgeFailed", ["domain": failure.domain, "code": failure.code])
                 }
             }
-            player.play()
+            // Speech that never started starts now, and says so.
+            if waitsForEngine { startPlayer() } else { playIfEngineRuns(player) }
             return
         }
         // A nudge gets one more stall window, a buffer long, to show
@@ -333,17 +353,38 @@ final class WatchAudio {
         queuedDuration = 0
         longestBuffer = 0
         startPending = false
+        waitsForEngine = false
         player?.stop()
     }
 
     private func startPlayer() {
         guard let player, isRunning else { return }
         startPending = false
-        player.play()
+        guard playIfEngineRuns(player) else {
+            // The engine stopped underneath (a new route, Siri): what's
+            // queued waits for `checkPlayback`, which starts it again or
+            // drops it. Timed from the first try: each packet tries again.
+            if !waitsForEngine {
+                waitsForEngine = true
+                playbackMovedAt = ProcessInfo.processInfo.systemUptime
+                stallNudged = false
+            }
+            return
+        }
+        waitsForEngine = false
         playbackMovedAt = ProcessInfo.processInfo.systemUptime
         stallNudged = false
         let latency = AVAudioSession.sharedInstance().outputLatency
         onPlaybackStarted?(ProcessInfo.processInfo.systemUptime + latency)
+    }
+
+    /// A player started on a stopped engine raises an exception that closes
+    /// the app.
+    @discardableResult
+    private func playIfEngineRuns(_ player: AVAudioPlayerNode) -> Bool {
+        guard engine?.isRunning == true else { return false }
+        player.play()
+        return true
     }
 
     private func bufferPlayed(generation: Int) {
