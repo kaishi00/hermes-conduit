@@ -398,6 +398,9 @@ struct VoiceWorkstreamSend: Equatable {
     /// did the user's words with it reach Hermes, so a refused one's go
     /// with the retry (#3293's reviews).
     let passedOn: Bool
+    /// The words went alone, as the answer to its question: the recent
+    /// conversation sent with them stayed behind.
+    var leftContext = false
 }
 
 /// Hermes operations the supervisor needs. Closures (not a protocol) so

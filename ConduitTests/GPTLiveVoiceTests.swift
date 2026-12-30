@@ -7534,6 +7534,9 @@ final class FakeGPTLiveSpokenWords: GPTLiveSpokenWords {
 
     func lastUserLine() -> String { readLastLine?() ?? lastLine }
     func settleWords(_ words: GPTLiveDelegationBridge.SettledWords) { settled.append(words) }
+    /// The delegations whose request brings words Hermes never got.
+    var bringing: Set<String> = []
+    func bringsKeptWords(_ id: String) -> Bool { bringing.contains(id) }
 }
 
 // MARK: - A start's late answers (#999)

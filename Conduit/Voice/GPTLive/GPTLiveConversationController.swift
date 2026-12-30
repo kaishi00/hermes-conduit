@@ -3222,6 +3222,8 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
             keep(carried(by: id))
         case .taken(let id):
             keptEntries.subtract(carried(by: id))
+        case .leftBehind(let id):
+            keep((delegationCarried[id] ?? []).subtracting(delegationWords[id] ?? []))
         case .released(let id, let held):
             let users = Set(transcript.filter { $0.speaker == .user }.map(\.id))
             let unsent = users.subtracting(settledEntries)
@@ -3234,6 +3236,10 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
             }
             settledEntries.formUnion(users)
         }
+    }
+
+    func bringsKeptWords(_ id: String) -> Bool {
+        !(delegationCarried[id] ?? []).subtracting(delegationWords[id] ?? []).isEmpty
     }
 
     /// The lines `id`'s request took along: its own and those kept before it.
