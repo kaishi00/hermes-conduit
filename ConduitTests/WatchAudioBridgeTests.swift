@@ -263,6 +263,7 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertLessThanOrEqual(long.utf8.count, WatchBridgeDelegation.maxRequestBytes)
         XCTAssertTrue(long.contains("User (handled separately): beds beds"), long)
         XCTAssertFalse(long.contains("Mm 12."), long)
+        XCTAssertEqual(WatchBridgeDelegation.requestWithKept(itemText: "", lines: [kept] + talk + [ask]).kept, [0], "its start went: it isn't sent again")
     }
 
     /// The Watch asks Hermes for a delegation's work as the phone does.

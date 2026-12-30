@@ -352,9 +352,14 @@ enum WatchBridgeDelegation {
     /// (GPTLiveConversationController.delegationRequest), within the host's
     /// limit. Empty when there's nothing to ask for.
     static func request(itemText: String, lines: [Line]) -> String {
+        requestWithKept(itemText: itemText, lines: lines).request
+    }
+
+    /// The request, and which of the kept `lines` it carries.
+    static func requestWithKept(itemText: String, lines: [Line]) -> (request: String, kept: [Int]) {
         let userWords = lines.filter { $0.role == .user && !$0.handled }.map(\.text).joined(separator: " ")
         let request = clipped(requestWords(itemText: itemText, userWords: userWords), bytes: maxRequestBytes)
-        guard !request.isEmpty else { return "" }
+        guard !request.isEmpty else { return ("", []) }
         var room = maxRequestBytes - request.utf8.count - contextMarker.utf8.count
         // The lines Hermes never got come first, however far back: they are
         // what a retry is about. Then the newest ones, while they fit.
@@ -376,8 +381,9 @@ enum WatchBridgeDelegation {
             context[index] = text
             room -= text.utf8.count
         }
-        guard !context.isEmpty else { return request }
-        return request + contextMarker + context.sorted { $0.key < $1.key }.map(\.value).joined()
+        guard !context.isEmpty else { return (request, []) }
+        return (request + contextMarker + context.sorted { $0.key < $1.key }.map(\.value).joined(),
+                context.keys.filter { lines[$0].kept })
     }
 
     /// `text` cut to `bytes` UTF-8 bytes, never inside a character.

@@ -629,8 +629,6 @@ final class GPTLiveConversationController: ObservableObject {
     /// The lines each delegation's request took along: its own and those
     /// kept from before it.
     private var delegationCarried: [String: Set<UUID>] = [:]
-    /// The same for a held request on its way after the user's OK.
-    private var releasedEntries: Set<UUID> = []
     /// The user's entries numbered in the order they began, so a held
     /// request can mark how far their words had got.
     private var userEntryNumbers: [UUID: Int] = [:]
@@ -774,7 +772,6 @@ final class GPTLiveConversationController: ObservableObject {
         delegationWords = [:]
         keptEntries = []
         delegationCarried = [:]
-        releasedEntries = []
         userEntryNumbers = [:]
         userEntriesBegun = 0
         handledHere = []
@@ -3186,7 +3183,6 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
     /// for context. The latest words when there are more than a request
     /// carries. Not UI copy.
     func unsentWords() -> String {
-        releasedEntries = keptEntries.union(transcript.filter { $0.speaker == .user && !settledEntries.contains($0.id) }.map(\.id))
         var words = transcript
             .filter { $0.speaker == .user && !settledEntries.contains($0.id) }
             .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -3226,16 +3222,23 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
             keep(carried(by: id))
         case .taken(let id):
             keptEntries.subtract(carried(by: id))
+        case .released(let id, let held):
+            let users = Set(transcript.filter { $0.speaker == .user }.map(\.id))
+            let unsent = users.subtracting(settledEntries)
+            if let held {
+                // Sent as it was held: what was said since isn't in it.
+                delegationCarried[id] = carried(by: held)
+                keep(unsent.subtracting(carried(by: held)))
+            } else {
+                delegationCarried[id] = keptEntries.union(unsent)
+            }
+            settledEntries.formUnion(users)
         }
     }
 
-    /// What `id`'s request took along, a held one's words included. Kept for
-    /// `id`, since a request taken here can still fail to reach Hermes.
+    /// The lines `id`'s request took along: its own and those kept before it.
     private func carried(by id: String) -> Set<UUID> {
-        let lines = (delegationCarried[id] ?? []).union(delegationWords[id] ?? []).union(releasedEntries)
-        releasedEntries = []
-        delegationCarried[id] = lines
-        return lines
+        (delegationCarried[id] ?? []).union(delegationWords[id] ?? [])
     }
 
     /// A bare yes, no or wait answered something then; it means nothing in

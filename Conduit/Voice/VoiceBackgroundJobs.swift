@@ -3442,7 +3442,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 if job(next.id)?.status == .starting {
                     update(next.id) {
                         $0.status = .failed(UserFacingError.message(for: error))
-                        $0.requestOutcomeUnknown = AppState.isAmbiguousPromptDelivery(error)
+                        // Not a chat that couldn't be reached: nothing was sent.
+                        $0.requestOutcomeUnknown = $0.threadTurnSubmitted && AppState.isAmbiguousPromptDelivery(error)
                     }
                     noticeMayBePending()
                 } else {

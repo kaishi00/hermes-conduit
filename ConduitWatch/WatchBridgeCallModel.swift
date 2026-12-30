@@ -1053,7 +1053,8 @@ final class WatchBridgeCallModel: ObservableObject {
                 lastModelTurnEndedAt = now
             }
             // A held handoff needs the words an empty final leaves out.
-            let line = role == "user" && !heldHandoffs.isEmpty ? said.trimmingCharacters(in: .whitespacesAndNewlines) : text
+            // So does a delegation made on them, for its retry.
+            let line = role == "user" && (!heldHandoffs.isEmpty || openLineDelegation != nil) ? said.trimmingCharacters(in: .whitespacesAndNewlines) : text
             let before = role == "user" ? handedOver.finish(at: now) : nil
             if !line.isEmpty {
                 transcript.append(.init(role: role == "user" ? .user : .assistant, text: line, at: Date()))
@@ -1424,9 +1425,13 @@ final class WatchBridgeCallModel: ObservableObject {
         guard continuation || !userWords.isEmpty else { return }
         if started?.gptLiveDialect == .ga, !userWords.isEmpty { handedOver.took(userWords, at: now) }
         let grounded = WatchBridgeDelegation.groundedItem(itemText, userWords: userWords)
-        let request = WatchBridgeDelegation.request(itemText: grounded, lines: lines)
-        // Those that fit: the others wait for the next request.
-        delegationCarried[id] = Set(lines.indices.filter { lines[$0].kept && request.contains(lines[$0].spoken) }.map { firstLine + $0 })
+        // The kept lines that fit go; the others wait for the next request.
+        func composed(_ text: String) -> String {
+            let composed = WatchBridgeDelegation.requestWithKept(itemText: text, lines: lines)
+            delegationCarried[id] = Set(composed.kept.map { firstLine + $0 })
+            return composed.request
+        }
+        let request = composed(grounded)
         let ownWords = WatchBridgeDelegation.requestWords(itemText: grounded, userWords: userWords)
         note("bridgeDelegation", [
             "hasText": !itemText.isEmpty,
@@ -1457,6 +1462,8 @@ final class WatchBridgeCallModel: ObservableObject {
         // A fresh delegation ID isn't permission to duplicate uncertain
         // work. Check before interpreting model-supplied routing markers.
         if !continuation, starts.needsCheck(userWords) {
+            // The same words as a start Hermes may have: sent already.
+            wordsWent(of: id, withKept: false)
             if relay.canRun(WatchJobAnswer.listJobs), relay.callsLeft > Self.callsKeptForApprovals,
                let check = starts.retry(grant: relay.grantID, spoken: userWords) {
                 startJob(for: id, request: check, relay: relay)
@@ -1529,7 +1536,7 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             // A bare "Job 9:" asks for nothing, as on the phone: the user's
             // lines would only repeat the marker.
-            let request = marker.rest.isEmpty ? "" : WatchBridgeDelegation.request(itemText: marker.rest, lines: lines)
+            let request = marker.rest.isEmpty ? "" : composed(marker.rest)
             guard !request.isEmpty else {
                 answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
                 return
@@ -1549,7 +1556,7 @@ final class WatchBridgeCallModel: ObservableObject {
                                              granted: relay.tools.contains(WatchCallAnswer.tool),
                                              canRun: relay.canRun(WatchCallAnswer.tool)) {
         case .newJob(let rest):
-            let request = rest.isEmpty ? "" : WatchBridgeDelegation.request(itemText: rest, lines: lines)
+            let request = rest.isEmpty ? "" : composed(rest)
             guard !request.isEmpty else {
                 answer(id, WatchBridgeDelegation.noRequest, channel: .speakable)
                 return
@@ -1776,18 +1783,25 @@ final class WatchBridgeCallModel: ObservableObject {
             let outcome = await relay.run(name: WatchJobAnswer.interruptJob, arguments: arguments)
             guard let self, self.callID == id, self.isActive else { return }
             let result: WatchJobAnswer.FollowUp
+            // One Hermes may have counts as sent, so it never goes twice.
+            var mayHaveGone = false
             switch outcome {
             case .answered(let body): result = WatchJobAnswer.FollowUp(body: body)
-            case .timedOut: result = .failed("it took too long to answer")
+            case .timedOut:
+                mayHaveGone = true
+                result = .failed("it took too long to answer")
             case .unavailable(let reason, let grantGone, let sent):
-                result = .failed(Self.grantRanOut(reason: reason, grantGone: grantGone, sent: sent)
+                let ranOut = Self.grantRanOut(reason: reason, grantGone: grantGone, sent: sent)
+                mayHaveGone = sent && !ranOut
+                result = .failed(ranOut
                     ? WatchBridgeDelegation.grantRanOutClause
                     : sent ? "Hermes didn't confirm it got the words" : "Hermes couldn't be reached from the Watch")
             }
             switch result {
-            case .interrupted, .queued, .unconfirmed: self.wordsWent(of: delegationID, withKept: false)
+            case .interrupted, .queued, .unconfirmed: mayHaveGone = true
             case .finished, .failed, .unknownJob: break
             }
+            if mayHaveGone { self.wordsWent(of: delegationID, withKept: false) }
             let reply = WatchBridgeDelegation.followUpReply(result)
             self.note("bridgeFollowUp", ["outcome": outcome.logLabel, "result": Self.label(result), "ms": Int((self.now - sentAt) * 1000)])
             self.answer(delegationID, reply.text, channel: reply.speakable ? .speakable : .commentary)
