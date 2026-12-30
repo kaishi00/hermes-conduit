@@ -396,6 +396,16 @@ extension AppState {
             }
         }
         guard let file = attachment, stillWhereItWasRecorded() else { return notSent() }
+        var transcript = recording.transcript
+        var isComplete = recording.transcriptIsComplete
+        // The plugin sends one file: with others along, the words are
+        // written out for here and it all goes in one prompt. Before they go
+        // up, so none rides on another message of this chat meanwhile.
+        if !files.isEmpty, hermesWritesVoiceMessage(recording) {
+            let heard = await transcribeVoiceMessage(at: recording.url, sessionID: target)
+            if !heard.isEmpty { (transcript, isComplete) = (heard, true) }
+            guard stillWhereItWasRecorded() else { return notSent() }
+        }
         let fileReferences: [String]
         do {
             // The check just above covers before its audio goes up;
@@ -409,17 +419,11 @@ extension AppState {
             lifecycleLog.notice("voice message for a left chat: attachment failed \(String(describing: type(of: error)), privacy: .public)")
             return notSent()
         }
-        var transcript = recording.transcript
-        var isComplete = recording.transcriptIsComplete
-        if hermesWritesVoiceMessage(recording) {
-            // The plugin sends one file: with others along, the words are
-            // written out for here and it all goes in one prompt.
-            if files.isEmpty {
-                recorder.noteSendStarted(of: recording)
-                promptTried = true
-            }
+        if files.isEmpty, hermesWritesVoiceMessage(recording) {
+            recorder.noteSendStarted(of: recording)
+            promptTried = true
             do {
-                if files.isEmpty, try await sendVoiceMessageOnArrival(
+                if try await sendVoiceMessageOnArrival(
                     seconds: recording.duration, reference: fileReferences.first, sessionID: target, client: client,
                     // Never steering the reply of a chat that was left, as below.
                     busy: .queue

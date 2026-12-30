@@ -259,6 +259,13 @@ extension AppState {
         if interrupts, !isCompressingActiveSession {
             stopping = await client.interruptibleAdmission(sessionId, profile: presentationProfile(for: sessionId))
         }
+        // A voice message with other files along is written out before they go
+        // up: a picture staged first would ride on whatever else this chat
+        // sends while the words are on their way.
+        var writtenAhead: String?
+        if attachments.count > 1, let voice = attachments.first(where: { $0.voiceSeconds != nil }) {
+            writtenAhead = await transcribeVoiceMessage(atAttachment: voice, sessionID: sessionId)
+        }
         let stagingStartedAt = Date()
         do {
             (fileReferences, stagedImagePaths) = try await stageAttachments(
@@ -326,8 +333,8 @@ extension AppState {
             var arrived: VoiceMessageArrival.Sent?
             if let voice = unwrittenVoice, let seconds = voice.voiceSeconds {
                 // The plugin sends one file: with others along (issue
-                // 5631), the words are asked for and it goes from here.
-                if attachments.count == 1 {
+                // 5631), its words were asked for above and it goes from here.
+                if writtenAhead == nil {
                     arrived = try await sendVoiceMessageOnArrival(
                         seconds: seconds, reference: fileReferences.first, sessionID: sessionId, client: client,
                         busy: chatBusyInputMode
@@ -342,8 +349,13 @@ extension AppState {
                     // to a Hermes that can't write it out does.
                     // Without all of its words, what was heard as it was
                     // recorded goes; another Hermes never gets its audio.
-                    let words = activeDashboardID == surfaceReportedOn && activeProfile == submissionContext.profile
-                        ? await transcribeVoiceMessage(atAttachment: voice, sessionID: sessionId) : ""
+                    let words: String
+                    if let writtenAhead {
+                        words = writtenAhead
+                    } else {
+                        words = activeDashboardID == surfaceReportedOn && activeProfile == submissionContext.profile
+                            ? await transcribeVoiceMessage(atAttachment: voice, sessionID: sessionId) : ""
+                    }
                     written = VoiceMessage.promptText(
                         duration: seconds, transcript: words.isEmpty ? voice.voiceHeard ?? "" : words, complete: !words.isEmpty
                     )

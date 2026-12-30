@@ -975,12 +975,16 @@ final class TranscriptScroller: ObservableObject {
         case .latestReply:
             landing = targets.lastIndex(where: Self.isReply)
         case .firstUnread(let seenAt):
-            // From the end, so only the unread rows' times are read.
+            // From the end, so only the unread rows' times are read. Replies
+            // with no time say nothing: then the newest, as for a push.
+            var timed = false
             for index in targets.indices.reversed() where Self.isReply(targets[index]) {
                 guard let time = MessageTimestampFormatter.date(from: targets[index].message.timestamp) else { continue }
+                timed = true
                 guard time.timeIntervalSince1970 > seenAt else { break }
                 landing = index
             }
+            if !timed { landing = targets.lastIndex(where: Self.isReply) }
         }
         let start = user.map { $0 + 1 } ?? targets.startIndex
         guard let landing, landing >= start else { return user }
@@ -1570,7 +1574,15 @@ final class TranscriptScroller: ObservableObject {
             // Hermes', so their times aren't compared.
             && (previous?.hasPrefix("local-") == true
                 || MessageTimestampFormatter.sameMoment(previousTime ?? "", latestTarget?.message.timestamp ?? ""))
-        if arming, previous != nil, latest != nil, !rekeyed {
+        // Landed at a reply with no user message loaded: one under it is a
+        // new turn's, one above it an older page's.
+        let startsTurnUnderLanding: Bool = {
+            guard previous == nil, let latest, let landed = unreadReplyStartID,
+                  let landedAt = targetCache.targets.firstIndex(where: { $0.id == landed }),
+                  let latestAt = targetCache.targets.lastIndex(where: { $0.id == latest }) else { return false }
+            return latestAt > landedAt
+        }()
+        if arming, previous != nil || startsTurnUnderLanding, latest != nil, !rekeyed {
             unreadReplyStartID = nil
             replyHoldArmed = true
             replyRoomArmed = true
