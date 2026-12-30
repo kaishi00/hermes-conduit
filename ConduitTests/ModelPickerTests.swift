@@ -392,6 +392,85 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(row?.offersUltrafast(" GPT-6.1-Sol "), true)
     }
 
+    func testProviderRowReadsTheNamesHermesSendsForItsModels() {
+        let row = ProviderInfo(from: .object([
+            "slug": .string("home"),
+            "models": .array([.string("cloud-gpt"), .string("plain"), .string("blank")]),
+            "model_displays": .object(["cloud-gpt": .string(" GPT-6.1 Sol "), "blank": .string(" ")]),
+        ]))
+
+        // The id stays what is picked and saved.
+        XCTAssertEqual(row?.models.map(\.id), ["cloud-gpt", "plain", "blank"])
+        XCTAssertEqual(row?.models.map(\.label), ["GPT-6.1 Sol", nil, nil])
+        XCTAssertEqual(modelSearchMatches(in: [row].compactMap { $0 }, query: "sol").map(\.model.id), ["cloud-gpt"])
+    }
+
+    func testABlankLabelFallsBackToTheNameHermesSendsAndANamesKeyMatchesInAnyCase() {
+        let row = ProviderInfo(from: .object([
+            "slug": .string("home"),
+            "models": .array([
+                .object(["id": .string("cloud-gpt"), "label": .string(" ")]),
+                .object(["id": .string("own"), "label": .string("Own Label")]),
+                .object(["id": .string("blank"), "label": .string("")]),
+                .string("Cased-Id"),
+                .string("same"),
+            ]),
+            "model_displays": .object(["cloud-gpt": .string("GPT-6.1 Sol"), "own": .string("Sent"), " cased-id ": .string("Cased"), "same": .string("same")]),
+        ]))
+
+        XCTAssertEqual(row?.models.map(\.label), ["GPT-6.1 Sol", "Own Label", nil, "Cased", nil])
+    }
+
+    func testTwoModelsWithOneNameAreToldApartByTheirIds() {
+        let models = [
+            ModelInfo(id: "cloud-gpt", label: "GPT-6.1 Sol", reasoningCapable: false),
+            ModelInfo(id: "cloud-gpt-fast", label: "GPT-6.1 Sol", reasoningCapable: false),
+            ModelInfo(id: "other", label: "Other", reasoningCapable: false),
+            ModelInfo(id: "plain", label: nil, reasoningCapable: false),
+            ModelInfo(id: "named-as-plain", label: "plain", reasoningCapable: false),
+        ]
+        let row = ProviderInfo(name: "home", models: models)
+
+        XCTAssertEqual(models.map { row.title(for: $0) }, ["cloud-gpt", "cloud-gpt-fast", "Other", "plain", "named-as-plain"])
+        XCTAssertEqual(modelSearchMatches(in: [row], query: "sol").map(\.model.id), ["cloud-gpt", "cloud-gpt-fast"])
+        let line = ModelChooserLinkRow.lines(pick: ModelChooserPick(provider: "home", model: "cloud-gpt-fast"), providers: [row], defaultTitle: "Default")
+        XCTAssertEqual(line.value, "cloud-gpt-fast")
+    }
+
+    func testAModelHiddenWithEditTakesNoNameFromOneThatIsShown() throws {
+        let sol = ModelInfo(id: "cloud-gpt", label: "GPT-6.1 Sol", reasoningCapable: false)
+        let fast = ModelInfo(id: "cloud-gpt-fast", label: "GPT-6.1 Sol", reasoningCapable: false)
+        let row = ProviderInfo(name: "home", models: [sol, fast])
+        let visibility = ModelVisibility(hiddenModels: [ModelVisibility.key(provider: "home", model: fast.id)])
+
+        // The tiles read the filtered row; the current model and a setting's row the whole one.
+        let shown = try XCTUnwrap(visibility.visible([row]).first)
+        XCTAssertEqual(shown.title(for: sol), "GPT-6.1 Sol")
+        XCTAssertEqual(row.title(for: sol, hiding: visibility), "GPT-6.1 Sol")
+        let pick = ModelChooserPick(provider: "home", model: sol.id)
+        XCTAssertEqual(ModelChooserLinkRow.lines(pick: pick, providers: [row], defaultTitle: "", hiding: visibility).value, "GPT-6.1 Sol")
+        let tagged = TaggedModelChoice(defaultTag: "", selection: VoiceJobModelSettingsSection.tag(provider: "home", model: sol.id))
+        XCTAssertEqual(tagged.lines(in: [row], defaultTitle: "", hiding: visibility).value, "GPT-6.1 Sol")
+        // The hidden one, still found by a setting's search or held as a pick, shows its id.
+        XCTAssertEqual(row.title(for: fast, hiding: visibility), "cloud-gpt-fast")
+        // With the whole provider hidden, two of one name are still told apart.
+        XCTAssertEqual(row.title(for: sol, hiding: ModelVisibility(hiddenProviders: ["home"])), "cloud-gpt")
+    }
+
+    func testANameThatIsAHiddenModelsIdIsNotShown() throws {
+        // The hidden one is still on screen as its id: the provider page's default, the current model.
+        let hidden = ModelInfo(id: "Shared", label: nil, reasoningCapable: false)
+        let named = ModelInfo(id: "b", label: "Shared", reasoningCapable: false)
+        let row = ProviderInfo(name: "home", models: [hidden, named])
+        let visibility = ModelVisibility(hiddenModels: [ModelVisibility.key(provider: "home", model: hidden.id)])
+
+        let listed = ProviderDetailPage.listedModels(row: row, selection: ("home", hidden.id), visibility: visibility)
+        XCTAssertEqual(listed.map { row.title(for: $0, hiding: visibility) }, ["Shared", "b"])
+        // The tiles and lists, on the filtered row, say the same.
+        let shown = try XCTUnwrap(visibility.visible([row]).first)
+        XCTAssertEqual(shown.models.map { shown.title(for: $0) }, ["b"])
+    }
+
     // MARK: - Reasoning levels
 
     func testReasoningLevelReadsTheRuntimeEffortWord() {

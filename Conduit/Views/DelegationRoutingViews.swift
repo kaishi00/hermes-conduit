@@ -492,6 +492,7 @@ struct DelegationRoutingSettings: View {
 /// Adds or edits one model route. Every key of the route it edits that the
 /// sheet doesn't show goes back as Hermes sent it.
 private struct DelegationModelRouteSheet: View {
+    @EnvironmentObject private var appState: AppState
     let route: DelegationRouting.ModelRoute?
     let taken: [String]
     let models: ProfileModelDefaults?
@@ -551,7 +552,8 @@ private struct DelegationModelRouteSheet: View {
                             pick: draft.provider.isEmpty && draft.model.isEmpty ? nil : ModelChooserPick(provider: draft.provider, model: draft.model),
                             providers: providers,
                             defaultTitle: AppLocalization.string("Choose a model", table: .bots),
-                            reasoning: draft.reasoningEffort.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: draft.reasoningEffort)
+                            reasoning: draft.reasoningEffort.isEmpty ? nil : ReasoningEffortLevel.displayTitle(for: draft.reasoningEffort),
+                            hiding: appState.modelVisibility
                         )
                         ModelChooserLinkRow(title: AppLocalization.string("Model"), value: lines.value, detail: lines.detail)
                     }

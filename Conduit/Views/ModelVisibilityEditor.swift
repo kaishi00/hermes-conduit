@@ -24,16 +24,18 @@ extension ModelVisibility {
     /// The providers and models Edit leaves shown, in catalog order.
     func visible(_ providers: [ProviderInfo]) -> [ProviderInfo] {
         providers.filter { !isHidden(provider: $0) }.map { provider in
-            ProviderInfo(
+            let isLeftOut = { (model: ModelInfo) in hiddenModels.contains(Self.key(provider: provider.name, model: model.id)) }
+            return ProviderInfo(
                 name: provider.name,
-                models: provider.models.filter { !hiddenModels.contains(Self.key(provider: provider.name, model: $0.id)) },
+                models: provider.models.filter { !isLeftOut($0) },
                 // Kept so a saved provider spelled by alias still matches.
                 displayName: provider.displayName,
                 aliases: provider.aliases,
                 isCurrent: provider.isCurrent,
                 speedCapabilities: provider.speedCapabilities,
                 reasoningCapabilities: provider.reasoningCapabilities,
-                quota: provider.quota
+                quota: provider.quota,
+                hiddenModelIDs: provider.hiddenModelIDs.union(provider.models.filter(isLeftOut).map(\.id))
             )
         }
     }

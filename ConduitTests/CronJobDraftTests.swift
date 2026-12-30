@@ -308,6 +308,11 @@ extension CronScheduleTextTests {
         let pinned = CronJob(enabled: true, id: "p", model: "gpt-5", provider: "openai", reasoningEffort: "high")
         XCTAssertTrue(pinned.pinsModel)
         XCTAssertEqual(pinned.modelSummary(in: providers), "GPT-5 · \(ReasoningEffortLevel.high.title)")
+        // Two of one name show their ids, unless the other is hidden on the dashboard the job is on.
+        let twins = [ProviderInfo(name: "openai", models: providers[0].models + [ModelInfo(id: "gpt-5-fast", label: "GPT-5", reasoningCapable: true)])]
+        let visibility = ModelVisibility(hiddenModels: [ModelVisibility.key(provider: "openai", model: "gpt-5-fast")])
+        XCTAssertEqual(pinned.modelSummary(in: twins), "gpt-5 · \(ReasoningEffortLevel.high.title)")
+        XCTAssertEqual(pinned.modelSummary(in: twins, hiding: visibility), "GPT-5 · \(ReasoningEffortLevel.high.title)")
         XCTAssertEqual(pinned.modelSummary(in: providers, withProvider: true), "GPT-5 · OpenAI · \(ReasoningEffortLevel.high.title)")
 
         let unlisted = CronJob(enabled: true, id: "u", model: "old-model", provider: "openai")

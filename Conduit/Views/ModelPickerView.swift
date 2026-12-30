@@ -655,7 +655,10 @@ struct ModelPickerView: View {
         // Return will pick.
         if matches.indices.contains(highlightedMatch) {
             let match = matches[highlightedMatch]
-            let spoken: String = "\(match.model.id), \(match.provider.title)"
+            // As the row reads: its name, its provider, then the id under a label.
+            let spoken = [match.model.label ?? match.model.id, match.provider.title, match.model.label == nil ? nil : match.model.id]
+                .compactMap { $0 }
+                .joined(separator: ", ")
             AccessibilityNotification.Announcement(spoken).post()
         }
         return .handled
@@ -774,8 +777,9 @@ struct ModelPickerView: View {
     /// The model the chat runs (the checked row) and its reasoning. A
     /// failed switch says why here, whichever list the tap came from.
     private var currentModelSection: some View {
-        let provider = catalog.providers.first { $0.matches(selectedProvider) }
+        let provider = catalog.providers.row(named: selectedProvider)
         let model = selectedModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = provider?.models.first { $0.id == model }.map { provider?.title(for: $0, hiding: visibility) ?? model } ?? model
         return ModelPickerSection(title: AppLocalization.string("Model"), symbol: "cpu", tint: .conduitAccent, flush: true) {
             HStack(spacing: 12) {
                 // The provider's logo, as on All providers; a cube for a model on no listed provider.
@@ -792,7 +796,7 @@ struct ModelPickerView: View {
                 .background(Color.conduitAccent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: model.isEmpty ? AppLocalization.string("Default") : model)
+                    Text(verbatim: model.isEmpty ? AppLocalization.string("Default") : title)
                         .scaledFont(.headline)
                         .lineLimit(2)
                     if !selectedProvider.isEmpty {
@@ -875,7 +879,7 @@ struct ModelPickerView: View {
     private func quickPickTile(_ row: ModelSearchMatch, picks: ModelQuickPicks) -> some View {
         let model = row.model, provider = row.provider
         return ModelQuickPickTile(
-            title: model.id,
+            title: provider.title(for: model),
             provider: provider,
             isSelected: selectedModel == model.id && provider.matches(selectedProvider),
             isSwitching: switchingRow.map { $0.model == model.id && provider.matches($0.provider) } ?? false,
@@ -1135,14 +1139,14 @@ struct ModelPickerView: View {
         } label: {
             HStack(spacing: 10) {
                 if showsProvider {
-                    ModelSearchResultText(title: model.id, detail: model.label, provider: provider.title, logo: provider)
+                    ModelSearchResultText(title: model.label ?? model.id, detail: model.label == nil ? nil : model.id, provider: provider.title, logo: provider)
                 } else {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(model.id)
+                        Text(model.label ?? model.id)
                             .scaledFont(.subheadline.weight(.medium))
                             .lineLimit(1)
-                        if let label = model.label {
-                            Text(label)
+                        if model.label != nil {
+                            Text(model.id)
                                 .scaledFont(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)

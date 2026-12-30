@@ -6747,6 +6747,9 @@ struct ProviderInfo: Equatable {
     var unavailableModels: Set<String> = []
     /// Listed with a sign-in that no longer works (`authenticated` false).
     var isSignedOut = false
+    /// The ids Edit left out of `models` (`ModelVisibility.visible`): a
+    /// hidden model still shows as its id where it's in use.
+    var hiddenModelIDs: Set<String> = []
 
     /// Whether `model` offers Ultrafast on this route and account. Nil when
     /// the row says nothing about the model.
@@ -6767,6 +6770,20 @@ struct ProviderInfo: Equatable {
         let allowed = caps.canDisable ? levels : levels.filter { $0 != .off }
         let declared = allowed.filter { caps.efforts.contains($0.rawValue) }
         return declared.isEmpty ? allowed : declared
+    }
+
+    /// What a model is called where its id isn't beside it: its label, or
+    /// its id when it has none or it's another model's label or id here.
+    /// A model hidden with Edit shows as its id, so its label takes none
+    /// from one that's shown, but its id does. The whole row with its
+    /// filters names a model as the filtered lists do.
+    func title(for model: ModelInfo, hiding visibility: ModelVisibility = ModelVisibility()) -> String {
+        let isHidden = { (id: String) in visibility.isHidden(model: id, provider: self) }
+        guard let label = model.label, !hiddenModelIDs.contains(label),
+              !models.contains(where: {
+                  $0.id != model.id && ($0.id == label || ($0.label == label && (!isHidden($0.id) || isHidden(model.id))))
+              }) else { return model.id }
+        return label
     }
 
     private static func entry<Capability>(for model: String, in capabilities: [String: Capability]) -> Capability? {
@@ -6893,16 +6910,23 @@ extension ProviderInfo {
                 ultrafast: caps["ultrafast"]?.boolValue ?? false
             )
         }
+        // Names to show for some of the models, by id; the id stays what is
+        // picked and saved.
+        let labels = object["model_displays"]?.objectValue ?? [:]
+        func label(_ sent: AnyCodable?, of id: String) -> String? {
+            let label = sent?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return label.isEmpty || label == id ? nil : label
+        }
         self.models = (object["models"]?.arrayValue ?? []).compactMap { model in
             if let id = model.stringValue, !id.isEmpty {
-                return ModelInfo(id: id, label: nil, reasoningCapable: false)
+                return ModelInfo(id: id, label: label(Self.entry(for: id, in: labels), of: id), reasoningCapable: false)
             }
             let item = model.objectValue ?? [:]
             guard let id = item["id"]?.stringValue ?? item["model"]?.stringValue ?? item["name"]?.stringValue,
                   !id.isEmpty else { return nil }
             return ModelInfo(
                 id: id,
-                label: item["label"]?.stringValue,
+                label: label(item["label"], of: id) ?? label(Self.entry(for: id, in: labels), of: id),
                 reasoningCapable: item["reasoning"]?.boolValue ?? false
             )
         }

@@ -2713,6 +2713,7 @@ struct CronList: View {
                 let zoneLabel = ProfileTimeZone.scheduleZoneLabel(profileSetting: appState.activeProfileTimeZoneSetting)
                 // Read once, for the model lines of jobs that pin one.
                 let providers = shown.contains(where: \.pinsModel) ? appState.keptModelProviders() : []
+                let modelVisibility = appState.modelVisibility
                 HStack {
                     Text("Jobs").scaledFont(.headline)
                     Spacer()
@@ -2723,7 +2724,7 @@ struct CronList: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 ForEach(shown) { job in
-                    Button { selectedJob = job } label: { CronJobRow(job: job, notifies: appState.cronJobNotifies(job), zoneLabel: zoneLabel, model: job.pinsModel ? job.modelSummary(in: providers) : nil) }
+                    Button { selectedJob = job } label: { CronJobRow(job: job, notifies: appState.cronJobNotifies(job), zoneLabel: zoneLabel, model: job.pinsModel ? job.modelSummary(in: providers, hiding: modelVisibility) : nil) }
                         .buttonStyle(.plain)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
@@ -3002,7 +3003,7 @@ struct CronJobDetailSheet: View {
                             SettingsMetricRow(label: AppLocalization.string("Next run", table: .chat), value: job.isFinished ? "—" : runTime(job.nextRunAt))
                             SettingsMetricRow(label: AppLocalization.string("Last run", table: .chat), value: runTime(job.lastRunAt))
                             SettingsMetricRow(label: AppLocalization.string("Delivery"), value: CronDeliveryTarget.title(deliver: job.deliver))
-                            if let model = job.modelSummary(in: appState.keptModelProviders(), withProvider: true) {
+                            if let model = job.modelSummary(in: appState.keptModelProviders(), withProvider: true, hiding: appState.modelVisibility) {
                                 SettingsMetricRow(label: AppLocalization.string("Model"), value: model)
                             }
                         }
