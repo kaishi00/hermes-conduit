@@ -297,10 +297,10 @@ struct ChatView: View {
 
     /// The running tool's row.
     static func runningStep(in messages: [ChatMessage]) -> ChatMessage? {
-        // Back to the turn's start: a long turn can run many tools. A steer
-        // joins the running turn rather than starting one.
+        // Back to the turn's start: a long turn can run many tools. A steer,
+        // or a queued message still waiting, starts none.
         for message in messages.reversed() {
-            if message.role == .user && !message.isSteer { return nil }
+            if message.startsATurn { return nil }
             if message.role == .tool, let tool = message.tool, tool.status == .running {
                 return message
             }
@@ -4832,7 +4832,9 @@ private struct SettledToolCardContent: View, Equatable {
             // Run on this computer: the step ran (or was refused) on the
             // user's computer, not the Hermes host.
             let place = ChatStepPlace(input: tool.input, output: running ? nil : tool.output)
-            let bar = ToolStepBar(tool, timestamp: message.timestamp)
+            // A stopped turn can leave its call's card running for good: its
+            // bar ends with the turn.
+            let bar = rowState.isBusy ? ToolStepBar(tool, timestamp: message.timestamp) : nil
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     let opens = !expanded
@@ -4879,9 +4881,12 @@ private struct SettledToolCardContent: View, Equatable {
                                 WorkStartStatusLine(work: appState.chatBotWork, profile: profile, ref: ref,
                                                     fallback: label.action ?? ChatStepSubject.line(from: tool.input))
                                     .transition(.rowFoldSwap)
+                            } else if running, let said = tool.progress?.message {
+                                // What a running call says it is doing now,
+                                // opened too: nothing under it repeats it.
+                                ChatStepPlaceLine(place: place, subject: said)
+                                    .transition(.rowFoldSwap)
                             } else if !expanded, let subject = delivery?.message.flatMap({ ChatStepSubject.line(from: $0) })
-                                // What a running call says it is doing now.
-                                ?? tool.progress?.message
                                 ?? label.subjectLine
                                 ?? ChatStepSubject.line(from: tool.input)
                                 ?? ChatStepSubject.line(from: tool.output) {

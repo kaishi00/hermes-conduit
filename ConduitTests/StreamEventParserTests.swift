@@ -484,6 +484,9 @@ final class StreamEventParserTests: XCTestCase {
         XCTAssertEqual(limit(#"{"name": "process_manage", "context": "wait p1", "args": {"action": "wait", "timeout": 20}}"#), wait)
         XCTAssertEqual(limit(#"{"name": "process", "args": "{\"action\": \"wait\", \"timeout\": 20}"}"#), wait)
         XCTAssertEqual(limit(#"{"name": "wait", "args": {"seconds": 20}}"#), wait)
+        XCTAssertEqual(limit(#"{"name": "process_manage", "args": null, "input": {"action": "wait", "timeout": 20}}"#), wait)
+        XCTAssertNil(limit(#"{"name": "wait", "args": {"seconds": 1e30}}"#), "no time to write")
+        XCTAssertNil(limit(#"{"name": "terminal", "args": {"command": "make"}, "deadline_s": 1e30}"#))
         XCTAssertEqual(limit(#"{"name": "terminal", "args": {"command": "make", "timeout": 300}}"#), ToolStepLimit(seconds: 300))
         XCTAssertEqual(limit(#"{"name": "terminal", "args": {"command": "make"}, "deadline_s": 180}"#), ToolStepLimit(seconds: 180))
         XCTAssertEqual(

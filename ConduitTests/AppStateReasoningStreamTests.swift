@@ -887,6 +887,12 @@ final class AppStateReasoningStreamTests: XCTestCase {
         state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
         state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "upscale", toolInput: nil, toolID: "t1", limit: limit))
         XCTAssertEqual(state.messages.last?.tool?.limit, limit)
+
+        // A card kept from before a resume takes its limit from the start said again.
+        let card = try XCTUnwrap(state.messages.lastIndex { $0.tool?.id == "t1" })
+        state.messages[card].tool?.limit = nil
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "upscale", toolInput: nil, toolID: "t1", limit: limit))
+        XCTAssertEqual(state.messages.filter { $0.tool?.id == "t1" }.map(\.tool?.limit), [limit])
         state.handleStreamEvent(try frame(#"""
         {"type": "tool.progress", "session_id": "stored-a", "payload": {"tool_id": "t1", "percent": 40, "message": "Picture 2 of 5"}}
         """#))

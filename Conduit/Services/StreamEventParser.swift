@@ -194,10 +194,12 @@ enum StreamEventParser {
                 ?? payload?["input"]?.descriptiveStringValue
                 ?? payload?["arguments"]?.descriptiveStringValue
                 ?? payload?["args"]?.descriptiveStringValue
+            // The first of them that holds arguments: a host can send a null one.
+            let arguments = ["args", "arguments", "input"].lazy
+                .compactMap { payload?[$0]?.anyValue }
+                .first { $0 is [String: Any] || $0 is String }
             let limit = ToolStepLimit.of(
-                toolName: name,
-                arguments: (payload?["args"] ?? payload?["arguments"])?.anyValue,
-                deadline: payload?["deadline_s"]?.doubleValue
+                toolName: name, arguments: arguments, deadline: payload?["deadline_s"]?.doubleValue
             )
             return .toolStart(sessionId: sessionId, toolName: name, toolInput: input, toolID: toolID, limit: limit)
 

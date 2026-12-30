@@ -7,17 +7,15 @@ struct ToolStepBarText: View {
     let bar: ToolStepBar
 
     var body: some View {
-        if let fraction = bar.fraction {
-            label(fraction.formatted(.percent.precision(.fractionLength(0)).locale(AppLocalization.formattingLocale)))
-        } else if let limit = bar.limit, let startedAt = bar.startedAt,
-                  let time = ChatStepTiming.text(limit.seconds) {
-            let spoken = ChatStepTiming.spokenText(limit.seconds) ?? time
+        if bar.fraction != nil, let words = bar.words() {
+            label(words)
+        } else if let startedAt = bar.startedAt, let words = bar.words() {
             TimelineView(.periodic(from: startedAt, by: 1)) { context in
                 // Its room is kept from the start, so a command's row doesn't
                 // change its size in the middle of a chat.
                 let shows = bar.share(at: context.date) != nil
-                label(AppLocalization.string("up to \(time)", table: .chat))
-                    .accessibilityLabel(AppLocalization.string("up to \(spoken)", table: .chat))
+                label(words)
+                    .accessibilityLabel(bar.words(spoken: true) ?? words)
                     .opacity(shows ? 1 : 0)
                     .accessibilityHidden(!shows)
             }

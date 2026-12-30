@@ -16,6 +16,9 @@ struct ToolStepLimit: Codable, Equatable {
     /// Hermes runs a foreground command asked for longer than this in the
     /// background (FOREGROUND_MAX_TIMEOUT, tools/terminal_tool.py).
     private static let foregroundMax: TimeInterval = 600
+    /// Past a year is no limit worth saying, and a huge number can't be
+    /// written as a time (`Duration` traps).
+    private static let longest: TimeInterval = 365 * 24 * 3600
 
     func shows(after elapsed: TimeInterval) -> Bool {
         isWait || elapsed >= Self.commandShowsAfter
@@ -79,7 +82,7 @@ struct ToolStepLimit: Codable, Equatable {
     }
 
     private static func positive(_ value: Any?) -> TimeInterval? {
-        guard let number = value as? Double, number.isFinite, number > 0 else { return nil }
+        guard let number = value as? Double, number > 0, number <= longest else { return nil }
         return number
     }
 }
@@ -132,6 +135,19 @@ struct ToolStepBar: Equatable {
         } else {
             return nil
         }
+    }
+
+    /// Its words: "40%" by its own word, else "up to 1m 30s", in full for
+    /// VoiceOver.
+    @MainActor
+    func words(spoken: Bool = false) -> String? {
+        if let fraction {
+            return fraction.formatted(.percent.precision(.fractionLength(0)).locale(AppLocalization.formattingLocale))
+        }
+        // Rounded up: a wait of 1.4 s can last longer than 1 s.
+        guard let seconds = limit?.seconds.rounded(.up),
+              let time = spoken ? ChatStepTiming.spokenText(seconds) : ChatStepTiming.text(seconds) else { return nil }
+        return AppLocalization.string("up to \(time)", table: .chat)
     }
 
     /// How full the bar is at `now`; nil while there's nothing to show yet.

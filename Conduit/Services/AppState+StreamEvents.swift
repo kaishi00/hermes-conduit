@@ -613,6 +613,10 @@ extension AppState {
                 // it: the same words replayed after a resync aren't a live
                 // reply (issue 3216).
                 dropStreamedWordsSaved(beforeToolAt: known)
+                // A running card kept from before a resume has no limit.
+                if let limit, messages[known].tool?.status == .running, messages[known].tool?.limit == nil {
+                    messages[known].tool?.limit = limit
+                }
                 return
             }
         } else if let running = messages.lastIndex(where: { $0.role == .tool && $0.tool?.status == .running }),

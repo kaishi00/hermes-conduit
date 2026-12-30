@@ -496,10 +496,11 @@ struct ChatWorkingLine: View {
         return isThinking ? .composing : .working
     }
 
-    /// The step's own card says it in words, so this is only drawn.
-    @ViewBuilder
-    private var barUnderWords: some View {
-        if let bar, !repliesElsewhere, petSaid == nil { ToolStepBarTrack(bar: bar).offset(y: 6) }
+    /// The bar while the line names the step it's for.
+    private var shownBar: ToolStepBar? { repliesElsewhere || petSaid != nil ? nil : bar }
+
+    private var spokenPhrase: String {
+        [phrase, shownBar?.words(spoken: true)].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Counts on its own; this view doesn't re-render each second.
@@ -550,7 +551,16 @@ struct ChatWorkingLine: View {
                         .lineLimit(petSaid == nil ? lineLimit : largeText ? nil : 2)
                         .contentTransition(.opacity)
                         .animation(ConduitMotion.settle, value: phrase)
+                    // The step's own card says it, when cards are drawn.
+                    if let shownBar, !rowState.displayPreferences.showToolProgress {
+                        ToolStepBarText(bar: shownBar).fixedSize()
+                    }
                 }
+            }
+            // Inside the room the taller face leaves under the words: a row
+            // is clipped at its own edge.
+            .overlay(alignment: .bottomLeading) {
+                if let shownBar { ToolStepBarTrack(bar: shownBar).offset(y: 3) }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -568,7 +578,7 @@ struct ChatWorkingLine: View {
             await pets.followSaid(profile, on: rowState.petDashboard)
         }
         .accessibilityLabel(AppLocalization.string("\(identity.name) is working", table: .chat))
-        .accessibilityValue(phrase)
+        .accessibilityValue(spokenPhrase)
 
         // The timer stays its own element, so VoiceOver reads it current.
         if largeText {
@@ -577,14 +587,12 @@ struct ChatWorkingLine: View {
                 line
                 timer
             }
-            .overlay(alignment: .bottomLeading) { barUnderWords }
         } else {
             HStack(spacing: 9) {
                 line
                 Spacer(minLength: 8)
                 timer.fixedSize()
             }
-            .overlay(alignment: .bottomLeading) { barUnderWords }
         }
     }
 }
