@@ -58,6 +58,8 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
     var sendDelay: TimeInterval = 0
     /// Moves the clock this much inside a send (the leave POST taking a while).
     var advanceOnSend: TimeInterval = 0
+    /// Rows after a page's last that couldn't be read: `next` is past them.
+    var unreadable: Int64 = 0
 
     init(owner: GuestKeys, clock: GuestTestClock, guest: GuestKeys? = nil) {
         self.owner = owner
@@ -86,7 +88,7 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
             try await Task.sleep(nanoseconds: 5_000_000)
             return ([], after)
         }
-        return (page, page.last!.seq)
+        return (page, page.last!.seq + unreadable)
     }
 
     func ack(keys: GuestKeys, through: Int64) async throws {
@@ -590,6 +592,20 @@ extension GuestAccessTests {
         XCTAssertEqual(session.transcripts["t_1"]?.text, "Hi there")
         XCTAssertEqual(mailbox.acks.first, 2)
         XCTAssertEqual(GuestAccessStore().all.first?.cursor, 2)
+    }
+
+    /// Rows left out of a page are acked with it, or the mailbox keeps them (issue 5652).
+    @MainActor
+    func testRowsReadPastAreAcked() async throws {
+        let (session, mailbox, _, _) = try sessionFixture()
+        mailbox.unreadable = 2
+        try mailbox.deliver(kind: "guest.stream", body: .obj(["turn": .string("t_1"), "n": .int(0), "items": .array([.obj(["t": .string("delta"), "text": .string("Hi")])])]),
+                            link: "dev_owner")
+        session.start()
+        defer { session.stop() }
+        try await waitUntil { session.access.cursor == 3 }
+        XCTAssertEqual(session.transcripts["t_1"]?.text, "Hi")
+        XCTAssertEqual(mailbox.acks, [3])
     }
 
     @MainActor

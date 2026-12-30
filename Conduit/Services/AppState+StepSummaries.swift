@@ -48,7 +48,7 @@ extension AppState {
         guard let sessionId = activeSessionId, !sessionId.isEmpty, canAskStepSummaries,
               let start = messages.firstIndex(where: { $0.id == firstMessageID }) else { return }
         let joins = chatDisplayPreferences.foldsProgressNotes
-            ? ChatStepGroup.workFlags(messages) : messages.map(ChatStepGroup.isStep)
+            ? ChatStepGroup.workFlags(messages, running: chatOnScreenIsBusy) : messages.map(ChatStepGroup.isStep)
         let end = joins[start...].firstIndex(of: false) ?? messages.endIndex
         let run = messages[start..<end].filter(ChatStepGroup.isStep)
         let steps = run.compactMap { $0.role == .tool ? $0.tool : nil }

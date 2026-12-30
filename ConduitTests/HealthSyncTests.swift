@@ -506,6 +506,65 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(Set(HealthMetric.allCases.map(\.rawValue)).intersection(HealthRecord.allCases.map(\.rawValue)), [])
     }
 
+    func testWorkoutActivityNamesNameTheSportsTheSwitchMissed() {
+        // A badminton workout went to Hermes as "other_4": the switch named only
+        // some activity types, and every other one fell through to
+        // other_<rawValue>. Each case below is named now; unknown ones still fall back.
+        let expected: [HKWorkoutActivityType: String] = [
+            .badminton: "badminton",
+            .tableTennis: "table_tennis",
+            .pickleball: "pickleball",
+            .squash: "squash",
+            .racquetball: "racquetball",
+            .volleyball: "volleyball",
+            .baseball: "baseball",
+            .softball: "softball",
+            .hockey: "hockey",
+            .lacrosse: "lacrosse",
+            .rugby: "rugby",
+            .handball: "handball",
+            .cricket: "cricket",
+            .americanFootball: "american_football",
+            .australianFootball: "australian_football",
+            .archery: "archery",
+            .bowling: "bowling",
+            .curling: "curling",
+            .fencing: "fencing",
+            .wrestling: "wrestling",
+            .gymnastics: "gymnastics",
+            .trackAndField: "track_and_field",
+            .jumpRope: "jump_rope",
+            .stepTraining: "step_training",
+            .taiChi: "tai_chi",
+            .barre: "barre",
+            .discSports: "disc_sports",
+            .fitnessGaming: "fitness_gaming",
+            .play: "play",
+            .preparationAndRecovery: "preparation_and_recovery",
+            .handCycling: "hand_cycling",
+            .sailing: "sailing",
+            .skatingSports: "skating",
+            .snowSports: "snow_sports",
+            .equestrianSports: "equestrian_sports",
+            .fishing: "fishing",
+            .hunting: "hunting",
+            .waterFitness: "water_fitness",
+            .waterPolo: "water_polo",
+            .waterSports: "water_sports",
+            .underwaterDiving: "underwater_diving",
+            .stairs: "stairs",
+            .swimBikeRun: "swim_bike_run",
+            .transition: "transition",
+            .dance: "dance",
+            .danceInspiredTraining: "dance",
+            .mixedMetabolicCardioTraining: "mixed_cardio",
+            .other: "other",
+        ]
+        for (type, name) in expected {
+            XCTAssertEqual(HealthKitDataSource.activityName(type), name, "\(type) should be \(name)")
+        }
+    }
+
     func testLoggedEntriesGoToAHostThatKeepsThem() async throws {
         // Symptoms and other logged entries go as records, one stream per
         // category, only to a plugin that lists them (0.213.0+).

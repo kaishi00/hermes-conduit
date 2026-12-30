@@ -94,6 +94,21 @@ final class ChatMessageScrollTargetCacheIncrementalTests: XCTestCase {
         XCTAssertEqual(cache.targets.map { $0.step?.index }, [nil, 0, 1, nil])
     }
 
+    /// Words stored with a tool call fold while their turn runs, and are the
+    /// reply again when it ends with nothing after them.
+    func testWordsBeforeAToolFoldWhileTheTurnRuns() {
+        var said = message("s", "Looking now")
+        said.aside = .beforeTool
+        let call = ChatMessage(id: "t", role: .tool, content: "", timestamp: "2026-01-01T00:00:01Z",
+                               tool: ToolActivity(id: "call-1", name: "search", input: nil, output: nil, status: .running))
+        let rows = [message("u", "Check the build", role: .user), said, call]
+        var cache = ChatMessageScrollTargetCache()
+        XCTAssertEqual(cache.update(for: rows, foldsNotes: true, running: true), .semanticsChanged)
+        XCTAssertEqual(cache.targets.map { $0.step?.index }, [nil, 0, 1])
+        XCTAssertEqual(cache.update(for: rows, foldsNotes: true, running: false), .renderingChanged)
+        XCTAssertEqual(cache.targets.map { $0.step?.index }, [nil, nil, 0])
+    }
+
     /// Words leading into a question (or a board, told only once its result
     /// is in) stay out, live or read back.
     func testWordsIntoAQuestionStayOutOfTheWorkedSection() {

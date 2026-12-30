@@ -90,6 +90,8 @@ struct ChatScrollRenderInputs: Equatable {
     /// too, but only while a session is rendered; rows without a session
     /// key must still re-run the body when they change.
     var targetsRevision: UInt64 = 0
+    /// An unread landing still looking for its user row (#5638).
+    var earlierReplyStartGeneration: UInt64?
 }
 
 /// The viewport values the chat's jump buttons render from. They change as
@@ -342,6 +344,7 @@ final class TranscriptScroller: ObservableObject {
     /// An unread chat just opened: once its transcript is in, it lands at
     /// the start of its latest reply instead of the end.
     private var replyStartLandingPending = false
+    private var replyStartAwaitingFrame: String?
     /// The viewport transition of the open that asked for the landing, so
     /// the switch that open makes doesn't drop it.
     private var replyStartLandingGeneration: UInt64?
@@ -479,6 +482,9 @@ final class TranscriptScroller: ObservableObject {
         case .restoring:
             placeRestorationIfReady()
         }
+        if replyStartLandingPending, let id = replyStartAwaitingFrame, surface.frame(ofRow: id) != nil {
+            landAtReplyStartIfPending()
+        }
         goToAwaitedMessage(on: surface)
         refreshTrackedMessageVisibility()
         refreshJumpButton()
@@ -553,6 +559,7 @@ final class TranscriptScroller: ObservableObject {
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
+        if replyStartLandingPending { renderInputsMayHaveChanged() }
         // A jump still waiting for its row isn't replayed on the way back.
         if paused { awaitedMessage = nil }
         if restoration != nil {
@@ -769,6 +776,7 @@ final class TranscriptScroller: ObservableObject {
         isInitialSync: Bool = false,
         isProvisional: Bool = false,
         foldsNotes: Bool = false,
+        running: Bool = false,
         activeSessionKey: ChatScrollSessionKey? = nil
     ) {
         ChatViewportTrace.shared.log("transcript n=\(messages.count) revision \(transcriptRevision)")
@@ -777,7 +785,7 @@ final class TranscriptScroller: ObservableObject {
         if let activeSessionKey {
             self.activeSessionKey = activeSessionKey
         }
-        let update = targetCache.update(for: messages, foldsNotes: foldsNotes)
+        let update = targetCache.update(for: messages, foldsNotes: foldsNotes, running: running)
         renderedTranscriptRevision = transcriptRevision
         mirroredViewportTransitionGeneration = viewportTransitionGeneration
         let followsProvisionalRows = transcriptIsProvisional
@@ -913,10 +921,23 @@ final class TranscriptScroller: ObservableObject {
     func replyStartLandingRequested(viewportTransitionGeneration: UInt64? = nil) {
         guard holdsRepliesAtStart() else { return }
         replyStartLandingPending = true
+        replyStartAwaitingFrame = nil
         replyStartLandingGeneration = viewportTransitionGeneration
         schedule(0) { [weak self] in
             self?.landAtReplyStartIfPending()
+            // The request can follow the rows, with no further rows coming
+            // until ChatView reads the preceding page.
+            self?.renderInputsMayHaveChanged()
         }
+    }
+
+    /// Only this open can ask for older pages. A drag, jump or switch
+    /// cancels the landing as usual. Saved rows wait for the live window.
+    var earlierReplyStartGeneration: UInt64? {
+        guard replyStartLandingPending, let generation = replyStartLandingGeneration,
+              generation == mirroredViewportTransitionGeneration, !isPaused, !transcriptIsProvisional,
+              mode == .following, restoration == nil, !targets.isEmpty, latestUserRowID == nil else { return nil }
+        return generation
     }
 
     private func landAtReplyStartIfPending() {
@@ -933,6 +954,15 @@ final class TranscriptScroller: ObservableObject {
         // keeps their place.
         guard mode == .following, !isUserScrolling, restoration == nil else { return }
         let userRowID = targets[userIndex].id
+        // The page can reach the scroller before its rows have frames.
+        // Keep the explicit landing: ordinary following won't move back
+        // up from the end of the page the reader opened on.
+        guard surface.frame(ofRow: userRowID) != nil else {
+            replyStartAwaitingFrame = userRowID
+            replyStartLandingPending = true
+            return
+        }
+        replyStartAwaitingFrame = nil
         latestUserRowID = userRowID
         latestUserRowText = targets[userIndex].message.content
         latestUserStoredRowID = targets[userIndex].message.rowId
@@ -942,8 +972,6 @@ final class TranscriptScroller: ObservableObject {
         replyRoomArmed = false
         landedAtReplyStart = true
         ChatViewportTrace.shared.log("landing at reply start")
-        // The user's message not drawn yet: following stops at the hold once
-        // it is.
         guard let hold = replyHoldOffset(on: surface) else { return }
         let target = surface.clampedOffsetY(hold)
         // A short reply ends within reach: following, the hold left armed
@@ -1559,7 +1587,8 @@ final class TranscriptScroller: ObservableObject {
         let inputs = ChatScrollRenderInputs(
             renderedSessionKey: renderedSessionKey,
             renderedScrollScope: renderedScrollScope,
-            targetsRevision: targetCache.renderingRevision
+            targetsRevision: targetCache.renderingRevision,
+            earlierReplyStartGeneration: earlierReplyStartGeneration
         )
         if inputs != renderInputs {
             renderInputs = inputs
