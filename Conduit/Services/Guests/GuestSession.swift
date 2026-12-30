@@ -263,7 +263,7 @@ final class GuestSession: ObservableObject {
 
     /// One envelope from the inbox (the reader's, and the tests').
     func handle(_ delivered: GuestDelivered) {
-        guard let opened = access.open(delivered, now: Int(now().timeIntervalSince1970)) else { return }
+        guard let opened = access.open(delivered, now: Int64(now().timeIntervalSince1970)) else { return }
         heardAt = now()
         let body = opened.body
         switch opened.kind {
@@ -910,7 +910,7 @@ final class GuestSession: ObservableObject {
         guard !revoked, let token = access.sendToken else { throw GuestRequestError(code: "revoked") }
         guard !stopped, !Task.isCancelled else { throw CancellationError() }
         let id = "q.\(req)"
-        let data = try access.sealed(kind: kind, id: id, body: body, at: Int(now().timeIntervalSince1970))
+        let data = try access.sealed(kind: kind, id: id, body: body, at: Int64(now().timeIntervalSince1970))
         do {
             try await mailbox.send(inbox: access.ownerInbox, token: token, data: data, idempotencyKey: id)
         } catch let error as GuestMailboxError where error.status == 401 || error.status == 403 {
@@ -1172,7 +1172,7 @@ final class GuestSession: ObservableObject {
     }
 
     private static func date(_ value: GuestJSON?) -> Date {
-        if let seconds = value?.int { return Date(timeIntervalSince1970: TimeInterval(seconds)) }
+        if let seconds = value?.int64 { return Date(timeIntervalSince1970: TimeInterval(seconds)) }
         if case .double(let seconds)? = value { return Date(timeIntervalSince1970: seconds) }
         return .distantPast
     }

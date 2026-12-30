@@ -210,7 +210,7 @@ struct GuestPhoneAsk: Equatable, Identifiable, Sendable {
     init?(json body: GuestJSON) {
         guard let id = body["ask"]?.string, !id.isEmpty, let turn = body["turn"]?.string, let chat = body["chat"]?.string,
               let bot = body["bot"]?.string, let grant = body["grant"]?.string,
-              let kind = body["kind"]?.string.flatMap(GuestPhoneKind.init(rawValue:)), let until = body["until"]?.int else { return nil }
+              let kind = body["kind"]?.string.flatMap(GuestPhoneKind.init(rawValue:)), let until = body["until"]?.int64 else { return nil }
         self.id = id
         self.turn = turn
         self.chat = chat

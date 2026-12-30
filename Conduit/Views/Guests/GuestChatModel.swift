@@ -275,12 +275,12 @@ final class GuestChatModel: ObservableObject {
         }
         copies.sort { $0.at == $1.at ? $0.id < $1.id : $0.at < $1.at }
         let newestOnPage = messages.filter { latestIDs.contains($0.id) }.map(\.at).max() ?? .distantPast
-        let newestSecond = Int(newestOnPage.timeIntervalSince1970)
+        let newestSecond = Self.second(newestOnPage)
         func takeCopy(turn: String, key: String, voiceFiles: [String]?, sentAt: Date, older: Bool,
                       notAfter: Date? = nil, between: (older: Date, newer: Date)? = nil) -> PageCopy? {
-            let sent = Int(sentAt.timeIntervalSince1970)
-            let grace = Int(Self.pageClockGrace)
-            let latest = min(sent + grace, notAfter.map { Int($0.timeIntervalSince1970) } ?? sent + grace)
+            let sent = Self.second(sentAt)
+            let grace = Int64(Self.pageClockGrace)
+            let latest = min(sent + grace, notAfter.map { Self.second($0) } ?? sent + grace)
             func consume(newest: Bool, datedOnly: Bool, allowBetween: Bool) -> PageCopy? {
                 guard let index = copies.firstIndex(where: { copy in
                     guard copy.newest == newest else { return false }
@@ -291,7 +291,7 @@ final class GuestChatModel: ObservableObject {
                     // A dated row outside the grace window can't be this turn's message; a row first
                     // seen before the turn was sent was already on screen and can't be either.
                     if copy.at != .distantPast {
-                        let at = Int(copy.at.timeIntervalSince1970)
+                        let at = Self.second(copy.at)
                         if at < sent - grace || at > latest { return false }
                         // Prefer a copy outside the window between an older same-text send and this one;
                         // a row in that window can still be this send's own row when the owner clock trails.
@@ -353,9 +353,9 @@ final class GuestChatModel: ObservableObject {
             let matchesCopy: (PageCopy) -> Bool = { copy in
                 copy.key == key || (voiceFiles != nil && copy.voiceKey == voiceFiles.map { Self.filesKey($0) })
             }
-            let sentSecond = Int(sent.sentAt.timeIntervalSince1970)
+            let sentSecond = Self.second(sent.sentAt)
             let older = sentSecond <= newestSecond
-            let grace = Int(Self.pageClockGrace)
+            let grace = Int64(Self.pageClockGrace)
             let finished: Bool
             if case .done = session.transcripts[sent.turn]?.state { finished = true } else { finished = false }
             let replyText = session.transcripts[sent.turn]?.text
@@ -410,7 +410,7 @@ final class GuestChatModel: ObservableObject {
                     guard matchesCopy(copy), copy.at != .distantPast,
                           claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn,
                           let seen = seenByRow[copy.id], seen >= sent.sentAt else { continue }
-                    let at = Int(copy.at.timeIntervalSince1970)
+                    let at = Self.second(copy.at)
                     guard at >= sentSecond - grace, at <= sentSecond else { continue }
                     if normalReplyID(after: copy) != nil
                         || pageMessages.contains(where: { $0.id > copy.id && $0.role == "assistant" }) {
@@ -485,7 +485,7 @@ final class GuestChatModel: ObservableObject {
                               copy.at != .distantPast,
                               let seen = seenByRow[copy.id], seen < sent.sentAt,
                               claimedByRow[copy.id] == nil || claimedByRow[copy.id] == sent.turn else { return false }
-                        let at = Int(copy.at.timeIntervalSince1970)
+                        let at = Self.second(copy.at)
                         return at >= sentSecond - grace && at <= sentSecond + grace
                     }
                     hasStraddledCopy = !straddledCopies.isEmpty
@@ -949,6 +949,13 @@ final class GuestChatModel: ObservableObject {
         retryAsk = nil
         // The session sends the same files and recording again (the owner still holds them).
         await send(sent.text, retryOf: turn)
+    }
+
+    /// The whole second a date falls in. 64 bits: no page yet is `.distantPast`, which an older Apple Watch's
+    /// 32-bit `Int` can't hold, and converting it there ends the app. The owner's Hermes names the page's times,
+    /// so one no calendar has counts as the nearest end: past `Int64` it would end the app too.
+    nonisolated static func second(_ date: Date) -> Int64 {
+        Int64(min(max(date.timeIntervalSince1970, Date.distantPast.timeIntervalSince1970), Date.distantFuture.timeIntervalSince1970))
     }
 
     /// Whether a turn's words are to be drawn, with only these saved messages on screen: not when one of

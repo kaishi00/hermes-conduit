@@ -84,7 +84,7 @@ struct GuestReminderRow: Equatable, Identifiable, Sendable {
         switch atJSON {
         case .null:
             at = nil
-        case .int(let seconds):
+        case .integer(let seconds):
             at = Date(timeIntervalSince1970: TimeInterval(seconds))
         case .double(let seconds):
             at = Date(timeIntervalSince1970: seconds)
@@ -164,7 +164,7 @@ struct GuestReminderJob: Equatable, Sendable {
         switch atJSON {
         case .null:
             at = nil
-        case .int(let seconds):
+        case .integer(let seconds):
             at = Date(timeIntervalSince1970: TimeInterval(seconds))
         case .double(let seconds):
             at = Date(timeIntervalSince1970: seconds)
@@ -511,7 +511,7 @@ extension GuestSession {
 
     private static func epoch(_ value: GuestJSON) -> Date? {
         switch value {
-        case .int(let seconds):
+        case .integer(let seconds):
             return Date(timeIntervalSince1970: TimeInterval(seconds))
         case .double(let seconds):
             return Date(timeIntervalSince1970: seconds)
