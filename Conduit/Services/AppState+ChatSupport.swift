@@ -314,7 +314,22 @@ extension AppState {
         // the same value would still publish AppState once per gateway frame
         // and re-render every view and open sheet that observes it.
         let next: TurnState = running ? .running : .idle
-        if turnState != next { turnState = next }
+        if turnState != next {
+            if !running { endStepBars() }
+            turnState = next
+        }
+    }
+
+    /// A stopped turn leaves its call's card running: without its limit and
+    /// progress, the next turn doesn't bring its bar back.
+    private func endStepBars() {
+        for index in messages.indices.reversed() {
+            if let tool = messages[index].tool, tool.status == .running, tool.limit != nil || tool.progress != nil {
+                messages[index].tool?.limit = nil
+                messages[index].tool?.progress = nil
+            }
+            if messages[index].startsATurn { return }
+        }
     }
 
     /// Records the minimum unresolved persisted-ordering obligation when a

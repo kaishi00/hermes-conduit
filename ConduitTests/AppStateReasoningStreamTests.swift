@@ -920,6 +920,21 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertEqual(state.messages, finished, "one that lands late says nothing")
     }
 
+    /// Stop leaves a call's card running; its bar must not come back with
+    /// the next turn.
+    func testAStoppedStepKeepsNoLimitForTheNextTurn() throws {
+        let state = makeAppState()
+        installActiveSession(state, id: "stored-a")
+        state.handleStreamEvent(.messageStart(sessionId: "stored-a"))
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "wait", toolInput: nil, toolID: "t1",
+                                           limit: ToolStepLimit(seconds: 60, isWait: true)))
+        XCTAssertNotNil(state.messages.last?.tool?.limit)
+        state.handleStreamEvent(.messageInterrupted(sessionId: "stored-a"))
+        let card = try XCTUnwrap(state.messages.last { $0.tool?.id == "t1" }?.tool)
+        XCTAssertNil(card.limit)
+        XCTAssertNil(card.progress)
+    }
+
     /// Streamed commentary beside a tool call (`already_streamed: true`) is
     /// sealed once and kept when the turn completes, instead of vanishing
     /// with the partials.
