@@ -227,25 +227,28 @@ struct WatchLevelBars: View {
     }
 
     var body: some View {
+        // One drawing a frame, with nothing to lay out: this runs all call
+        // long, and an older Watch has little to spare for it.
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !moves)) { context in
             let t = moves ? context.date.timeIntervalSinceReferenceDate : 0
-            GeometryReader { proxy in
-                ZStack {
-                    if !isLuminanceReduced {
-                        Ellipse()
-                            .fill(tint.opacity(0.22))
-                            .blur(radius: 14)
-                            .frame(width: proxy.size.width * 0.9, height: proxy.size.height * 0.8)
-                    }
-                    HStack(alignment: .center, spacing: 3) {
-                        ForEach(0..<barCount, id: \.self) { index in
-                            Capsule()
-                                .fill(tint)
-                                .frame(height: max(3, proxy.size.height * level(index, time: t)))
-                        }
-                    }
+            Canvas { drawing, size in
+                let spacing: CGFloat = 3
+                let width = max(1, (size.width - spacing * CGFloat(barCount - 1)) / CGFloat(barCount))
+                var bars = Path()
+                for index in 0..<barCount {
+                    let height = max(3, size.height * level(index, time: t))
+                    let bar = CGRect(x: CGFloat(index) * (width + spacing), y: (size.height - height) / 2, width: width, height: height)
+                    bars.addRoundedRect(in: bar, cornerSize: CGSize(width: min(width, height) / 2, height: min(width, height) / 2))
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
+                drawing.fill(bars, with: .color(tint))
+            }
+        }
+        .background {
+            // Still, so it stays out of the frames above. A gradient: a
+            // blur is drawn off screen first, which costs far more.
+            if !isLuminanceReduced {
+                EllipticalGradient(colors: [tint.opacity(0.26), .clear], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
+                    .padding(-14)
             }
         }
         .opacity(motion.opacity)
@@ -277,7 +280,7 @@ struct WatchAgentPicture: View {
 
     var body: some View {
         Group {
-            if let data = agent.picture, let image = UIImage(data: data) {
+            if let data = agent.picture, let image = WatchAgentPictures.image(data) {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
@@ -292,6 +295,25 @@ struct WatchAgentPicture: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
+    }
+}
+
+/// The bots' pictures, decoded once each: a view's body runs far more often
+/// than a picture changes.
+@MainActor
+enum WatchAgentPictures {
+    private static let decoded: NSCache<NSData, UIImage> = {
+        let cache = NSCache<NSData, UIImage>()
+        cache.countLimit = WatchPhoneContext.WatchAgent.limit * 2
+        return cache
+    }()
+
+    static func image(_ data: Data) -> UIImage? {
+        let key = data as NSData
+        if let image = decoded.object(forKey: key) { return image }
+        guard let image = UIImage(data: data) else { return nil }
+        decoded.setObject(image, forKey: key)
+        return image
     }
 }
 
@@ -335,24 +357,42 @@ struct WatchAgentRing: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !moves)) { context in
-            let t = moves ? context.date.timeIntervalSinceReferenceDate : 0
-            let swell = moves ? motion.amplitude * (0.5 + 0.5 * sin(t * motion.speed * 2)) : 0
-            ZStack {
-                if !isLuminanceReduced {
-                    Circle()
-                        .fill(tint.opacity(0.22 + 0.18 * swell))
-                        .blur(radius: 10)
-                        .frame(width: size + 10 + 8 * swell, height: size + 10 + 8 * swell)
+        ZStack {
+            // Only the ring and its glow move, in one drawing a frame; the
+            // picture stays out of it. The glow is a gradient: a blur of a
+            // new size each frame is the dearest thing a Watch can draw.
+            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !moves)) { context in
+                let t = moves ? context.date.timeIntervalSinceReferenceDate : 0
+                let swell = moves ? motion.amplitude * (0.5 + 0.5 * sin(t * motion.speed * 2)) : 0
+                Canvas { drawing, canvas in
+                    let center = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+                    if !isLuminanceReduced {
+                        let edge = (size + 8) / 2
+                        let reach = edge + 10 + 4 * swell
+                        let glow = Gradient(stops: [
+                            .init(color: tint.opacity(0.22 + 0.18 * swell), location: 0),
+                            .init(color: tint.opacity(0.22 + 0.18 * swell), location: (edge - 4) / reach),
+                            .init(color: tint.opacity(0), location: 1),
+                        ])
+                        drawing.fill(
+                            Path(ellipseIn: CGRect(x: center.x - reach, y: center.y - reach, width: reach * 2, height: reach * 2)),
+                            with: .radialGradient(glow, center: center, startRadius: 0, endRadius: reach)
+                        )
+                    }
+                    let line = 2.5 + 1.5 * swell
+                    let radius = (size + 8 - line) / 2
+                    drawing.stroke(
+                        Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+                        with: .color(tint), lineWidth: line
+                    )
                 }
-                Circle()
-                    .strokeBorder(tint, lineWidth: 2.5 + 1.5 * swell)
-                    .frame(width: size + 8, height: size + 8)
-                WatchAgentPicture(agent: agent, size: size)
-                    .opacity(mood == .done ? 0.6 : 1)
             }
-            .frame(width: size + 18, height: size + 18)
+            // Room for the glow, which the frame below leaves out.
+            .frame(width: size + 36, height: size + 36)
+            WatchAgentPicture(agent: agent, size: size)
+                .opacity(mood == .done ? 0.6 : 1)
         }
+        .frame(width: size + 18, height: size + 18)
         .animation(.easeInOut(duration: 0.4), value: mood)
         .accessibilityHidden(true)
     }
