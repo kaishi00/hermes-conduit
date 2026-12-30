@@ -3076,24 +3076,6 @@ struct ComposerBar: View {
     /// this chat's draft when it didn't go.
     @discardableResult
     private func sendVoiceMessage(_ send: @escaping @MainActor ([Attachment]) async -> Bool) -> Task<Void, Never> {
-        guard isStagingDrop else { return sendVoiceMessageWithFiles(send) }
-        // A dropped file still on its way in goes too: a moment for it, as
-        // the message can't wait as typed words do.
-        let draftKey = loadedDraftKey ?? activeDraftKey
-        return Task {
-            for _ in 0..<100 where isStagingDrop {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            // Another chat's files now: this one's stay in its draft.
-            guard (loadedDraftKey ?? activeDraftKey) == draftKey else {
-                _ = await send([])
-                return
-            }
-            await sendVoiceMessageWithFiles(send).value
-        }
-    }
-
-    private func sendVoiceMessageWithFiles(_ send: @escaping @MainActor ([Attachment]) async -> Bool) -> Task<Void, Never> {
         let files = attachments
         let draftKey = loadedDraftKey ?? activeDraftKey
         let restoreKey = draftKey == activeDraftKey ? chat.durableComposerDraftKeyOnScreen : draftKey
