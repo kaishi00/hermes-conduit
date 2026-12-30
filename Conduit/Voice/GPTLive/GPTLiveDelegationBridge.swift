@@ -61,9 +61,6 @@ protocol GPTLiveSpokenWords: AnyObject {
     /// only on their own yes (#449 step 4).
     func lastUserLine() -> String
     func settleWords(_ words: GPTLiveDelegationBridge.SettledWords)
-    /// Whether this delegation's request brings words Hermes never got
-    /// before it, in its context.
-    func bringsKeptWords(_ id: String) -> Bool
 }
 
 @MainActor
@@ -535,10 +532,9 @@ final class GPTLiveDelegationBridge {
         if supervisor.liveThread != nil, !VoiceThreadRouting.wantsBackgroundJob(routingWords) {
             // A workstream's chat: its session takes the request, never a
             // chat turn queued behind the question it waits on.
-            // Only the request, unless it brings words Hermes never got: an
-            // answer to its question is taken as written, without them.
-            let brings = spokenWords?.bringsKeptWords(id) == true
-            let said = await supervisor.sendToWorkstream(brings ? instructions : routingWords.trimmingCharacters(in: .whitespacesAndNewlines))
+            // One that waits on the user takes their words alone, as the
+            // answer (sendCallRequestToWorkstream).
+            let said = await supervisor.sendToWorkstream(instructions)
             guard callGeneration == call, !isEnding else { return [] }
             if let said {
                 // Not passed on (busy, unreachable): the user's retry isn't
@@ -546,8 +542,9 @@ final class GPTLiveDelegationBridge {
                 if !said.passedOn {
                     if confirmed { lastSentAt = nil }
                     noteUntaken(id)
-                } else if brings, !said.leftContext {
+                } else {
                     spokenWords?.settleWords(.taken(id))
+                    if said.leftContext { spokenWords?.settleWords(.leftBehind(id)) }
                 }
                 return [.delegationReply(delegationID: id, text: Self.relay(said.message), channel: .speakable)]
             }

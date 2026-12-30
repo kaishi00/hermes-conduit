@@ -845,13 +845,22 @@ extension VoiceConversationControllerTests {
         let words = FakeGPTLiveSpokenWords()
         gpt.spokenWords = words
         let retry = "try again" + WatchBridgeDelegation.contextMarker + "User (handled separately): the raised beds\n"
-        words.bringing = ["del_1", "del_2"]
         _ = await gpt.handleDelegation(id: "del_1", request: retry)
         XCTAssertEqual(fake.workstreamSends.map(\.1), [retry])
         XCTAssertEqual(words.settled.last, .taken("del_1"))
         fake.workstreamReply = VoiceWorkstreamSend(message: AppState.workstreamCallSent, passedOn: true, leftContext: true)
         _ = await gpt.handleDelegation(id: "del_2", request: retry)
         XCTAssertNotEqual(words.settled.last, .taken("del_2"), "it went as the answer alone")
+    }
+
+    func testAWorkstreamsSendDropsItsOldestContextLinesToFit() {
+        let lines = (1...200).map { "Assistant: \($0) " + String(repeating: "é", count: 100) }
+        let sent = AppState.fittedToWorkstream("Save it." + WatchBridgeDelegation.contextMarker + lines.joined(separator: "\n") + "\n")
+        XCTAssertLessThan(sent.utf8.count, 16 * 1_024)
+        XCTAssertTrue(sent.hasPrefix("Save it." + WatchBridgeDelegation.contextMarker + "Assistant: "), sent)
+        XCTAssertTrue(sent.contains("Assistant: 200 "))
+        XCTAssertFalse(sent.contains("Assistant: 1 "))
+        XCTAssertEqual(AppState.fittedToWorkstream("Save it."), "Save it.")
     }
 
     func testAWorkstreamsRefusalIsToldToGPTLiveAsItCame() async {

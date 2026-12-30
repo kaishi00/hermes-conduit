@@ -531,7 +531,7 @@ extension AppState {
         // said it: no context with them.
         let parts = request.components(separatedBy: WatchBridgeDelegation.contextMarker)
         let leftContext = parts.count > 1 && item.status == "needs_you"
-        let words = (leftContext ? parts[0] : request).trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = (leftContext ? parts[0] : Self.fittedToWorkstream(request)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return VoiceWorkstreamSend(message: "There were no words to pass on.", passedOn: false) }
         // Another action on it is on its way (a Stop or Reply from the Work
         // panel): nothing was sent, so a retry can't send it twice.
@@ -557,6 +557,37 @@ extension AppState {
             return VoiceWorkstreamSend(message: Self.workstreamCallSent + " " + Self.workstreamCallLeftPicture, passedOn: true, leftContext: leftContext)
         }
         return VoiceWorkstreamSend(message: Self.workstreamCallSent, passedOn: true, leftContext: leftContext)
+    }
+
+    /// The most a workstream's send takes, as JSON: its plugin reads 16 KB.
+    static let workstreamSendBytes = 15_000
+
+    /// `request` with its oldest context lines left out until a workstream
+    /// takes it. Never the request's own words.
+    static func fittedToWorkstream(_ request: String) -> String {
+        func size(_ text: String) -> Int {
+            (try? JSONSerialization.data(withJSONObject: [text]).count) ?? text.utf8.count
+        }
+        guard size(request) > workstreamSendBytes,
+              let cut = request.range(of: WatchBridgeDelegation.contextMarker) else { return request }
+        let own = String(request[..<cut.lowerBound])
+        var room = workstreamSendBytes - size(own + WatchBridgeDelegation.contextMarker)
+        // A speaker's words can run over several lines: they go or stay whole.
+        var turns: [String] = []
+        for line in request[cut.upperBound...].split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+            if turns.isEmpty || VoicePromptText.speakers.contains(where: { line.hasPrefix($0) }) {
+                turns.append(line)
+            } else {
+                turns[turns.count - 1] += "\n" + line
+            }
+        }
+        var kept: [String] = []
+        for turn in turns.reversed() {
+            room -= size(turn)
+            guard room >= 0 else { break }
+            kept.insert(turn, at: 0)
+        }
+        return kept.isEmpty ? own : own + WatchBridgeDelegation.contextMarker + kept.joined(separator: "\n")
     }
 
     /// What a workstream's call is told when its request went with no

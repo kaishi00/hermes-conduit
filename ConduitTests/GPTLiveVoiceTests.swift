@@ -3636,6 +3636,36 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// Eric, 2026-12-30: an idea talked through goes whole with the request
+    /// that ends it, both sides and past the newest lines, and only once.
+    func testGPTLiveRequestBringsEverythingSaidSinceTheLastOne() async {
+        let (controller, session, _, fake) = makeGPTController(clock: Date.init)
+        await controller.start()
+        session.becomeReady()
+        for number in 1...12 {
+            session.onEvent?(.turnDone(role: "user", transcript: "Idea \(number) for the garden."))
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Thought \(number) about the garden."))
+        }
+        session.onEvent?(.turnDone(role: "user", transcript: "Save a brief."))
+        session.onEvent?(.delegation(id: "del_brief", text: ""))
+        await settle(40)
+        let brief = fake.submissions.last?.1 ?? ""
+        XCTAssertTrue(brief.contains("User: Idea 1 for the garden.\nAssistant: Thought 1 about the garden.\n"), brief)
+
+        for number in 1...5 {
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Mm \(number)."))
+            session.onEvent?(.turnDone(role: "user", transcript: "Then a roof, part \(number)."))
+        }
+        session.onEvent?(.turnDone(role: "user", transcript: "Save another brief."))
+        session.onEvent?(.delegation(id: "del_roof", text: ""))
+        await settle(40)
+        XCTAssertEqual(fake.submissions.count, 2)
+        let roof = fake.submissions.last?.1 ?? ""
+        XCTAssertTrue(roof.contains("Assistant: Mm 1.\nUser: Then a roof, part 1."), roof)
+        XCTAssertFalse(roof.contains("Thought 1 about"), "it went before: \(roof)")
+        controller.stop()
+    }
+
     /// A lookup took the user's words and answered them itself: the next
     /// request brings them however much was said since, and only once.
     func testGPTLiveRequestBringsTheWordsALookupTook() async {
@@ -7534,9 +7564,6 @@ final class FakeGPTLiveSpokenWords: GPTLiveSpokenWords {
 
     func lastUserLine() -> String { readLastLine?() ?? lastLine }
     func settleWords(_ words: GPTLiveDelegationBridge.SettledWords) { settled.append(words) }
-    /// The delegations whose request brings words Hermes never got.
-    var bringing: Set<String> = []
-    func bringsKeptWords(_ id: String) -> Bool { bringing.contains(id) }
 }
 
 // MARK: - A start's late answers (#999)
