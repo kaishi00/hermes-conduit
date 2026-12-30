@@ -2758,7 +2758,7 @@ final class GPTLiveConversationController: ObservableObject {
                 room -= line.count
             }
             context = line + context
-            lastContextLines[entry.id] = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            lastContextLines[entry.id] = line.trimmingCharacters(in: .newlines)
             if unheard, entry.speaker == .user || !unfinished.contains(entry.id) { lastContextEntries.insert(entry.id) }
         }
         return context

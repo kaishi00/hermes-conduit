@@ -598,7 +598,7 @@ extension AppState {
             }
         }
         let left = turns.indices.filter { !kept.contains($0) }
-            .map { turns[$0].trimmingCharacters(in: .whitespacesAndNewlines) }
+            .map { turns[$0].trimmingCharacters(in: .newlines) }
             .filter { !$0.isEmpty }
         guard !kept.isEmpty else { return (own, left) }
         return (own + WatchBridgeDelegation.contextMarker + kept.sorted().map { turns[$0] }.joined(separator: "\n"), left)
