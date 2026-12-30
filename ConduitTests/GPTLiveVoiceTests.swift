@@ -3599,6 +3599,76 @@ extension VoiceConversationControllerTests {
         controller.stop()
     }
 
+    /// A brief asked for while the chat already had three requests was
+    /// refused, and "try again" carried only itself and the newest lines:
+    /// what the brief was about had gone.
+    func testGPTLiveRetryBringsTheWordsOfARefusedRequest() async {
+        let (controller, session, supervisor, fake) = makeGPTController(clock: Date.init)
+        supervisor.liveThread = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")
+        await controller.start()
+        session.becomeReady()
+        for number in 1...VoiceBackgroundJobSupervisor.maximumThreadTurns {
+            session.onEvent?(.turnDone(role: "user", transcript: "Save a brief about topic \(number)."))
+            session.onEvent?(.delegation(id: "del_\(number)", text: ""))
+            await settle(40)
+        }
+        XCTAssertEqual(supervisor.jobs.count, VoiceBackgroundJobSupervisor.maximumThreadTurns)
+
+        session.onEvent?(.turnDone(role: "user", transcript: "The garden gets three raised beds. Save a brief about it."))
+        session.onEvent?(.delegation(id: "del_refused", text: ""))
+        await settle(40)
+        XCTAssertEqual(supervisor.jobs.count, VoiceBackgroundJobSupervisor.maximumThreadTurns, "the chat takes no more yet")
+        // Enough talk to push it out of the newest lines.
+        for number in 1...5 {
+            session.onEvent?(.turnDone(role: "user", transcript: "Small talk \(number)."))
+            session.onEvent?(.turnDone(role: "assistant", transcript: "Mm \(number)."))
+        }
+        supervisor.liveThread = nil
+        session.onEvent?(.turnDone(role: "user", transcript: "Try the brief again."))
+        session.onEvent?(.delegation(id: "del_retry", text: ""))
+        await settle(40)
+
+        let retry = fake.submissions.last?.1 ?? ""
+        let parts = retry.components(separatedBy: GPTLiveConversationController.delegationContextMarker)
+        XCTAssertTrue(parts[0].contains("Try the brief again."), retry)
+        XCTAssertFalse(parts[0].contains("raised beds"), "context, not the request: \(retry)")
+        XCTAssertTrue(parts.last?.contains("User (handled separately): The garden gets three raised beds. Save a brief about it.") == true, retry)
+        controller.stop()
+    }
+
+    /// A lookup took the user's words and answered them itself: the next
+    /// request brings them however much was said since, and only once.
+    func testGPTLiveRequestBringsTheWordsALookupTook() async {
+        let (controller, session, _, fake) = makeGPTController(clock: Date.init)
+        await controller.start()
+        session.becomeReady()
+        let detail = "The garden gets three raised beds. Did we talk about it before?"
+        session.onEvent?(.turnDone(role: "user", transcript: detail))
+        session.onEvent?(.delegation(id: "del_find", text: "Find chat: garden"))
+        await settle(40)
+        XCTAssertTrue(fake.submissions.isEmpty)
+        func smallTalk() {
+            for number in 1...5 {
+                session.onEvent?(.turnDone(role: "assistant", transcript: "Mm \(number)."))
+                session.onEvent?(.turnDone(role: "assistant", transcript: "Right \(number)."))
+            }
+        }
+        smallTalk()
+        session.onEvent?(.turnDone(role: "user", transcript: "Save a brief."))
+        session.onEvent?(.delegation(id: "del_brief", text: ""))
+        await settle(40)
+        XCTAssertEqual(fake.submissions.count, 1)
+        XCTAssertTrue(fake.submissions.last?.1.contains("User (handled separately): " + detail) == true, "\(fake.submissions)")
+
+        smallTalk()
+        session.onEvent?(.turnDone(role: "user", transcript: "What's the weather like?"))
+        session.onEvent?(.delegation(id: "del_weather", text: ""))
+        await settle(40)
+        XCTAssertEqual(fake.submissions.count, 2)
+        XCTAssertFalse(fake.submissions.last?.1.contains("raised beds") == true, "Hermes has it already: \(fake.submissions)")
+        controller.stop()
+    }
+
     func testGPTLiveChatTurnIsNotMadeAJobByEarlierWordsInItsContext() async {
         let (controller, session, supervisor, fake) = makeGPTController(clock: Date.init)
         supervisor.liveThread = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: "st-chat", title: "Build")

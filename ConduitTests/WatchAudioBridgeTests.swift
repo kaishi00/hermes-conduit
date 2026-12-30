@@ -245,6 +245,26 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(WatchBridgeDelegation.directedChange("Cancel job 2", number: 2, addition: true))
     }
 
+    /// Lines Hermes never got go with the next request however far back
+    /// they are, ahead of the newest ones when there's no room for all.
+    @MainActor
+    func testWatchBridgeRequestBringsTheLinesHermesNeverGot() {
+        var kept = WatchBridgeDelegation.Line(role: .user, text: "Three raised beds.", handled: true)
+        kept.kept = true
+        let talk = (1...12).map { WatchBridgeDelegation.Line(role: .assistant, text: "Mm \($0).", handled: true) }
+        let ask = WatchBridgeDelegation.Line(role: .user, text: "Try again.", handled: false)
+        let request = WatchBridgeDelegation.request(itemText: "", lines: [kept] + talk + [ask])
+        XCTAssertTrue(request.hasPrefix("Try again." + WatchBridgeDelegation.contextMarker
+            + "User (handled separately): Three raised beds.\nAssistant: Mm 6.\n"), request)
+        XCTAssertTrue(request.hasSuffix("Assistant: Mm 12.\nUser: Try again.\n"), request)
+
+        kept.text = String(repeating: "beds ", count: 1_000)
+        let long = WatchBridgeDelegation.request(itemText: "", lines: [kept] + talk + [ask])
+        XCTAssertLessThanOrEqual(long.utf8.count, WatchBridgeDelegation.maxRequestBytes)
+        XCTAssertTrue(long.contains("User (handled separately): beds beds"), long)
+        XCTAssertFalse(long.contains("Mm 12."), long)
+    }
+
     /// The Watch asks Hermes for a delegation's work as the phone does.
     @MainActor
     func testWatchBridgeDelegationAsksForTheWorkAsThePhoneDoes() {

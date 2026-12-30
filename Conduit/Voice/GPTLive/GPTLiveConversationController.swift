@@ -622,6 +622,15 @@ final class GPTLiveConversationController: ObservableObject {
     /// Each delegation's own user entries (those since the one before it),
     /// so one that only reads back or corrects a job settles just those.
     private var delegationWords: [String: Set<UUID>] = [:]
+    /// The user's lines Hermes never got: a lookup or another command
+    /// Conduit answered itself took them, or the request they were in was
+    /// refused. The next request brings them as context, however far back.
+    private var keptEntries: Set<UUID> = []
+    /// The lines each delegation's request took along: its own and those
+    /// kept from before it.
+    private var delegationCarried: [String: Set<UUID>] = [:]
+    /// The same for a held request on its way after the user's OK.
+    private var releasedEntries: Set<UUID> = []
     /// The user's entries numbered in the order they began, so a held
     /// request can mark how far their words had got.
     private var userEntryNumbers: [UUID: Int] = [:]
@@ -763,6 +772,9 @@ final class GPTLiveConversationController: ObservableObject {
         deferredCardDelegations = []
         settledEntries = []
         delegationWords = [:]
+        keptEntries = []
+        delegationCarried = [:]
+        releasedEntries = []
         userEntryNumbers = [:]
         userEntriesBegun = 0
         handledHere = []
@@ -2086,6 +2098,7 @@ final class GPTLiveConversationController: ObservableObject {
         if delegationWords[id] == nil {
             delegationWords[id] = Set(transcript.filter { $0.speaker == .user && !delegatedEntries.contains($0.id) }.map(\.id))
         }
+        delegationCarried[id] = keptEntries
         let parts = delegationRequest(itemText: text)
         if session?.dialect == .ga, !parts.userWords.isEmpty {
             handedOver.took(parts.userWords, at: now().timeIntervalSinceReferenceDate)
@@ -2144,6 +2157,7 @@ final class GPTLiveConversationController: ObservableObject {
                     return
                 }
                 trace("Delegation ignored: no fresh input")
+                settleWords(.kept(id))
                 let note = bridge.hasDraft ? GPTLiveDelegationBridge.waitingForAnswer
                     : LiveDelegationAdmission.noNewInput
                 _ = appendContext(note, channel: .commentary, delegationID: id)
@@ -2683,7 +2697,9 @@ final class GPTLiveConversationController: ObservableObject {
     /// The last few lines of the call, for context: the user's words
     /// marked when they were `handled` already. On a silent-start call (no
     /// greeting or call-from-Hermes opening), any unprompted assistant lines
-    /// spoken before the user's first words are left out (#4091).
+    /// spoken before the user's first words are left out (#4091). The lines
+    /// Hermes never got (`keptEntries`) are all in it, past both limits:
+    /// they are what a retry is about.
     private func recentConversation(handled: Set<UUID>) -> String {
         let firstUserIndex = transcript.firstIndex { $0.speaker == .user }
         let eligible: ArraySlice<VoiceConversationTranscriptEntry>
@@ -2694,13 +2710,24 @@ final class GPTLiveConversationController: ObservableObject {
         } else {
             eligible = []
         }
+        let newest = Set(eligible.suffix(8).map(\.id))
+        var room = Self.delegationContextCharacters
         var context = ""
-        for entry in eligible.suffix(8).reversed() {
+        for entry in eligible.reversed() {
+            let kept = keptEntries.contains(entry.id) && !handledHere.contains(entry.id)
+            guard kept || (room > 0 && newest.contains(entry.id)) else { continue }
             let speaker = entry.speaker == .user
                 ? (handled.contains(entry.id) ? "User (handled separately): " : "User: ")
                 : "Assistant: "
             let line = speaker + entry.text + "\n"
-            guard context.count + line.count <= Self.delegationContextCharacters else { break }
+            if !kept {
+                // The first that doesn't fit ends the recent ones.
+                guard line.count <= room else {
+                    room = 0
+                    continue
+                }
+                room -= line.count
+            }
             context = line + context
         }
         return context
@@ -3159,6 +3186,7 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
     /// for context. The latest words when there are more than a request
     /// carries. Not UI copy.
     func unsentWords() -> String {
+        releasedEntries = keptEntries.union(transcript.filter { $0.speaker == .user && !settledEntries.contains($0.id) }.map(\.id))
         var words = transcript
             .filter { $0.speaker == .user && !settledEntries.contains($0.id) }
             .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -3186,12 +3214,35 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
             settledEntries.formUnion(delegationWords[id] ?? [])
         case .readBack(let id):
             let entries = transcript.filter { delegationWords[id]?.contains($0.id) == true }
+            keep(delegationWords[id] ?? [])
             guard !entries.contains(where: {
                 VoiceThreadRouting.wantsLastReply($0.text) || VoiceThreadRouting.endsWithLastReplyRequest($0.text)
             }) else { return }
             settledEntries.formUnion(entries.map(\.id))
         case .through(let mark):
             settledEntries.formUnion(userEntryNumbers.filter { $0.value <= mark }.map(\.key))
+        case .kept(let id):
+            settledEntries.formUnion(delegationWords[id] ?? [])
+            keep(carried(by: id))
+        case .taken(let id):
+            keptEntries.subtract(carried(by: id))
         }
+    }
+
+    /// What `id`'s request took along, a held one's words included. Kept for
+    /// `id`, since a request taken here can still fail to reach Hermes.
+    private func carried(by id: String) -> Set<UUID> {
+        let lines = (delegationCarried[id] ?? []).union(delegationWords[id] ?? []).union(releasedEntries)
+        releasedEntries = []
+        delegationCarried[id] = lines
+        return lines
+    }
+
+    /// A bare yes, no or wait answered something then; it means nothing in
+    /// a later request.
+    private func keep(_ entries: Set<UUID>) {
+        keptEntries.formUnion(transcript.filter {
+            entries.contains($0.id) && $0.speaker == .user && !VoiceThreadRouting.heldRequestAnswer($0.text).isBare
+        }.map(\.id))
     }
 }

@@ -3396,6 +3396,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                     // A resumed chat can run on a new runtime id.
                     if !runtimeID.isEmpty { $0.runtimeSessionID = runtimeID }
                     if $0.status == .starting { $0.status = .running }
+                    $0.requestTaken = true
                 }
                 armCallback(next.id)
                 startPollingIfNeeded()
@@ -3439,10 +3440,14 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 // Events that already moved it on mean Hermes took the turn
                 // (a lost acknowledgement), so only a turn still starting failed.
                 if job(next.id)?.status == .starting {
-                    update(next.id) { $0.status = .failed(UserFacingError.message(for: error)) }
+                    update(next.id) {
+                        $0.status = .failed(UserFacingError.message(for: error))
+                        $0.requestOutcomeUnknown = AppState.isAmbiguousPromptDelivery(error)
+                    }
                     noticeMayBePending()
-                } else if !contextLines.isEmpty {
-                    noteContextSent(contextLines, to: thread)
+                } else {
+                    update(next.id) { $0.requestTaken = true }
+                    if !contextLines.isEmpty { noteContextSent(contextLines, to: thread) }
                 }
             }
         }
