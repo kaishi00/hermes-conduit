@@ -251,8 +251,8 @@ extension ChatTypographyTests {
         )
         state.stepSummarySender = { _ in ["ok": true, "text": "  "] }
         state.activeSessionId = "s1"
-        state.chatDisplayPreferences.foldsProgressNotes = true
-        state.isBusy = true
+        state.displayPreferences.foldsProgressNotes = true
+        state.turnState = .running
         let user = ChatMessage(id: "u", role: .user, content: "Deploy it", timestamp: "2026-12-30T09:00:00Z")
         var words = ChatMessage(id: "n", role: .assistant, content: "Checking the relay", timestamp: "2026-12-30T09:00:10Z")
         words.aside = .beforeTool
