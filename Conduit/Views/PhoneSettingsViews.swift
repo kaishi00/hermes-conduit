@@ -845,7 +845,7 @@ struct PhonePersonRow: View {
         }
         // VoiceOver may land on a switch without passing the name above it.
         .accessibilityLabel(Text(verbatim: [words.title, person.name, words.next].compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityIdentifier("settings.phone.contacts.date.\(date.kind.rawValue).\(date.month)-\(date.day)")
+        .accessibilityIdentifier("settings.phone.contacts.date.\(date.kind.rawValue).\(date.month)-\(date.day)\(date.year.map { "-\($0)" } ?? "")")
     }
 
     private var card: some View {

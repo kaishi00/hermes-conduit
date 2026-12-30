@@ -533,6 +533,19 @@ extension GuestNotifications {
             let bot = bound.bot else { return nil }
         return GuestRingTap(owner: bound.owner, bot: bot, text: verified.content["body"] as? String ?? "", ring: ring)
     }
+
+    /// Whether a ring's push that gives no tap is from an owner this device isn't a guest of any more, so nothing is
+    /// left to answer. Not one that can't be read, or a guest's whose key changed: those can still be real.
+    nonisolated static func ringHasNoGuest(userInfo: [AnyHashable: Any], store: E2EKeyStoring = KeychainE2EKeyStore(),
+                                           guests: [GuestAccess]?) -> Bool {
+        guard let guests else { return false }
+        if guests.isEmpty { return true }
+        guard case .verified(let verified) = NotificationE2E.evaluate(
+            userInfo, records: store.records(), knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
+            keysProvisioned: NotificationSharedSettings.keysProvisioned),
+            let owner = route(verified.routingPayload)?.owner else { return false }
+        return !guests.contains { $0.ownerInbox == owner }
+    }
 }
 
 extension GuestSession {

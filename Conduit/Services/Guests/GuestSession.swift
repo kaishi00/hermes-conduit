@@ -246,7 +246,8 @@ final class GuestSession: ObservableObject {
                     reminderUnsaved = false
                     throw GuestRequestError(code: "unsaved")
                 }
-                if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
+                // `next`, not the last row's place: rows that couldn't be read are read past too.
+                if page.next > access.cursor { try? await mailbox.ack(keys: access.keys, through: page.next) }
                 guard !Task.isCancelled, isLive else { return }
                 if page.next > access.cursor {
                     access.cursor = page.next

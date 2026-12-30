@@ -168,15 +168,17 @@ enum GuestJoin {
                     throw GuestJoinError(code: code)
                 }
             }
+            // Rows that couldn't be read are read past, and acked, too.
+            let hasRead = page.next > access.cursor
             access.cursor = max(access.cursor, page.next)
             if access.isJoined {
                 // Saved before the welcome is acked: a save that fails leaves it in the inbox to be read again.
                 try current()
                 guard store.save(access) else { throw GuestJoinError.unavailable }
-                if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
+                if hasRead { try? await mailbox.ack(keys: access.keys, through: page.next) }
                 return access
             }
-            if let last = page.envelopes.last?.seq { try? await mailbox.ack(keys: access.keys, through: last) }
+            if hasRead { try? await mailbox.ack(keys: access.keys, through: page.next) }
         }
         throw GuestJoinError.timedOut
     }
