@@ -59,14 +59,14 @@ final class QwenLiveSocket: GeminiLiveSocket {
 
     /// The upgrade request, with the credential in its header. A temporary
     /// key (`st-`) on either region's host; on the Token Plan's host, when
-    /// the plan can't mint one, the plan key itself (`sk-sp-`), which the
+    /// the plan can't mint one, the plan key itself (`isQwenTokenPlanKey`), which the
     /// host hands only for that host (Eric's ruling, 2026-12-16).
     static func request(token: GeminiLiveToken) throws -> URLRequest {
         guard let host = token.webSocketURL.host?.lowercased(),
               token.webSocketURL.scheme == "wss",
               host.hasSuffix(".cn-beijing.maas.aliyuncs.com") || host.hasSuffix(".ap-southeast-1.maas.aliyuncs.com"),
               token.webSocketURL.path == "/api-ws/v1/realtime",
-              token.token.hasPrefix("st-") || (token.token.hasPrefix("sk-sp-") && host == GeminiLiveToken.qwenTokenPlanHost)
+              token.token.hasPrefix("st-") || (GeminiLiveToken.isQwenTokenPlanKey(token.token) && host == GeminiLiveToken.qwenTokenPlanHost)
         else { throw QwenLiveError.invalidCredential }
         var request = URLRequest(url: token.webSocketURL)
         request.setValue("Bearer " + token.token, forHTTPHeaderField: "Authorization")

@@ -154,6 +154,7 @@ struct SettingsPageScope {
                 "Sessions bar": .synced,
                 "Chat voice button": .synced,
                 "Project chats": .synced,
+                "Group Chats": .synced,
             ], isMixed: true)
         case .notifications:
             return SettingsPageScope(page: .device, cards: [

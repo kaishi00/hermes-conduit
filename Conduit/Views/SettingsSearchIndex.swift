@@ -127,6 +127,7 @@ extension SettingsSearch {
         Card(page: .appearance, title: .key("Sessions bar", .settings), within: [], rows: [.key("Profiles"), .key("Projects")], choices: [.key("Profiles"): [.key("All"), .key("Current only")]]),
         Card(page: .appearance, title: .key("Chat voice button"), within: [], rows: [.key("Tap")]),
         Card(page: .appearance, title: .key("Project chats"), within: [], rows: [.key("Project chats")], choices: [.key("Project chats"): [.key("Off"), .key("Recent"), .key("All")]]),
+        Card(page: .appearance, title: .key("Group Chats"), within: [], rows: [.key("Show in Chats")]),
         Card(page: .appearance, title: .key("Layout", .settings), within: [], rows: [.key("Chat list"), .key("Reopen Chat Windows")], choices: [.key("Chat list"): [.key("Beside chat"), .key("Hidden")]]),
         Card(page: .appearance, title: .key("Window background", .settings), within: [], rows: [.key("Applies to"), .key("Window background", .settings), .key("Colors for")], choices: [.key("Applies to"): [.key("Everywhere")], .key("Window background", .settings): [.key("Glow"), .key("Picture"), .key("Solid"), .key("Gradient")], .key("Colors for"): [.key("Dark mode"), .key("Light mode")]]),
         Card(page: .appearance, title: .key("Pets", .bots), within: [], rows: [.key("Show Pets"), .key("Use Pets as Bots’ Pictures")]),

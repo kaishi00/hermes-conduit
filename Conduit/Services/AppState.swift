@@ -1629,10 +1629,12 @@ final class AppState: ObservableObject {
     @Published var chatScrollToTopRequest = 0
     /// Bumped once an unread chat's open has its transcript in, or as it
     /// opens when its saved rows end mid-turn (#1533): ChatView lands it at
-    /// the start of its latest reply (#365), taking it once
+    /// the start of its first unread reply (#365, issue 5670), taking it once
     /// (takeChatReplyStartLanding), also when it mounts after the bump.
     @Published var chatReplyStartLandingRequest = 0
     var chatReplyStartLandingTaken = 0
+    /// Which reply that landing is for.
+    var chatReplyStartLanding = ReplyStartLanding.latestReply
     /// The ids a tapped reply push names, while its open runs: that open
     /// lands at the start of the latest reply as an unread chat's does,
     /// even when the list hasn't read the reply yet (issue 4225).

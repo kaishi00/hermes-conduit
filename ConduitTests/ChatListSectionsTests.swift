@@ -148,15 +148,25 @@ extension SessionNestingModelTests {
         )
         XCTAssertEqual(days.above.map(\.section), [.today])
         XCTAssertEqual(sectionLayout(days.below), [.yesterday: ["untimed"], .older: ["old"]])
-        // Nothing active today: no band, the day sections as they were.
+        // No chat filed: Today is still over what comes between (Group
+        // Chats, issue 5660), the older days under it.
+        let unfiled = ChatListSection.dayGroups(
+            today: [],
+            unfiled: [sectionRow("new", activity: at(day: 17, hour: 9)), sectionRow("old", activity: at(day: 1, hour: 8))],
+            now: sectionNow,
+            calendar: sectionCalendar
+        )
+        XCTAssertEqual(sectionLayout(unfiled.above), [.today: ["new"]])
+        XCTAssertEqual(sectionLayout(unfiled.below), [.older: ["old"]])
+        // Nothing active today: no band.
         let quiet = ChatListSection.dayGroups(
             today: [],
-            unfiled: [sectionRow("untimed", activity: nil)],
+            unfiled: [sectionRow("old", activity: at(day: 1, hour: 8))],
             now: sectionNow,
             calendar: sectionCalendar
         )
         XCTAssertTrue(quiet.above.isEmpty)
-        XCTAssertEqual(sectionLayout(quiet.below), [.today: ["untimed"]])
+        XCTAssertEqual(sectionLayout(quiet.below), [.older: ["old"]])
     }
 
     func testTheReorderValueFollowsTheDateSectionsTheListDraws() {
@@ -205,6 +215,17 @@ extension SessionNestingModelTests {
     }
 
     // MARK: - Group Chats (desktop#2649)
+
+    /// Issue 5660: shown until hidden, and a search still finds them then.
+    func testHiddenGroupChatsAreListedOnlyByASearch() throws {
+        let suite = "ChatListSectionsTests.groupChats.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(GroupChatsInChats.lists(in: defaults, searching: false))
+        defaults.set(false, forKey: GroupChatsInChats.key)
+        XCTAssertFalse(GroupChatsInChats.lists(in: defaults, searching: false))
+        XCTAssertTrue(GroupChatsInChats.lists(in: defaults, searching: true))
+    }
 
     private func listedRoom(_ id: String, unread: Bool = false, open: Bool = false, far: UUID? = nil) -> ChatListGroupChat {
         let room = GroupRoom(roomID: id, name: id.capitalized, members: [], authorityGatewayID: "gw", authorityEpoch: 1,

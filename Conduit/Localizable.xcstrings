@@ -84818,6 +84818,88 @@
         }
       }
     },
+    "Lists your group chats in Chats, under Pinned and Today. Hiding them leaves no group: they stay in Bots, and searching Chats by name still finds them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt deine Gruppenchats in Chats, unter Angeheftet und Heute. Ausblenden verlässt keine Gruppe: Sie bleiben unter Bots, und die Suche in Chats findet sie weiterhin nach Namen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra tus chats de grupo en Chats, debajo de Fijados y Hoy. Ocultarlos no te saca de ningún grupo: siguen en Bots, y al buscar por nombre en Chats siguen apareciendo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche vos discussions de groupe dans Discussions, sous Épinglés et Aujourd’hui. Les masquer ne vous fait quitter aucun groupe : elles restent dans Bots, et la recherche par nom dans Discussions les trouve toujours."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menampilkan obrolan grup Anda di Obrolan, di bawah Disematkan dan Hari ini. Menyembunyikannya tidak membuat Anda keluar dari grup: obrolan itu tetap ada di Bot, dan pencarian nama di Obrolan tetap menemukannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra le chat di gruppo in Chat, sotto In evidenza e Oggi. Nasconderle non ti fa uscire da nessun gruppo: restano in Bot e la ricerca per nome in Chat le trova ancora."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループチャットを、チャットの「ピン固定済み」と「今日」の下に表示します。非表示にしてもグループからは退出しません。ボットには残り、チャットで名前を検索すれば見つかります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 채팅을 채팅의 고정됨과 오늘 아래에 표시합니다. 숨겨도 그룹에서 나가지 않습니다. 봇에는 그대로 있고, 채팅에서 이름으로 검색하면 계속 찾을 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje czaty grupowe w Czatach, pod sekcjami Przypięte i Dzisiaj. Ukrycie ich nie oznacza opuszczenia grupy: zostają w Botach, a wyszukiwanie po nazwie w Czatach nadal je znajduje."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra seus chats em grupo em Chats, abaixo de Fixados e Hoje. Ocultá-los não tira você de nenhum grupo: eles continuam em Bots, e a busca por nome em Chats ainda os encontra."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывает групповые чаты в списке чатов, под разделами «Закреплённые» и «Сегодня». Если их скрыть, вы не покинете группы: они остаются в «Ботах», а поиск по названию в чатах по-прежнему их находит."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grup sohbetlerinizi Sohbetler’de, Sabitlenmiş ve Bugün’ün altında gösterir. Gizlemek sizi hiçbir gruptan çıkarmaz: Botlar’da kalırlar ve Sohbetler’de adla arayınca yine bulunurlar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天列表中显示群聊，位于“已置顶”和“今天”下方。隐藏不会退出任何群聊：它们仍在“机器人”中，在聊天中按名称搜索也仍能找到。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天列表中顯示群組聊天，位於「已釘選」和「今天」下方。隱藏不會退出任何群組：它們仍在「機器人」中，在聊天中依名稱搜尋也仍能找到。"
+          }
+        }
+      }
+    },
     "Lists only this profile's newest chats." : {
       "localizations" : {
         "de" : {
@@ -239036,6 +239118,176 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此提醒已結束。"
+          }
+        }
+      }
+    },
+    "Show in Chats" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Chats anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Chats"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar en Chats"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher dans Discussions"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilkan di Obrolan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra in Chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットに表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅에 표시"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż w czatach"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar em Chats"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показывать в чатах"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbetlerde göster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天中显示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在聊天中顯示"
+          }
+        }
+      }
+    },
+    "Group Chats" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppenchats"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats de grupo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discussions de groupe"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan Grup"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat di gruppo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループチャット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 채팅"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czaty grupowe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats em Grupo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Групповые чаты"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grup Sohbetleri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群聊"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群組聊天"
           }
         }
       }

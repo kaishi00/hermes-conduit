@@ -2,10 +2,11 @@
 //  ChatListSections.swift
 //  Conduit
 //
-//  The Chats list's collapsible sections (#696): Group Chats
-//  (desktop#2649), Pinned, then the recent chats by day like Hermes
-//  Desktop's sidebar (Today, Yesterday, Last 7 days, Older). Pure list shaping, so the day boundaries and the saved
-//  open/closed state stay testable without a view.
+//  The Chats list's collapsible sections (#696): Pinned, then the recent
+//  chats by day like Hermes Desktop's sidebar (Today, Yesterday, Last 7
+//  days, Older), with Group Chats (desktop#2649) after Today. Pure list
+//  shaping, so the day boundaries and the saved open/closed state stay
+//  testable without a view.
 //
 
 import Foundation
@@ -147,15 +148,20 @@ enum ChatListSection: String, CaseIterable, Hashable {
     /// The day sections around the headings: today's roots, filed or not,
     /// as Today over them; the older roots in no category by day under
     /// them. With a Today band none of those is in Today, so a root without
-    /// a timestamp at their top joins Yesterday; with none, the day
-    /// sections are as before.
+    /// a timestamp at their top joins Yesterday. With no chat filed every
+    /// root is in `unfiled`, and its Today goes above too: what comes
+    /// between (Group Chats, the headings) is under Today either way.
     static func dayGroups(
         today: [SessionNesting.Node],
         unfiled: [SessionNesting.Node],
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> (above: [DateGroup], below: [DateGroup]) {
-        guard !today.isEmpty else { return ([], byDate(unfiled, now: now, calendar: calendar)) }
+        guard !today.isEmpty else {
+            let days = byDate(unfiled, now: now, calendar: calendar)
+            let above = days.prefix { $0.section == .today }
+            return (Array(above), Array(days.dropFirst(above.count)))
+        }
         return ([DateGroup(section: .today, nodes: today)], byDate(unfiled, first: .yesterday, now: now, calendar: calendar))
     }
 
@@ -217,6 +223,22 @@ enum ProjectChatsInChats: String, CaseIterable, Identifiable {
             let section = ChatListSection.dateSection(for: lastActivity, now: now, calendar: calendar)
             return section == .today || section == .yesterday
         }
+    }
+}
+
+/// Whether the Chats list has the Group Chats section (issue 5660). Hidden,
+/// the rooms stay in Bots, and a search of Chats still finds them by name.
+enum GroupChatsInChats {
+    static let key = "conduit.v2.groupChatsInChats"
+    static let defaultValue = true
+
+    static func isOn(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? defaultValue
+    }
+
+    /// Whether the list looks for them at all.
+    static func lists(in defaults: UserDefaults, searching: Bool) -> Bool {
+        searching || isOn(in: defaults)
     }
 }
 

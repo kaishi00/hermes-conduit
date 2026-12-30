@@ -1105,7 +1105,7 @@ struct ComposerBar: View {
             }
             if showsVoiceMessage {
                 VoiceMessageBar(recorder: voiceMessages) {
-                    Task { await appState.sendRecordedVoiceMessage() }
+                    sendVoiceMessage { await appState.sendRecordedVoiceMessage(files: $0) }
                 }
                 .transition(.opacity)
             } else {
@@ -3061,11 +3061,42 @@ struct ComposerBar: View {
                     await appState.startVoiceMessage()
                     return true
                 },
-                sendWhenStopped: { take in _ = await appState.sendVoiceMessageWhenStopped(take: take) },
+                sendWhenStopped: { take in
+                    await sendVoiceMessage { await appState.sendVoiceMessageWhenStopped(take: take, files: $0) }.value
+                },
                 pressChanged: voiceMessagePressChanged
             )
         } else {
             dictateButton
+        }
+    }
+
+    /// Sends a voice message with the files attached here, as typed words
+    /// go (issue 5631). They leave the composer with it, and come back to
+    /// this chat's draft when it didn't go.
+    @discardableResult
+    private func sendVoiceMessage(_ send: @escaping @MainActor ([Attachment]) async -> Bool) -> Task<Void, Never> {
+        let files = attachments
+        let draftKey = loadedDraftKey ?? activeDraftKey
+        let restoreKey = draftKey == activeDraftKey ? chat.durableComposerDraftKeyOnScreen : draftKey
+        let dashboardID = draftKey.dashboard ?? chat.activeDashboardID
+        let clearCount = draftStore.clearCount(for: draftKey.dashboard)
+        attachments = []
+        return Task {
+            guard await !send(files), !files.isEmpty else { return }
+            // Signed out meanwhile: the account's files don't come back.
+            guard Self.draftKeyToKeep(
+                loaded: draftKey, loadedClearCount: clearCount, storeClearCount: draftStore.clearCount(for: draftKey.dashboard)
+            ) != nil else { return }
+            // The recorder says why it didn't go, so nothing else does.
+            guard let dashboardID else {
+                attachments = files + attachments
+                return
+            }
+            appState.composerRestoreRequests.append(ComposerRestoreRequest(
+                dashboardID: dashboardID, key: restoreKey, draft: ComposerDraft(text: "", attachments: files, replyReference: nil),
+                focuses: false, pending: nil
+            ))
         }
     }
 

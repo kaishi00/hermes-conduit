@@ -421,7 +421,8 @@ final class SessionPresentationCache {
         sessionIDs: [String],
         includePendingClarifications: Bool = false,
         includePendingApprovals: Bool = false,
-        includePendingTools: Bool = false
+        includePendingTools: Bool = false,
+        restoresToolLimits: Bool = true
     ) -> [ChatMessage] {
         let stored = load()
         // Resolve every supplied alias, but let each LOGICAL cached snapshot
@@ -638,7 +639,7 @@ final class SessionPresentationCache {
                         input: presentation.toolPreview,
                         output: nil,
                         status: .running,
-                        limit: presentation.toolLimit
+                        limit: restoresToolLimits ? presentation.toolLimit : nil
                     )
                 ))
             }

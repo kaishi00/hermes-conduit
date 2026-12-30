@@ -198,6 +198,7 @@ extension AppState {
             sessionsBarProjectsSlot,
             .defaults("app.chat_voice_button", ChatVoiceButtonAction.key, .string, in: defaults),
             .defaults("app.project_chats", ProjectChatsInChats.key, .string, in: defaults),
+            .defaults("app.group_chats_in_chats", GroupChatsInChats.key, .bool, in: defaults),
             .defaults("app.take_over_chats", ChatTakeoverPreference.automaticKey, .bool, in: defaults),
             .defaults("app.live_activities", LiveTurnActivities.enabledDefaultsKey, .bool, in: defaults),
             .defaults("dictation.engine", DictationEngine.preferenceKey, .string, in: defaults),

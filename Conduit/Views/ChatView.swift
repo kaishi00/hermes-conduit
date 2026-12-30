@@ -1429,6 +1429,7 @@ struct ChatView: View {
         guard appState.takeChatReplyStartLanding() else { return }
         ChatViewportWatch.shared.command("replyStartLanding (unread chat opened)")
         scroller.replyStartLandingRequested(
+            appState.chatReplyStartLanding,
             viewportTransitionGeneration: appState.chatViewportTransitionGeneration
         )
     }

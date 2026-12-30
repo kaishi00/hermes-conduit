@@ -48,7 +48,7 @@ struct ChatListGroupChat: Identifiable, Equatable {
     }
 
     /// The section's heading, Bots Home's words for it.
-    static var sectionTitle: String { AppLocalization.string("Group Chats", table: .bots) }
+    static var sectionTitle: String { AppLocalization.string("Group Chats") }
 
     /// The rows the section lists before Show more, so the chats under it
     /// stay in sight.

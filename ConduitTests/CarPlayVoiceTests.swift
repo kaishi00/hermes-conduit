@@ -723,6 +723,20 @@ extension CarPlayVoiceTemplateFactoryTests {
         )
     }
 
+    /// Issue 5637: Listening with the microphone off says which it is.
+    func testListeningWithTheMicrophoneOffSaysSo() {
+        var controls = CarPlayVoiceControls(isClassic: false, isMicrophoneMuted: true)
+        XCTAssertEqual(CarPlayVoiceState.listening.titleVariants(controls: controls), ["Muted"])
+        XCTAssertEqual(CarPlayVoiceState.responding.titleVariants(controls: controls), ["Responding…"])
+        controls.isClassic = true
+        XCTAssertEqual(CarPlayVoiceState.listening.titleVariants(controls: controls), ["Paused"])
+        controls.chatTitle = "Furina · Eric"
+        controls.guest = CarPlayGuestTexts()
+        XCTAssertEqual(CarPlayVoiceState.listening.titleVariants(controls: controls), ["Paused · Furina · Eric", "Paused"])
+        controls.isMicrophoneMuted = false
+        XCTAssertEqual(CarPlayVoiceState.listening.titleVariants(controls: controls).last, "Listening…")
+    }
+
     func testReadyNamesTheChatListenTalksIn() {
         var controls = CarPlayVoiceControls(isClassic: true, isMicrophoneMuted: false)
         XCTAssertEqual(CarPlayVoiceState.ready.titleVariants(controls: controls), ["Ready"])

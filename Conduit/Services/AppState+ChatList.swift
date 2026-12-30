@@ -1103,6 +1103,15 @@ extension AppState {
                                       turnRunning: holding)
     }
 
+    /// Where an unread chat's open lands: the first reply since it was last
+    /// seen, by the times that say it's unread (issue 5670).
+    func unreadReplyLanding(_ session: SessionSummary) -> ReplyStartLanding {
+        let seenAt = farMarksDashboard(session) == nil
+            ? chatReadState.lastSeen(session, profile: rowProfile(session))
+            : session.readWatermark.flatMap { $0 > 0 ? $0 : nil }
+        return seenAt.map { .firstUnread(since: $0 + ChatReadState.activityClockSlack) } ?? .latestReply
+    }
+
     /// Whether the row's unread state waits for its turn to end, by the live
     /// registry or the host's last answer. A chat waiting on the user doesn't
     /// wait. Only where the host can leave a running turn's rows out: the

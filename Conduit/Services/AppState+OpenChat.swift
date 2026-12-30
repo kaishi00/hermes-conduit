@@ -1280,7 +1280,10 @@ extension AppState {
             noteActiveChatSeen()
             clearChatOpenFailure()
             // A tapped reply push still lands at its reply (issue 4225).
-            if opensAtPushedReply(sessionId, row: nil) { chatReplyStartLandingRequest &+= 1 }
+            if opensAtPushedReply(sessionId, row: nil) {
+                chatReplyStartLanding = .latestReply
+                chatReplyStartLandingRequest &+= 1
+            }
             return Task { true }
         }
         cancelExplicitSessionOpen()
@@ -1453,11 +1456,12 @@ extension AppState {
             return (.failed, true, false)
         }
         // Read before the open marks it read: an unread chat lands at the
-        // start of its latest reply once its transcript is in (#365). So
-        // does a tapped reply push's chat, which the list may not know has
-        // a new reply yet (issue 4225).
-        let opensUnreadReply = (listedSession.map { isSessionUnread($0) } ?? false)
-            || opensAtPushedReply(sessionId, row: listedSession)
+        // start of its first unread reply once its transcript is in (#365,
+        // issue 5670). A tapped reply push's chat, which the list may not
+        // know has a new reply yet, lands at its latest (issue 4225).
+        let opensPushedReply = opensAtPushedReply(sessionId, row: listedSession)
+        let opensUnreadReply = opensPushedReply || (listedSession.map { isSessionUnread($0) } ?? false)
+        let replyLanding = opensPushedReply ? .latestReply : listedSession.map { unreadReplyLanding($0) } ?? .latestReply
         let transitionGeneration: UInt64
         if let viewportTransitionGeneration {
             guard chatViewportTransitionIsCurrent(
@@ -1534,6 +1538,7 @@ extension AppState {
         // rows, which can start a newer turn below it.
         let landsFromSavedRows = opensUnreadReply && showsOfflineChatCopy
             && Self.savedRowsEndMidTurn(offlineChatPresentation?.displayedMessages ?? [])
+        chatReplyStartLanding = replyLanding
         if landsFromSavedRows { chatReplyStartLandingRequest &+= 1 }
         shownChat.replyStartLandingOwed = opensUnreadReply && !landsFromSavedRows ? token : nil
         persistedTranscriptWindow = nil

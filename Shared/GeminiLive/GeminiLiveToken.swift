@@ -79,9 +79,15 @@ struct GeminiLiveToken: Equatable {
     var isQwen: Bool { effectiveProvider == .qwen }
 
     /// The Bailian (百炼) Token Plan's realtime host: a Hermes whose
-    /// DashScope key is a plan key (`sk-sp-`) calls `qwen-audio` there, with
+    /// DashScope key is a plan key calls `qwen-audio` there, with
     /// the plan's own voices and session settings.
     static let qwenTokenPlanHost = "token-plan.cn-beijing.maas.aliyuncs.com"
+
+    /// A plan's own key: a personal plan's (`sk-sp-`) or a team seat's
+    /// (`sk-spd-`, issue 5664).
+    static func isQwenTokenPlanKey(_ key: String) -> Bool {
+        key.hasPrefix("sk-sp-") || key.hasPrefix("sk-spd-")
+    }
 
     /// A Qwen call on the Token Plan's realtime model (`qwen-audio`), which
     /// takes voice only: no photos, `longan` voices.

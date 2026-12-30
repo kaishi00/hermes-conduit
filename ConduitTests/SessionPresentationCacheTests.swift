@@ -953,6 +953,11 @@ final class SessionPresentationCacheTests: XCTestCase {
         )
         cache.recordPendingToolStart(running, profile: "limit", sessionIDs: [sessionID])
         XCTAssertEqual(cache.merge([], profile: "limit", sessionIDs: [sessionID], includePendingTools: true).map(\.tool?.limit), [limit])
+        // Not from a host that doesn't say the turn still runs (issue 5668).
+        XCTAssertEqual(
+            cache.merge([], profile: "limit", sessionIDs: [sessionID], includePendingTools: true, restoresToolLimits: false).map(\.tool?.limit),
+            [nil]
+        )
     }
 
     func testAmbiguousIdlessCompletionDoesNotRemovePendingCalls() throws {
