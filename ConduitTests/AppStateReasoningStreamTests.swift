@@ -903,9 +903,17 @@ final class AppStateReasoningStreamTests: XCTestCase {
         XCTAssertEqual(state.messages.last?.tool?.progress?.fraction, 0.4)
         XCTAssertEqual(state.messages.last?.tool?.progress?.message, "Saving")
 
+        // With a second call beside it, each word goes to the call it names.
+        state.handleStreamEvent(.toolStart(sessionId: "stored-a", toolName: "upscale", toolInput: nil, toolID: "t2"))
+        state.handleStreamEvent(try frame(#"""
+        {"type": "tool.progress", "session_id": "stored-a", "payload": {"tool_id": "t1", "percent": 60}}
+        """#))
+        XCTAssertEqual(state.messages.first { $0.tool?.id == "t1" }?.tool?.progress?.fraction, 0.6)
+        XCTAssertNil(state.messages.first { $0.tool?.id == "t2" }?.tool?.progress)
+
         state.handleStreamEvent(.toolComplete(sessionId: "stored-a", toolName: "upscale", toolOutput: "ok", toolID: "t1"))
         let finished = state.messages
-        XCTAssertNil(finished.last?.tool?.progress)
+        XCTAssertNil(finished.first { $0.tool?.id == "t1" }?.tool?.progress)
         state.handleStreamEvent(try frame(#"""
         {"type": "tool.progress", "session_id": "stored-a", "payload": {"tool_id": "t1", "percent": 90}}
         """#))

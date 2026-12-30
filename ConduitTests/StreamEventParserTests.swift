@@ -522,6 +522,7 @@ final class StreamEventParserTests: XCTestCase {
         XCTAssertTrue(moved(#"{"session_id": "p1", "promoted_from_foreground": true}"#))
         XCTAssertTrue(moved(#"{"session_id": "p1", "background_reason": "long command"}"#))
         XCTAssertFalse(moved(#"{"session_id": "p1", "output": "started"}"#), "started there on purpose")
+        XCTAssertFalse(moved(#"{"session_id": "p1", "promoted_from_foreground": "false"}"#))
         XCTAssertFalse(moved(#"{"status": "yielded_to_background"}"#))
         XCTAssertFalse(moved(#"{"status": "yielded_to_background", "session_id": "p1"}"#, tool: "process_manage"))
         XCTAssertFalse(moved("session_id"))

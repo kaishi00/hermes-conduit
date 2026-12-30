@@ -69,7 +69,9 @@ struct ToolStepLimit: Codable, Equatable {
 
     private static func isSet(_ value: Any?) -> Bool {
         if let flag = value as? Bool { return flag }
-        if let text = value as? String { return !text.isEmpty }
+        if let text = value as? String {
+            return !["", "false", "no", "0"].contains(text.trimmingCharacters(in: .whitespaces).lowercased())
+        }
         return false
     }
 

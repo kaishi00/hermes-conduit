@@ -270,7 +270,8 @@ struct ChatView: View {
             toolName: tool?.name,
             // Its input, so a Tool Search batch names what it runs.
             toolInput: tool?.input,
-            toolTitle: tool.flatMap(runningToolTitle(for:)),
+            // A tool's own words on what it's doing come first, as on its card.
+            toolTitle: tool?.progress?.message ?? tool.flatMap(runningToolTitle(for:)),
             startedAt: scan.startedAt,
             bar: scan.bar
         )

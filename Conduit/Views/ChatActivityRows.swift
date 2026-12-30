@@ -551,8 +551,9 @@ struct ChatWorkingLine: View {
                         .lineLimit(petSaid == nil ? lineLimit : largeText ? nil : 2)
                         .contentTransition(.opacity)
                         .animation(ConduitMotion.settle, value: phrase)
-                    // The step's own card says it, when cards are drawn.
-                    if let shownBar, !rowState.displayPreferences.showToolProgress {
+                    // With its card up too: a folded run draws none, and a
+                    // bar with no words says nothing.
+                    if let shownBar {
                         ToolStepBarText(bar: shownBar).fixedSize()
                     }
                 }
