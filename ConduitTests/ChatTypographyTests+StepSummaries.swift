@@ -260,6 +260,12 @@ extension ChatTypographyTests {
 
         state.explainStepRun(firstMessageID: "n")
         XCTAssertEqual(state.stepSummaryRequested.count, 1, "the section's call is asked about")
+
+        XCTAssertTrue(state.foldsRunningTurn)
+        state.turnElsewhereMessageMissingIn = "s1"
+        XCTAssertFalse(state.foldsRunningTurn, "the last rows are still the finished turn's")
+        state.turnElsewhereMessageMissingIn = "s2"
+        XCTAssertTrue(state.foldsRunningTurn, "another chat's missing message changes nothing")
     }
 
     func testProgressNotesBoundTheWorkedRunWithoutCountingAsSteps() {
