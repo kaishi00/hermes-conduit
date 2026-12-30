@@ -203,7 +203,9 @@ final class WatchAudio {
         // Converted on the tap's own thread, by a converter only it uses, as
         // on the iPhone (issue 1959): some 47 buffers a second copied and
         // converted on the main thread were taken from the screen.
-        let converter = WatchTapConverter(outputRate: Self.captureRate)
+        let converter = WatchTapConverter(outputRate: Self.captureRate) { fields in
+            WatchVoiceMain.async { WatchCallLog.shared.note("microphoneConversionFailed", fields) }
+        }
         input.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { @Sendable [weak self] buffer, when in
             let capturedAt = ProcessInfo.processInfo.systemUptime
             let recorded = WatchGuestMicrophone.Recorded(
@@ -445,9 +447,26 @@ final class WatchAudio {
 private final class WatchTapConverter: @unchecked Sendable {
     private let output: AVAudioFormat
     private var converter: AVAudioConverter?
+    /// Told of the first failure only: the rest are the same one, some 47
+    /// times a second.
+    private var onFailure: (([String: any Sendable]) -> Void)?
 
-    init(outputRate: Double) {
+    init(outputRate: Double, onFailure: @escaping ([String: any Sendable]) -> Void) {
         output = AVAudioFormat(standardFormatWithSampleRate: outputRate, channels: 1)!
+        self.onFailure = onFailure
+    }
+
+    private func failed(_ buffer: AVAudioPCMBuffer, _ error: NSError? = nil) {
+        guard let onFailure else { return }
+        self.onFailure = nil
+        var fields: [String: any Sendable] = [
+            "rate": buffer.format.sampleRate, "channels": Int(buffer.format.channelCount),
+        ]
+        if let error {
+            fields["domain"] = error.domain
+            fields["code"] = error.code
+        }
+        onFailure(fields)
     }
 
     func convert(_ buffer: AVAudioPCMBuffer) -> [Int16]? {
@@ -455,7 +474,10 @@ private final class WatchTapConverter: @unchecked Sendable {
             converter = AVAudioConverter(from: buffer.format, to: output)
             converter?.downmix = true
         }
-        guard let converter else { return nil }
+        guard let converter else {
+            failed(buffer)
+            return nil
+        }
         let ratio = output.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio) + 32)
         guard let converted = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: capacity) else { return nil }
@@ -470,7 +492,11 @@ private final class WatchTapConverter: @unchecked Sendable {
             outStatus.pointee = .haveData
             return buffer
         }
-        guard error == nil, status != .error, converted.frameLength > 0,
+        guard error == nil, status != .error else {
+            failed(buffer, error)
+            return nil
+        }
+        guard converted.frameLength > 0,
               let channel = converted.floatChannelData?[0] else { return nil }
         return (0..<Int(converted.frameLength)).map { index in
             let value = max(-1, min(1, channel[index].isFinite ? channel[index] : 0))

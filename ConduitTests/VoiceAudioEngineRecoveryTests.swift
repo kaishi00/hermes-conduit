@@ -59,6 +59,10 @@ extension VoiceAudioSessionCoordinatorTests {
             VoiceAudioEngineRecovery.tapFormat(nodeOutput: unpopulated, hardware: hardware),
             "an unpopulated node output is not treated as a stale-rate mismatch"
         )
+        XCTAssertNil(
+            VoiceAudioEngineRecovery.tapFormat(nodeOutput: stale, hardware: unpopulated),
+            "hardware with no rate of its own must not reach installTap"
+        )
     }
 
     func testEmptyInputFormatIsRecoverable() {

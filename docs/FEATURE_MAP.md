@@ -2113,6 +2113,7 @@ Log in Settings > CarPlay & Watch > Apple Watch · the iPhone's own Watch-call l
 
 **Code**
 - Watch: `ConduitWatch/WatchCallLog.swift`, `ConduitWatch/WatchHomeView.swift` (Clear), `Shared/WatchVoice/WatchCallLogBatch.swift`
+- Where the app closed: `ConduitWatch/ConduitWatchApp.swift` (`launched`, once a launch), `ConduitWatch/WatchAudio.swift` (`audioStarting` before the microphone is tapped, `audioStarted` once the engine runs, `audioStartFailed`, `microphoneConversionFailed` once per tap)
 - iPhone: `Conduit/Watch/WatchPhoneCallLog.swift`, `Conduit/Watch/WatchVoiceLink.swift` (note), `Conduit/Watch/WatchSettingsSection.swift`
 
 **Rulings**
@@ -2120,11 +2121,12 @@ Log in Settings > CarPlay & Watch > Apple Watch · the iPhone's own Watch-call l
 - Lines travel in batches of up to 50 lines or 32 KB, about 30 seconds after the oldest, and at once around a call's end.
 - While WatchConnectivity can't deliver, the waiting lines keep to 600 lines and 300 KB in memory and when the next run restores them, and the unsent file is written again from them once it passes twice that; past the budget the oldest go, and a first `watchLogDropped` line says how many (2026-10-24, #1221).
 - The iPhone appends whatever lines arrive, the dropped line included.
+- Each line is on the Watch's disk before the next step runs, so a log that ends at `audioStarting` shows the app closed as its audio started.
 
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-21, #5156 with notifier #1841 (Watch start receipts and unconfirmed warnings, issue 5141); 2026-12-02, #3730 (the Apple Watch card with Share call log moved to Settings > CarPlay & Watch; the Watch's caption says so, in every language); 2026-10-24, at #1221.
+**Checked:** 2026-12-30, #5674 (where the app closed: `launched` and `audioStarting` from #5671, and a microphone that can't be converted now says so once; the iPhone shows any line it gets, unchanged); 2026-12-21, #5156 with notifier #1841 (Watch start receipts and unconfirmed warnings, issue 5141); 2026-12-02, #3730 (the Apple Watch card with Share call log moved to Settings > CarPlay & Watch; the Watch's caption says so, in every language); 2026-10-24, at #1221.
 
 ## GPT-Live's runtime for the Watch
 
