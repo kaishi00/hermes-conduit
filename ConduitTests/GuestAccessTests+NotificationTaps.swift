@@ -108,6 +108,21 @@ extension GuestAccessTests {
                        .guest(GuestRoute(owner: ana.ownerInbox, bot: "furina", chat: "c1")))
     }
 
+    /// A reminder that calls, come after its owner's guest record went, has nothing left to answer (issue 5621).
+    func testARingFromAnOwnerWhoStoppedSharingHasNoGuest() throws {
+        let ana = try Self.paired("stranger"), eric = try Self.paired("owner")
+        let keys = GuestFakeKeyStore()
+        let (key, push) = try Self.push(for: ana, guest: ana.ownerInbox)
+        keys.save(key)
+        XCTAssertTrue(GuestNotifications.ringHasNoGuest(userInfo: push, store: keys, guests: [eric]))
+        XCTAssertTrue(GuestNotifications.ringHasNoGuest(userInfo: push, store: keys, guests: []))
+        XCTAssertFalse(GuestNotifications.ringHasNoGuest(userInfo: push, store: keys, guests: nil), "unreadable says nothing")
+        var renewed = ana
+        renewed.pushKid = NotificationE2E.newKid()
+        XCTAssertFalse(GuestNotifications.ringHasNoGuest(userInfo: push, store: keys, guests: [renewed]), "still a guest")
+        XCTAssertFalse(GuestNotifications.ringHasNoGuest(userInfo: push, store: GuestFakeKeyStore(), guests: [eric]))
+    }
+
     /// Control: a dashboard's push, sealed or plain, stays a dashboard's.
     func testADashboardsPushIsNotAGuests() throws {
         let ana = try Self.paired("stranger"), dashboard = try Self.paired("owner")

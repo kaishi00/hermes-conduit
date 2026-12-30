@@ -1220,7 +1220,10 @@ extension AppState {
     /// projection matches too (issue 3783). On a row with a durable id that
     /// cut is shorter than the typed words, and the trailing stand-ins went to
     /// its pictures, so it counts only on a row that holds them: another
-    /// prompt that is just the words before `[image]` isn't this one.
+    /// prompt that is just the words before `[image]` isn't this one. What a
+    /// call added for Hermes has to match too (`carriesSameVoiceText`): the
+    /// bubble hides it, so two requests can show the same words. The steer
+    /// checks use this as well.
     static func rowShowsSubmittedText(_ message: ChatMessage, submittedText: String) -> Bool {
         guard message.role == .user,
               MessageNormalizer.carriesSameVoiceText(message, as: submittedText) else { return false }

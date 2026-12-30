@@ -237,9 +237,11 @@ extension AppState {
     static func isLocalSteerTwin(_ candidate: ChatMessage, of persisted: ChatMessage) -> Bool {
         candidate.isSteer
             && candidate.id.hasPrefix("local-")
-            && candidate.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                == persisted.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            && MessageNormalizer.carriesSameVoiceText(persisted, as: candidate.rawContent)
+            // Its bubble's words are already shown as a row shows them: read again as typed, they could lose more.
+            && (rowShowsSubmittedText(persisted, submittedText: candidate.rawContent ?? candidate.content)
+                || candidate.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                    == persisted.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                    && MessageNormalizer.carriesSameVoiceText(persisted, as: candidate.rawContent))
     }
 
     /// The gateway applied its busy policy and steered a prompt Conduit sent
@@ -256,15 +258,10 @@ extension AppState {
         cacheMessagePresentation()
     }
 
-    /// Ids of durable steer rows on screen whose visible text matches `text`.
+    /// Ids of durable steer rows on screen that show `text`, as a stored row does (`rowShowsSubmittedText`).
     func persistedSteerIDs(matching text: String) -> Set<String> {
-        let visible = MessageNormalizer.visibleUserText(text)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return Set(messages.lazy.filter {
-            $0.isSteer
-                && !$0.id.hasPrefix("local-")
-                && $0.content.trimmingCharacters(in: .whitespacesAndNewlines) == visible
-                && MessageNormalizer.carriesSameVoiceText($0, as: text)
+        Set(messages.lazy.filter {
+            $0.isSteer && !$0.id.hasPrefix("local-") && Self.rowShowsSubmittedText($0, submittedText: text)
         }.map(\.id))
     }
 

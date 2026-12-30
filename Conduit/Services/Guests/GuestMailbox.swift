@@ -4,7 +4,7 @@ import OSLog
 
 /// One envelope read from the guest's inbox.
 struct GuestDelivered: Equatable, Sendable {
-    let seq: Int
+    let seq: Int64
     let sender: String
     let data: Data
 }
@@ -29,8 +29,8 @@ struct GuestMailboxError: Error, Equatable {
 protocol GuestMailboxing: Sendable {
     func register(keys: GuestKeys) async throws
     func putSender(_ sender: String, token: String, keys: GuestKeys) async throws
-    func fetch(keys: GuestKeys, after: Int, limit: Int, wait: Int) async throws -> (envelopes: [GuestDelivered], next: Int)
-    func ack(keys: GuestKeys, through: Int) async throws
+    func fetch(keys: GuestKeys, after: Int64, limit: Int, wait: Int) async throws -> (envelopes: [GuestDelivered], next: Int64)
+    func ack(keys: GuestKeys, through: Int64) async throws
     func send(inbox: String, token: String, data: Data, idempotencyKey: String) async throws
 }
 
@@ -48,7 +48,8 @@ struct GuestMailbox: GuestMailboxing {
 
     let url: URL
     var session: URLSession = .shared
-    var clock: @Sendable () -> Int = { Int(Date().timeIntervalSince1970) }
+    /// 64 bits, as a mailbox's places are: an older Apple Watch's `Int` ends in 2038.
+    var clock: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970) }
 
     func register(keys: GuestKeys) async throws {
         let body = GuestJSON.obj(["key": .string(keys.signPublic.base64URLEncoded())]).encoded()
@@ -64,25 +65,27 @@ struct GuestMailbox: GuestMailboxing {
         _ = try await owner("PUT", "/v1/inboxes/\(keys.inbox)/senders/\(sender)", body: body, keys: keys)
     }
 
-    func fetch(keys: GuestKeys, after: Int, limit: Int = 50, wait: Int) async throws -> (envelopes: [GuestDelivered], next: Int) {
+    func fetch(keys: GuestKeys, after: Int64, limit: Int = 50, wait: Int) async throws -> (envelopes: [GuestDelivered], next: Int64) {
         let wait = max(0, min(wait, Self.maxWait))
         var target = "/v1/inboxes/\(keys.inbox)/envelopes?after=\(max(0, after))&limit=\(limit)"
         if wait > 0 { target += "&wait=\(wait)" }
         let data = try await owner("GET", target, body: nil, keys: keys, timeout: TimeInterval(wait + 30))
-        guard let page = try? GuestJSON.parse(data), let rows = page["envelopes"]?.array, let next = page["next"]?.int else {
+        guard let page = try? GuestJSON.parse(data), let rows = page["envelopes"]?.array, let next = page["next"]?.int64 else {
             throw GuestMailboxError(code: "bad_answer", status: 200)
         }
-        let envelopes = try rows.map { row -> GuestDelivered in
-            guard let seq = row["seq"]?.int, let sender = row["sender"]?.string, let text = row["body"]?.string,
-                  let body = Data(base64Encoded: text) else { throw GuestMailboxError(code: "bad_answer", status: 200) }
+        // One that can't be read is left out, and the rest and `next` still come: the same page asked for again
+        // and again would hold up everything after it.
+        let envelopes = rows.compactMap { row -> GuestDelivered? in
+            guard let seq = row["seq"]?.int64, let sender = row["sender"]?.string, let text = row["body"]?.string,
+                  let body = Data(base64Encoded: text) else { return nil }
             return GuestDelivered(seq: seq, sender: sender, data: body)
         }
         return (envelopes, next)
     }
 
-    func ack(keys: GuestKeys, through: Int) async throws {
+    func ack(keys: GuestKeys, through: Int64) async throws {
         guard through > 0 else { return }
-        _ = try await owner("POST", "/v1/inboxes/\(keys.inbox)/ack", body: GuestJSON.obj(["through": .int(through)]).encoded(), keys: keys)
+        _ = try await owner("POST", "/v1/inboxes/\(keys.inbox)/ack", body: GuestJSON.obj(["through": .integer(through)]).encoded(), keys: keys)
     }
 
     func send(inbox: String, token: String, data: Data, idempotencyKey: String) async throws {
@@ -127,7 +130,7 @@ struct GuestMailbox: GuestMailboxing {
         return try await perform(request, signedAt: ts)
     }
 
-    private func perform(_ request: URLRequest, signedAt: Int?) async throws -> Data {
+    private func perform(_ request: URLRequest, signedAt: Int64?) async throws -> Data {
         let http: HTTPURLResponse
         var data = Data()
         do {

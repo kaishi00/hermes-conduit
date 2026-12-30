@@ -2091,7 +2091,7 @@ private struct GmailLinkSettings: View {
             symbol: "envelope",
             tint: .conduitAura
         ) {
-            Text(AppLocalization.string("When you tap a link to a Gmail conversation, it opens in the Gmail app instead of your browser. The app has to be installed, and the link has to name the account. Other links open as usual, and copying a link still gives its web address.", table: .settings))
+            Text(AppLocalization.string("When you tap a link to a Gmail conversation, it opens in the Gmail app instead of your browser. The app has to be installed, and the link has to name the account. Some addresses copied from Gmail's website still open in the browser, because the app can't find the conversation from them. Other links open as usual, and copying a link still gives its web address.", table: .settings))
                 .scaledFont(.footnote)
                 .foregroundStyle(.secondary)
             Toggle(AppLocalization.string("Open conversations in the Gmail app", table: .settings), isOn: $opensApp)

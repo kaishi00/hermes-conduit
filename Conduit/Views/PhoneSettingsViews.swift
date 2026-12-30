@@ -456,7 +456,7 @@ struct PhoneSettingsPage: View {
                     .foregroundStyle(.secondary)
             }
             if choices.contacts, showsContactDates {
-                Text(AppLocalization.string("If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. If one is missing, pick the person again.", table: .phone))
+                Text(AppLocalization.string("If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. An anniversary counts only under Contacts' own anniversary label, not one you typed. If one is missing, pick the person again.", table: .phone))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("settings.phone.contacts.dates")
@@ -509,8 +509,13 @@ struct PhoneSettingsPage: View {
                 } label: {
                     Label("Add people", systemImage: "person.badge.plus")
                 }
-                .disabled(engine.people.count >= PhonePerson.maximum)
                 .accessibilityIdentifier("settings.phone.contacts.add")
+                if engine.people.count >= PhonePerson.maximum {
+                    Text(AppLocalization.string("You've picked \(String(PhonePerson.maximum)) people, the most Conduit keeps. You can still pick one of them again to bring in what their card says now.", table: .phone))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settings.phone.contacts.full")
+                }
                 if engine.peopleUnsaved {
                     Text(AppLocalization.string("Conduit couldn't keep this on the phone. Unlock your iPhone, then try again.", table: .phone))
                         .scaledFont(.caption)
@@ -840,7 +845,7 @@ struct PhonePersonRow: View {
         }
         // VoiceOver may land on a switch without passing the name above it.
         .accessibilityLabel(Text(verbatim: [words.title, person.name, words.next].compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityIdentifier("settings.phone.contacts.date.\(date.kind.rawValue)")
+        .accessibilityIdentifier("settings.phone.contacts.date.\(date.kind.rawValue).\(date.month)-\(date.day)\(date.year.map { "-\($0)" } ?? "")")
     }
 
     private var card: some View {

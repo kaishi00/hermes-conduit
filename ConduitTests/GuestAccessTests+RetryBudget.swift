@@ -93,7 +93,7 @@ extension GuestAccessTests {
         app.refresh()
         try await waitUntil { store.all.first?.pendingJoin?.backgroundAttempts == 1 }
         app.beginJoin(ownerInbox: pending.ownerInbox)
-        let joined = try await GuestJoin.join(Self.invite(exp: Int(clock.now.timeIntervalSince1970) + 3600),
+        let joined = try await GuestJoin.join(Self.invite(exp: Int64(clock.now.timeIntervalSince1970) + 3600),
                                              deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
         app.endJoin(ownerInbox: pending.ownerInbox)
         app.refresh()

@@ -104,7 +104,8 @@ final class HeldDashboardRequests {
 
     /// Waits until `count` requests with `method` to `path` have been sent in
     /// all, and returns them, oldest first: the same chat can send another
-    /// request of that kind elsewhere, and either can come first.
+    /// request of that kind elsewhere, and either can come first. Exactly
+    /// `count` at that moment: one more already sent by then fails the test.
     func requests(_ count: Int, method: String, path: String,
                   file: StaticString = #filePath, line: UInt = #line) async throws -> [Sent] {
         func found() -> [Sent] { matching(method).filter { $0.path == path } }

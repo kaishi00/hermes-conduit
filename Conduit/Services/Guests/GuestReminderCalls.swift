@@ -140,13 +140,19 @@ final class GuestReminderCalls: ObservableObject {
     }
 
     /// Its push, come while Conduit is in use: rings here too, for the mailbox may be out of reach. False when
-    /// it can't, another call or ring being on included, and its notification has to.
+    /// it can't, another call or ring being on included, and its notification has to. One that's over here
+    /// already (answered, taken back, its guest gone) makes no sound at all: nothing is left to answer.
     func offer(_ tap: GuestRingTap) -> Bool {
         guard isActive() else { return false }
         guard tap.ring.isRinging(at: now()), !isSettled(tap.ring.id, tap.owner) else { return true }
         if app.store.unreadable { app.store.reload() }
         app.refresh()
-        guard let session = app.session(ownerInbox: tap.owner), session.isLive else { return false }
+        // Records that can't be read say nothing about who still shares, so its notification rings.
+        guard let session = app.session(ownerInbox: tap.owner) else { return !app.store.unreadable }
+        // A bot this phone's list doesn't have yet can have been shared a moment ago: its notification rings.
+        if session.isLive, !session.leaving, !session.access.bots.contains(where: { $0.id == tap.bot }),
+           takenBack[Self.key(tap.bot, tap.owner)].map({ Self.due(tap.ring.id) >= $0 }) ?? true { return false }
+        guard make(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, session: session) != nil else { return true }
         // Its other half came first.
         if ring?.id == tap.ring.id, ring?.guest.owner == tap.owner {
             if tap.isSilent, phase == .ringing {
@@ -526,6 +532,19 @@ extension GuestNotifications {
             let bound = boundRoute(record: verified.record, payload: verified.routingPayload, guests: known),
             let bot = bound.bot else { return nil }
         return GuestRingTap(owner: bound.owner, bot: bot, text: verified.content["body"] as? String ?? "", ring: ring)
+    }
+
+    /// Whether a ring's push that gives no tap is from an owner this device isn't a guest of any more, so nothing is
+    /// left to answer. Not one that can't be read, or a guest's whose key changed: those can still be real.
+    nonisolated static func ringHasNoGuest(userInfo: [AnyHashable: Any], store: E2EKeyStoring = KeychainE2EKeyStore(),
+                                           guests: [GuestAccess]?) -> Bool {
+        guard let guests else { return false }
+        if guests.isEmpty { return true }
+        guard case .verified(let verified) = NotificationE2E.evaluate(
+            userInfo, records: store.records(), knownGatewayIDs: NotificationSharedSettings.knownGatewayIDs,
+            keysProvisioned: NotificationSharedSettings.keysProvisioned),
+            let owner = route(verified.routingPayload)?.owner else { return false }
+        return !guests.contains { $0.ownerInbox == owner }
     }
 }
 

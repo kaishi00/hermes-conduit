@@ -47,6 +47,12 @@ struct ChatUpdateGate {
         if status == .failed, facts.failed { return nil }
         if status == .failed { status = .hidden }
         if facts.checking {
+            // The timer that ends a check can run late: past its pause, this
+            // is the next one, with a wait of its own.
+            if let endedAt, now - endedAt >= Self.bridge {
+                checkingSince = nil
+                status = .hidden
+            }
             endedAt = nil
             let since = checkingSince ?? now
             checkingSince = since

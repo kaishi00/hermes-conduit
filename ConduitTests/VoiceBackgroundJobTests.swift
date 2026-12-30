@@ -1823,6 +1823,37 @@ extension VoiceConversationControllerTests {
         XCTAssertNil(supervisor.takePendingNotice())
     }
 
+    /// Issue 5640: taken back from its chat's queue while its answer is lost,
+    /// a request is cancelled, not a failure Hermes may have taken, and its
+    /// chat isn't stopped. A refusal, or a turn already heard there, says the
+    /// message taken back was another.
+    func testARequestTakenBackAsItsSubmitFailsIsCancelledWithoutStoppingItsChat() async {
+        let lost = HermesError.timeout("prompt.submit")
+        let refused = RpcError(code: 4009, message: "session busy")
+        let cases: [(error: Error, runs: Bool, ends: Bool)] = [(lost, false, true), (refused, false, false), (lost, true, false)]
+        for (error, runs, ends) in cases {
+            let (supervisor, fake) = makeSupervisor()
+            fake.submitError = error
+            fake.duringSubmit = { [weak supervisor] in
+                supervisor?.observe(.queuedMessageWithdrawn(sessionId: "rt-1", admissionID: "adm-1"))
+                if runs { supervisor?.observe(.toolStart(sessionId: "rt-1", toolName: "terminal", toolInput: nil)) }
+            }
+            let reply = await supervisor.startJob(instructions: "check the build")
+            let job = supervisor.jobs.first
+            if ends {
+                XCTAssertEqual(job?.status, .cancelled)
+                XCTAssertEqual(job?.requestOutcomeUnknown, false)
+                XCTAssertEqual(fake.cancelled, [], "nothing of it runs there")
+                XCTAssertEqual(job?.requestWordsSpent, true, "taken back, so never sent again with the next request")
+                XCTAssertEqual(reply, AppLocalization.string("\(job?.title ?? "") was cancelled."))
+                XCTAssertNil(supervisor.takePendingNotice(), "the reply said it")
+            } else {
+                XCTAssertNotEqual(job?.status, .cancelled)
+                XCTAssertEqual(fake.cancelled, runs ? [] : ["rt-1"])
+            }
+        }
+    }
+
     func testActivityBetweenMissedPollsKeepsTheJobRunning() async {
         let (supervisor, _) = makeSupervisor()
         _ = await supervisor.startJob(instructions: "long task")

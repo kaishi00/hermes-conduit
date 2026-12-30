@@ -200,12 +200,17 @@ final class ChatScrollHostedTests: XCTestCase {
 
     /// Waits until a message just sent has moved up to the top, and returns
     /// the offset it rests at. The move is animated.
+    private struct NeverLanded: Error {}
+
     private func landedOffset(
         of id: String, in mounted: Mounted, _ recorder: ScrollRecorder, file: StaticString = #filePath, line: UInt = #line
     ) throws -> CGFloat {
         let top = mounted.scrollView.adjustedContentInset.top + TranscriptScroller.replyStartTopGap
-        PerformanceFixtureWait.eventually(pumpingLayoutOf: mounted.host.view) {
+        guard PerformanceFixtureWait.eventually(pumpingLayoutOf: mounted.host.view, {
             self.screenY(of: id, in: mounted).map { abs($0 - top) <= 2 } ?? false
+        }) else {
+            XCTFail("the sent message never came to the top\n\(recorder.dump())", file: file, line: line)
+            throw NeverLanded()
         }
         let offset = atRest(mounted.host.view, "the sent message", file: file, line: line) { mounted.scrollView.contentOffset.y }
         let rowTop = try XCTUnwrap(screenY(of: id, in: mounted), "the user's message is laid out", file: file, line: line)

@@ -41,9 +41,9 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
     private(set) var registered: [String] = []
     private(set) var senders: [(sender: String, token: String)] = []
     private(set) var sent: [Sent] = []
-    private(set) var acks: [Int] = []
+    private(set) var acks: [Int64] = []
     private var pending: [GuestDelivered] = []
-    private var seq = 0
+    private var seq: Int64 = 0
     private var guestSign: Data?
     private var guestSeal: Data?
     /// Answers to one opened send, as (kind, body).
@@ -58,6 +58,8 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
     var sendDelay: TimeInterval = 0
     /// Moves the clock this much inside a send (the leave POST taking a while).
     var advanceOnSend: TimeInterval = 0
+    /// Rows after a page's last that couldn't be read: `next` is past them.
+    var unreadable: Int64 = 0
 
     init(owner: GuestKeys, clock: GuestTestClock, guest: GuestKeys? = nil) {
         self.owner = owner
@@ -78,7 +80,7 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
         lock.withLock { senders.append((sender, token)) }
     }
 
-    func fetch(keys: GuestKeys, after: Int, limit: Int, wait: Int) async throws -> (envelopes: [GuestDelivered], next: Int) {
+    func fetch(keys: GuestKeys, after: Int64, limit: Int, wait: Int) async throws -> (envelopes: [GuestDelivered], next: Int64) {
         if advanceOnFetch > 0 { clock.advance(advanceOnFetch) }
         let page = lock.withLock { pending.filter { $0.seq > after } }
         if page.isEmpty {
@@ -86,10 +88,10 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
             try await Task.sleep(nanoseconds: 5_000_000)
             return ([], after)
         }
-        return (page, page.last!.seq)
+        return (page, page.last!.seq + unreadable)
     }
 
-    func ack(keys: GuestKeys, through: Int) async throws {
+    func ack(keys: GuestKeys, through: Int64) async throws {
         lock.withLock {
             acks.append(through)
             pending.removeAll { $0.seq <= through }
@@ -132,7 +134,7 @@ final class GuestFakeOwnerMailbox: GuestMailboxing, @unchecked Sendable {
         let data = try RoomEnvelope.seal(body, kind: kind, id: "o." + GuestJoin.randomID(12), link: link, from: owner,
                                          toSign: XCTUnwrap(sign), toSeal: XCTUnwrap(seal),
                                          at: Int64(clock.now.timeIntervalSince1970))
-        return GuestDelivered(seq: seq, sender: sender, data: data)
+        return GuestDelivered(seq: Int64(seq), sender: sender, data: data)
     }
 }
 
@@ -144,14 +146,14 @@ private extension RoomEnvelope.Opened {
 extension GuestAccessTests {
     // MARK: - Fixtures
 
-    static func invite(exp: Int = 1_797_600_000 + 86_400) throws -> GuestInvite {
+    static func invite(exp: Int64 = 1_797_600_000 + 86_400) throws -> GuestInvite {
         let owner = try keys("owner")
         let json = GuestJSON.obj([
             "v": .int(1), "owner": .string("Eric"), "mailbox": .string("https://rooms.milim.dev"),
             "inbox": .string(owner.inbox), "sign": .string(owner.signPublic.base64URLEncoded()),
             "seal": .string(owner.sealPublic.base64URLEncoded()), "invite": .string("inv_0123456789abcdef"),
             "token": .string("invite-token-0123456789abcdef0123456789"), "secret": .string("secret-0123456789abcdef"),
-            "exp": .int(exp), "bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")])]),
+            "exp": .integer(exp), "bots": .array([.obj(["id": .string("furina"), "name": .string("Furina")])]),
         ])
         return try XCTUnwrap(GuestInvite.parse(GuestInvite.prefix + json.encoded().base64URLEncoded()))
     }
@@ -590,6 +592,20 @@ extension GuestAccessTests {
         XCTAssertEqual(session.transcripts["t_1"]?.text, "Hi there")
         XCTAssertEqual(mailbox.acks.first, 2)
         XCTAssertEqual(GuestAccessStore().all.first?.cursor, 2)
+    }
+
+    /// Rows left out of a page are acked with it, or the mailbox keeps them (issue 5652).
+    @MainActor
+    func testRowsReadPastAreAcked() async throws {
+        let (session, mailbox, _, _) = try sessionFixture()
+        mailbox.unreadable = 2
+        try mailbox.deliver(kind: "guest.stream", body: .obj(["turn": .string("t_1"), "n": .int(0), "items": .array([.obj(["t": .string("delta"), "text": .string("Hi")])])]),
+                            link: "dev_owner")
+        session.start()
+        defer { session.stop() }
+        try await waitUntil { session.access.cursor == 3 }
+        XCTAssertEqual(session.transcripts["t_1"]?.text, "Hi")
+        XCTAssertEqual(mailbox.acks, [3])
     }
 
     @MainActor
@@ -1247,7 +1263,7 @@ extension GuestAccessTests {
         mailbox.respond = { join in
             [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
         }
-        _ = try? await GuestJoin.join(try Self.invite(exp: Int(clock.now.timeIntervalSince1970) + 86_400), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+        _ = try? await GuestJoin.join(try Self.invite(exp: Int64(clock.now.timeIntervalSince1970) + 86_400), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
         let old = try XCTUnwrap(store.all.first)
         let app = GuestApp(store: store, mailbox: { _ in mailbox }, finishRetryDelay: 60)
         defer { app.sessions.values.forEach { $0.stop() } }

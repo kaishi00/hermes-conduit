@@ -6,14 +6,14 @@ import Foundation
 /// `mailbox-v1\nMETHOD\nhost\npath?query\nts\nnonce\nb64url(sha256(body))`.
 /// Phone sign-in (`ComputerSignIn`) and guest access (`GuestMailbox`) use it.
 enum MailboxRequestSigner {
-    static func signedMessage(method: String, host: String, target: String, ts: Int, nonce: String, body: Data) -> Data {
+    static func signedMessage(method: String, host: String, target: String, ts: Int64, nonce: String, body: Data) -> Data {
         let parts = ["mailbox-v1", method.uppercased(), host, target, String(ts), nonce,
                      Data(SHA256.hash(data: body)).base64URLEncoded()]
         return Data(parts.joined(separator: "\n").utf8)
     }
 
     static func authorization(_ key: Curve25519.Signing.PrivateKey, method: String, host: String, target: String,
-                              body: Data, ts: Int, nonce: String) throws -> String {
+                              body: Data, ts: Int64, nonce: String) throws -> String {
         let signature = try key.signature(for: signedMessage(method: method, host: host, target: target, ts: ts, nonce: nonce, body: body))
         return "Mailbox-Ed25519 ts=\(ts),nonce=\(nonce),sig=\(signature.base64URLEncoded())"
     }

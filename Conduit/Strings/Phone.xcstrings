@@ -19949,90 +19949,90 @@
         }
       }
     },
-    "If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. If one is missing, pick the person again." : {
+    "If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. An anniversary counts only under Contacts' own anniversary label, not one you typed. If one is missing, pick the person again." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Steht auf einer Karte ein Jahrestag oder ein Geburtstag in einem anderen Kalender, etwa dem chinesischen oder hebräischen, erscheint er mit einem Schalter unter dem Namen. Hermes erhält ihn nur, solange dieser Schalter an ist. Fehlt einer, wähle die Person erneut aus."
+            "value" : "Steht auf einer Karte ein Jahrestag oder ein Geburtstag in einem anderen Kalender, etwa dem chinesischen oder hebräischen, erscheint er mit einem Schalter unter dem Namen. Hermes erhält ihn nur, solange dieser Schalter an ist. Ein Jahrestag zählt nur mit dem Jahrestag-Etikett von Kontakte, nicht mit einem selbst eingegebenen. Fehlt einer, wähle die Person erneut aus."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. If one is missing, pick the person again."
+            "value" : "If a card has an anniversary, or a birthday in another calendar such as the Chinese or Hebrew one, it shows under their name with a switch. Hermes gets it only while that switch is on. An anniversary counts only under Contacts' own anniversary label, not one you typed. If one is missing, pick the person again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si una ficha tiene un aniversario, o un cumpleaños en otro calendario como el chino o el hebreo, aparece bajo su nombre con un interruptor. Hermes lo recibe solo mientras ese interruptor esté activado. Si falta alguno, vuelve a elegir a la persona."
+            "value" : "Si una ficha tiene un aniversario, o un cumpleaños en otro calendario como el chino o el hebreo, aparece bajo su nombre con un interruptor. Hermes lo recibe solo mientras ese interruptor esté activado. Un aniversario solo cuenta con la etiqueta de aniversario propia de Contactos, no con una que hayas escrito tú. Si falta alguno, vuelve a elegir a la persona."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Si une fiche contient une date anniversaire (de mariage, par exemple) ou un anniversaire de naissance dans un autre calendrier, comme le calendrier chinois ou hébraïque, elle apparaît sous le nom avec un interrupteur. Hermes ne la reçoit que tant que cet interrupteur est activé. S’il en manque une, choisissez à nouveau la personne."
+            "value" : "Si une fiche contient une date anniversaire (de mariage, par exemple) ou un anniversaire de naissance dans un autre calendrier, comme le calendrier chinois ou hébraïque, elle apparaît sous le nom avec un interrupteur. Hermes ne la reçoit que tant que cet interrupteur est activé. Une date anniversaire ne compte que sous l’étiquette prévue par Contacts, pas sous une étiquette que vous avez saisie. S’il en manque une, choisissez à nouveau la personne."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jika kartu memiliki hari jadi, atau ulang tahun dalam kalender lain seperti kalender Tionghoa atau Ibrani, tanggal itu muncul di bawah namanya dengan sakelar. Hermes hanya mendapatkannya selama sakelar itu aktif. Jika ada yang tidak muncul, pilih orang itu lagi."
+            "value" : "Jika kartu memiliki hari jadi, atau ulang tahun dalam kalender lain seperti kalender Tionghoa atau Ibrani, tanggal itu muncul di bawah namanya dengan sakelar. Hermes hanya mendapatkannya selama sakelar itu aktif. Hari jadi hanya dihitung jika memakai label hari jadi bawaan Kontak, bukan label yang Anda ketik sendiri. Jika ada yang tidak muncul, pilih orang itu lagi."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se una scheda ha un anniversario, o un compleanno in un altro calendario come quello cinese o ebraico, compare sotto il nome con un interruttore. Hermes lo riceve solo finché l’interruttore è attivo. Se ne manca uno, scegli di nuovo la persona."
+            "value" : "Se una scheda ha un anniversario, o un compleanno in un altro calendario come quello cinese o ebraico, compare sotto il nome con un interruttore. Hermes lo riceve solo finché l’interruttore è attivo. Un anniversario conta solo con l’etichetta per gli anniversari di Contatti, non con una scritta da te. Se ne manca uno, scegli di nuovo la persona."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連絡先に記念日や、中国暦やヘブライ暦などほかの暦の誕生日があると、名前の下にスイッチ付きで表示されます。Hermesに届くのは、そのスイッチがオンの間だけです。表示されないものがあれば、その人を選び直してください。"
+            "value" : "連絡先に記念日や、中国暦やヘブライ暦などほかの暦の誕生日があると、名前の下にスイッチ付きで表示されます。Hermesに届くのは、そのスイッチがオンの間だけです。記念日として扱われるのは、連絡先に用意されている記念日のラベルが付いた日付だけで、自分で入力したラベルは対象外です。表示されないものがあれば、その人を選び直してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "연락처에 기념일이나 중국력, 히브리력 같은 다른 달력의 생일이 있으면 이름 아래에 스위치와 함께 표시됩니다. Hermes는 그 스위치가 켜져 있는 동안에만 받습니다. 빠진 것이 있으면 그 사람을 다시 선택하세요."
+            "value" : "연락처에 기념일이나 중국력, 히브리력 같은 다른 달력의 생일이 있으면 이름 아래에 스위치와 함께 표시됩니다. Hermes는 그 스위치가 켜져 있는 동안에만 받습니다. 기념일은 연락처에 있는 기념일 레이블로 저장된 것만 포함되며, 직접 입력한 레이블은 포함되지 않습니다. 빠진 것이 있으면 그 사람을 다시 선택하세요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jeśli karta zawiera rocznicę albo urodziny w innym kalendarzu, np. chińskim lub hebrajskim, pojawiają się one pod imieniem z przełącznikiem. Hermes dostaje je tylko wtedy, gdy ten przełącznik jest włączony. Jeśli czegoś brakuje, wybierz tę osobę ponownie."
+            "value" : "Jeśli karta zawiera rocznicę albo urodziny w innym kalendarzu, np. chińskim lub hebrajskim, pojawiają się one pod imieniem z przełącznikiem. Hermes dostaje je tylko wtedy, gdy ten przełącznik jest włączony. Rocznica liczy się tylko z etykietą rocznicy z aplikacji Kontakty, a nie z wpisaną samodzielnie. Jeśli czegoś brakuje, wybierz tę osobę ponownie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se um cartão tiver uma data comemorativa, como a de casamento, ou um aniversário em outro calendário, como o chinês ou o hebraico, ela aparece abaixo do nome com um botão. O Hermes só a recebe enquanto esse botão estiver ativado. Se faltar alguma, escolha a pessoa de novo."
+            "value" : "Se um cartão tiver uma data comemorativa, como a de casamento, ou um aniversário em outro calendário, como o chinês ou o hebraico, ela aparece abaixo do nome com um botão. O Hermes só a recebe enquanto esse botão estiver ativado. Uma data comemorativa só conta com a etiqueta própria do app Contatos, não com uma que você digitou. Se faltar alguma, escolha a pessoa de novo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Если в карточке есть годовщина или день рождения по другому календарю, например китайскому или еврейскому, она появится под именем с переключателем. Hermes получает её, только пока переключатель включён. Если чего-то нет, выберите человека снова."
+            "value" : "Если в карточке есть годовщина или день рождения по другому календарю, например китайскому или еврейскому, она появится под именем с переключателем. Hermes получает её, только пока переключатель включён. Годовщина учитывается только с собственной меткой годовщины из Контактов, а не с введённой вами. Если чего-то нет, выберите человека снова."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir kartta yıl dönümü ya da Çin veya İbrani takvimi gibi başka bir takvimde doğum günü varsa adın altında bir anahtarla görünür. Hermes bunu yalnızca o anahtar açıkken alır. Eksik olan varsa kişiyi yeniden seçin."
+            "value" : "Bir kartta yıl dönümü ya da Çin veya İbrani takvimi gibi başka bir takvimde doğum günü varsa adın altında bir anahtarla görünür. Hermes bunu yalnızca o anahtar açıkken alır. Yıl dönümü yalnızca Kişiler'in kendi yıl dönümü etiketiyle sayılır, sizin yazdığınız bir etiketle değil. Eksik olan varsa kişiyi yeniden seçin."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果名片上有纪念日，或以农历、希伯来历等其他历法记录的生日，它会显示在姓名下方并带有开关。只有开关打开时，Hermes 才会收到。如果缺少某一项，请重新选择此人。"
+            "value" : "如果名片上有纪念日，或以农历、希伯来历等其他历法记录的生日，它会显示在姓名下方并带有开关。只有开关打开时，Hermes 才会收到。纪念日只有使用通讯录自带的纪念日标签才算，自己输入的标签不算。如果缺少某一项，请重新选择此人。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果名片上有紀念日，或以農曆、希伯來曆等其他曆法記錄的生日，它會顯示在姓名下方並附有開關。只有開關開啟時，Hermes 才會收到。如果缺少某一項，請重新選擇此人。"
+            "value" : "如果名片上有紀念日，或以農曆、希伯來曆等其他曆法記錄的生日，它會顯示在姓名下方並附有開關。只有開關開啟時，Hermes 才會收到。紀念日只有使用聯絡資訊內建的紀念日標籤才算，自己輸入的標籤不算。如果缺少某一項，請重新選擇此人。"
           }
         }
       }
@@ -20385,6 +20385,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下一次：%@"
+          }
+        }
+      }
+    },
+    "You've picked %@ people, the most Conduit keeps. You can still pick one of them again to bring in what their card says now." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast %@ Personen ausgewählt, mehr behält Conduit nicht. Du kannst eine davon weiterhin erneut auswählen, um zu übernehmen, was jetzt auf ihrer Karte steht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You've picked %@ people, the most Conduit keeps. You can still pick one of them again to bring in what their card says now."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has elegido %@ personas, el máximo que guarda Conduit. Aún puedes volver a elegir a una de ellas para traer lo que dice ahora su ficha."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez choisi %@ personnes, le maximum que Conduit conserve. Vous pouvez toujours en choisir une à nouveau pour récupérer ce que sa fiche indique maintenant."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anda sudah memilih %@ orang, jumlah terbanyak yang disimpan Conduit. Anda masih dapat memilih salah satunya lagi untuk mengambil isi kartunya yang sekarang."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai scelto %@ persone, il massimo che Conduit conserva. Puoi comunque scegliere di nuovo una di loro per riprendere ciò che dice ora la sua scheda."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduitが保存できる上限の%@人を選択済みです。選択済みの人を選び直して、連絡先の現在の内容を取り込むことはできます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit가 보관할 수 있는 최대 인원인 %@명을 선택했습니다. 이미 선택한 사람을 다시 선택해 연락처의 현재 내용을 가져올 수는 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liczba wybranych osób: %@. Więcej Conduit nie przechowuje. Nadal możesz ponownie wybrać jedną z nich, aby pobrać to, co teraz jest na jej karcie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você escolheu %@ pessoas, o máximo que o Conduit guarda. Ainda é possível escolher uma delas de novo para trazer o que o cartão diz agora."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбрано людей: %@. Больше Conduit не хранит. Любого из них можно выбрать снова, чтобы получить то, что сейчас указано в карточке."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kişi seçtiniz; Conduit en fazla bu kadarını tutar. Kartında şimdi yazanları almak için onlardan birini yeniden seçebilirsiniz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已选择 %@ 人，这是 Conduit 能保留的上限。你仍可重新选择其中的人，以获取其名片上的最新内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已選擇 %@ 人，這是 Conduit 能保留的上限。你仍可重新選擇其中的人，以取得其名片上的最新內容。"
           }
         }
       }

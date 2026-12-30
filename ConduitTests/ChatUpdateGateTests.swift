@@ -52,6 +52,20 @@ final class ChatUpdateGateTests: XCTestCase {
         XCTAssertEqual(gate.status, .checking)
     }
 
+    /// The timer that ends the first check ran late: the next read doesn't take over its wait.
+    func testAReadAfterThePauseWaitsAnewWhenTheTimerIsLate() {
+        for shown in [false, true] {
+            var gate = ChatUpdateGate()
+            let ended = shown ? 1_000 : 500
+            _ = gate.step(facts(checking: true), now: at(0))
+            _ = gate.step(facts(checking: true), now: at(ended - 1))
+            _ = gate.step(facts(), now: at(ended))
+            XCTAssertEqual(gate.status, shown ? .checking : .hidden)
+            XCTAssertEqual(gate.step(facts(checking: true), now: at(ended + 400)), .milliseconds(800))
+            XCTAssertEqual(gate.status, .hidden)
+        }
+    }
+
     func testAFailureWaitsForTheReadStillRunningAndStaysThroughItsRetry() {
         var gate = ChatUpdateGate()
         _ = gate.step(facts(checking: true, failed: true), now: at(0))

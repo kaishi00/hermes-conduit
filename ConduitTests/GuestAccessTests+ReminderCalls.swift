@@ -377,6 +377,9 @@ extension GuestAccessTests {
         XCTAssertFalse(rig.calls.open(tap(rig, owner: String(repeating: "x", count: 43)), answer: true))
         XCTAssertNil(rig.calls.ring)
         XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
+        // Its push: a bot this phone's list doesn't have can be one shared just now, so its notification makes its sound.
+        XCTAssertFalse(rig.calls.offer(tap(rig, bot: "gone-bot")))
+        XCTAssertNil(rig.calls.ring)
     }
 
     /// Taken back and shared again: a notification from before answers nothing under the new sharing, and shows no words.
@@ -385,6 +388,7 @@ extension GuestAccessTests {
         let rig = try ringRig()
         rig.calls.tookBack(["furina"], from: rig.session)
         XCTAssertFalse(rig.calls.open(tap(rig), answer: true))
+        XCTAssertTrue(rig.calls.offer(tap(rig)), "a push from before makes no sound")
         offer(rig)
         XCTAssertNil(rig.calls.ring)
         // One that came round since is the new sharing's.
@@ -510,7 +514,8 @@ extension GuestAccessTests {
         XCTAssertFalse(away.calls.offer(tap(away)))
         XCTAssertNil(away.calls.ring)
         let gone = try ringRig()
-        XCTAssertFalse(gone.calls.offer(tap(gone, owner: String(repeating: "x", count: 43))))
+        XCTAssertTrue(gone.calls.offer(tap(gone, owner: String(repeating: "x", count: 43))), "no longer its guest: nothing to answer")
+        XCTAssertNil(gone.calls.ring)
     }
 
     @MainActor
