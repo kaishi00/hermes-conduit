@@ -311,8 +311,7 @@ enum WatchAgentPictures {
     static func image(_ data: Data) -> UIImage? {
         let key = data as NSData
         if let image = decoded.object(forKey: key) { return image }
-        guard let read = UIImage(data: data) else { return nil }
-        let image = read.preparingForDisplay() ?? read
+        guard let image = UIImage(data: data) else { return nil }
         decoded.setObject(image, forKey: key)
         return image
     }

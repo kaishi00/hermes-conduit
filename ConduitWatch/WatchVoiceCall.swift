@@ -682,7 +682,12 @@ final class WatchVoiceCall: ObservableObject {
             show(bridge.billing, in: \.billing)
         }
         // A state's words come with it: only a growing line waits.
-        if phase != next { showWords() } else { wordsPacer.changed(count: modelWords.transcript.count) }
+        let words = modelWords
+        if phase != next {
+            showWords()
+        } else if words.caption != caption || words.transcript != transcript {
+            wordsPacer.changed(count: words.transcript.count)
+        }
         if case .ended(.some(WatchCallEnd.onPhone)) = next {
             onPhone = true
             caption = nil

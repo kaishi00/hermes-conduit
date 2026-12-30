@@ -2082,7 +2082,7 @@ saved transcript (see Ending a call and what gets saved)
 - Classic: `Conduit/Voice/SpeechServerTranscription.swift`
 - Shared controller: `Conduit/Voice/GeminiLive/GeminiLiveConversationController.swift` (appends each piece to the open user line; the model's line: appendTranscript, joinTranscriptChunk, restoresDroppedSpaces, set in `Conduit/Services/AppState+GeminiQwenLive.swift` makeDirectLiveController and `Conduit/Services/AppState.swift` grokLiveController, localLiveController; tests `ConduitTests/GeminiLiveVoiceTests.swift` testGeminiLiveTranscriptJoinRestoresTheSpaceGeminiDropsBetweenChunks, testALiveModeThatStreamsWordPiecesKeepsItsWordsWhole)
 - Tests: `ConduitTests/GrokLiveVoiceTests.swift`
-- Pacing: `Conduit/Voice/LiveTranscriptPublishPacer.swift` (the Watch app compiles it too; test `ConduitTests/LiveTranscriptPublishPacerTests.swift`), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (transcriptChanges), `Conduit/Views/LiveVoiceCallJobs.swift` (LiveVoiceCallTimeline.items), `Conduit/Services/AppState.swift` (voiceCallTranscriptSubscription)
+- Pacing: `Conduit/Voice/LiveTranscriptPublishPacer.swift` (also the Watch's, in `ConduitWatch/WatchVoiceCall.swift` wordsPacer and showWords; test `ConduitTests/LiveTranscriptPublishPacerTests.swift`), `Conduit/Voice/GPTLive/GPTLiveConversationController.swift` (transcriptChanges), `Conduit/Views/LiveVoiceCallJobs.swift` (LiveVoiceCallTimeline.items), `Conduit/Services/AppState.swift` (voiceCallTranscriptSubscription)
 
 **Rulings**
 - What the controller gets is appended, never replaced, so a mode hands on either deltas (Gemini, GPT-Live) or each utterance once, whole (Qwen, Grok, Local Live).
@@ -2378,7 +2378,7 @@ microphone · voice clips in the chat · audio and video on cards Hermes shows �
 - Background time: `Conduit/Services/BackgroundTaskHold.swift` (HermesNativeCalls' muteOnWatch)
 - Card media: `Conduit/Cards/RichMediaCardViews.swift` (RichAudioPlayer.preparePlayback and endPlayback, for the audio row and the video player), `Conduit/Voice/VoiceAudioSessionConfiguration.swift` (mediaPlayback)
 - Interruptions: `Shared/AudioSession/AudioSessionInterruption.swift` (iOS and watchOS 27's didBecomeInactive and resumptionRecommendation, interruptionNotification before, reposted as `.audioSessionInterruption`, which every observer reads); iOS 27's async deactivate in `Conduit/Voice/VoiceAudioSessionCoordinator.swift` (SharedAVAudioSessionBackend); the ringtone preview's observer in `Conduit/Voice/HermesRingtoneSettings.swift`
-- Capture off the main actor: `Conduit/Voice/AVAudioCaptureService.swift` (VoiceCaptureFrameConverter, admit), `Conduit/Voice/GeminiLive/LiveVoiceEchoCancellingAudio.swift` (the tap), `Conduit/Voice/VoiceConversationController.swift` (VoiceMicrophoneMeter), `Conduit/Views/VoiceConversationSheet.swift` (VoiceMicrophoneLevelReader)
+- Capture off the main actor: `Conduit/Voice/AVAudioCaptureService.swift` (VoiceCaptureFrameConverter, admit), `Conduit/Voice/GeminiLive/LiveVoiceEchoCancellingAudio.swift` (the tap), the Watch's `ConduitWatch/WatchAudio.swift` (WatchTapConverter), `Conduit/Voice/VoiceConversationController.swift` (VoiceMicrophoneMeter), `Conduit/Views/VoiceConversationSheet.swift` (VoiceMicrophoneLevelReader)
 
 **Rulings**
 - During a call from Hermes, CallKit owns the audio session: Conduit never deactivates or re-activates it, so the Speaker button stays true (2026-10-21, #1093; 2026-10-23, #1148).
