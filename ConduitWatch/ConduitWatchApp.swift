@@ -29,6 +29,9 @@ struct ConduitWatchApp: App {
         // The Action button, a control or a shortcut (TalkToHermesIntent).
         WatchCallRequests.handler = { WatchVoiceCall.shared.requestCall(source: $0) }
         WatchVoiceCall.shared.applyScreenshotFixture()
+        // One line a launch, so a support log shows the app closing and
+        // opening again.
+        WatchCallLog.shared.note("launched")
     }
 
     var body: some Scene {
