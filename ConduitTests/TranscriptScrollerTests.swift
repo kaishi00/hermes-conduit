@@ -2463,6 +2463,67 @@ final class TranscriptScrollerTests: XCTestCase {
         return (scroller, surface)
     }
 
+    // A prompt, many steps and one visible answer. The newest page
+    // draws more than Load earlier even when the prompt is off the page.
+    private func unreadTail(_ count: Int) -> (TranscriptScroller, FakeTranscriptSurface, [ChatMessage]) {
+        let rows = (0..<count).map { i in
+            ChatMessage(id: "r\(i)", role: i == 0 ? .user : (i == count - 1 ? .assistant : .tool),
+                        content: "Row \(i)", timestamp: "2026-01-01T00:00:00Z")
+        }
+        let tail = Array(rows.suffix(PersistedTranscriptPagination.pageSize))
+        let surface = FakeTranscriptSurface(ids: tail.map(\.id), rowHeight: 40)
+        surface.setHeight("r\(count - 1)", 1800)
+        surface.layOut()
+        let (scroller, _) = makeScroller(surface: surface, attached: false)
+        scroller.holdsRepliesAtStart = { true }
+        scroller.transcriptChanged(messages: tail, transcriptRevision: 2, viewportTransitionGeneration: 1, isInitialSync: true)
+        scroller.attach(surface)
+        return (scroller, surface, rows)
+    }
+
+    func testUnreadLandingRequestsOlderPagesOnlyUntilItsPromptArrives() {
+        for count in [119, 120, 121, 181, 241] {
+            let (scroller, surface, rows) = unreadTail(count)
+            XCTAssertNil(scroller.renderInputs.earlierReplyStartGeneration, "no unread request yet")
+            scroller.replyStartLandingRequested(viewportTransitionGeneration: 1)
+            runScheduled()
+            var start = max(0, count - PersistedTranscriptPagination.pageSize)
+            while start > 0 {
+                XCTAssertEqual(scroller.renderInputs.earlierReplyStartGeneration, 1, "rows: \(count)")
+                let next = max(0, start - PersistedTranscriptPagination.pageSize)
+                surface.insert(rows[next..<start].map(\.id), height: 40, at: 0)
+                start = next
+                scroller.transcriptChanged(messages: Array(rows[start...]), transcriptRevision: UInt64(count - start), viewportTransitionGeneration: 1)
+                // Both orders: the landing may run before the new rows
+                // have frames, when the old end is below the new stop.
+                if count == 181 { runScheduled() }
+                surface.layOut()
+                runScheduled()
+            }
+            XCTAssertNil(scroller.renderInputs.earlierReplyStartGeneration)
+            XCTAssertEqual(surface.contentOffsetY, 0, "rows: \(count)")
+            XCTAssertEqual(scroller.mode, .browsing)
+        }
+    }
+
+    func testUnreadPageSearchWaitsForForegroundAndYieldsToTheReader() {
+        let (scroller, surface, rows) = unreadTail(121)
+        scroller.setPaused(true)
+        scroller.replyStartLandingRequested(viewportTransitionGeneration: 1)
+        runScheduled()
+        XCTAssertNil(scroller.renderInputs.earlierReplyStartGeneration)
+        scroller.setPaused(false)
+        XCTAssertEqual(scroller.renderInputs.earlierReplyStartGeneration, 1)
+        surface.userScroll(to: 800)
+        XCTAssertNil(scroller.earlierReplyStartGeneration)
+        surface.insert(["r0"], height: 40, at: 0)
+        scroller.transcriptChanged(messages: rows, transcriptRevision: 3, viewportTransitionGeneration: 1)
+        surface.layOut()
+        runScheduled()
+        XCTAssertEqual(surface.contentOffsetY, 840, "keep the reader on the same row")
+        XCTAssertFalse(scroller.replyHoldArmed)
+    }
+
     func testAnUnreadReplyLandsWhereTheHoldStops() {
         let (scroller, surface) = makeUnreadScroller()
         XCTAssertEqual(surface.contentOffsetY, 4080)

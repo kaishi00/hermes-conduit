@@ -77,8 +77,7 @@ struct ChatView: View {
     /// concern — this is view-lifetime only.)
     @State private var backfillTask: Task<Void, Never>?
     /// The pages Load earlier read by itself for the chat on screen
-    /// (TranscriptModel.drawsOnlyLoadEarlier), by the conversation they
-    /// were read for.
+    /// (hidden rows and unread landings share the same limit).
     @State private var autoEarlierPages: (conversation: String, count: Int) = ("", 0)
     /// The overview of every pinned reply, from the pinned bar (#918).
     @State private var showsPinnedReplies = false
@@ -318,6 +317,17 @@ struct ChatView: View {
     /// another chat's under a chat picked in the saved list.
     private var transcriptBackfillAvailable: Bool {
         !showsOfflineCopy && appState.canLoadEarlierMessagesForActiveConversation
+    }
+
+    /// A visible answer can fill the newest page without its prompt.
+    /// Use the same bounded Load earlier path as a page of hidden steps.
+    private var seeksEarlierReplyStart: Bool {
+        guard let generation = viewportInputs.earlierReplyStartGeneration,
+              generation == appState.chatViewportTransitionGeneration,
+              generation == scroller.earlierReplyStartGeneration,
+              !scroller.isUserScrolling, scroller.holdsRepliesAtStart(),
+              !appState.chatScreenAwaitsAnotherChat, transcriptBackfillAvailable else { return false }
+        return true
     }
 
     private var transcriptBackfillIsLoading: Bool {
@@ -713,16 +723,17 @@ struct ChatView: View {
         // Pictures' sizes from earlier launches, read once off the main
         // thread, so rows above take their final height (#1238).
         .task { await TranscriptPictureMemory.loadKeptSizes() }
-        // A page of rows that all draw nothing reads the page before by
-        // itself, so the chat doesn't open on a lone Load earlier. The
-        // rows' revision and the display settings are in the id: each page
+        // Read back past hidden rows and, for an unread chat, to the
+        // prompt that the reply stops under. The rows' revision and
+        // the display settings are in the id: each page
         // that lands, or a setting that hides more, looks again. The read
         // runs in a task of its own, as the button's does: arming its
         // progress line redraws the chat, which would cancel it here.
-        .task(id: "\(Self.drawnConversation(in: appState))|\(scroller.targetCache.renderingRevision)|\(appState.chatDisplayPreferences.showToolProgress)|\(appState.chatDisplayPreferences.showReasoning)|\(appState.chatDisplayPreferences.thinkingOnRequest)|\(stepToggleRevision)|\(appState.chatDisplayPreferences.showReviews)") {
-            guard transcript.drawsOnlyLoadEarlier, !transcriptBackfillIsLoading,
+        .task(id: "\(Self.drawnConversation(in: appState))|\(scroller.targetCache.renderingRevision)|\(appState.chatDisplayPreferences.showToolProgress)|\(appState.chatDisplayPreferences.showReasoning)|\(appState.chatDisplayPreferences.thinkingOnRequest)|\(stepToggleRevision)|\(appState.chatDisplayPreferences.showReviews)|\(seeksEarlierReplyStart)") {
+            guard transcript.drawsOnlyLoadEarlier || seeksEarlierReplyStart, !transcriptBackfillIsLoading,
                   !transcriptInput.rowsOnTheirWay else { return }
             let conversation = Self.drawnConversation(in: appState)
+            let generation = appState.chatViewportTransitionGeneration
             let read = autoEarlierPages.conversation == conversation ? autoEarlierPages.count : 0
             guard read < TranscriptModel.autoEarlierPageLimit else { return }
             ChatViewportWatch.shared.command("loadEarlier")
@@ -731,21 +742,30 @@ struct ChatView: View {
             // it lands, so cancelling never loses one.
             backfillTask?.cancel()
             backfillTask = Task { @MainActor in
+                @MainActor func stillNeedsPage() -> Bool {
+                    guard !Task.isCancelled, Self.drawnConversation(in: appState) == conversation else { return false }
+                    if transcriptModel.model.drawsOnlyLoadEarlierRow { return true }
+                    // A graft may already have brought back older pages.
+                    // Live rows can lead the scroller by one update.
+                    return generation == appState.chatViewportTransitionGeneration && seeksEarlierReplyStart
+                        && appState.chatRowsOnScreen.count <= TranscriptModel.autoEarlierPageLimit * PersistedTranscriptPagination.pageSize
+                        && !appState.chatRowsOnScreen.contains { $0.role == .user }
+                }
+                guard stillNeedsPage() else { return }
                 // Only a page that landed counts: a failed read leaves the
                 // budget, isn't read again here, and the next change of
                 // rows tries again.
                 var outcome = await appState.loadEarlierPage()
                 // A page of rows already held lands nothing but moves the
                 // window on: the page after it is read, a few in a row at
-                // most, while this chat still draws only Load earlier.
+                // most, while the chat still needs one.
                 var heldPages = 0
                 while outcome == .dedupedToNothing, heldPages < TranscriptModel.autoEarlierHeldPageRetries,
-                      !Task.isCancelled, Self.drawnConversation(in: appState) == conversation,
-                      transcriptModel.model.drawsOnlyLoadEarlierRow, appState.canLoadEarlierMessagesForActiveConversation {
+                      stillNeedsPage(), appState.canLoadEarlierMessagesForActiveConversation {
                     heldPages += 1
                     outcome = await appState.loadEarlierPage()
                 }
-                if outcome == .landed {
+                if outcome == .landed, Self.drawnConversation(in: appState) == conversation {
                     autoEarlierPages = (conversation, read + 1)
                 }
             }
