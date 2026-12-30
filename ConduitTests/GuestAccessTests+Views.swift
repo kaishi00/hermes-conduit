@@ -2429,7 +2429,7 @@ extension GuestAccessTests {
         mailbox.respond = { join in
             [("guest.reply", .obj(["req": join.body["req"] ?? .null, "ok": .bool(false), "code": .string("unavailable")]))]
         }
-        _ = try? await GuestJoin.join(try Self.invite(exp: Int(clock.now.timeIntervalSince1970) + 86_400), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
+        _ = try? await GuestJoin.join(try Self.invite(exp: Int64(clock.now.timeIntervalSince1970) + 86_400), deviceName: "iPhone", store: store, mailbox: mailbox, now: { clock.now })
         XCTAssertNotNil(store.all.first?.pendingJoin)
         mailbox.respond = Self.welcome
         mailbox.sendError = { $0 == 1 ? GuestMailboxError(code: "refused", status: 400) : nil }

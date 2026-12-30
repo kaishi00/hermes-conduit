@@ -73,6 +73,21 @@ final class VoicePromptTextTests: XCTestCase {
         }
     }
 
+    /// Two of a call's steers can show the same words: only the one sent counts as saved.
+    @MainActor
+    func testASavedVoiceSteerIsFoundByWhatWasSent() {
+        let sent = "(voice) look" + recent + lines, other = "(voice) look" + theirs + "Brand only."
+        let appState = AppState()
+        appState.messages = [row(sent, id: 7), row(other, id: 8)].map { message in
+            var steer = message
+            steer.displayKind = ChatMessage.steerDisplayKind
+            return steer
+        }
+        XCTAssertEqual(appState.persistedSteerIDs(matching: sent), [appState.messages[0].id])
+        XCTAssertEqual(appState.persistedSteerIDs(matching: other), [appState.messages[1].id])
+        XCTAssertEqual(appState.persistedSteerIDs(matching: "(voice) look"), [])
+    }
+
     func testAStoredRowKeepsWhatHermesGot() {
         let sent = "(voice) look" + recent + lines
         let shown = row(sent)

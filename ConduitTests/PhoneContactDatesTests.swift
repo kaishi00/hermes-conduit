@@ -164,6 +164,22 @@ final class PhoneContactDatesTests: XCTestCase {
         XCTAssertEqual(PhonePeopleStore.load(from: defaults, url: url), [person])
     }
 
+    /// Saved by a later version with a kind this one doesn't know: that date is left out, the people stay.
+    func testADateOfAnUnknownKindIsLeftOutOfASavedList() throws {
+        let known = #"{"kind":"anniversary","calendar":"gregorian","month":6,"day":12}"#
+        let later = #"{"kind":"graduation","calendar":"gregorian","month":7,"day":1}"#
+        let saved = #"[{"id":"p_1","name":"Mei","phones":[],"emails":[],"otherDates":[\#(later),\#(known)],"sharedDates":[\#(known),\#(later)]},"#
+            + #"{"id":"p_2","name":"Sam","relation":"wife","phones":[{"number":"1"}],"emails":[],"otherDates":[\#(later)],"sharedDates":[\#(later)]}]"#
+        let people = try JSONDecoder().decode([PhonePerson].self, from: Data(saved.utf8))
+        let date = try date(.gregorian, 6, 12)
+        XCTAssertEqual(people[0].otherDates, [date])
+        XCTAssertEqual(people[0].sharedDates, [date])
+        XCTAssertEqual(people[1].otherDates, [])
+        XCTAssertNil(people[1].sharedDates)
+        XCTAssertEqual(people[1].phones, [.init(number: "1")])
+        XCTAssertEqual(try JSONDecoder().decode([PhonePerson].self, from: JSONEncoder().encode(people)), people)
+    }
+
     func testAYesStaysWithItsDateAndGoesWithIt() throws {
         var kept = try mei()
         let moon = try date(.chinese, 8, 15), wedding = try date(.gregorian, 6, 12, year: 2015)

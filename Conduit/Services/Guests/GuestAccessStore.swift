@@ -70,7 +70,7 @@ struct GuestInvite: Equatable, Sendable {
     let invite: String
     let token: String
     let secret: String
-    let exp: Int
+    let exp: Int64
     let bots: [GuestBot]
 
     /// The invite inside pasted or scanned text, if there is one.
@@ -103,7 +103,7 @@ struct GuestInvite: Equatable, Sendable {
               let invite = json["invite"]?.string, RoomEnvelope.matches(invite, "^[A-Za-z0-9_-]{1,45}$"),
               let token = json["token"]?.string, GuestMailbox.isToken(token),
               let secret = json["secret"]?.string, RoomEnvelope.matches(secret, "^[A-Za-z0-9_-]{16,128}$"),
-              let exp = json["exp"]?.int, let rows = json["bots"]?.array else { return nil }
+              let exp = json["exp"]?.int64, let rows = json["bots"]?.array else { return nil }
         let bots = GuestBot.usable(rows)
         let ownerName = owner.trimmingCharacters(in: .whitespacesAndNewlines)
         return GuestInvite(owner: ownerName.isEmpty ? AppLocalization.string("Your host", table: .rooms) : ownerName, mailbox: mailbox, inbox: inbox, sign: sign,
@@ -244,7 +244,7 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
     var guestName: String?
     var bots: [GuestBot]
     /// The inbox seq read through.
-    var cursor: Int
+    var cursor: Int64
     var openTurns: [GuestOpenTurn]
     /// Closed turns kept across a relaunch until the page holds them (stage 2 leftovers).
     var keptTurns: [GuestKeptTurn]? = nil
@@ -289,7 +289,7 @@ struct GuestAccess: Codable, Equatable, Identifiable, Sendable {
         let secret: String
         let inviteToken: String
         let deviceName: String
-        let exp: Int
+        let exp: Int64
         /// Reserved before each automatic finish. Older records start with the full budget.
         var backgroundAttempts: Int? = nil
     }

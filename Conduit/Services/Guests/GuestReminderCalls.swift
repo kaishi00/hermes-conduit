@@ -140,13 +140,16 @@ final class GuestReminderCalls: ObservableObject {
     }
 
     /// Its push, come while Conduit is in use: rings here too, for the mailbox may be out of reach. False when
-    /// it can't, another call or ring being on included, and its notification has to.
+    /// it can't, another call or ring being on included, and its notification has to. One that's over here
+    /// already (answered, taken back, its guest gone) makes no sound at all: nothing is left to answer.
     func offer(_ tap: GuestRingTap) -> Bool {
         guard isActive() else { return false }
         guard tap.ring.isRinging(at: now()), !isSettled(tap.ring.id, tap.owner) else { return true }
         if app.store.unreadable { app.store.reload() }
         app.refresh()
-        guard let session = app.session(ownerInbox: tap.owner), session.isLive else { return false }
+        // Records that can't be read say nothing about who still shares, so its notification rings.
+        guard let session = app.session(ownerInbox: tap.owner) else { return !app.store.unreadable }
+        guard make(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, session: session) != nil else { return true }
         // Its other half came first.
         if ring?.id == tap.ring.id, ring?.guest.owner == tap.owner {
             if tap.isSilent, phase == .ringing {

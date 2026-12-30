@@ -2037,7 +2037,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 try await SubmissionReceipts.$current.withValue(receipt) { try await backend.submit(runtimeID, prompt) }
                 if generation == self.generation { learnAdmission(job.id, receipt: receipt) }
             } catch {
-                if generation == self.generation { learnAdmission(job.id, receipt: nil) }
+                if generation == self.generation {
+                    claimWithdrawal(job.id, after: error)
+                    learnAdmission(job.id, receipt: nil)
+                }
                 dropTurnSurface(error)
                 if generation == self.generation { putBackSideChatContext(homeContext, from: contextHome) }
                 throw error
@@ -2075,7 +2078,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             return startedReply(job)
         } catch {
             guard generation == self.generation, self.job(job.id)?.status != .cancelled else {
-                return await abandonStart(job, sessionID: createdSessionID, generation: generation)
+                // Taken back while its answer was lost: nothing of it is there to stop.
+                let nothingRuns = generation == self.generation && self.job(job.id)?.requestWithdrawn == true
+                return await abandonStart(job, sessionID: nothingRuns ? nil : createdSessionID, generation: generation)
             }
             // A lost submit acknowledgement after Hermes already started the
             // turn (its events moved the job on) is not a failed start.
@@ -3088,6 +3093,22 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         for held in eventsAwaitingAdmission.removeValue(forKey: jobID) ?? [] {
             observeJobEvent(held.event, sessionID: held.sessionID, turnFailure: held.turnFailure, admissionID: held.admissionID)
         }
+    }
+
+    /// A new job's submit failed without saying whether Hermes took it, and
+    /// one waiting message of its chat was taken back meanwhile: with nothing
+    /// heard of a turn there, that message was the request itself (issue
+    /// 5640), so its notice, told again next, ends the job as taken back. Not
+    /// for a chat others write in, where it can be anyone's.
+    private func claimWithdrawal(_ jobID: UUID, after error: Error) {
+        guard let job = job(jobID), job.status == .starting, !job.continuesChat, !job.isThreadTurn,
+              AppState.isAmbiguousPromptDelivery(error) else { return }
+        let withdrawn = Set((eventsAwaitingAdmission[jobID] ?? []).compactMap { held -> String? in
+            guard case .queuedMessageWithdrawn(_, let admissionID) = held.event else { return nil }
+            return admissionID
+        })
+        guard withdrawn.count == 1, let admissionID = withdrawn.first else { return }
+        update(jobID) { $0.admissionID = admissionID }
     }
 
     /// Returns once no request of an ended call waits to be sent, or after

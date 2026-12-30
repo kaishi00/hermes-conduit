@@ -667,6 +667,28 @@ extension MessageNormalizerTests {
         XCTAssertTrue(AppState.rowShowsSubmittedText(other, submittedText: "Look"))
     }
 
+    /// A steer's stored row loses what follows a typed `[image]` line, and is still its local row's twin (issue 5636).
+    @MainActor
+    func testAStoredSteerIsTheSameOneAfterATypedImageLine() {
+        let typed = "Look\n[image]\nkeep this"
+        func stored(_ text: String, id: Double) -> ChatMessage {
+            var row = MessageNormalizer.normalizeMessages([
+                .object(["id": .number(id), "role": .string("user"), "content": .string(text)])
+            ], imageScope: imageScope)[0]
+            row.displayKind = ChatMessage.steerDisplayKind
+            return row
+        }
+        let local = ChatMessage(id: "local-steer-1", role: .user, content: MessageNormalizer.visibleUserText(typed),
+                                rawContent: MessageNormalizer.rawVoiceText(typed), timestamp: "", author: nil,
+                                displayKind: ChatMessage.steerDisplayKind)
+        XCTAssertTrue(AppState.isLocalSteerTwin(local, of: stored(typed, id: 64)))
+        XCTAssertFalse(AppState.isLocalSteerTwin(local, of: stored("Look", id: 65)), "just the words before it is another")
+
+        let appState = AppState()
+        appState.messages = [stored(typed, id: 64), stored("Look", id: 65), local]
+        XCTAssertEqual(appState.persistedSteerIDs(matching: typed), [appState.messages[0].id])
+    }
+
     func testChatListPreviewShowsNoRecalledMemory() {
         let preview = MessageNormalizer.sessionListPreview(in: [
             "title": .string("Plugin check"),

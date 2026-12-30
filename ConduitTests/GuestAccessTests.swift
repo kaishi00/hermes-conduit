@@ -247,7 +247,7 @@ final class GuestAccessTests: XCTestCase {
         let publicKey = try Curve25519.Signing.PublicKey(rawRepresentation: guest.signPublic)
         for vector in try XCTUnwrap(try Self.vectors()["mailbox_auth"]?.array) {
             let method = try XCTUnwrap(vector["method"]?.string), target = try XCTUnwrap(vector["target"]?.string)
-            let ts = try XCTUnwrap(vector["ts"]?.int), nonce = try XCTUnwrap(vector["nonce"]?.string)
+            let ts = try XCTUnwrap(vector["ts"]?.int64), nonce = try XCTUnwrap(vector["nonce"]?.string)
             let body = try XCTUnwrap(Data(base64URL: XCTUnwrap(vector["body_b64u"]?.string)))
             let host = try XCTUnwrap(vector["host"]?.string)
             let message = MailboxRequestSigner.signedMessage(method: method, host: host, target: target, ts: ts, nonce: nonce, body: body)

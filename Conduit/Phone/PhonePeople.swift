@@ -52,6 +52,11 @@ struct PhonePerson: Codable, Equatable, Identifiable {
     /// sent. Nil for someone picked before Conduit kept it.
     var contactID: String?
 
+    /// What's kept on this phone.
+    private enum CodingKeys: String, CodingKey {
+        case id, name, nickname, relation, organization, phones, emails, birthday, otherDates, sharedDates, contactID
+    }
+
     static let maximum = 200
     static let relationLength = 40
 
@@ -112,6 +117,30 @@ struct PhonePerson: Codable, Equatable, Identifiable {
 }
 
 extension PhonePerson {
+    /// A date of a kind this build doesn't know, saved by a later version, is left out; the rest of the list loads.
+    private struct KnownDate: Decodable {
+        let date: PhoneContactDate?
+
+        init(from decoder: Decoder) throws {
+            date = try? PhoneContactDate(from: decoder)
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try saved.decode(String.self, forKey: .id), name: try saved.decode(String.self, forKey: .name))
+        nickname = try saved.decodeIfPresent(String.self, forKey: .nickname)
+        relation = try saved.decodeIfPresent(String.self, forKey: .relation)
+        organization = try saved.decodeIfPresent(String.self, forKey: .organization)
+        phones = try saved.decode([Phone].self, forKey: .phones)
+        emails = try saved.decode([Email].self, forKey: .emails)
+        birthday = try saved.decodeIfPresent(String.self, forKey: .birthday)
+        otherDates = try saved.decodeIfPresent([KnownDate].self, forKey: .otherDates)?.compactMap(\.date)
+        let shared = try saved.decodeIfPresent([KnownDate].self, forKey: .sharedDates)?.compactMap(\.date) ?? []
+        sharedDates = shared.isEmpty ? nil : shared
+        contactID = try saved.decodeIfPresent(String.self, forKey: .contactID)
+    }
+
     /// What the picker handed back. Reads only the properties it fetched:
     /// asking a contact for one it didn't raises.
     init?(contact: CNContact, relation: String? = nil) {

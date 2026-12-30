@@ -123,7 +123,7 @@ enum GuestJoin {
                 sentAt = now()
             }
             let wait = max(1, min(GuestMailbox.maxWait, Int(totalWait - now().timeIntervalSince(started))))
-            let page: (envelopes: [GuestDelivered], next: Int)
+            let page: (envelopes: [GuestDelivered], next: Int64)
             do {
                 page = try await mailbox.fetch(keys: access.keys, after: access.cursor, limit: 50, wait: wait)
             } catch let error as GuestMailboxError where error.isRetryable {

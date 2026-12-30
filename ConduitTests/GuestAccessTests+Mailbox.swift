@@ -57,7 +57,7 @@ final class GuestMailboxURLProtocolStub: URLProtocol {
 }
 
 extension GuestAccessTests {
-    private func stubbedMailbox(clock: Int = 1_797_600_000) -> GuestMailbox {
+    private func stubbedMailbox(clock: Int64 = 1_797_600_000) -> GuestMailbox {
         GuestMailboxURLProtocolStub.requests = []
         return GuestMailbox(url: URL(string: "https://rooms.milim.dev")!, session: GuestMailboxURLProtocolStub.session(),
                             clock: { clock })
@@ -239,6 +239,31 @@ extension GuestAccessTests {
         XCTAssertGreaterThanOrEqual(request.timeoutInterval, 55)
     }
 
+    /// Places past 2,147,483,647 are read and acked whole, and one row that can't be read holds up neither its
+    /// neighbours nor `next`: an older Apple Watch, whose `Int` ends there, asked for the same page for ever.
+    func testAPageGoesOnPastARowItCantRead() async throws {
+        let guest = try Self.keys("guest")
+        let mailbox = stubbedMailbox(clock: 4_000_000_000)
+        let body = GuestJSON.string(Data("sealed".utf8).base64EncodedString())
+        let far: Int64 = 9_000_000_000
+        GuestMailboxURLProtocolStub.handler = { _ in
+            (200, GuestJSON.obj(["envelopes": .array([
+                .obj(["seq": .integer(far), "sender": .string("lane"), "body": body]),
+                .obj(["seq": .double(1e30), "sender": .string("lane"), "body": body]),
+                .obj(["seq": .integer(far + 2), "sender": .string("lane"), "body": .string("not base64!")]),
+                .obj(["seq": .integer(far + 3), "sender": .string("lane"), "body": body])
+            ]), "next": .integer(far + 3)]).encoded(), [:])
+        }
+        let page = try await mailbox.fetch(keys: guest, after: far - 1, wait: 0)
+        XCTAssertEqual(page.envelopes.map(\.seq), [far, far + 3])
+        XCTAssertEqual(page.next, far + 3)
+        try await mailbox.ack(keys: guest, through: page.next)
+        let requests = GuestMailboxURLProtocolStub.requests
+        XCTAssertEqual(requests.first?.url?.query, "after=8999999999&limit=50")
+        XCTAssertTrue(requests.first?.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Mailbox-Ed25519 ts=4000000000,") == true)
+        XCTAssertEqual(requests.last?.httpBody, Data(#"{"through":9000000003}"#.utf8))
+    }
+
     func testSendUsesBearerAndIdempotencyKey() async throws {
         let owner = try Self.keys("owner")
         let mailbox = stubbedMailbox()
@@ -298,7 +323,7 @@ extension GuestAccessTests {
         XCTAssertEqual(invite.invite, "inv_abc123")
         XCTAssertEqual(invite.secret, fields["secret"]?.string)
         XCTAssertEqual(invite.token, fields["token"]?.string)
-        XCTAssertEqual(invite.exp, fields["exp"]?.int)
+        XCTAssertEqual(invite.exp, fields["exp"]?.int64)
         XCTAssertEqual(invite.bots, [GuestBot(id: "furina", name: "Furina"), GuestBot(id: "zhongli", name: "Zhongli")])
     }
 
