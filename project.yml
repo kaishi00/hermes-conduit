@@ -172,6 +172,8 @@ targets:
       # Date's <= and >= without Foundation's back-deployed ones
       # (Shared/DateOrder/DateOrder.swift); in every shipped target.
       - path: Shared/DateOrder
+      # A growing line's pace on the call screen, as on the iPhone's.
+      - path: Conduit/Voice/LiveTranscriptPublishPacer.swift
       # GPT-Live's events, which the Watch reads and answers through the
       # host's audio bridge (designs/apple-watch-gpt-live.md).
       - path: Conduit/Voice/GPTLive/GPTLiveProtocol.swift

@@ -220,6 +220,10 @@ final class WatchVoiceCall: ObservableObject {
     let bridge = WatchBridgeCallModel()
     private var cancellables: Set<AnyCancellable> = []
     private var refreshQueued = false
+    /// The call's words reach the screen at most ten times a second, as on
+    /// the iPhone: they come faster than that, and each drew the whole call
+    /// screen again.
+    private lazy var wordsPacer = LiveTranscriptPublishPacer { [weak self] in self?.showWords() }
     /// The ended call's summary was dismissed: its model's end is old news
     /// until the next call starts.
     private var summaryDismissed = false
@@ -666,21 +670,19 @@ final class WatchVoiceCall: ObservableObject {
         }
         switch callEngine {
         case .geminiLive, .qwenLive, .grokLive, .localLive:
-            caption = direct.caption
-            transcript = direct.transcript
-            isMuted = direct.isMuted
-            jobsRunning = direct.runningJobs + direct.relayJobsRunning
-            startUnconfirmed = direct.starts.unconfirmed
-            pendingApproval = direct.pendingApproval
+            show(direct.isMuted, in: \.isMuted)
+            show(direct.runningJobs + direct.relayJobsRunning, in: \.jobsRunning)
+            show(direct.starts.unconfirmed, in: \.startUnconfirmed)
+            show(direct.pendingApproval, in: \.pendingApproval)
         case .gptLive:
-            caption = bridge.caption
-            transcript = bridge.transcript
-            isMuted = bridge.isMuted
-            jobsRunning = bridge.relayJobsRunning
-            startUnconfirmed = bridge.starts.unconfirmed
-            pendingApproval = bridge.pendingApproval
-            billing = bridge.billing
+            show(bridge.isMuted, in: \.isMuted)
+            show(bridge.relayJobsRunning, in: \.jobsRunning)
+            show(bridge.starts.unconfirmed, in: \.startUnconfirmed)
+            show(bridge.pendingApproval, in: \.pendingApproval)
+            show(bridge.billing, in: \.billing)
         }
+        // A state's words come with it: only a growing line waits.
+        if phase != next { showWords() } else { wordsPacer.changed(count: modelWords.transcript.count) }
         if case .ended(.some(WatchCallEnd.onPhone)) = next {
             onPhone = true
             caption = nil
@@ -703,6 +705,28 @@ final class WatchVoiceCall: ObservableObject {
             WKInterfaceDevice.current().play(WatchCallEnd.isNormal(reason) ? .stop : .failure)
         }
         if phase != next { phase = next }
+    }
+
+    private var modelWords: (caption: String?, transcript: [WatchVoiceWire.DirectTurn]) {
+        switch callEngine {
+        case .geminiLive, .qwenLive, .grokLive, .localLive: return (direct.caption, direct.transcript)
+        case .gptLive: return (bridge.caption, bridge.transcript)
+        }
+    }
+
+    /// Can come a moment after the change that asked for it: by then the
+    /// call may be over, on the iPhone, or another's.
+    private func showWords() {
+        guard !summaryDismissed, !isScreenshotFixture, !onPhone, previousModelCall == nil else { return }
+        let words = modelWords
+        show(words.caption, in: \.caption)
+        show(words.transcript, in: \.transcript)
+    }
+
+    /// Publishes a change only: a model changes many times a second, mostly
+    /// in what no screen shows, and every publish draws the screens again.
+    private func show<Value: Equatable>(_ value: Value, in path: ReferenceWritableKeyPath<WatchVoiceCall, Value>) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
     }
 
     private var modelCallID: UInt32 {

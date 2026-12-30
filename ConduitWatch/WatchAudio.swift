@@ -52,8 +52,6 @@ final class WatchAudio {
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var playerFormat: AVAudioFormat?
-    private var converter: AVAudioConverter?
-    private let captureFormat = AVAudioFormat(standardFormatWithSampleRate: WatchAudio.captureRate, channels: 1)!
     private var captureGeneration = 0
     private var outstandingBuffers = 0
     /// The last refused playback rate, logged once rather than per packet.
@@ -182,24 +180,19 @@ final class WatchAudio {
         captureGeneration += 1
         let generation = captureGeneration
         let since = tapWouldBeSince
-        input.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { [weak self] buffer, when in
+        // Converted on the tap's own thread, by a converter only it uses, as
+        // on the iPhone (issue 1959): some 47 buffers a second copied and
+        // converted on the main thread were taken from the screen.
+        let converter = WatchTapConverter(outputRate: Self.captureRate)
+        input.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { @Sendable [weak self] buffer, when in
             let capturedAt = ProcessInfo.processInfo.systemUptime
             let recorded = WatchGuestMicrophone.Recorded(
                 start: when.isHostTimeValid ? AVAudioTime.seconds(forHostTime: when.hostTime) : nil, handedOver: capturedAt, tapSince: since)
-            // The engine reuses its buffer once this returns: copy first.
-            guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return }
-            copy.frameLength = buffer.frameLength
-            let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
-            let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
-            for index in 0..<min(source.count, destination.count) {
-                guard let from = source[index].mData, let to = destination[index].mData else { continue }
-                to.copyMemory(from: from, byteCount: Int(source[index].mDataByteSize))
-                destination[index].mDataByteSize = source[index].mDataByteSize
-            }
+            guard let samples = converter.convert(buffer) else { return }
             WatchVoiceMain.async { [weak self] in
                 guard let self, self.captureGeneration == generation else { return }
                 self.recorded = recorded
-                self.consume(copy, capturedAt: capturedAt)
+                self.onCapture?(samples, capturedAt)
             }
         }
         hasInputTap = true
@@ -212,13 +205,12 @@ final class WatchAudio {
     }
 
     /// A new tap in the running one's place. Nothing the old one still has to hand over comes any more
-    /// (`captureGeneration`), nor what the converter kept of it. Taps can be changed while the engine runs.
+    /// (`captureGeneration`), nor what its converter kept. Taps can be changed while the engine runs.
     func renewTap() {
         guard isRunning, hasInputTap, let input = engine?.inputNode else { return }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return }
         input.removeTap(onBus: 0)
-        converter = nil
         installTap(on: input, format: format)
     }
 
@@ -246,7 +238,6 @@ final class WatchAudio {
         hasRenderResources = false
         engine = nil
         player = nil
-        converter = nil
         guard isRunning else { return }
         isRunning = false
         guard deactivating else { return }
@@ -369,36 +360,6 @@ final class WatchAudio {
         onDrained?()
     }
 
-    private func consume(_ buffer: AVAudioPCMBuffer, capturedAt: TimeInterval) {
-        if converter == nil || converter?.inputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: captureFormat)
-            converter?.downmix = true
-        }
-        guard let converter else { return }
-        let ratio = captureFormat.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio) + 32)
-        guard let converted = AVAudioPCMBuffer(pcmFormat: captureFormat, frameCapacity: capacity) else { return }
-        var supplied = false
-        var error: NSError?
-        let status = converter.convert(to: converted, error: &error) { _, outStatus in
-            guard !supplied else {
-                outStatus.pointee = .noDataNow
-                return nil
-            }
-            supplied = true
-            outStatus.pointee = .haveData
-            return buffer
-        }
-        guard error == nil, status != .error, converted.frameLength > 0,
-              let channel = converted.floatChannelData?[0] else { return }
-        var samples = [Int16](repeating: 0, count: Int(converted.frameLength))
-        for index in 0..<samples.count {
-            let value = max(-1, min(1, channel[index].isFinite ? channel[index] : 0))
-            samples[index] = Int16((value * 32_767).rounded())
-        }
-        onCapture?(samples, capturedAt)
-    }
-
     private func observe(_ engine: AVAudioEngine) {
         observers = [
             NotificationCenter.default.addObserver(forName: .audioSessionInterruption, object: nil, queue: .main) { [weak self] note in
@@ -435,6 +396,45 @@ final class WatchAudio {
                 }
             },
         ]
+    }
+}
+
+/// One tap's microphone buffers as 16 kHz PCM16. Used on that tap's thread
+/// alone.
+private final class WatchTapConverter: @unchecked Sendable {
+    private let output: AVAudioFormat
+    private var converter: AVAudioConverter?
+
+    init(outputRate: Double) {
+        output = AVAudioFormat(standardFormatWithSampleRate: outputRate, channels: 1)!
+    }
+
+    func convert(_ buffer: AVAudioPCMBuffer) -> [Int16]? {
+        if converter == nil || converter?.inputFormat != buffer.format {
+            converter = AVAudioConverter(from: buffer.format, to: output)
+            converter?.downmix = true
+        }
+        guard let converter else { return nil }
+        let ratio = output.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio) + 32)
+        guard let converted = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: capacity) else { return nil }
+        var supplied = false
+        var error: NSError?
+        let status = converter.convert(to: converted, error: &error) { _, outStatus in
+            guard !supplied else {
+                outStatus.pointee = .noDataNow
+                return nil
+            }
+            supplied = true
+            outStatus.pointee = .haveData
+            return buffer
+        }
+        guard error == nil, status != .error, converted.frameLength > 0,
+              let channel = converted.floatChannelData?[0] else { return nil }
+        return (0..<Int(converted.frameLength)).map { index in
+            let value = max(-1, min(1, channel[index].isFinite ? channel[index] : 0))
+            return Int16((value * 32_767).rounded())
+        }
     }
 }
 

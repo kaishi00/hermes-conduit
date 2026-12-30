@@ -333,7 +333,10 @@ struct WatchCallCaptions: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: current)
+        // As the captions come and go, never per word: the words come faster
+        // than an animation of each ends, so one ran for a whole reply, with
+        // every cut above measured on each frame.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: current == nil)
     }
 
     /// The shortest cut. The cuts tried before it, from about three lines
