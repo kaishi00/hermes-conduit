@@ -1846,11 +1846,14 @@ final class WatchBridgeCallModel: ObservableObject {
             }
             switch outcome {
             case .answered(let body):
-                self.wordsWent(of: delegationID, withKept: false)
+                if body["status"] as? String == "answered" { self.wordsWent(of: delegationID, withKept: false) }
                 text = WatchCallAnswer.delegatedReply(body: body)
             case .timedOut:
+                // Hermes may have it: it counts as sent.
+                self.wordsWent(of: delegationID, withKept: false)
                 text = WatchCallAnswer.timedOutReply
-            case .unavailable:
+            case .unavailable(let reason, let gone, let sent):
+                if sent, !Self.grantRanOut(reason: reason, grantGone: gone, sent: sent) { self.wordsWent(of: delegationID, withKept: false) }
                 text = WatchCallAnswer.unavailableReply
             }
             self.note("bridgeCallAnswer", ["outcome": outcome.logLabel, "ms": Int((self.now - sentAt) * 1000)])

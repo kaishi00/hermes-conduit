@@ -3386,6 +3386,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                     throw error
                 }
                 guard generation == self.generation else { return }
+                // Before its events are replayed: a failure among them is
+                // the turn's, not a send that didn't go.
+                update(next.id) { $0.requestTaken = true }
                 learnAdmission(next.id, receipt: receipt)
                 threadSubmitInFlight = nil
                 noticeMayBePending()
@@ -3396,7 +3399,6 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                     // A resumed chat can run on a new runtime id.
                     if !runtimeID.isEmpty { $0.runtimeSessionID = runtimeID }
                     if $0.status == .starting { $0.status = .running }
-                    $0.requestTaken = true
                 }
                 armCallback(next.id)
                 startPollingIfNeeded()
@@ -3406,6 +3408,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 // whatever they settled is that turn's, not this request's.
                 update(next.id) {
                     $0.status = .failed(error.message)
+                    $0.requestTaken = true // queued, or in the running turn
                     $0.result = nil
                     $0.failedInTurn = false
                     $0.outcomeDelivered = $0.isDetachedThreadTurn
