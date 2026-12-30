@@ -377,8 +377,8 @@ extension GuestAccessTests {
         XCTAssertFalse(rig.calls.open(tap(rig, owner: String(repeating: "x", count: 43)), answer: true))
         XCTAssertNil(rig.calls.ring)
         XCTAssertTrue(Self.asked(rig.mailbox).isEmpty)
-        // Its push, late: no sound for what can't be answered.
-        XCTAssertTrue(rig.calls.offer(tap(rig, bot: "gone-bot")))
+        // Its push: a bot this phone's list doesn't have can be one shared just now, so its notification makes its sound.
+        XCTAssertFalse(rig.calls.offer(tap(rig, bot: "gone-bot")))
         XCTAssertNil(rig.calls.ring)
     }
 

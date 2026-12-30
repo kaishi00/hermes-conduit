@@ -149,6 +149,9 @@ final class GuestReminderCalls: ObservableObject {
         app.refresh()
         // Records that can't be read say nothing about who still shares, so its notification rings.
         guard let session = app.session(ownerInbox: tap.owner) else { return !app.store.unreadable }
+        // A bot this phone's list doesn't have yet can have been shared a moment ago: its notification rings.
+        if session.isLive, !session.leaving, !session.access.bots.contains(where: { $0.id == tap.bot }),
+           takenBack[Self.key(tap.bot, tap.owner)].map({ Self.due(tap.ring.id) >= $0 }) ?? true { return false }
         guard make(id: tap.ring.id, bot: tap.bot, text: tap.text, until: tap.ring.until, session: session) != nil else { return true }
         // Its other half came first.
         if ring?.id == tap.ring.id, ring?.guest.owner == tap.owner {
