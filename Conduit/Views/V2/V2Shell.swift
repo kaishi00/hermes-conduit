@@ -1452,17 +1452,17 @@ struct V2Shell: View {
 
     /// The round search button beside the tab capsule (the iOS 26 search-tab
     /// pattern): one tap from any root tab opens the command palette.
-    @ViewBuilder private func commandPaletteButton() -> some View {
+    @ViewBuilder private func commandPaletteButton(diameter: CGFloat = V2VoiceButton.diameter) -> some View {
         Button {
             Haptics.selection()
             KeyboardCommands.togglePalette()
         } label: {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: diameter * 0.36, weight: .semibold))
                 .conduitFixedGlyph()
                 .foregroundStyle(Color.primary)
-                .frame(width: V2VoiceButton.diameter, height: V2VoiceButton.diameter)
-                .conduitGlassControl(cornerRadius: V2VoiceButton.diameter / 2)
+                .frame(width: diameter, height: diameter)
+                .conduitGlassControl(cornerRadius: diameter / 2)
                 .contentShape(Circle())
         }
         .buttonStyle(PressableButtonStyle())
@@ -1627,6 +1627,7 @@ struct V2Shell: View {
                                   dotted: dottedTabs(bar: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable)),
                                   marks: appState.tabMarks,
                                   width: strip.columnWidth)
+                    commandPaletteButton(diameter: strip.columnWidth)
                     voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
                         .environment(\.v2MainButtonDiameter, strip.columnWidth)
                 }

@@ -116,12 +116,16 @@ enum KeyboardCommands {
     static let shortcutListRequests = PassthroughSubject<Void, Never>()
     /// ⌘K: MainView opens the command palette, or closes it while it is up.
     static let paletteRequests = PassthroughSubject<Void, Never>()
+    /// The command palette is an overlay, not a presented controller: while it is up, keys must not change the screen behind it.
+    static var paletteShowing = false
 
     /// A menu shortcut works whatever is on screen, and so does a key a
     /// screen behind a sheet keeps: nothing should change behind a sheet,
-    /// an alert or the call screen. Every presentation is a presented view
-    /// controller on the main window's root, which these all act on.
+    /// an alert, the call screen or the command palette. Presentations are
+    /// presented view controllers on the main window's root, which these
+    /// all act on; the palette is the shell's overlay, counted here too.
     static var nothingInFront: Bool {
+        guard !paletteShowing else { return false }
         guard let root = WindowInUse.mainWindow?.rootViewController else { return true }
         guard let presented = root.presentedViewController else { return true }
         return presented.isBeingDismissed

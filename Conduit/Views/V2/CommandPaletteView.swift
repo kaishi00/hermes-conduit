@@ -36,6 +36,9 @@ struct CommandPaletteView: View {
             // ⌘K again closes the palette, as ⌘/ closes the shortcut list.
             close()
         }
+        .onDisappear {
+            KeyboardCommands.paletteShowing = false
+        }
     }
 
     private func paletteSheet(maxHeight: CGFloat) -> some View {
@@ -203,13 +206,19 @@ struct CommandPaletteView: View {
             return
         }
         if id.hasPrefix("chat:") {
-            let session = String(id.dropFirst("chat:".count))
-            Task { @MainActor in _ = await appState.openSession(session) }
+            // The way a Chats row opens: close the list for the open, then open the listed session.
+            let sessionId = String(id.dropFirst("chat:".count))
+            if let session = appState.sessions.first(where: { $0.id == sessionId }) {
+                appState.dismissSidebarDrawer(opening: true)
+                appState.openListedSession(session)
+            }
             return
         }
         if id.hasPrefix("bot:") {
+            // A Bots row opens: mark the bot as opening (which closes the list), then open its chat.
             let name = String(id.dropFirst("bot:".count))
             if let bot = appState.botRoster.first(where: { $0.name == name }) {
+                appState.beginOpeningBotChat(bot.name, label: bot.displayLabel)
                 Task { @MainActor in _ = await appState.openBotChatFromList(bot) }
             }
             return
@@ -225,6 +234,8 @@ struct CommandPaletteView: View {
     }
 
     private func close() {
+        // Clear before running anything from a row, so its KeyboardCommands call passes nothingInFront.
+        KeyboardCommands.paletteShowing = false
         searchFocused = false
         isShown = false
     }

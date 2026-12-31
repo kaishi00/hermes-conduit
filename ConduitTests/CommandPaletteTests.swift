@@ -27,6 +27,14 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertEqual(CommandPaletteSearch.filter(all, query: "me").map(\.id), ["prefix", "word", "sub", "keyword", "subseq"])
     }
 
+    func testWordStartAnywhereBeatsAnEarlierSubstring() {
+        let all = [
+            row("time", .commands, "Time"),
+            row("remember", .commands, "Remember me")
+        ]
+        XCTAssertEqual(CommandPaletteSearch.filter(all, query: "me").map(\.id), ["remember", "time"])
+    }
+
     func testMultiTokenAndAccents() {
         let all = [
             row("appearance", .commands, "Appearance", subtitle: "Settings", keywords: "theme avatar"),

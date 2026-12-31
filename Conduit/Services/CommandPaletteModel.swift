@@ -45,6 +45,19 @@ enum CommandPaletteSearch {
 
     private static let wordStarts: Set<Character> = [" ", "\t", "-", "/", "(", "·", ".", ","]
 
+    /// Whether the token starts a word anywhere in the title, not just at its first occurrence.
+    private static func hasWordStart(_ token: String, in text: String) -> Bool {
+        var from = text.startIndex
+        while from < text.endIndex, let range = text.range(of: token, range: from..<text.endIndex) {
+            if range.lowerBound != text.startIndex {
+                let previous = text[text.index(before: range.lowerBound)]
+                if wordStarts.contains(previous) { return true }
+            }
+            from = range.upperBound
+        }
+        return false
+    }
+
     private static func inOrder(_ text: String, _ token: String) -> Bool {
         var at = token.startIndex
         for char in text {
@@ -64,9 +77,10 @@ enum CommandPaletteSearch {
             var value: Int
             if title.hasPrefix(token) {
                 value = 100
-            } else if let range = title.range(of: token), range.lowerBound != title.startIndex {
-                let previous = title[title.index(before: range.lowerBound)]
-                value = wordStarts.contains(previous) ? 72 : 46
+            } else if hasWordStart(token, in: title) {
+                value = 72
+            } else if title.contains(token) {
+                value = 46
             } else if rest.contains(token) {
                 value = 30
             } else if inOrder(title, token) {

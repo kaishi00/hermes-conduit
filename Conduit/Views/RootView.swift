@@ -887,6 +887,7 @@ struct MainView: View {
         // palette up, it closes itself (CommandPaletteView).
         .onReceive(KeyboardCommands.paletteRequests) { _ in
             guard !showsCommandPalette, KeyboardCommands.nothingInFront else { return }
+            KeyboardCommands.paletteShowing = true
             showsCommandPalette = true
         }
         .overlay {
