@@ -873,6 +873,82 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         XCTAssertEqual(attempts, 1)
     }
 
+
+    /// The chat was idle on return. A different sender's turn starts between
+    /// that check and recovery of a send whose acknowledgement never came.
+    func testAnotherStartedInputDoesNotAnswerTheComposersSend() async throws {
+        for scenario in ["other", "same words", "persisted", "exact", "batch", "unavailable", "empty"] {
+            var operations = ChatResumeLifecycleOperations()
+            var probes = 0
+            var reads = 0
+            let text = "Question \(scenario)"
+            operations.probeActiveSessions = { _ in
+                probes += 1
+                let status = probes == 1 ? "idle" : "working"
+                return [LiveSessionStatus(runtimeSessionId: "sess-q", storedSessionId: "sess-q", status: status)]
+            }
+            operations.persistedTranscript = { _, _, _ in
+                reads += 1
+                if scenario == "unavailable" { return .unavailable }
+                var messages = [["id": "old", "role": "user", "content": "before"]]
+                if scenario == "persisted" || scenario == "same words" {
+                    messages.append(["id": "new", "role": "user", "content": text])
+                }
+                return .payload(["messages": messages,
+                                 "pagination": ["limit": 120, "offset": 0, "order": "latest", "returned": messages.count]])
+            }
+            operations.loadCatalog = { _, _ in throw URLError(.networkConnectionLost) }
+            let app = makeQueueAppState(operations: operations).appState
+            let socket = ClarifyFakeSocket()
+            let client = try await installAuthorityClient(app, socket: socket, transport: ClarifyFakeTransport())
+            defer { client.disconnect() }
+            app.activeSessionId = "sess-q"
+            app.sessions = [Self.session("sess-q")]
+            app.messages = [ChatMessage(id: "old", role: .user, content: "before", timestamp: "1")]
+            app.shownChat.durablePersistedRowIDs = ["old"]
+            app.turnState = .idle
+            app.turnStateIsStale = true
+            let sent = ClarifyGate()
+            socket.onSend = { sent.signal() }
+            socket.holdSendCompletion = true
+            let send = Task { @MainActor in await app.submitComposer(text: text) }
+            try await sent.wait("first typed send")
+            let frame = try requestFrame(socket, at: 0)
+            XCTAssertEqual(frame["method"] as? String, "prompt.submit")
+            let params = try XCTUnwrap(frame["params"] as? [String: Any])
+            let ownID = try XCTUnwrap(params["submission_id"] as? String)
+            XCTAssertEqual(params["text"] as? String, text)
+            let probe = ClarifyGate()
+            socket.onSend = { probe.signal() }
+            socket.holdSendCompletion = false
+            socket.releaseSends(error: URLError(.networkConnectionLost))
+            try await probe.wait("queue read")
+            let read = try requestFrame(socket, at: 1)
+            XCTAssertEqual(read["method"] as? String, "session.resume")
+            var other = Self.runningRow
+            if scenario == "same words" { other["text"] = text }
+            var rows = scenario == "exact" || scenario == "empty" ? [] : [other]
+            if scenario == "exact" || scenario == "batch" {
+                rows.append(["input_id": ownID, "admission_id": "adm-ours", "text": text, "status": "started", "sequence": 2])
+            }
+            socket.refusesEveryRequest = true
+            try deliverResult(on: socket, to: read, result: Self.running(rows))
+            let accepted = await send.value
+            let unconfirmed = ["other", "same words", "unavailable"].contains(scenario)
+            XCTAssertEqual(accepted, !unconfirmed, scenario)
+            XCTAssertEqual(app.sendFailureMark != nil, unconfirmed, scenario)
+            XCTAssertEqual(app.activeSessionId, "sess-q")
+            XCTAssertEqual((socket.sentTexts + socket.refusedTexts).filter { $0.contains("prompt.submit") }.count, 1)
+            if unconfirmed || scenario == "persisted" {
+                XCTAssertGreaterThanOrEqual(reads, 1, scenario)
+                XCTAssertNil(app.shownChat.locallyOwnedInFlightTurn, scenario)
+            } else {
+                XCTAssertEqual(reads, 0, scenario)
+            }
+            if scenario == "persisted" { XCTAssertEqual(app.turnState, .running) }
+        }
+    }
+
     func testThreeFollowUpsStayVisibleUntilTheirOwnQueuePush() async throws {
         let app = makeQueueAppState().appState
         let socket = ClarifyFakeSocket()

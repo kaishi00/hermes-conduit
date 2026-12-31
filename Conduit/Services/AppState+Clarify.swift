@@ -277,6 +277,15 @@ extension AppState {
                 fenced = true
                 return nil
             }
+            // An explicit empty remaining list, or an explicitly terminal
+            // outcome, wakes the authoritative wait list even if its chat
+            // was left meanwhile. Partial or omitted remaining is not proof
+            // that the whole request ended.
+            if outcome.isExpired {
+                scheduleNeedsYouRefreshAfterDecision()
+            } else if case .accepted(let remaining) = outcome, remaining?.isEmpty == true {
+                scheduleNeedsYouRefreshAfterDecision()
+            }
             // Recorded `resolved` while this send was out: a refusal of any
             // kind (expired, answered elsewhere, ended) reads as answered
             // elsewhere, once the last send of the request ends (3131).
@@ -298,6 +307,10 @@ extension AppState {
             guard profile == activeProfile, self.client === client else {
                 fenced = true
                 return nil
+            }
+            if resolvedInFlightClarifyRequests.contains(sendKey)
+                || Self.isExpiredPromptError(error) || HermesClient.isSessionNotFoundError(error) {
+                scheduleNeedsYouRefreshAfterDecision()
             }
             if resolvedInFlightClarifyRequests.contains(sendKey) {
                 // Hermes reported the request answered elsewhere while this
@@ -1879,6 +1892,7 @@ extension AppState {
                 rearmStaleSubmission(messageId: messageId, decisionKey: decisionKey, sessionId: current.sessionId)
                 return
             }
+            if target == .noLongerPending { scheduleNeedsYouRefreshAfterDecision() }
             guard let updatedIndex = messages.firstIndex(where: { $0.id == messageId }),
                   SessionPresentationCache.decisionKey(for: messages[updatedIndex]) == decisionKey else { return }
             // The next command replaced the card while the queue was read:
@@ -1947,6 +1961,9 @@ extension AppState {
                 )
                 return
             }
+            // All typed outcomes are terminal for the sent request. Read
+            // host truth even if the chat/card changed before this reply.
+            scheduleNeedsYouRefreshAfterDecision()
             guard let updatedIndex = messages.firstIndex(where: { $0.id == messageId }),
                   SessionPresentationCache.decisionKey(for: messages[updatedIndex]) == decisionKey else { return }
             // A legacy card the next command replaced in flight asks
@@ -1994,6 +2011,9 @@ extension AppState {
                     endedBecause: noLongerActive
                 )
                 return
+            }
+            if Self.isExpiredPromptError(error) || HermesClient.isSessionNotFoundError(error) {
+                scheduleNeedsYouRefreshAfterDecision()
             }
             guard let updatedIndex = messages.firstIndex(where: { $0.id == messageId }),
                   SessionPresentationCache.decisionKey(for: messages[updatedIndex]) == decisionKey else { return }

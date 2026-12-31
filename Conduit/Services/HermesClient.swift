@@ -2045,6 +2045,7 @@ final class HermesClient: ObservableObject {
         gatewayRefusesQueueVerbProfile = predecessor.gatewayRefusesQueueVerbProfile
         gatewayRefusesVoiceTurn = predecessor.gatewayRefusesVoiceTurn
         gatewayRefusesTitlePreview = predecessor.gatewayRefusesTitlePreview
+        gatewayRefusesNoAttachments = predecessor.gatewayRefusesNoAttachments
         gatewayRefusesQueued = predecessor.gatewayRefusesQueued
         gatewayRefusesHiddenPrompts = predecessor.gatewayRefusesHiddenPrompts
         gatewayRefusesCwdExplicit = predecessor.gatewayRefusesCwdExplicit
@@ -4537,6 +4538,7 @@ final class HermesClient: ObservableObject {
         stopping: String? = nil,
         hidden: Bool = false,
         titlePreview: String? = nil,
+        media: PromptMedia? = nil,
         receipt: PromptReceipt? = nil
     ) async throws -> PromptSubmissionOutcome {
         var params: [String: Any] = [
@@ -4568,7 +4570,9 @@ final class HermesClient: ObservableObject {
         // user meaning them again, never the lost one.
         let key = RetryKey(server: connection.baseUrl, profile: sessionProfile(for: sessionId) ?? profile,
                            session: sessionId)
-        let paths = Self.authorityStagedImages[sessionId]?.compactMap { $0["path"] } ?? []
+        // One snapshot for this invocation and all its existing shape retries.
+        let stagedImages = try media?.take(for: self, session: sessionId, hidden: hidden) ?? []
+        let paths = stagedImages.compactMap { $0["path"] }
         let now = Date()
         Self.unansweredSubmissions = Self.unansweredSubmissions.filter {
             now.timeIntervalSince($0.value.at) < Self.unansweredSubmissionWindow
@@ -4583,11 +4587,6 @@ final class HermesClient: ObservableObject {
                 id: submissionID, at: now, text: text, stagedPaths: paths
             )
         }
-        // The chat's staged images go with its next message, as the
-        // dashboard sends its own held ones; a hidden turn isn't the
-        // user's message.
-        let stagedImages = hidden || !speaksSessionAuthority
-            ? [] : (Self.authorityStagedImages.removeValue(forKey: sessionId) ?? [])
         var sentToAuthority = false
         // Read before each send, from the client sending it: an idle send's
         // own turn can start before its receipt comes back.
@@ -4608,12 +4607,23 @@ final class HermesClient: ObservableObject {
                 let via = socketHolder
                 joinsRunningTurn = via.authorityRunningSessions.contains(sessionId)
                 answer = try await via.shapedRPC(timeout: Self.promptSubmitTimeout) { authority in
+                    if !stagedImages.isEmpty {
+                        guard authority else { throw MediaNotSent() }
+                        try media?.verify(via, session: sessionId)
+                    }
                     sentToAuthority = authority
                     var shaped = current
                     if authority {
                         shaped["submission_id"] = submissionID
                         receipt?.submissionID = submissionID
-                        if !stagedImages.isEmpty { shaped["attachments"] = stagedImages }
+                        // Omitting this key asks Hermes to adopt any pending upload
+                        // on this socket. Null explicitly means none. An empty array
+                        // is invalid, and the dashboard does not accept this field.
+                        if !stagedImages.isEmpty {
+                            shaped["attachments"] = stagedImages
+                        } else if !via.gatewayRefusesNoAttachments {
+                            shaped["attachments"] = NSNull()
+                        }
                         receipt?.stopsTurn = stops != nil
                         if let stops {
                             // The authority takes one or the other.
@@ -4633,6 +4643,13 @@ final class HermesClient: ObservableObject {
                 gatewayRefusesTitlePreview = true
                 socketHolder.gatewayRefusesTitlePreview = true
                 params.removeValue(forKey: "title_preview")
+            } catch let error as RpcError where stagedImages.isEmpty && !socketHolder.gatewayRefusesNoAttachments
+                && (error.refusesUnknownParam("attachments")
+                    || (error.code == 4001 && error.reason == "invalid_params" && error.fields == nil)) {
+                // A Hermes that takes only a list there: a message with no
+                // files goes without the key, as it did before.
+                gatewayRefusesNoAttachments = true
+                socketHolder.gatewayRefusesNoAttachments = true
             } catch let error as RpcError where stopped != nil && error.refusesUnknownParam("interrupt_admission_id") {
                 // Nothing was admitted: the same send, under the same id, waits its turn.
                 stopped = nil
@@ -4820,6 +4837,9 @@ final class HermesClient: ObservableObject {
 
     /// Set once this gateway refused `prompt.submit`'s `title_preview` key.
     private var gatewayRefusesTitlePreview = false
+
+    /// Set once this gateway refused a null `attachments` on `prompt.submit`.
+    private var gatewayRefusesNoAttachments = false
 
     /// Set once this gateway refused `prompt.submit`'s `queued` key.
     /// Internal so tests can stand in for that refusal.
@@ -6270,7 +6290,8 @@ final class HermesClient: ObservableObject {
 
     // MARK: - Attachments
 
-    func attachImage(_ sessionId: String, base64: String, filename: String) async throws -> String? {
+    func attachImage(_ sessionId: String, base64: String, filename: String, media: PromptMedia? = nil) async throws -> String? {
+        try media?.verify(self, session: sessionId)
         let result = try await rpc("image.attach_bytes", params: [
             "session_id": sessionId,
             "content_base64": base64,
@@ -6281,7 +6302,7 @@ final class HermesClient: ObservableObject {
         // authority only stages it, and the prompt names it.
         if speaksSessionAuthority, let path, !path.isEmpty,
            let mime = result.objectValue?["mime"]?.stringValue, !mime.isEmpty {
-            Self.authorityStagedImages[sessionId, default: []].append(["path": path, "mime": mime])
+            try media?.append(path: path, mime: mime, client: self, session: sessionId)
         }
         return path
     }
@@ -6294,7 +6315,8 @@ final class HermesClient: ObservableObject {
     /// its `attachments`, so `detachImage` takes it back. Returns the staged
     /// path. A Hermes without the method throws -32601
     /// (`isNativeClipRefusal`), and the clip goes as a file instead.
-    func attachMedia(_ sessionId: String, base64: String, filename: String) async throws -> String? {
+    func attachMedia(_ sessionId: String, base64: String, filename: String, media: PromptMedia? = nil) async throws -> String? {
+        try media?.verify(self, session: sessionId)
         let result = try await rpc("media.attach_bytes", params: [
             "session_id": sessionId,
             "content_base64": base64,
@@ -6303,7 +6325,7 @@ final class HermesClient: ObservableObject {
         let path = result.objectValue?["path"]?.stringValue
         if speaksSessionAuthority, let path, !path.isEmpty,
            let mime = result.objectValue?["mime"]?.stringValue, !mime.isEmpty {
-            Self.authorityStagedImages[sessionId, default: []].append(["path": path, "mime": mime])
+            try media?.append(path: path, mime: mime, client: self, session: sessionId)
         }
         return path
     }
@@ -6332,11 +6354,52 @@ final class HermesClient: ObservableObject {
             || (rpcError.code == 4001 && rpcError.reason == "invalid_params")
     }
 
-    /// Images staged on the authority for each chat's next prompt, as
-    /// `prompt.submit`'s `attachments` names them. Shared by every client,
-    /// like the dashboard's own list, so a reconnect between staging and
-    /// sending keeps them.
-    @MainActor private static var authorityStagedImages: [String: [[String: String]]] = [:]
+    /// A local ownership check failed before dispatch. This is a definite
+    /// refusal, never an ambiguous transport cancellation.
+    struct MediaNotSent: Error {}
+
+    /// One composer operation owns its authority uploads. Other sends, even
+    /// to this same chat while an upload awaits, have no way to claim them.
+    @MainActor final class PromptMedia {
+        private let sender: HermesClient
+        private let session: String
+        private let profile: String?
+        private var images: [[String: String]] = []
+        private var consumed = false
+
+        init(_ sender: HermesClient, session: String) {
+            self.sender = sender
+            self.session = session
+            profile = sender.sessionProfile(for: session) ?? sender.profile
+        }
+
+        fileprivate func verify(_ client: HermesClient, session: String) throws {
+            guard self.session == session,
+                  sender === client || sender.socketHolder === client,
+                  profile == (client.sessionProfile(for: session) ?? client.profile)
+            else { throw MediaNotSent() }
+        }
+
+        fileprivate func append(path: String, mime: String, client: HermesClient, session: String) throws {
+            try verify(client, session: session)
+            guard !consumed else { throw MediaNotSent() }
+            images.append(["path": path, "mime": mime])
+        }
+
+        fileprivate func take(for client: HermesClient, session: String, hidden: Bool) throws -> [[String: String]] {
+            guard !consumed else { throw MediaNotSent() }
+            guard !images.isEmpty else { return [] }
+            try verify(client, session: session)
+            guard !Task.isCancelled else { throw MediaNotSent() }
+            guard !hidden, client.speaksSessionAuthority else { throw MediaNotSent() }
+            consumed = true
+            return images
+        }
+
+        fileprivate func remove(_ path: String) {
+            images.removeAll { $0["path"] == path }
+        }
+    }
 
     /// The immediate retry hint is separate from each request’s proof of delivery.
     private struct RetryKey: Hashable {
@@ -6356,13 +6419,10 @@ final class HermesClient: ObservableObject {
 
     /// Takes back an image staged with `attachImage` before any prompt
     /// used it. On the authority nothing holds it but the next prompt.
-    func detachImage(_ sessionId: String, path: String) async throws {
-        if Self.authorityStagedImages[sessionId]?.contains(where: { $0["path"] == path }) == true {
-            Self.authorityStagedImages[sessionId]?.removeAll { $0["path"] == path }
-            if Self.authorityStagedImages[sessionId]?.isEmpty == true {
-                Self.authorityStagedImages.removeValue(forKey: sessionId)
-            }
-            return
+    func detachImage(_ sessionId: String, path: String, media: PromptMedia? = nil) async throws {
+        if let media {
+            try media.verify(self, session: sessionId)
+            media.remove(path)
         }
         guard !speaksSessionAuthority else { return }
         _ = try await rpc("image.detach", params: [

@@ -10,6 +10,7 @@
 //
 
 import XCTest
+import UserNotifications
 @testable import Conduit
 
 @MainActor
@@ -66,6 +67,64 @@ final class NotificationClearTests: XCTestCase {
         if let dashboard { routing["dashboard_id"] = dashboard }
         if let gateway { routing["gateway_id"] = gateway }
         return NotificationClearTarget.parse(from: ["conduit": routing])
+    }
+
+    func testOnlyWellFormedScopedWaitingClearsWakeNeedsYouRead() {
+        let gateways: [UUID: Set<String>] = [dashboardA: ["gw-a"], dashboardB: ["gw-b"]]
+        func wakes(kind: String = "waiting", dashboard: Any? = nil, gateway: Any? = nil,
+                   sessions: [String] = ["same-session"]) -> Bool {
+            var routing: [String: Any] = ["type": "notifications.clear",
+                                          "clear": ["kind": kind, "session_ids": sessions]]
+            if let dashboard { routing["dashboard_id"] = dashboard }
+            if let gateway { routing["gateway_id"] = gateway }
+            return NotificationClearTarget.requestsNeedsYouRefresh(from: ["conduit": routing], dashboardGateways: gateways)
+        }
+        XCTAssertTrue(wakes(dashboard: dashboardA.uuidString))
+        XCTAssertTrue(wakes(dashboard: dashboardB.uuidString, gateway: "gw-b"))
+        XCTAssertTrue(wakes(gateway: "gw-a"))
+        XCTAssertFalse(wakes()) // no fallback to the active dashboard for an unscoped hint
+        XCTAssertFalse(wakes(kind: "completion", dashboard: dashboardA.uuidString))
+        XCTAssertFalse(wakes(dashboard: UUID().uuidString, gateway: "gw-a"))
+        XCTAssertFalse(wakes(dashboard: dashboardA.uuidString, gateway: "gw-b"))
+        XCTAssertFalse(wakes(gateway: "unknown"))
+        XCTAssertFalse(wakes(dashboard: "not-a-uuid", gateway: "gw-a"))
+        XCTAssertFalse(wakes(dashboard: 17, gateway: "gw-a"))
+        XCTAssertFalse(wakes(dashboard: dashboardA.uuidString, gateway: 17))
+        XCTAssertFalse(wakes(dashboard: dashboardA.uuidString, sessions: []))
+    }
+
+    func testScopedWaitingClearWakesEmptyNotificationCenterAndCoalescesBurst() async throws {
+        let defaults = makeScratchDefaults("NeedsYouClearWake")
+        let host = SavedDashboard(id: UUID(), label: "Synthetic", normalizedURL: "https://needs-you.invalid")
+        let app = AppState(defaults: defaults, loadSavedConnection: false,
+                           dashboardRegistry: SavedDashboardRegistry(activeDashboardID: host.id, dashboards: [host]),
+                           clearSessionPresentationCache: {}, sessionPresentationCache: SessionPresentationCache(defaults: defaults))
+        app.notifierPlugin = NotifierPluginStatus(state: .reported(version: "0.316.0", capabilities: [NeedsYouStore.capability]))
+        app.isConnected = true
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1", dashboardID: host.id)
+        defer { held.shutdown() }
+        app.dashboardTicketBridge = held.bridge
+        let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
+        XCTAssertTrue(delivered.isEmpty, "run on the fresh disposable test simulator")
+        let push: [AnyHashable: Any] = ["conduit": ["type": "notifications.clear", "dashboard_id": host.id.uuidString,
+                                                   "clear": ["kind": "waiting", "session_ids": ["synthetic-chat"]]]]
+        let removed = await app.handleNotificationClearPush(push)
+        XCTAssertFalse(removed, "no delivered notification was removed")
+        _ = try await held.requests(1, method: "GET", path: NeedsYouStore.path)
+        let removedAgain = await app.handleNotificationClearPush(push)
+        let removedThird = await app.handleNotificationClearPush(push)
+        XCTAssertFalse(removedAgain)
+        XCTAssertFalse(removedThird)
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertEqual(held.sent.filter { $0.path == NeedsYouStore.path }.count, 1, "never overlap a held read")
+        try await held.answer(["waiting": [], "questions": []], toPathEnding: NeedsYouStore.path)
+        _ = try await held.requests(2, method: "GET", path: NeedsYouStore.path)
+        try await held.answer(["waiting": [], "questions": []], toPathEnding: NeedsYouStore.path)
+        for _ in 0..<1_000 where app.needsYou.isReading {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(app.needsYou.isReading)
+        XCTAssertEqual(held.sent.filter { $0.path == NeedsYouStore.path }.count, 2, "burst queues only one extra pass")
     }
 
     // MARK: - Parsing the background clear push

@@ -460,17 +460,6 @@ struct ChatView: View {
                 isShowing: docksShowing
             )
             .modifier(OpenChatAnnouncer(isShown: docksShowing && !shell.isChatCovered))
-            // Show reply speed: each reply's tokens per second, read for its row.
-            // It draws nothing; it hangs off the background work dock only for a place
-            // in this stack, so moving that dock takes the reader with it.
-            .background {
-                ReplySpeedReader(
-                    appState: appState,
-                    openChatID: appState.activeSessionId,
-                    isBusy: appState.chatOnScreenIsBusy,
-                    isShowing: docksShowing
-                )
-            }
             // The chat's bot controlling one of the user's computers, with Stop
             // (Control from Hermes, plugin 0.205+).
             ChatPcControlDock(
@@ -532,6 +521,16 @@ struct ChatView: View {
         .chatFoldDeck(foldDeck)
         .animation(ConduitMotion.ease(reduceMotion: composerReduceMotion), value: cardInDeckID)
         .background { DeckCardErrors(cardInDeck: cardInDeckID) }
+        // The work dock has no view for an idle chat with no background work.
+        // Keep the reader on the bar so it also runs then and as a turn ends.
+        .background {
+            ReplySpeedReader(
+                appState: appState,
+                openChatID: appState.activeSessionId,
+                isBusy: appState.chatOnScreenIsBusy,
+                isShowing: docksShowing
+            )
+        }
         // ⌘. stops the reply, as the composer's Stop does, a draft in the
         // field or not. Only the chat on screen: a hidden tab keeps its
         // screens mounted, split Settings covers the chat without taking it

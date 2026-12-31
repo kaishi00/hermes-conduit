@@ -21,6 +21,21 @@ extension AppState {
     func handleNotificationClearPush(_ userInfo: [AnyHashable: Any]) async -> Bool {
         guard let clear = NotificationClearTarget.parse(from: userInfo),
               !clear.isMalformed, !clear.hasMalformedDashboardID else { return false }
+        // A waiting clear can arrive with no delivered notification (for
+        // example while the chat is open). Read the list independently of
+        // Notification Center's result, but only for an explicitly named
+        // saved dashboard the screen currently reads, or its known gateway.
+        if isSceneActive {
+            var dashboards = keptDashboardRuntimes.keys.filter { isInCombinedGroup($0) }
+            if let dashboard = dashboardIDOnScreen { dashboards.append(dashboard) }
+            var gateways: [UUID: Set<String>] = [:]
+            for dashboard in dashboards where savedDashboardRegistry.dashboards.contains(where: { $0.id == dashboard }) {
+                gateways[dashboard] = relayGatewayIDs(of: dashboard)
+            }
+            if NotificationClearTarget.requestsNeedsYouRefresh(from: userInfo, dashboardGateways: gateways) {
+                scheduleNeedsYouRefreshAfterDecision()
+            }
+        }
         let center = UNUserNotificationCenter.current()
         let delivered = await center.deliveredNotifications()
         guard !delivered.isEmpty else { return false }
