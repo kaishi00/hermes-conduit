@@ -1098,6 +1098,16 @@ enum PhoneChangeWording {
             parts.append(dueAllDay ? due.formatted(date: .abbreviated, time: .omitted) : due.formatted(date: .abbreviated, time: .shortened))
         }
         if let location = change.fields.location, !location.isEmpty { parts.append(location) }
+        if let pa = change.fields.placeAlarm {
+            let key = pa.proximity == "leave"
+                ? AppLocalization.string("leaving %@", table: .phone)
+                : AppLocalization.string("arriving at %@", table: .phone)
+            parts.append(String(format: key, pa.name))
+        } else if change.kind == .updateReminder, change.fields.mentionsPlaceAlarm {
+            // Updates only: the host sends every new reminder without a
+            // place alarm as null.
+            parts.append(AppLocalization.string("removes the place alarm", table: .phone))
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -1163,6 +1173,11 @@ struct PhoneChangeCard: View {
     let waiting: Int
     /// A photo Hermes asks for, from the library, so the user sees it before Send.
     var photo: (@MainActor (String) async -> UIImage?)?
+    /// What a place alarm's name matches on this iPhone.
+    var lookUpPlace: @MainActor (String) async throws -> PhoneResolvedPlace = { try await EventKitPhoneSource.lookUpPlace($0) }
+    /// Where the place alarm goes: what its name matched, or the user's
+    /// pick. Kept by the engine, so a spoken yes uses it too.
+    @Binding var place: PhoneResolvedPlace?
     let answer: (Bool) -> Void
     /// A long shortcut input, shown whole before the user taps Run.
     @State private var showsFullInput = false
@@ -1179,6 +1194,9 @@ struct PhoneChangeCard: View {
         prompt.change.kind == .sendPhoto && (picture == nil || pictureFor != prompt.id)
     }
 
+    /// A place alarm is approved only once the user sees where it goes off.
+    private var waitsForPlace: Bool { prompt.change.fields.placeAlarm != nil && place == nil }
+
     var body: some View {
         let change = prompt.change
         VStack(alignment: .leading, spacing: 10) {
@@ -1188,6 +1206,9 @@ struct PhoneChangeCard: View {
             if !detail.isEmpty {
                 Text(detail)
                     .scaledFont(.subheadline)
+            }
+            if let placeAlarm = change.fields.placeAlarm {
+                PhonePlaceMatchRow(name: placeAlarm.name, place: $place, lookUp: lookUpPlace)
             }
             if change.kind == .runShortcut, let input = PhoneChangeWording.longShortcutInput(change.fields) {
                 if showsFullInput {
@@ -1278,7 +1299,9 @@ struct PhoneChangeCard: View {
                         .foregroundStyle(Color.white)
                 }
                 .conduitGlassControl(cornerRadius: 14, tint: PhoneChangeWording.isRemoval(change.kind) ? .red : .conduitAccent, prominent: true)
-                .disabled(waitsForPicture)
+                .disabled(waitsForPicture || waitsForPlace)
+                // The tinted glass looks the same disabled.
+                .opacity(waitsForPlace ? 0.5 : 1)
                 .accessibilityIdentifier("phone.change.approve")
             }
             if waiting > 1 {
@@ -1343,7 +1366,11 @@ struct PhoneChangeOverlay: View {
         VStack(spacing: 8) {
             if let prompt = engine.prompts.first {
                 PhoneChangeCard(prompt: prompt, waiting: engine.prompts.count,
-                                photo: { [engine] id in await engine.photoSource.thumbnail(photoID: id, side: 260) }) { approve in
+                                photo: { [engine] id in await engine.photoSource.thumbnail(photoID: id, side: 260) },
+                                place: Binding(
+                                    get: { [engine] in engine.prompts.first { $0.id == prompt.id }?.change.fields.placeAlarm?.chosen },
+                                    set: { [engine] in engine.showPlace($0, for: prompt.id) }
+                                )) { approve in
                     Task { await appState.answerPhoneChange(prompt, approve: approve) }
                 }
                 // Each request its own card, so nothing (a photo) carries over.
