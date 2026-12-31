@@ -3230,6 +3230,7 @@ final class AppState: ObservableObject {
         let sent = await sendMessage(
             LocalLiveProtocol.freezeSnapshotPrompt,
             attachments: [photo],
+            queued: turnState.isRunning,
             preservesRunningTurn: true
         )
         guard sent else {

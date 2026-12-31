@@ -157,20 +157,34 @@ final class LocalLiveVideoController: ObservableObject {
     }
 
     func flipCamera() {
-        cameraPosition = (cameraPosition == .back) ? .front : .back
-        guard isStreaming else { return }
-        onStateChanged?(true, "camera", cameraLabel)
+        let targetPosition: AVCaptureDevice.Position = (cameraPosition == .back) ? .front : .back
+        guard isStreaming else {
+            cameraPosition = targetPosition
+            return
+        }
         let generation = captureGeneration
         if forceSyntheticCapture {
+            cameraPosition = targetPosition
+            onStateChanged?(true, "camera", cameraLabel)
             emitSyntheticFrame(generation: generation)
             return
         }
         #if targetEnvironment(simulator)
+        cameraPosition = targetPosition
+        onStateChanged?(true, "camera", cameraLabel)
         emitSyntheticFrame(generation: generation)
         #else
         if let worker {
-            worker.switchCamera(to: cameraPosition)
+            worker.switchCamera(to: targetPosition) { [weak self] succeeded in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isStreaming, self.captureGeneration == generation, succeeded else { return }
+                    self.cameraPosition = targetPosition
+                    self.onStateChanged?(true, "camera", self.cameraLabel)
+                }
+            }
         } else {
+            cameraPosition = targetPosition
+            onStateChanged?(true, "camera", cameraLabel)
             emitSyntheticFrame(generation: generation)
         }
         #endif
@@ -362,24 +376,31 @@ private final class LocalLiveCameraWorker: NSObject, AVCaptureVideoDataOutputSam
         }
     }
 
-    func switchCamera(to position: AVCaptureDevice.Position) {
+    func switchCamera(to position: AVCaptureDevice.Position, completion: @escaping @Sendable (Bool) -> Void) {
         queue.async { [weak self] in
-            guard let self else { return }
+            guard let self else {
+                completion(false)
+                return
+            }
             let previousPosition = self.currentPosition
             let previousInputs = self.session.inputs
             self.session.beginConfiguration()
             for input in previousInputs {
                 self.session.removeInput(input)
             }
+            let succeeded: Bool
             if self.installVideoInput(position: position) {
                 self.currentPosition = position
+                succeeded = true
             } else {
                 self.currentPosition = previousPosition
                 for input in previousInputs where self.session.canAddInput(input) {
                     self.session.addInput(input)
                 }
+                succeeded = false
             }
             self.session.commitConfiguration()
+            completion(succeeded)
         }
     }
 
