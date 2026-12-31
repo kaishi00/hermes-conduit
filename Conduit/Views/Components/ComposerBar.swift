@@ -1075,7 +1075,7 @@ struct ComposerBar: View {
                     || !attachments.isEmpty
                     || pendingScreenshot != nil
                     || otherQuotesHaveComment
-                let canSendNow = chat.composerIsEnabled
+                let canSendNow = chat.composerTakesText
                     && !isStagingDrop
                     && !(dictation.isDictating || dictation.isStarting || dictation.isTranscribing)
                 ComposerQuoteCommentSheet(
