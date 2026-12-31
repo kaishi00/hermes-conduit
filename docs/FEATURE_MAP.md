@@ -2216,7 +2216,7 @@ started any other way (the button, the watch face complication, Siri and the Act
 **Open gaps**
 - Native iPhone/desktop retrieval not implemented. Some Graph cue formats cannot be parsed by the local reviewer. Live tenant interoperability remains untested.
 
-**Checked:** 2026-12-31, notifier base 615ed53, iOS main 36e09dd; candidate not yet submitted.
+**Checked:** 2026-12-31, #5711 and notifier#2185 (approved existing transcript export).
 
 ## Calls from Hermes
 
