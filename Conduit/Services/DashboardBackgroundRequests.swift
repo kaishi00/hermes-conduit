@@ -83,7 +83,7 @@ extension DashboardTicketBridge {
         timeoutMilliseconds: Int = 12_000,
         maxResponseBytes: Int = DataURLLimits.maxJSONResponseBytes,
         beforeSend: (@MainActor @Sendable () throws -> Void)? = nil,
-        raisesDroppedTransport: Bool = false,
+        raisesUnansweredRead: Bool = false,
         // Lets the caller read an accepted 2xx answer whose body decides ok.
         acceptAfterSwitch: Bool = false
     ) async throws -> [String: Any] {
@@ -136,11 +136,10 @@ extension DashboardTicketBridge {
             // What the page's fetch reports for a network failure or its
             // abort: status 0.
             let failure = DashboardTicketBridgeError.http(status: 0, detail: error.localizedDescription)
-            // A read that may be asked again learns the death by its code,
-            // which every locale and host keeps; the caller still hears the
-            // same words (#4845).
-            if raisesDroppedTransport, DashboardTicketBridge.droppedTransportCodes.contains(error.code) {
-                throw DashboardDroppedTransport(failure: failure)
+            // A read learns what failed by its code, which every locale and
+            // host keeps; the caller still hears the same words (#4845).
+            if raisesUnansweredRead {
+                throw DashboardUnansweredRead(failure: failure, code: error.code)
             }
             throw failure
         }
@@ -485,9 +484,14 @@ enum DashboardBackgroundSession {
     }
 }
 
-/// A read's request that died in transport on the page-free path, raised
-/// only to `sendJSON`'s one retry (`raisesDroppedTransport`), which hands
-/// `failure`, the words every caller already hears, on once it gives up.
-struct DashboardDroppedTransport: Error {
+/// A read URLSession failed on the page-free path, raised only to
+/// `sendJSON` (`raisesUnansweredRead`), which asks again when `code` says it
+/// may, and hands on `failure`, the words every caller already hears, once
+/// it gives up.
+struct DashboardUnansweredRead: Error {
     let failure: DashboardTicketBridgeError
+    let code: URLError.Code
+
+    /// The code as the Connection timeline names it: no host, no text.
+    var cause: String { ConnectionTimeline.summary(of: URLError(code)) }
 }

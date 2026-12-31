@@ -560,12 +560,19 @@ extension AppState {
                     .map(\.normalizedURL) ?? []
             }
         )
-        return DashboardTicketBridge(
+        let bridge = DashboardTicketBridge(
             baseURL: normalized,
             cloudflareAccess: access,
             dashboardID: dashboardID,
             requestAuthorizer: requestAuthorizer
         )
+        // Here, so a combined dashboard signed in quietly says its steps too
+        // once it is the one on screen.
+        bridge.onPageEvent = { [weak self, weak bridge] event in
+            guard let self, let bridge, self.dashboardTicketBridge === bridge else { return }
+            self.noteConnectionStep(event)
+        }
+        return bridge
     }
 
     func prepareDashboardBridge(for baseUrl: String) {
@@ -588,10 +595,6 @@ extension AppState {
             }
             dashboardTicketBridge?.invalidate()
             let bridge = makeDashboardBridge(normalizedURL: normalized, dashboardID: dashboardID, access: access)
-            bridge.onPageEvent = { [weak self, weak bridge] event in
-                guard let self, let bridge, self.dashboardTicketBridge === bridge else { return }
-                self.noteConnectionStep(event)
-            }
             // Early reads through the bridge this replaces are no one's now.
             startupReads.clear()
             dashboardTicketBridge = bridge

@@ -392,7 +392,8 @@ extension AppState {
     /// The newest rows of the open chat, which sits idle here, merged under
     /// what's drawn; the whole chat only where they can't tell, and only
     /// while the registry says nothing runs there.
-    private func readNewestRows(sessionID: String) async {
+    /// `registryFailed` is told when the registry couldn't be asked.
+    private func readNewestRows(sessionID: String, registryFailed: (@MainActor () -> Void)? = nil) async {
         let probe = LiveSessionStatus(runtimeSessionId: sessionID, storedSessionId: sessionID, status: "idle")
         let token = beginReconciliation()
         await reconcileForegroundCrossSurfaceActivity(
@@ -402,7 +403,7 @@ extension AppState {
             reconciliationToken: token,
             automaticWorkToken: nil,
             // A turn begun since would lose its stream to a resume.
-            resumeFallbackAllowed: { await self.openChatIsIdleOnServer(sessionID) }
+            resumeFallbackAllowed: { await self.openChatIsIdleOnServer(sessionID, registryFailed: registryFailed) }
         )
     }
 
@@ -521,6 +522,21 @@ extension AppState {
                       appState.activeBotChatProfile == profile else { return }
                 appState.shownChat.chatUpdateFailed = true
             }
+            /// The read worked and its page can't be told from the rows
+            /// shown: tried again as a failure is (a row may not be stored
+            /// yet), then the chat is read again as Retry reads it. Nothing
+            /// failed, so nothing says so unless that read does.
+            @MainActor func noteUnproven() async {
+                guard appState.botChatTailRead.noteFailed(generation: generation, at: appState.chatSyncNow()),
+                      isCurrent() else { return }
+                // A turn running there ends in a change that asks again. A
+                // registry that couldn't be read leaves nothing to: that is
+                // a failed check, with its Retry.
+                var registryFailed = false
+                await appState.readNewestRows(sessionID: sessionID) { registryFailed = true }
+                guard registryFailed, isCurrent() else { return }
+                appState.shownChat.chatUpdateFailed = true
+            }
             guard isCurrent() else { return }
             let frontier = appState.shownChat.durablePersistedRowIDs
             let messageIDs = Set(appState.messages.map(\.id))
@@ -530,7 +546,9 @@ extension AppState {
             // (derived ids) or local display rows (notes, call cards), which
             // the page never holds, so they can't anchor it. A user row that
             // isn't stored (a send left unconfirmed) has a stored twin the
-            // page would add again, so the tail stays unanchored past it.
+            // page would add again, so the tail stays unanchored past it:
+            // every message sent here is one until the chat is read whole,
+            // and its words place it on the page (rowsPastShownTail).
             let durableIndex = appState.messages.lastIndex { frontier.contains($0.id) }
             let unstoredUserRow = appState.messages[(durableIndex.map { $0 + 1 } ?? 0)...]
                 .contains { $0.role == .user }
@@ -561,6 +579,9 @@ extension AppState {
                 appState.botChatTailRead.noteRead(generation: generation)
                 return
             }
+            let pastShown = unstoredUserRow
+                ? AppState.rowsPastShownTail(appState.messages, durableIDs: frontier, chatWasEmpty: wasEmpty, in: transcript)
+                : nil
             let rows: [ChatMessage]
             switch appState.foregroundFreshnessVerdict(
                 outcome, localFrontier: frontier, localMessageIDs: messageIDs, lastLocalMessageID: anchor,
@@ -596,11 +617,14 @@ extension AppState {
                 appState.botChatTailRead.noteRead(generation: generation)
                 appState.shownChat.chatUpdateFailed = false
                 return
+            case .inconclusive where pastShown != nil:
+                // The messages sent here and their replies are the page's
+                // own: only what the page holds after them is new.
+                rows = pastShown ?? []
             default:
                 // No ordering proof yet (the tail not anchored, or the
-                // anchor past the newest page): asked again like a failed
-                // read, and given up with it.
-                noteFailed()
+                // anchor past the newest page).
+                await noteUnproven()
                 return
             }
             appState.botChatTailRead.noteRead(generation: generation)
@@ -620,6 +644,58 @@ extension AppState {
     /// wait like any unproven one (#3443).
     static func unconfirmedSendTailSettles(on transcript: PersistedSessionTranscript) -> Bool {
         orderingFrontier(from: transcript).isPositivelyEmpty
+    }
+
+    /// The page's rows after the ones `shown` ends on, where those were
+    /// sent or streamed here and carry no stored id yet: their words, in
+    /// order, are the page's words after the newest stored row shown. A
+    /// reply can be cut into rows differently live and stored, so the words
+    /// are compared run together, a user row's start and end marked. Nil when
+    /// the page doesn't hold them, or doesn't reach back to that stored row.
+    static func rowsPastShownTail(
+        _ shown: [ChatMessage], durableIDs: Set<String>, chatWasEmpty: Bool, in transcript: PersistedSessionTranscript
+    ) -> [ChatMessage]? {
+        let page = transcript.messages
+        let start: Int
+        let unstored: ArraySlice<ChatMessage>
+        if let durable = shown.lastIndex(where: { durableIDs.contains($0.id) }) {
+            guard let anchor = page.lastIndex(where: { $0.id == shown[durable].id }) else { return nil }
+            start = anchor + 1
+            unstored = shown[(durable + 1)...]
+        } else {
+            // Nothing stored was shown: only a chat proven empty, read whole.
+            guard chatWasEmpty, let info = transcript.page,
+                  !info.mayHaveOlderRows(fetchedRowCount: info.rawReturned) else { return nil }
+            start = page.startIndex
+            unstored = shown[...]
+        }
+        func words(_ row: ChatMessage) -> String {
+            switch row.role {
+            case .user:
+                return "\u{1}" + MessageNormalizer.sentText(row).filter { !$0.isWhitespace } + "\u{2}"
+            case .assistant where row.isAssistantReply:
+                return row.content.filter { !$0.isWhitespace }
+            default:
+                return ""
+            }
+        }
+        let expected = unstored.map(words).joined()
+        guard !expected.isEmpty else { return nil }
+        var read = ""
+        for index in start..<page.endIndex {
+            read += words(page[index])
+            guard expected.hasPrefix(read) else { return nil }
+            guard read == expected else { continue }
+            let held = Set(shown.map(\.id))
+            // A notice shown live has another id than its stored row.
+            let notices = Set(unstored.filter { $0.role == .system }.map(\.content))
+            let rest = page[(index + 1)...].filter {
+                !held.contains($0.id) && !($0.role == .system && notices.contains($0.content))
+            }
+            // Steps alone after the last words are the shown turn's own.
+            return rest.contains { $0.role == .system || !words($0).isEmpty } ? Array(rest) : []
+        }
+        return nil
     }
 
     /// Hermes announced a user message in a chat (`user.message`). Every
@@ -921,7 +997,7 @@ extension AppState {
     }
 
     /// A fresh registry read: nothing of the open chat runs or starts.
-    func openChatIsIdleOnServer(_ sessionID: String) async -> Bool {
+    func openChatIsIdleOnServer(_ sessionID: String, registryFailed: (@MainActor () -> Void)? = nil) async -> Bool {
         guard let client else { return false }
         // A send here during the read changes the local turn; the idle
         // answer is then stale, and a resume would take the new turn's stream.
@@ -936,6 +1012,7 @@ extension AppState {
                 rows = try await client.activeSessions(inProfile: activeBotChatProfile)
             }
         } catch {
+            registryFailed?()
             return false
         }
         guard self.client === client, activeSessionId == sessionID,
