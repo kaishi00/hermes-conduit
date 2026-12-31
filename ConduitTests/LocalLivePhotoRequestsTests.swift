@@ -123,6 +123,16 @@ final class LocalLivePhotoRequestsTests: XCTestCase {
         let third = await failing.value
         XCTAssertEqual(third, .failed("No chat yet."), "nobody sees the card for another try")
         XCTAssertNil(requests.request)
+
+        let reopened = await ask(requests, "d")
+        let seen = try XCTUnwrap(requests.request)
+        XCTAssertTrue(requests.startSending(seen))
+        requests.hide()
+        requests.show()
+        requests.finishSending(seen, failure: "No chat yet.", seen: false)
+        XCTAssertEqual(requests.request, seen, "back on screen, it stays for another try")
+        requests.end()
+        _ = await reopened.value
     }
 
     func testACallThatEndsWhileAPictureIsSentFreesTheNextOne() async throws {

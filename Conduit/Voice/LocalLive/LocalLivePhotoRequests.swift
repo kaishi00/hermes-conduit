@@ -74,6 +74,9 @@ final class LocalLivePhotoRequests: ObservableObject {
         if isSending { hidWhileSending = true } else { settle(.notOnScreen) }
     }
 
+    /// The card is on screen again.
+    func show() { hidWhileSending = false }
+
     /// Whether `asked` is still the one on the card and not being sent yet;
     /// from here its picture is.
     func startSending(_ asked: Request) -> Bool {
@@ -189,6 +192,11 @@ struct LocalLivePhotoRequestPanel: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                 requests.hide()
             }
+            // Back on screen before its picture failed: the card stays for another try.
+            .onAppear { requests.show() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                requests.show()
+            }
         }
     }
 
@@ -228,6 +236,8 @@ private struct LocalLivePhotoRequestCard: View {
     let onCamera: (Bool) -> Void
     let onDecline: () -> Void
 
+    private static let reasonMaxHeight: CGFloat = 120
+    @State private var reasonHeight: CGFloat = 0
     @State private var showsCamera = false
     /// The conversation the Camera was opened for.
     @State private var target: VoicePhotoTarget?
@@ -237,12 +247,16 @@ private struct LocalLivePhotoRequestCard: View {
             Text(LocalLivePhotoRequests.title)
                 .scaledFont(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            Text(verbatim: request.reason)
-                .scaledFont(.callout)
-                .foregroundStyle(.secondary)
-                // The buttons stay on a small screen.
-                .lineLimit(5)
-                .fixedSize(horizontal: false, vertical: true)
+            // A long one scrolls, so the buttons stay on a small screen.
+            ScrollView {
+                Text(verbatim: request.reason)
+                    .scaledFont(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { reasonHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: reasonHeight > 0 ? min(reasonHeight, Self.reasonMaxHeight) : Self.reasonMaxHeight)
             if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .scaledFont(.footnote)
