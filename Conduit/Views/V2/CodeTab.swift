@@ -963,6 +963,10 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 }
 
 final class CodeTerminalView: TerminalView {
+    /// The representation waiting for this terminal while another still
+    /// shows it (`CodeTerminalSurface.Mount`).
+    fileprivate weak var waitingMount: CodeTerminalSurface.Mount?
+
     static func fresh(frame: CGRect) -> CodeTerminalView {
         let view = CodeTerminalView(frame: frame)
         view.font = .monospacedSystemFont(ofSize: CodeDisplay.pointSize, weight: .regular)
@@ -1120,11 +1124,21 @@ struct CodeTerminalSurface: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             installIfNeeded()
+            // Leaving the screen, the one that waited for it takes it.
+            if window == nil, let terminal, terminal.superview === self,
+               let next = terminal.waitingMount, next !== self {
+                next.installIfNeeded()
+            }
         }
 
         func installIfNeeded() {
             guard let terminal else { return }
-            guard window != nil, terminal.window == nil, terminal.superview !== self else { return }
+            guard window != nil, terminal.superview !== self else { return }
+            guard terminal.window == nil else {
+                terminal.waitingMount = self
+                return
+            }
+            if terminal.waitingMount === self { terminal.waitingMount = nil }
             terminal.frame = bounds
             terminal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             addSubview(terminal)

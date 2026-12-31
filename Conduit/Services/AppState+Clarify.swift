@@ -472,6 +472,16 @@ extension AppState {
     ) async -> [String]? {
         do {
             let outcome = try await relayQuestionResponder(requestId, questionId, answer)
+            // As for Hermes' own questions: the whole request over, read
+            // the waits again, whatever chat is on screen by now.
+            switch outcome {
+            case .locked(let remaining):
+                if remaining?.isEmpty == true { scheduleNeedsYouRefreshAfterDecision() }
+            case .decisionReleased, .noLongerActive:
+                scheduleNeedsYouRefreshAfterDecision()
+            case .questionAlreadyLocked:
+                break
+            }
             guard let index = messages.firstIndex(where: { $0.clarify?.requestId == requestId }),
                   var activity = messages[index].clarify,
                   let questionIndex = activity.questions.firstIndex(where: { $0.id == questionId }) else {
@@ -552,6 +562,8 @@ extension AppState {
                 requestId: requestId,
                 answer: answer
             )
+            // Every outcome ends a single question.
+            scheduleNeedsYouRefreshAfterDecision()
             guard let updatedIndex = messages.firstIndex(where: { $0.clarify?.requestId == requestId }),
                   var activity = messages[updatedIndex].clarify,
                   !activity.questions.isEmpty else { return }
@@ -1797,6 +1809,7 @@ extension AppState {
                         choice: "deny",
                         profile: presentationProfile(for: shown.sessionId)
                     )
+                    if self.client === client, profile == activeProfile { scheduleNeedsYouRefreshAfterDecision() }
                 } catch {
                     // Not on screen to show it: the chat's waiting cards
                     // are read again when it opens, this one still waiting.

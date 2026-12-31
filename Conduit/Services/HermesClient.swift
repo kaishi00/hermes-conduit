@@ -4596,6 +4596,10 @@ final class HermesClient: ObservableObject {
         var answer: AnyCodable?
         // Resumed on this socket once already for this send (`asksForResume`).
         var resumedForSend = false
+        // Whether this try said "no files", and whether the send now goes
+        // without saying so (an older Hermes refused it).
+        var saidNoAttachments = false
+        var omitsNoAttachments = false
         var stopped = stopping
         while answer == nil {
             do {
@@ -4612,6 +4616,7 @@ final class HermesClient: ObservableObject {
                         try media?.verify(via, session: sessionId)
                     }
                     sentToAuthority = authority
+                    saidNoAttachments = false
                     var shaped = current
                     if authority {
                         shaped["submission_id"] = submissionID
@@ -4621,8 +4626,9 @@ final class HermesClient: ObservableObject {
                         // is invalid, and the dashboard does not accept this field.
                         if !stagedImages.isEmpty {
                             shaped["attachments"] = stagedImages
-                        } else if !via.gatewayRefusesNoAttachments {
+                        } else if !omitsNoAttachments, !via.gatewayRefusesNoAttachments {
                             shaped["attachments"] = NSNull()
+                            saidNoAttachments = true
                         }
                         receipt?.stopsTurn = stops != nil
                         if let stops {
@@ -4643,13 +4649,14 @@ final class HermesClient: ObservableObject {
                 gatewayRefusesTitlePreview = true
                 socketHolder.gatewayRefusesTitlePreview = true
                 params.removeValue(forKey: "title_preview")
-            } catch let error as RpcError where stagedImages.isEmpty && !socketHolder.gatewayRefusesNoAttachments
+            } catch let error as RpcError where saidNoAttachments && !omitsNoAttachments
                 && (error.refusesUnknownParam("attachments")
                     || (error.code == 4001 && error.reason == "invalid_params" && error.fields == nil)) {
                 // A Hermes that takes only a list there: a message with no
-                // files goes without the key, as it did before.
-                gatewayRefusesNoAttachments = true
-                socketHolder.gatewayRefusesNoAttachments = true
+                // files goes without the key, as it did before. Kept for the
+                // sends after it only once Hermes takes this one: a refusal
+                // that names no field may have been about something else.
+                omitsNoAttachments = true
             } catch let error as RpcError where stopped != nil && error.refusesUnknownParam("interrupt_admission_id") {
                 // Nothing was admitted: the same send, under the same id, waits its turn.
                 stopped = nil
@@ -4680,6 +4687,10 @@ final class HermesClient: ObservableObject {
                 Self.forgetUnansweredSubmission(submissionID, for: sessionId)
                 throw error
             }
+        }
+        if omitsNoAttachments {
+            gatewayRefusesNoAttachments = true
+            socketHolder.gatewayRefusesNoAttachments = true
         }
         let result = answer ?? AnyCodable.null
         Self.forgetUnansweredSubmission(submissionID, for: sessionId)

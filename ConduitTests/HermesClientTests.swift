@@ -4074,6 +4074,30 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testARefusalAboutSomethingElseKeepsSayingNoAttachments() async throws {
+        let (client, socket) = try await authorityClient()
+        var count = socket.sentTexts.count
+        let send = Task<PromptSubmissionOutcome, Error> { try await client.sendPrompt("sess-1", text: "hello") }
+        // Names no field, and the words are refused without the key too.
+        let refusal: [String: Any] = ["code": 4001, "message": "invalid_params", "data": ["reason": "invalid_params"]]
+        let first = try await answerRequest(on: socket, after: count, method: "prompt.submit", error: refusal)
+        XCTAssertTrue(first["attachments"] is NSNull)
+        let again = try await answerRequest(on: socket, after: count + 1, method: "prompt.submit", error: refusal)
+        XCTAssertNil(again["attachments"])
+        do {
+            _ = try await awaitResult(of: send, "the refused words")
+            XCTFail("A send refused twice throws")
+        } catch is RpcError {}
+
+        // So the next one still says it has none, and takes no other's upload.
+        count = socket.sentTexts.count
+        let next = Task<PromptSubmissionOutcome, Error> { try await client.sendPrompt("sess-1", text: "again") }
+        let nextSent = try await answerRequest(on: socket, after: count, method: "prompt.submit", result: ["status": "queued"])
+        _ = try await awaitResult(of: next, "the next send")
+        XCTAssertTrue(nextSent["attachments"] is NSNull)
+        client.disconnect()
+    }
+
     func testAuthorityRequestlessApprovalSendsNothing() async throws {
         let (client, socket) = try await authorityClient()
         let count = socket.sentTexts.count

@@ -640,8 +640,19 @@ extension AppState {
         let screen = runtimeOnScreen
         // An unknown plugin status is not an authoritative "no list". Let
         // the ordinary foreground recovery read once the connection is ready.
-        guard isSceneActive, screen.isConnected, screen.notifierPlugin.state != .unknown,
-              let bridge = screen.dashboardTicketBridge else { return }
+        guard isSceneActive else { return }
+        guard screen.isConnected, screen.notifierPlugin.state != .unknown,
+              let bridge = screen.dashboardTicketBridge else {
+            // The hint may be about another combined dashboard, which is
+            // read through its own connection whatever this one's state.
+            Task { @MainActor [weak self] in
+                guard let self, self.isSceneActive else { return }
+                self.combinedDashboardWaitsForced = true
+                await self.refreshOtherCombinedDashboards()
+                self.publishPendingNeedsYouWidgetPass()
+            }
+            return
+        }
         let dashboard = dashboardIDOnScreen
         let generation = needsYouWidgetGeneration
         Task { @MainActor [weak self, weak screen] in
