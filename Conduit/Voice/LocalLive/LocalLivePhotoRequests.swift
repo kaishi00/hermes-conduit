@@ -25,9 +25,9 @@ final class LocalLivePhotoRequests: ObservableObject {
         case declined
         /// A newer request took its place.
         case superseded
-        /// The last request's picture is still on its way.
+        /// The last request's picture is being taken or still on its way.
         case busy
-        /// Nobody would see the card: the call is minimised or the phone locked.
+        /// Nobody sees the card: the call is minimised or the phone locked.
         case notOnScreen
         /// The call ended or the model took the request back: nothing to say.
         case withdrawn
@@ -35,6 +35,8 @@ final class LocalLivePhotoRequests: ObservableObject {
 
     @Published private(set) var request: Request?
     @Published private(set) var isSending = false
+    /// The Camera is open for it.
+    private(set) var isTaking = false
     /// Why the last try didn't go; the card stays for another.
     @Published private(set) var failure: String?
 
@@ -43,12 +45,26 @@ final class LocalLivePhotoRequests: ObservableObject {
     /// Shows the card and waits for what the user does with it.
     func ask(id: String, reason: String, isOnScreen: Bool) async -> Answer {
         guard isOnScreen else { return .notOnScreen }
-        guard !isSending else { return .busy }
+        guard !isSending, !isTaking else { return .busy }
         settle(.superseded)
         return await withCheckedContinuation { continuation in
             waiting = continuation
             request = Request(id: id, reason: reason)
         }
+    }
+
+    /// The Camera opened for `asked`, or closed again: a newer request waits
+    /// for its picture meanwhile.
+    func setTaking(_ taking: Bool, for asked: Request) {
+        guard request == asked else { return }
+        isTaking = taking
+    }
+
+    /// The call was minimised or the phone locked, so nobody sees the card. A
+    /// picture already on its way goes on.
+    func hide() {
+        guard request != nil, !isSending else { return }
+        settle(.notOnScreen)
     }
 
     /// Whether `asked` is still the one on the card and not being sent yet;
@@ -92,6 +108,7 @@ final class LocalLivePhotoRequests: ObservableObject {
         waiting = nil
         request = nil
         isSending = false
+        isTaking = false
         failure = nil
         asked?.resume(returning: answer)
     }
@@ -113,7 +130,7 @@ extension LocalLivePhotoRequests.Answer {
         case .superseded:
             return ["status": "superseded", "message": "A newer photo request replaced this one."]
         case .busy:
-            return ["status": "busy", "message": "The photo for your last request is still being sent. Ask again later if you still need another."]
+            return ["status": "busy", "message": "The photo for your last request is still being taken or sent. Ask again later if you still need another."]
         case .notOnScreen:
             return ["status": "unavailable", "message": "The call isn't on the user's screen, so they can't take a photo. Ask them to open the call in Conduit first."]
         case .withdrawn:
@@ -127,14 +144,16 @@ extension AppState {
     /// in when they tapped (`target`).
     func answerLocalLivePhotoRequest(_ request: LocalLivePhotoRequests.Request, with image: UIImage, for target: VoicePhotoTarget) async {
         guard localLivePhotoRequests.startSending(request) else { return }
+        var seen = false
         let failure = await freezeLocalLiveVideoSnapshot(
             image,
             for: target,
             prompt: LocalLiveProtocol.requestedPhotoPrompt(reason: request.reason),
             // The tool's answer says it instead.
-            note: nil
+            note: nil,
+            onPinned: { seen = true }
         )
-        localLivePhotoRequests.finishSending(request, failure: failure, seen: localLiveVideoSupported)
+        localLivePhotoRequests.finishSending(request, failure: failure, seen: seen)
         if let failure {
             UIAccessibility.post(notification: .announcement, argument: failure)
         }
@@ -158,6 +177,9 @@ struct LocalLivePhotoRequestPanel: View {
                 }
             }
             .id(request.id)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                requests.hide()
+            }
         }
     }
 
@@ -167,8 +189,10 @@ struct LocalLivePhotoRequestPanel: View {
             isSending: requests.isSending,
             failure: requests.failure,
             isStreaming: video?.isStreaming == true,
+            hasFrame: video?.previewImage != nil,
             snap: { video?.captureHighResImage() },
             appState: appState,
+            onCamera: { requests.setTaking($0, for: request) },
             onDecline: { requests.decline(request) }
         )
     }
@@ -187,8 +211,12 @@ private struct LocalLivePhotoRequestCard: View {
     let isSending: Bool
     let failure: String?
     let isStreaming: Bool
+    /// Live video has a frame to send; it starts without one.
+    let hasFrame: Bool
     let snap: () -> UIImage?
     let appState: AppState
+    /// The Camera opened (true) or closed for this request.
+    let onCamera: (Bool) -> Void
     let onDecline: () -> Void
 
     @State private var showsCamera = false
@@ -223,6 +251,7 @@ private struct LocalLivePhotoRequestCard: View {
                     )
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(isStreaming && !hasFrame)
             }
             .disabled(isSending)
         }
@@ -233,7 +262,7 @@ private struct LocalLivePhotoRequestCard: View {
         .onAppear {
             UIAccessibility.post(notification: .announcement, argument: "\(Self.title): \(request.reason)")
         }
-        .fullScreenCover(isPresented: $showsCamera) {
+        .fullScreenCover(isPresented: $showsCamera, onDismiss: { onCamera(false) }) {
             CameraCapture { image in
                 guard let target else { return }
                 Task { await appState.answerLocalLivePhotoRequest(request, with: image, for: target) }
@@ -250,6 +279,7 @@ private struct LocalLivePhotoRequestCard: View {
             Task { await appState.answerLocalLivePhotoRequest(request, with: image, for: target) }
         } else {
             self.target = target
+            onCamera(true)
             showsCamera = true
         }
     }

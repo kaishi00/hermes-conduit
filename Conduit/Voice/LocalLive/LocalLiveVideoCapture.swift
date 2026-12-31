@@ -241,6 +241,7 @@ final class LocalLiveVideoController: ObservableObject {
                     self.worker = nil
                     let wasStreaming = self.isStreaming
                     self.isStreaming = false
+                    self.isSwitchingCamera = false
                     self.previewImage = nil
                     self.latestHighResImage = nil
                     self.latestFrameJPEG = nil

@@ -510,6 +510,12 @@ struct LiveVoiceCallSheet: View {
             .padding(.top, 12)
             .accessibilityElement(children: .combine)
 
+            // The model waits on it here too.
+            if let photoRequests {
+                LocalLivePhotoRequestPanel(requests: photoRequests, liveVideo: liveVideo, appState: appState)
+                    .padding(.horizontal, 16)
+            }
+
             ScrollView {
                 LazyVStack(spacing: 10) {
                     if transcript.isEmpty {

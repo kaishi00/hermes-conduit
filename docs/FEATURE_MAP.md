@@ -1135,7 +1135,7 @@ neither has a camera surface.
 - A call kept with a workstream sends its requests into the workstream's session, which takes only words: a screenshot or photo waiting on the chat doesn't go along, and the request's result tells the model so, to say Hermes didn't see it and not guess (CodeRabbit on #2243).
 - A screenshot shared mid-call to a side chat call before its first request (no chat yet, only its home) gives the call the note that the picture is in another chat, so the call sends the user to type there (issue 3808).
 - Local Live's live-video Freeze button captures a full-resolution frame and sends it immediately to the call's chat with a `[SILENT]` reference prompt rather than staging it on the composer to wait for the next turn, while still following the target-at-tap, `isOpenChat`, and alert-on-failure rulings and only notifying the fast model after the chat send succeeds (Eric 2026-12-31, #5721, desktop#2743).
-- A picture Local Live's fast model asks for (`request_photo`, "Hermes wants a closer look") is taken and sent only on the user's tap, at once like Freeze's, and the model hears whether it went, was turned down or was never shown to it (desktop#2743, desktop#2746, #5728).
+- A picture Local Live's fast model asks for (`request_photo`, "Hermes wants a closer look") is taken and sent only on the user's tap, at once like Freeze's, and the model hears whether it went, was turned down or was never shown to it, and that nobody saw the card once the call is minimised or the phone locked (desktop#2743, desktop#2746, #5728).
 
 **Open gaps**
 - The phone's card for a picture Hermes asked for isn't device-tested, nor how often the fast model asks.

@@ -70,6 +70,42 @@ final class LocalLivePhotoRequestsTests: XCTestCase {
         XCTAssertEqual(answer, .sent(seen: true))
     }
 
+    func testAnOpenCameraKeepsItsRequest() async throws {
+        let requests = LocalLivePhotoRequests()
+        let task = await ask(requests, "a")
+        let shown = try XCTUnwrap(requests.request)
+        requests.setTaking(true, for: shown)
+        let newer = await requests.ask(id: "b", reason: "again", isOnScreen: true)
+        XCTAssertEqual(newer, .busy)
+        XCTAssertTrue(requests.startSending(shown), "its picture still goes")
+        requests.finishSending(shown, failure: nil, seen: true)
+        let answer = await task.value
+        XCTAssertEqual(answer, .sent(seen: true))
+
+        let next = await ask(requests, "c")
+        requests.setTaking(false, for: shown)
+        XCTAssertEqual(requests.request?.id, "c")
+        requests.end()
+        _ = await next.value
+    }
+
+    func testARequestNobodySeesAnyMoreIsAnswered() async throws {
+        let requests = LocalLivePhotoRequests()
+        let hidden = await ask(requests, "a")
+        requests.hide()
+        let first = await hidden.value
+        XCTAssertEqual(first, .notOnScreen)
+        XCTAssertNil(requests.request)
+
+        let sending = await ask(requests, "b")
+        let shown = try XCTUnwrap(requests.request)
+        XCTAssertTrue(requests.startSending(shown))
+        requests.hide()
+        requests.finishSending(shown, failure: nil, seen: true)
+        let second = await sending.value
+        XCTAssertEqual(second, .sent(seen: true), "one on its way goes on")
+    }
+
     func testACallThatEndsWhileAPictureIsSentFreesTheNextOne() async throws {
         let requests = LocalLivePhotoRequests()
         let old = await ask(requests, "a")

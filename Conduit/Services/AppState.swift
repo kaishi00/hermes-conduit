@@ -3137,7 +3137,12 @@ final class AppState: ObservableObject {
 
     /// Presents the Local Live sheet. Separate from the other voice sheets:
     /// no two voice modes run at once.
-    @Published var showLocalLiveSheet = false
+    @Published var showLocalLiveSheet = false {
+        didSet {
+            // Minimised, nobody sees the card a photo request waits on.
+            if oldValue, !showLocalLiveSheet { localLivePhotoRequests.hide() }
+        }
+    }
 
     /// Whether the host's web lookups were available when the agent-mode
     /// call last checked.
@@ -3182,12 +3187,14 @@ final class AppState: ObservableObject {
     /// to the call's Hermes chat with a silent reference prompt, and—only once sent—
     /// pins it on the fast model with a quiet environment note.
     /// A picture request_photo asked for goes the same way, with its own
-    /// `prompt`, to the chat its Camera was opened for (`chosen`).
+    /// `prompt`, to the chat its Camera was opened for (`chosen`). `onPinned`
+    /// says the fast model was sent it too.
     func freezeLocalLiveVideoSnapshot(
         _ image: UIImage,
         for chosen: VoicePhotoTarget? = nil,
         prompt: String = LocalLiveProtocol.freezeSnapshotPrompt,
-        note: String? = "[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]"
+        note: String? = "[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]",
+        onPinned: (() -> Void)? = nil
     ) async -> String? {
         let target = chosen ?? voicePhotoTarget
         let originatingSession = activeLocalLiveSession
@@ -3247,8 +3254,8 @@ final class AppState: ObservableObject {
             return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
         }
         guard isSameOriginatingCall() else { return nil }
-        if let frame {
-            originatingSession?.sendPinnedVideoFrame(frame, source: "camera")
+        if let frame, originatingSession?.sendPinnedVideoFrame(frame, source: "camera") == true {
+            onPinned?()
         }
         if let note { originatingSession?.sendAgentNote(note) }
         return nil
