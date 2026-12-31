@@ -9571,7 +9571,8 @@ place alarm on an update.
 **Siblings:** `conduit_calendar` tool wording + the `using-calendar` skill
 in the notifier · `PhoneChangeWording` approval card detail line ·
 phone voice tools (gap: `PhoneVoiceTools` does not yet set place alarms) ·
-Pulse suggestions (gap: no Pulse suggestion triggers a place-alarm add) ·
+Pulse suggestions (gap: a suggested reminder can carry a place alarm, but its
+card doesn't name the place) ·
 alarms and timers (not for this feature: a place alarm is part of a reminder,
 not a standalone alarm)
 
@@ -9579,7 +9580,7 @@ not a standalone alarm)
 Conduit for desktop has no reminders.
 
 **Code**
-- Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (resolveCoordinate, geocodeContactAddress, makeLocationAlarm, replacePlaceAlarms, locationNotFound, locationLookupFailed, locationAlarmNotVerified)
+- Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (resolveCoordinate, defaultGeocode, makeLocationAlarm, replacePlaceAlarms, locationNotFound, locationLookupFailed, locationAlarmNotVerified)
 - Change fields and model: `Conduit/Phone/PhoneSyncModels.swift` (PhonePlaceAlarm, PhoneChangeFields.placeAlarm, PhoneChangeFields.mentionsPlaceAlarm)
 - Approval card detail: `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeWording.detail)
 - Strings: `Conduit/Strings/Phone.xcstrings`
@@ -9594,11 +9595,16 @@ Conduit for desktop has no reminders.
 - After saving, the reminder is re-read and checked for the structured location; if absent, the change fails rather than reporting success (2026-12-30, #5693).
 - Calendar events (`EKEvent`) are out of scope; their structured locations are not touched (2026-12-30, #5693).
 
+**Must preserve**
+- The approval card says a place alarm is removed only for an update: the host sends every new reminder without one as `location_alarm: null` (`testPhoneChangeWordingDetailIncludesPlaceText`).
+
 **Open gaps**
-- Phone voice tools (`PhoneVoiceTools`) do not yet set or clear place alarms on reminders; a voice-driven add or update with a place alarm will fail.
+- Phone voice tools (`PhoneVoiceTools`) do not yet set or clear place alarms on reminders: the tools have no field for one, so a reminder asked for in a call is saved without it.
+- `conduit_calendar` can't clear a place alarm yet: the phone and the host's store take `null`, but `notifier/phone_tool.py` (_change_fields) drops null arguments.
+- A Pulse suggestion's card (`notifier/pulse_proposals.py`, line) leaves out the place of a reminder that has one.
 - Calendar events do not get structured locations; a request for a location-triggered event goes unset.
 
-**Checked:** 2026-12-30, #5693
+**Checked:** 2026-12-31, #5693
 
 ## Phone change errors
 

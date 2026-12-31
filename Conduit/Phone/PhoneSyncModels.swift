@@ -586,7 +586,7 @@ struct PhoneChangeFields: Equatable {
         if let alarmDict = locationAlarmRaw as? [String: Any],
            let name = alarmDict["name"] as? String, !name.isEmpty {
             let proximity = (alarmDict["proximity"] as? String) ?? "arrive"
-            placeAlarm = PhonePlaceAlarm(name: String(name.prefix(40)), proximity: proximity)
+            placeAlarm = PhonePlaceAlarm(name: String(name.prefix(100)), proximity: proximity)
         } else {
             placeAlarm = nil
         }

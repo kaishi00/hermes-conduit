@@ -1103,6 +1103,10 @@ enum PhoneChangeWording {
                 ? AppLocalization.string("leaving %@", table: .phone)
                 : AppLocalization.string("arriving at %@", table: .phone)
             parts.append(String(format: key, pa.name))
+        } else if change.kind == .updateReminder, change.fields.mentionsPlaceAlarm {
+            // Updates only: the host sends every new reminder without a
+            // place alarm as null.
+            parts.append(AppLocalization.string("removes the place alarm", table: .phone))
         }
         return parts.joined(separator: " · ")
     }

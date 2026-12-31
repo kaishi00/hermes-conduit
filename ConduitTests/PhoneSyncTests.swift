@@ -9,6 +9,7 @@
 //  test planner is at capacity for new XCTestCase classes.
 //
 
+import CoreLocation
 import CryptoKit
 import EventKit
 import UIKit
@@ -1934,6 +1935,22 @@ extension HermesVoiceGatewayTimeoutTests {
         }
     }
 
+    /// CLGeocoder reports a name it doesn't know as an error, not as no placemarks.
+    func testPlaceAlarmGeocoderNoResultIsNotFound() async {
+        do {
+            _ = try await EventKitPhoneSource.resolveCoordinate(
+                name: "Nowhere",
+                savedPlaces: [],
+                geocode: { _ in throw CLError(.geocodeFoundNoResult) }
+            )
+            XCTFail("Expected locationNotFound")
+        } catch PhoneCalendarSourceError.locationNotFound(let name) {
+            XCTAssertEqual(name, "Nowhere")
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
     func testPlaceAlarmLookupFailedThrows() async {
         struct FakeNetworkError: Error {}
         do {
@@ -2016,19 +2033,33 @@ extension HermesVoiceGatewayTimeoutTests {
         // "leave" proximity is kept.
         let leaving = PhoneChangeFields(json: ["location_alarm": ["name": "gym", "proximity": "leave"]])
         XCTAssertEqual(leaving.placeAlarm?.proximity, "leave")
+
+        // A street address as long as the host allows is looked up whole.
+        let address = String(repeating: "a", count: 100)
+        let long = PhoneChangeFields(json: ["location_alarm": ["name": address, "proximity": "arrive"]])
+        XCTAssertEqual(long.placeAlarm?.name, address)
     }
 
     func testPhoneChangeWordingDetailIncludesPlaceText() throws {
+        // The assertions read English, whatever language the tests run in.
+        let defaults = UserDefaults.standard
+        let previousLanguage = defaults.string(forKey: AppLanguageStore.defaultsKey)
+        defaults.set(AppLanguage.source.rawValue, forKey: AppLanguageStore.defaultsKey)
+        defer {
+            if let previousLanguage {
+                defaults.set(previousLanguage, forKey: AppLanguageStore.defaultsKey)
+            } else {
+                defaults.removeObject(forKey: AppLanguageStore.defaultsKey)
+            }
+        }
+
         let addJSON: [String: Any] = [
             "id": "c1", "kind": "add_reminder",
             "fields": ["title": "Call dentist", "location_alarm": ["name": "clinic", "proximity": "arrive"]]
         ]
         let addChange = try XCTUnwrap(PhoneChange(json: addJSON))
         let detail = PhoneChangeWording.detail(addChange)
-        XCTAssertTrue(detail.contains("Call dentist"), "Title should appear")
-        XCTAssertTrue(detail.contains("clinic"), "Place name should appear")
-        // "arriving at" or the locale's equivalent is in the detail.
-        XCTAssertTrue(detail.lowercased().contains("arriv"), "Arrive direction should appear")
+        XCTAssertEqual(detail, "Call dentist · arriving at clinic")
 
         let leaveJSON: [String: Any] = [
             "id": "c2", "kind": "add_reminder",
@@ -2036,8 +2067,7 @@ extension HermesVoiceGatewayTimeoutTests {
         ]
         let leaveChange = try XCTUnwrap(PhoneChange(json: leaveJSON))
         let leaveDetail = PhoneChangeWording.detail(leaveChange)
-        XCTAssertTrue(leaveDetail.contains("hotel"), "Place name should appear")
-        XCTAssertTrue(leaveDetail.lowercased().contains("leav"), "Leave direction should appear")
+        XCTAssertEqual(leaveDetail, "Pack bags · leaving hotel")
 
         // No place alarm → no place text in detail.
         let noPlaceJSON: [String: Any] = [
@@ -2045,8 +2075,26 @@ extension HermesVoiceGatewayTimeoutTests {
             "fields": ["title": "Buy milk"]
         ]
         let noPlaceChange = try XCTUnwrap(PhoneChange(json: noPlaceJSON))
-        XCTAssertFalse(PhoneChangeWording.detail(noPlaceChange).lowercased().contains("arriv"))
-        XCTAssertFalse(PhoneChangeWording.detail(noPlaceChange).lowercased().contains("leav"))
+        XCTAssertEqual(PhoneChangeWording.detail(noPlaceChange), "Buy milk")
+
+        // The host sends a new reminder without one as null: nothing is removed.
+        let nullAdd = try XCTUnwrap(PhoneChange(json: [
+            "id": "c4", "kind": "add_reminder", "fields": ["title": "Buy milk", "location_alarm": NSNull()]
+        ]))
+        XCTAssertEqual(PhoneChangeWording.detail(nullAdd), "Buy milk")
+
+        // An update that only clears the place alarm says so.
+        let clear = try XCTUnwrap(PhoneChange(json: [
+            "id": "c5", "kind": "update_reminder", "target": ["reminder_id": "r_1"],
+            "fields": ["location_alarm": NSNull()]
+        ]))
+        XCTAssertEqual(PhoneChangeWording.detail(clear), "removes the place alarm")
+
+        // One that doesn't mention it says nothing about it.
+        let untouched = try XCTUnwrap(PhoneChange(json: [
+            "id": "c6", "kind": "update_reminder", "target": ["reminder_id": "r_1"], "fields": ["title": "Buy oat milk"]
+        ]))
+        XCTAssertEqual(PhoneChangeWording.detail(untouched), "Buy oat milk")
     }
 
     func testPhoneReminderTimedDueReadsOnlyATime() throws {
