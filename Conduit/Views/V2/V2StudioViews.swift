@@ -413,6 +413,41 @@ enum StudioWords {
         return computerName.isEmpty ? AppLocalization.string("Your computer") : computerName
     }
 
+    /// Which of the film's Cuts it is: its number, else when it was made
+    /// (a Studio that doesn't number them yet); nil when it says neither.
+    static func version(_ cut: StudioCut) -> String? {
+        if let version = cut.version { return self.version(version) }
+        return cut.made.map {
+            $0.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: AppLocalization.formattingLocale))
+        }
+    }
+
+    static func version(_ number: Int) -> String {
+        String(format: AppLocalization.string("Version %@"), "\(number)")
+    }
+
+    /// The Cut Watch shows, by name. Its version is said only once that very
+    /// Cut is in the player, so a stale picture never carries the new number.
+    static func cut(_ cut: StudioCut, approved: Bool, loaded: Bool) -> String {
+        let name = approved ? AppLocalization.string("Approved Cut") : AppLocalization.string("Working Cut")
+        guard loaded, let version = self.version(cut) else { return name }
+        return "\(name) · \(version)"
+    }
+
+    /// The moment a note is about, and the version it's written on, which
+    /// stays the one it was begun on when a newer Cut comes in meanwhile.
+    static func note(at seconds: Double, on cut: StudioCut) -> String {
+        let at = String(format: AppLocalization.string("Note at %@"), clock(seconds))
+        guard let version = self.version(cut) else { return at }
+        return "\(at) · \(version)"
+    }
+
+    /// Where a change was written: the place, the Cut's version and the moment.
+    static func place(_ change: StudioChange) -> String? {
+        let parts = [change.seenIn, change.cutVersion.map { version($0) }, change.at.map { clock($0) }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// What a sent change waits on.
     static func waiting(onHost: Bool) -> String {
         onHost ? AppLocalization.string("Waiting for Studio on your Hermes host") : AppLocalization.string("Waiting for Studio on your computer")
@@ -587,7 +622,8 @@ struct V2StudioScreen: View {
                     }
                 }
                 .navigationDestination(for: StudioFilmSummary.self) { film in
-                    V2StudioFilmPage(client: client, summary: film) { session, profile in
+                    V2StudioFilmPage(client: client, summary: film,
+                                     dashboard: AppState.dashboardPreferenceBucket(dashboardID)) { session, profile in
                         // the chat opens in Conduit's chats, on the bot's profile, and Studio gets out of the way (below)
                         appState.openStudioFilmChatInChats(session: session, profile: profile, dashboardID: dashboardID)
                     } leave: { page in
@@ -746,6 +782,8 @@ struct V2StudioFilmPage: View {
     /// Studio's own, taken once as it opened (see V2StudioScreen).
     let client: StudioFilmsClient
     let summary: StudioFilmSummary
+    /// The dashboard the film is on, which its Room's choices are kept under.
+    let dashboard: String
     /// Opens a bot's film chat from the Room (V2StudioScreen closes Studio for it).
     let openChat: (_ session: String, _ profile: String?) -> Void
     /// The page went, or its Room shows no film chat: the chat its Room
@@ -756,11 +794,12 @@ struct V2StudioFilmPage: View {
     /// This page, as the opener of its Room's chat.
     @State private var page = UUID()
 
-    init(client: StudioFilmsClient, summary: StudioFilmSummary,
+    init(client: StudioFilmsClient, summary: StudioFilmSummary, dashboard: String,
          openChat: @escaping (_ session: String, _ profile: String?) -> Void,
          leave: @escaping (_ page: UUID) -> Void) {
         self.client = client
         self.summary = summary
+        self.dashboard = dashboard
         self.openChat = openChat
         self.leave = leave
         _model = StateObject(wrappedValue: StudioFilmModel(id: summary.id))
@@ -815,10 +854,10 @@ struct V2StudioFilmPage: View {
                 }
                 switch place {
                 case .watch: StudioWatch(film: film, model: model, client: client)
-                case .changes: StudioChanges(film: film, model: model, client: client)
+                case .changes: StudioChanges(film: film, model: model, client: client, dashboard: dashboard)
                 case .shelf: StudioShelf(film: film, model: model, client: client)
                 case .plan: StudioPlan(film: film, model: model, client: client)
-                case .room: StudioRoom(film: film, model: model, client: client, page: page, openChat: openChat,
+                case .room: StudioRoom(film: film, model: model, client: client, dashboard: dashboard, page: page, openChat: openChat,
                                        leaveFilmChat: { leave(page) })
                 }
             } else if let failure = model.failure {
@@ -888,6 +927,14 @@ private struct StudioWatch: View {
                         Text(verbatim: AppLocalization.string("Approved Cut")).tag(true)
                     }
                     .pickerStyle(.segmented)
+                }
+                if let cut {
+                    // the very Cut in the player, so what's noted is on the version it names
+                    Text(verbatim: StudioWords.cut(cut, approved: showingApproved,
+                                                   loaded: player != nil && shownFile == cut.file))
+                        .scaledFont(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("studio.watch.version")
                 }
                 screen
                 if let cut, !showingApproved {
@@ -960,8 +1007,7 @@ private struct StudioWatch: View {
                     }
                 }
             HStack {
-                Text(verbatim: String(format: AppLocalization.string("Note at %@"),
-                                      StudioWords.clock(model.noteAt ?? currentSeconds)))
+                Text(verbatim: StudioWords.note(at: model.noteAt ?? currentSeconds, on: model.noteCut ?? cut))
                     .scaledFont(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -1051,8 +1097,11 @@ private struct StudioChanges: View {
     let film: StudioFilm
     @ObservedObject var model: StudioFilmModel
     let client: StudioFilmsClient
+    let dashboard: String
+    @ObservedObject private var rooms = StudioRoomChoicesStore.shared
 
     var body: some View {
+        let agent = StudioRoomPick.sendsTo(film.agents, rooms.choices(dashboard: dashboard, film: film.id))
         List {
             Section {
                 if film.drafts.isEmpty {
@@ -1062,7 +1111,7 @@ private struct StudioChanges: View {
                     ForEach(film.drafts) { change in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(verbatim: change.text)
-                            if let line = place(change) {
+                            if let line = StudioWords.place(change) {
                                 Text(verbatim: line)
                                     .scaledFont(.caption)
                                     .foregroundStyle(.secondary)
@@ -1076,9 +1125,11 @@ private struct StudioChanges: View {
                         }
                     }
                     Button {
-                        Task { await model.send(StudioFilmsClient.submitAll(), client) }
+                        Task { await model.send(StudioFilmsClient.submitAll(to: agent), client) }
                     } label: {
-                        Label(AppLocalization.string("Send all"), systemImage: "paperplane.fill")
+                        // the agent they go to, by name, so nothing goes to another by surprise
+                        Label(agent.map { String(format: AppLocalization.string("Send all to %@"), $0.name) }
+                                ?? AppLocalization.string("Send all"), systemImage: "paperplane.fill")
                     }
                     .disabled(model.sending)
                 }
@@ -1099,15 +1150,6 @@ private struct StudioChanges: View {
             }
         }
         .refreshable { await model.reload(client) }
-    }
-
-    private func place(_ change: StudioChange) -> String? {
-        switch (change.seenIn, change.at) {
-        case let (seenIn?, at?): return "\(seenIn) · \(StudioWords.clock(at))"
-        case let (seenIn?, nil): return seenIn
-        case let (nil, at?): return StudioWords.clock(at)
-        default: return nil
-        }
     }
 }
 
@@ -1389,12 +1431,24 @@ private struct StudioPageSheet: View {
 
 // MARK: - Room
 
-/// Whose conversation the Room shows: the one picked, else the first agent
-/// with one to show (a bot's film chat, or one Studio runs), else the first.
+/// Whose conversation the Room shows: the one picked since it opened, else
+/// the one the person has it open on, else the first agent with one to show
+/// (a bot's film chat, or one Studio runs), else the first. Hidden agents
+/// are never it.
 enum StudioRoomPick {
-    static func shown(_ agents: [StudioAgent], picked: String?) -> StudioAgent? {
-        if let picked, let agent = agents.first(where: { $0.id == picked }) { return agent }
-        return agents.first { $0.talk != .toolsOnly } ?? agents.first
+    static func shown(_ agents: [StudioAgent], picked: String?, _ choices: StudioRoomChoices = .init()) -> StudioAgent? {
+        let listed = choices.shown(agents)
+        if let picked, let agent = listed.first(where: { $0.id == picked }) { return agent }
+        return choices.opener(agents) ?? listed.first { $0.talk != .toolsOnly } ?? listed.first
+    }
+
+    /// Who Send all goes to: the agent the Room opens on, even one that's
+    /// away (it's named on the button), else the first listed Studio can wake
+    /// now, else the first still here. With none, Studio says so.
+    static func sendsTo(_ agents: [StudioAgent], _ choices: StudioRoomChoices) -> StudioAgent? {
+        if let opener = choices.opener(agents) { return opener }
+        let here = choices.shown(agents).filter { $0.state != "gone" }
+        return here.first { $0.live } ?? here.first
     }
 }
 
@@ -1405,6 +1459,7 @@ private struct StudioRoom: View {
     let film: StudioFilm
     @ObservedObject var model: StudioFilmModel
     let client: StudioFilmsClient
+    let dashboard: String
     /// The film page, which opens the Room's film chat (V2StudioFilmPage).
     let page: UUID
     /// Opens a bot's film chat in Conduit's chats (Studio closes for it).
@@ -1412,7 +1467,14 @@ private struct StudioRoom: View {
     /// The Room shows no bot's film chat (another kind of agent, or none):
     /// the one it showed, and an open still under way, go.
     let leaveFilmChat: () -> Void
+    @ObservedObject private var rooms = StudioRoomChoicesStore.shared
+    /// The conversation chosen since the Room opened; coming back opens the person's own first again.
     @State private var picked: String?
+    @State private var arranging = false
+
+    private var choices: StudioRoomChoices {
+        rooms.choices(dashboard: dashboard, film: film.id)
+    }
 
     var body: some View {
         if film.agents.isEmpty {
@@ -1423,7 +1485,7 @@ private struct StudioRoom: View {
             .refreshable { await model.reload(client) }
             .onAppear(perform: leaveFilmChat)
         } else {
-            let shown = StudioRoomPick.shown(film.agents, picked: picked)
+            let shown = StudioRoomPick.shown(film.agents, picked: picked, choices)
             VStack(spacing: 0) {
                 agentsBar(shown: shown)
                 if let shown, !shown.status.isEmpty {
@@ -1437,6 +1499,14 @@ private struct StudioRoom: View {
                 }
                 Divider()
                 conversation(shown)
+            }
+            // The conversation on screen stays the one on screen: an agent joining, or a choice made here or on
+            // another device, counts from the next time the Room opens.
+            .onChange(of: shown?.id, initial: true) { _, _ in
+                if let shown, shown.talk != .toolsOnly { picked = shown.id }
+            }
+            .sheet(isPresented: $arranging) {
+                StudioRoomAgentsSheet(model: model, filmID: film.id, dashboard: dashboard)
             }
         }
     }
@@ -1458,16 +1528,20 @@ private struct StudioRoom: View {
                     .onAppear(perform: leaveFilmChat)
             }
         } else {
-            Spacer(minLength: 0)
+            Text(verbatim: AppLocalization.string("Every agent is hidden."))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onAppear(perform: leaveFilmChat)
         }
     }
 
-    /// The agents by name and state; tapping one shows its conversation.
+    /// The agents by name and state, in the person's order; tapping one shows
+    /// its conversation, holding one keeps or hides it, and the last button
+    /// arranges them all.
     private func agentsBar(shown: StudioAgent?) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(film.agents) { agent in
+                ForEach(choices.shown(film.agents)) { agent in
                     let chosen = agent.id == shown?.id
                     Button {
                         Haptics.selection()
@@ -1487,11 +1561,148 @@ private struct StudioRoom: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(chosen ? .isSelected : [])
+                    .contextMenu {
+                        StudioRoomAgentActions(agent: agent, agents: film.agents, filmID: film.id, dashboard: dashboard)
+                    }
                 }
+                Button {
+                    Haptics.light()
+                    arranging = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .scaledFont(.subheadline)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(AppLocalization.string("Agents in Room"))
+                .accessibilityIdentifier("studio.room.agents")
             }
             .padding(.horizontal, 16)
         }
         .padding(.vertical, 8)
+    }
+}
+
+/// What the person can choose for one agent, from its name in the Room and
+/// from its row in Agents in Room.
+private struct StudioRoomAgentActions: View {
+    let agent: StudioAgent
+    let agents: [StudioAgent]
+    let filmID: String
+    let dashboard: String
+    @ObservedObject private var rooms = StudioRoomChoicesStore.shared
+
+    var body: some View {
+        // an agent with no conversation here has nothing to open on
+        if agent.talk != .toolsOnly {
+            Toggle(isOn: Binding(
+                get: { rooms.choices(dashboard: dashboard, film: filmID).opener(agents)?.id == agent.id },
+                set: { on in
+                    Haptics.selection()
+                    rooms.change(dashboard: dashboard, film: filmID) { $0.open(on: on ? agent : nil) }
+                }
+            )) {
+                Label(AppLocalization.string("Opens first@@studio"), systemImage: "pin")
+            }
+        }
+        Button {
+            Haptics.selection()
+            rooms.change(dashboard: dashboard, film: filmID) { $0.hide(agent, among: agents) }
+        } label: {
+            Label(AppLocalization.string("Hide"), systemImage: "eye.slash")
+        }
+    }
+}
+
+/// Agents in Room: the film's agents with handles to put them in order, the
+/// one the Room opens on, and the hidden ones to bring back. Only this list
+/// changes; nothing is sent to the film.
+private struct StudioRoomAgentsSheet: View {
+    @ObservedObject var model: StudioFilmModel
+    let filmID: String
+    let dashboard: String
+    @ObservedObject private var rooms = StudioRoomChoicesStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        // read from the model, so an agent that joins while it's open is listed
+        let agents = model.film?.agents ?? []
+        let choices = rooms.choices(dashboard: dashboard, film: filmID)
+        let hidden = agents.filter { choices.isHidden($0) }
+        let opener = choices.opener(agents)?.id
+        NavigationStack {
+            ConduitList {
+                Section {
+                    ForEach(choices.shown(agents)) { agent in
+                        HStack(spacing: 12) {
+                            words(agent, opensFirst: agent.id == opener)
+                            Spacer(minLength: 8)
+                            Menu {
+                                StudioRoomAgentActions(agent: agent, agents: agents, filmID: filmID, dashboard: dashboard)
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(String(format: AppLocalization.string("%@: %@"),
+                                                       AppLocalization.string("More"), agent.name))
+                        }
+                    }
+                    .onMove { source, destination in
+                        rooms.change(dashboard: dashboard, film: filmID) {
+                            $0.move(fromOffsets: source, toOffset: destination, among: agents)
+                        }
+                    }
+                } footer: {
+                    Text(verbatim: AppLocalization.string("Room opens on the agent marked Opens first, whichever conversation you viewed last. Send all goes to that agent too."))
+                }
+                if !hidden.isEmpty {
+                    Section {
+                        ForEach(hidden) { agent in
+                            HStack(spacing: 12) {
+                                words(agent, opensFirst: false)
+                                Spacer(minLength: 8)
+                                Button(AppLocalization.string("Unhide")) {
+                                    Haptics.selection()
+                                    rooms.change(dashboard: dashboard, film: filmID) { $0.unhide(agent) }
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(String(format: AppLocalization.string("%@: %@"),
+                                                           AppLocalization.string("Unhide"), agent.name))
+                            }
+                        }
+                    } header: {
+                        Text(verbatim: AppLocalization.string("Hidden"))
+                    } footer: {
+                        Text(verbatim: AppLocalization.string("Hiding an agent only takes it off this list. Its conversation and its work stay."))
+                    }
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle(AppLocalization.string("Agents in Room"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(AppLocalization.string("Done")) { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func words(_ agent: StudioAgent, opensFirst: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: agent.name)
+                .scaledFont(.body)
+            Text(verbatim: [StudioWords.agentState(agent.state),
+                            opensFirst ? AppLocalization.string("Opens first@@studio") : nil]
+                .compactMap { $0 }.joined(separator: " · "))
+                .scaledFont(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

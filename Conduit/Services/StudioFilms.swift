@@ -45,6 +45,11 @@ struct StudioCut: Equatable {
     let file: String
     let frames: Int
     let fps: Double
+    /// Its number among the film's Cuts, which the agents are told too; nil
+    /// from a Studio that doesn't number them yet.
+    let version: Int?
+    /// When it was made.
+    let made: Date?
 
     init?(_ raw: Any?) {
         guard let raw = raw as? [String: Any], let file = StudioFilmsClient.text(raw["file"]) else { return nil }
@@ -52,6 +57,20 @@ struct StudioCut: Equatable {
         key = StudioFilmsClient.text(raw["key"])
         frames = (raw["frames"] as? NSNumber)?.intValue ?? 0
         self.fps = StudioCut.rate((raw["fps"] as? NSNumber)?.doubleValue) ?? 30
+        version = StudioCut.number(raw["version"])
+        made = StudioCut.time(raw["at"])
+    }
+
+    /// A Cut's number as Studio counts them, from 1.
+    static func number(_ raw: Any?) -> Int? {
+        guard let number = (raw as? NSNumber)?.intValue, number > 0 else { return nil }
+        return number
+    }
+
+    /// Studio keeps a Cut's time in milliseconds, where the host's own times are in seconds.
+    static func time(_ raw: Any?) -> Date? {
+        guard let time = (raw as? NSNumber)?.doubleValue, time.isFinite, time > 0 else { return nil }
+        return Date(timeIntervalSince1970: time > 1e11 ? time / 1000 : time)
     }
 
     /// A frame rate a film can have (1 to 1000 a second), else nil.
@@ -84,6 +103,8 @@ struct StudioChange: Identifiable, Equatable {
     let seenIn: String?
     /// Seconds into the Cut it points at, when it points at one.
     let at: Double?
+    /// The number of the Cut it was written on; nil when it wasn't on one, or Studio didn't say.
+    let cutVersion: Int?
     let created: Date?
 
     init?(_ raw: [String: Any]) {
@@ -103,6 +124,7 @@ struct StudioChange: Identifiable, Equatable {
         } else {
             at = nil
         }
+        cutVersion = StudioCut.number(raw["cutVersion"])
         created = PagesClient.date(raw["created"])
     }
 
@@ -269,6 +291,8 @@ struct StudioAgent: Identifiable, Equatable {
     let state: String
     /// What it says it's doing, "" when nothing.
     let status: String
+    /// Studio can wake it: what's sent to it is read now, not once it looks.
+    let live: Bool
     let talk: Talk
 
     init?(_ raw: [String: Any], film: String) {
@@ -277,6 +301,7 @@ struct StudioAgent: Identifiable, Equatable {
         self.name = name
         state = raw["state"] as? String ?? "idle"
         status = StudioFilmsClient.text(raw["status"]) ?? ""
+        live = raw["live"] as? Bool ?? false
         talk = Self.talk(raw, film: film)
     }
 
@@ -606,9 +631,9 @@ struct StudioFilmsClient {
         return act
     }
 
-    /// Sends every change not sent yet to the agents working on the film.
-    static func submitAll() -> [String: Any] {
-        ["op": "submit", "ids": NSNull(), "to": NSNull()]
+    /// Sends every change not sent yet to `agent`; with none named, Studio picks one.
+    static func submitAll(to agent: StudioAgent?) -> [String: Any] {
+        ["op": "submit", "ids": NSNull(), "to": agent.map { $0.id as Any } ?? NSNull()]
     }
 
     static func removeChange(_ id: String) -> [String: Any] {
