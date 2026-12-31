@@ -231,9 +231,10 @@ extension AppState {
             let profileBefore = activeProfile
             // Its files go up first, as the composer's do: Hermes gets their
             // references ahead of the words, which the row keeps alone.
+            let media = HermesClient.PromptMedia(client, session: target)
             let staged: (fileReferences: [String], stagedImagePaths: [String])
             do {
-                staged = try await stageAttachments(attachments, client: client, sessionId: target) { true }
+                staged = try await stageAttachments(attachments, client: client, sessionId: target, media: media) { true }
             } catch {
                 lifecycleLog.notice("kept chat attachment failed: \(String(describing: type(of: error)), privacy: .public)")
                 chat.state.messages.removeAll { $0.id == rowID }
@@ -265,6 +266,9 @@ extension AppState {
             // The client as of the send: a reconnect during the report replaced it.
             let sender = self.client ?? client
             noteKeptChatProfile(chat, for: target, on: sender)
+            // Still this chat on this dashboard, checked above: its files
+            // are on the host, so they go with the words on the new socket.
+            media.move(to: sender)
             let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             do {
                 let receipt = HermesClient.PromptReceipt()
@@ -272,7 +276,7 @@ extension AppState {
                 if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
                     outcome = try await sendPrompt(sender, target, prompt)
                 } else {
-                    outcome = try await sender.sendPrompt(target, text: prompt, receipt: receipt)
+                    outcome = try await sender.sendPrompt(target, text: prompt, media: media, receipt: receipt)
                 }
                 // Steered, redirected or queued: a turn was running there
                 // already, so the message joined it and its card stands.
@@ -347,6 +351,7 @@ extension AppState {
         // What went as the prompt (the files' references ahead of the words)
         // and the images staged for it, taken back if it didn't go.
         var prompt = outbound
+        let media = HermesClient.PromptMedia(sender, session: target)
         var stagedImagePaths: [String] = []
         // Set once a send goes as a new turn after the running one ended.
         var freshTurnReplyWasSettled = false
@@ -377,7 +382,7 @@ extension AppState {
                    !attachments.contains(where: { $0.voiceSeconds != nil || VoiceMessage.isVoiceMessageFile($0.name) }) {
                     stopping = await sender.interruptibleAdmission(target, profile: keptChatRunsIn(chat))
                 }
-                let staged = try await stageAttachments(attachments, client: sender, sessionId: target) { true }
+                let staged = try await stageAttachments(attachments, client: sender, sessionId: target, media: media) { true }
                 stagedImagePaths = staged.stagedImagePaths
                 prompt = Self.promptText(outbound, fileReferences: staged.fileReferences)
             }
@@ -399,7 +404,7 @@ extension AppState {
             let outcome: PromptSubmissionOutcome
             do {
                 outcome = try await submitKeptChatPrompt(
-                    sender, target: target, words: prompt, queued: queued, stopping: stopping, receipt: receipt
+                    sender, target: target, words: prompt, queued: queued, stopping: stopping, media: media, receipt: receipt
                 )
             } catch {
                 if !Self.isAmbiguousPromptDelivery(error) { receipt.noteNotSent() }
@@ -532,14 +537,14 @@ extension AppState {
 
     private func submitKeptChatPrompt(
         _ sender: HermesClient, target: String, words: String, queued: Bool, stopping: String? = nil,
-        receipt: HermesClient.PromptReceipt
+        media: HermesClient.PromptMedia, receipt: HermesClient.PromptReceipt
     ) async throws -> PromptSubmissionOutcome {
         if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
             return try await sendQueuedPrompt(sender, target, words)
         } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
             return try await sendPrompt(sender, target, words)
         } else {
-            return try await sender.sendPrompt(target, text: words, queued: queued, stopping: stopping, receipt: receipt)
+            return try await sender.sendPrompt(target, text: words, queued: queued, stopping: stopping, media: media, receipt: receipt)
         }
     }
 

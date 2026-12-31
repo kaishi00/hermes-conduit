@@ -790,6 +790,77 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testTemporarySurfaceCannotTakeTheVisibleTerminal() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let terminal = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { terminal.retire() }
+        terminal.feedOutput(Data("retained\r\n".utf8))
+
+        func mount(acceptsInput: Bool) -> UIWindow {
+            let window = UIWindow(windowScene: scene)
+            window.frame = terminal.bounds
+            window.rootViewController = UIHostingController(rootView:
+                CodeTerminalSurface(view: terminal, acceptsInput: acceptsInput, pointSize: 13))
+            window.isHidden = false
+            window.layoutIfNeeded()
+            window.rootViewController?.view.layoutIfNeeded()
+            return window
+        }
+
+        let original = mount(acceptsInput: true)
+        defer { original.isHidden = true }
+        XCTAssertTrue(terminal.window === original)
+        XCTAssertTrue(terminal.acceptsInput)
+
+        // During an app switch SwiftUI can mount another copy before the
+        // first leaves its window. Both refer to the same tab's buffer.
+        let temporary = mount(acceptsInput: false)
+        XCTAssertTrue(terminal.window === original)
+        XCTAssertTrue(terminal.acceptsInput)
+        temporary.isHidden = true
+        temporary.rootViewController = nil
+        XCTAssertTrue(terminal.window === original)
+
+        // A later real mount must still get that buffer once the first is gone.
+        original.rootViewController = nil
+        XCTAssertNil(terminal.window)
+        let next = mount(acceptsInput: false)
+        defer { next.isHidden = true }
+        XCTAssertTrue(terminal.window === next)
+        XCTAssertFalse(terminal.acceptsInput)
+        XCTAssertTrue(CodeSearch(terminal: terminal.getTerminal()).text.contains("retained"))
+    }
+
+    @MainActor
+    func testAWaitingSurfaceTakesTheTerminalOnceTheFirstIsGone() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let terminal = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { terminal.retire() }
+        func mount(acceptsInput: Bool) -> (UIWindow, CodeTerminalSurface.Mount) {
+            let window = UIWindow(windowScene: scene)
+            window.frame = terminal.bounds
+            window.isHidden = false
+            let mount = CodeTerminalSurface.Mount(frame: window.bounds)
+            mount.terminal = terminal
+            mount.pointSize = 13
+            mount.acceptsInput = acceptsInput
+            window.addSubview(mount)
+            return (window, mount)
+        }
+        let (original, first) = mount(acceptsInput: false)
+        let (replacement, second) = mount(acceptsInput: true)
+        defer { original.isHidden = true; replacement.isHidden = true }
+        XCTAssertTrue(terminal.superview === first)
+
+        // Nothing else asks the replacement to look again.
+        first.removeFromSuperview()
+        for _ in 0..<100 where terminal.superview !== second { await Task.yield() }
+        XCTAssertTrue(terminal.superview === second)
+        XCTAssertTrue(terminal.window === replacement)
+        XCTAssertTrue(terminal.acceptsInput)
+    }
+
+    @MainActor
     func testForegroundReopensAtLastDrawnByteInSameTerminal() async throws {
         let host = ScratchHost()
         let session = CodeSession(host: host)
@@ -1052,6 +1123,93 @@ final class CodeTerminalTests: XCTestCase {
         XCTAssertEqual(search.matches("LOG"), [NSRange(location: 2, length: 3), NSRange(location: 6, length: 3)])
         XCTAssertTrue(search.matches("").isEmpty)
         XCTAssertTrue(search.matches("other").isEmpty)
+    }
+
+    @MainActor
+    func testCodeTabReturnKeepsOnlyTheLiveTerminalsFocus() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let host = ScratchHost()
+        let session = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(session)
+        session.activate(true)
+        await settle { session.phase == .choosing }
+        session.choose(row)
+        await settle { session.phase == .live }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        let terminal = display.view
+        window.rootViewController?.view.addSubview(terminal)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; session.activate(false) }
+
+        func leaveTab(focused: Bool) {
+            terminal.acceptsInput = true
+            if focused { XCTAssertTrue(terminal.becomeFirstResponder()) }
+            terminal.acceptsInput = false
+            terminal.acceptsInput = false // A second view update must not erase the edge.
+            XCTAssertFalse(terminal.isFirstResponder)
+            display.rememberTabFocus()
+        }
+
+        leaveTab(focused: true)
+        terminal.acceptsInput = true
+        XCTAssertTrue(display.takePausedFocus())
+        XCTAssertFalse(display.takePausedFocus())
+        leaveTab(focused: false)
+        XCTAssertFalse(display.takePausedFocus(), "An explicit hide stays hidden")
+        leaveTab(focused: true)
+        host.current = false
+        XCTAssertFalse(display.takePausedFocus(), "A stale owner cannot restore focus")
+        host.current = true
+        XCTAssertFalse(display.takePausedFocus())
+        leaveTab(focused: true)
+        let other = ScratchHost()
+        other.shortcutAccount = "other"
+        let replacement = CodeSession(host: other)
+        display.bind(replacement)
+        display.bind(session)
+        XCTAssertFalse(display.takePausedFocus(), "A replacement session cannot inherit the pending focus")
+        leaveTab(focused: true)
+        session.showPicker()
+        XCTAssertFalse(display.takePausedFocus(), "Never transfer focus to another terminal")
+    }
+
+    @MainActor
+    func testKeyboardReturnRemembersOnlyTheFocusedTerminalOnce() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let host = ScratchHost()
+        let session = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(session)
+        session.activate(true)
+        await settle { session.phase == .choosing }
+        session.choose(row)
+        await settle { session.phase == .live }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        let terminal = display.view
+        window.rootViewController?.view.addSubview(terminal)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; session.activate(false) }
+        terminal.acceptsInput = true
+
+        XCTAssertTrue(terminal.becomeFirstResponder())
+        display.rememberFocus(in: scene, typing: true)
+        terminal.acceptsInput = false
+        XCTAssertFalse(terminal.isFirstResponder)
+        XCTAssertTrue(display.takePausedFocus())
+        XCTAssertFalse(display.takePausedFocus())
+
+        terminal.acceptsInput = true
+        display.rememberFocus(in: scene, typing: true)
+        XCTAssertFalse(display.takePausedFocus(), "A deliberate hide must stick")
+        XCTAssertTrue(terminal.becomeFirstResponder())
+        display.rememberFocus(in: scene, typing: false)
+        XCTAssertFalse(display.takePausedFocus())
+        display.rememberFocus(in: scene, typing: true)
+        session.showPicker()
+        XCTAssertFalse(display.takePausedFocus(), "Leaving the selected shell discards its focus")
     }
 
     @MainActor

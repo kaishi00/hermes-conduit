@@ -631,6 +631,40 @@ extension AppState {
         }
     }
 
+    /// A terminal decision or a scoped clear is a hint to read the host's
+    /// list now, never permission to hide a row: the next approval can ask
+    /// in the same chat. The screen's coalescer also reads kept dashboards.
+    /// Capture its ownership before launching, so a queued hint from an
+    /// observed switch or reset cannot start a read on its replacement.
+    func scheduleNeedsYouRefreshAfterDecision() {
+        let screen = runtimeOnScreen
+        // An unknown plugin status is not an authoritative "no list". Let
+        // the ordinary foreground recovery read once the connection is ready.
+        guard isSceneActive else { return }
+        guard screen.isConnected, screen.notifierPlugin.state != .unknown,
+              let bridge = screen.dashboardTicketBridge else {
+            // The hint may be about another combined dashboard, which is
+            // read through its own connection whatever this one's state.
+            Task { @MainActor [weak self] in
+                guard let self, self.isSceneActive else { return }
+                self.combinedDashboardWaitsForced = true
+                await self.refreshOtherCombinedDashboards()
+                self.publishPendingNeedsYouWidgetPass()
+            }
+            return
+        }
+        let dashboard = dashboardIDOnScreen
+        let generation = needsYouWidgetGeneration
+        Task { @MainActor [weak self, weak screen] in
+            guard let self, let screen, self.isSceneActive, screen.isConnected,
+                  screen.notifierPlugin.state != .unknown,
+                  self.runtimeOnScreen === screen, self.dashboardIDOnScreen == dashboard,
+                  screen.dashboardTicketBridge === bridge,
+                  self.needsYouWidgetGeneration == generation else { return }
+            await self.actAcrossAwaits(onRuntime: screen) { await self.refreshNeedsYou() }
+        }
+    }
+
     /// A push arrived while Conduit is on screen: a new wait reads now, so
     /// its banner shows with the push instead of on the next tick.
     func noteNeedsYouPush() {

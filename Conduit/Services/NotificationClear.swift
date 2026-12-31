@@ -51,6 +51,27 @@ struct NotificationClearTarget: Equatable {
         return parse(routing: routing, clear: clear)
     }
 
+    /// A foreground wait refresh is a read hint, not notification-clear
+    /// authority. Only a well-formed waiting clear naming a known dashboard
+    /// or gateway in the screen's read scope may wake it. An explicit but
+    /// mismatched identity never falls back to another dashboard or to the
+    /// older unscoped clear rules used for delivered notifications.
+    static func requestsNeedsYouRefresh(
+        from userInfo: [AnyHashable: Any],
+        dashboardGateways: [UUID: Set<String>]
+    ) -> Bool {
+        guard let routing = userInfo["conduit"] as? [String: Any],
+              ["dashboard_id", "gateway_id"].allSatisfy({ routing[$0] == nil || routing[$0] is String }),
+              let clear = parse(from: userInfo), clear.kind == .waiting,
+              !clear.isMalformed, !clear.hasMalformedDashboardID else { return false }
+        if let dashboard = clear.dashboardID {
+            guard let gateways = dashboardGateways[dashboard] else { return false }
+            return clear.gatewayID.map { gateways.contains($0) } ?? true
+        }
+        guard let gateway = clear.gatewayID else { return false }
+        return dashboardGateways.values.contains { $0.contains(gateway) }
+    }
+
     private static func parse(routing: [String: Any], clear: [String: Any]) -> NotificationClearTarget {
         var malformed = false
 
