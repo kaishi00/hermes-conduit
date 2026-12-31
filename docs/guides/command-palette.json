@@ -1,0 +1,26 @@
+{
+  "title": "Command palette",
+  "level": "hint",
+  "feature": "Keyboard shortcuts",
+  "benefit": "Find a chat, a bot, a setting or a command by typing a few letters, without leaving the keyboard.",
+  "discover": "In the Keyboard Shortcuts sheet, and on a Mac in the View menu.",
+  "needs": [],
+  "success": "Pressing Return opens or runs the row you picked.",
+  "apps": {
+    "ios": {
+      "status": "gap",
+      "note": "No palette. On an iPad with a keyboard, ⌘F searches the chats."
+    },
+    "desktop": {
+      "status": "available",
+      "opens": "desktop/src/renderer/src/components/CommandPalette.tsx#export function CommandPalette",
+      "code": [
+        "desktop/src/renderer/src/components/CommandPalette.tsx",
+        "desktop/src/renderer/src/state/shortcuts.ts#t('Command Palette')"
+      ],
+      "strings": [
+        "Command Palette"
+      ]
+    }
+  }
+}
