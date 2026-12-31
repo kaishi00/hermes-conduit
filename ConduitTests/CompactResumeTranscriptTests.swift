@@ -3233,15 +3233,71 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertEqual(reads.value, before + 1)
         XCTAssertEqual(app.messages.filter { $0.content == "And the second one" }.count, 1,
                        "The unconfirmed send's stored twin isn't added beside it")
-        // Unanchored, it's asked again after the retry wait, not before.
-        await app.openChatSyncTick()
-        if let read = app.openChatSyncRead { try await read.value }
-        XCTAssertEqual(reads.value, before + 1, "Not before the retry wait")
+        // Its stored twin is on the page, so the read settles.
         clock.now += BotChatTailRead.retryInterval
         await app.openChatSyncTick()
-        if let read = app.openChatSyncRead { try await read.value }
-        XCTAssertEqual(reads.value, before + 2, "Asked again after the retry wait")
+        XCTAssertNil(app.openChatSyncRead, "Nothing is owed")
+        XCTAssertEqual(reads.value, before + 1)
         XCTAssertEqual(app.messages.filter { $0.content == "And the second one" }.count, 1)
+    }
+
+    /// Eric 2026-12-31: a message sent here and its reply have no stored ids
+    /// until the chat is read whole, so each check after them worked, proved
+    /// nothing, and ended on "Couldn't check for new messages".
+    func testAMessageSentHereAndItsReplyLeaveNoFailedCheck() async throws {
+        let clock = TestClock()
+        var tail = [transcriptRow(1, role: "user", content: "Start the example job")]
+        let app = try await openBotChat { sessionID in
+            self.tailPagePayload(sessionId: sessionID, rows: tail, offset: 0)
+        }
+        app.chatSyncNow = { clock.now }
+        app.messages.append(ChatMessage(id: "local-2", role: .user, content: "And the second one", timestamp: "2026-09-01T10:00:05Z"))
+        app.messages.append(ChatMessage(id: "live-3", role: .assistant, content: "Both are\n\nrunning.", timestamp: "2026-09-01T10:00:06Z"))
+        tail.append(transcriptRow(2, role: "user", content: "And the second one"))
+        tail.append(transcriptRow(3, role: "assistant", content: "Both are"))
+        tail.append(transcriptRow(4, role: "assistant", content: "running."))
+        // An earlier check's failure goes with this read too.
+        app.chatOnScreen.chatUpdateFailed = true
+        app.handleStreamEvent(.sessionsChanged)
+        try await XCTUnwrap(app.openChatSyncRead).value
+        XCTAssertFalse(app.chatOnScreen.chatUpdateFailed)
+        XCTAssertEqual(app.messages.map(\.id).suffix(2), ["local-2", "live-3"], "What's drawn stays as it is")
+        XCTAssertEqual(app.messages.count, 3)
+
+        // A report the bot wrote later still comes in, once.
+        clock.now += 60
+        tail.append(transcriptRow(5, role: "assistant", content: "The example job is complete."))
+        app.handleStreamEvent(.sessionsChanged)
+        try await XCTUnwrap(app.openChatSyncRead).value
+        XCTAssertEqual(app.messages.map(\.content),
+                       ["Start the example job", "And the second one", "Both are\n\nrunning.", "The example job is complete."])
+        XCTAssertFalse(app.chatOnScreen.chatUpdateFailed)
+    }
+
+    /// A page that never holds what's shown is no failed read: the tries
+    /// used up, the chat is read again and nothing warns.
+    func testABotChatWhoseReadsWorkButProveNothingShowsNoWarning() async throws {
+        let reads = Counter()
+        let clock = TestClock()
+        let tail = [transcriptRow(1, role: "user", content: "Start the example job"),
+                    transcriptRow(2, role: "assistant", content: "Something else entirely.")]
+        let app = try await openBotChat(expecting: ["Start the example job", "Something else entirely."]) { sessionID in
+            reads.value += 1
+            return self.tailPagePayload(sessionId: sessionID, rows: tail, offset: 0)
+        }
+        app.chatSyncNow = { clock.now }
+        app.messages.append(ChatMessage(id: "local-3", role: .user, content: "And the second one", timestamp: "2026-09-01T10:00:05Z"))
+        let before = reads.value
+        app.handleStreamEvent(.sessionsChanged)
+        for attempt in 1...BotChatTailRead.maximumFailures {
+            if attempt > 1 {
+                clock.now += BotChatTailRead.retryInterval
+                await app.openChatSyncTick()
+            }
+            try await XCTUnwrap(app.openChatSyncRead).value
+        }
+        XCTAssertGreaterThan(reads.value, before + BotChatTailRead.maximumFailures, "Read again as Retry reads it")
+        XCTAssertFalse(app.chatOnScreen.chatUpdateFailed)
     }
 
     func testAnEmptyBotChatWithAnUnconfirmedSendSettlesOnAnEmptyPage() async throws {
