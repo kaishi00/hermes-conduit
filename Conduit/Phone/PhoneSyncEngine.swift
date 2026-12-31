@@ -1261,16 +1261,23 @@ final class PhoneSyncEngine: ObservableObject {
                 }
                 persist()
             }
-            if auto, let itemID {
-                autoAdded = PhoneAutoAdded(changeID: change.id, itemID: itemID, title: change.fields.title ?? "",
-                                           calendarTitle: calendarSource.calendarTitle(id: change.fields.calendarID ?? change.fields.listID,
-                                                                                       forEvents: change.kind.isEvent),
-                                           isEvent: change.kind.isEvent)
-            }
+            if auto, let itemID { offerUndo(of: change, itemID: itemID) }
         } catch {
             record(PhoneChangeResult(id: change.id, outcome: .failed, note: Self.describe(error)))
             if !auto { lastError = Self.describe(error) }
+            // Failed, but the new reminder is there and couldn't be taken back.
+            if auto, case .locationAlarmNotVerified(let addedID?)? = error as? PhoneCalendarSourceError {
+                lastError = Self.describe(error)
+                offerUndo(of: change, itemID: addedID)
+            }
         }
+    }
+
+    private func offerUndo(of change: PhoneChange, itemID: String) {
+        autoAdded = PhoneAutoAdded(changeID: change.id, itemID: itemID, title: change.fields.title ?? "",
+                                   calendarTitle: calendarSource.calendarTitle(id: change.fields.calendarID ?? change.fields.listID,
+                                                                               forEvents: change.kind.isEvent),
+                                   isEvent: change.kind.isEvent)
     }
 
     private func applyAlarm(_ change: PhoneChange, auto: Bool) async {

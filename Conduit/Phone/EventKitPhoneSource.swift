@@ -34,8 +34,11 @@ enum PhoneCalendarSourceError: LocalizedError {
     /// Geocoding the place name threw an error (offline, server error, etc.).
     case locationLookupFailed(String)
     /// A place alarm was written and the save succeeded, but re-reading
-    /// the reminder showed no structured location (D9 verification).
-    case locationAlarmNotVerified
+    /// the reminder showed no structured location (D9 verification). The
+    /// reminder is still there; `addedID` is its id when it's a new one.
+    case locationAlarmNotVerified(addedID: String?)
+    /// The same for a new reminder, which was taken back.
+    case locationAlarmNotSaved
 
     var errorDescription: String? {
         switch self {
@@ -50,6 +53,8 @@ enum PhoneCalendarSourceError: LocalizedError {
             return String(format: AppLocalization.string("Conduit couldn't look up \"%@\" right now.", table: .phone), name)
         case .locationAlarmNotVerified:
             return AppLocalization.string("Conduit set the reminder but the place alarm wasn't confirmed as saved.", table: .phone)
+        case .locationAlarmNotSaved:
+            return AppLocalization.string("The place alarm couldn't be saved, so the reminder wasn't added.", table: .phone)
         }
     }
 }
@@ -336,6 +341,13 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
         return reminder
     }
 
+    /// Whether a saved reminder has a place alarm, read back from the store.
+    private func hasSavedPlaceAlarm(_ id: String) async throws -> Bool {
+        let saved = try await findReminder(id)
+        // Without refresh() this could be the unsaved copy in memory.
+        return saved.refresh() && saved.alarms?.contains { $0.structuredLocation != nil && $0.proximity != .none } == true
+    }
+
     func apply(_ change: PhoneChange, window: (from: Date, to: Date)) async throws -> String? {
         let fields = change.fields
         let span: EKSpan = change.span == "future" ? .futureEvents : .thisEvent
@@ -386,11 +398,9 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
             try store.save(reminder, commit: true)
             if fields.placeAlarm != nil {
                 // D9: verify the place alarm was actually saved.
-                let saved = try await findReminder(Self.reminderID(reminder))
-                // Without refresh() this could be the unsaved copy in memory.
-                guard saved.refresh(), saved.alarms?.contains(where: { $0.structuredLocation != nil && $0.proximity != .none }) == true else {
-                    throw PhoneCalendarSourceError.locationAlarmNotVerified
-                }
+                let id = Self.reminderID(reminder)
+                try await Self.confirmNewPlaceAlarm(reminderID: id, isSaved: { try await self.hasSavedPlaceAlarm(id) },
+                                                    remove: { try self.store.remove(reminder, commit: true) })
             }
             return Self.reminderID(reminder)
         case .updateReminder, .completeReminder:
@@ -419,10 +429,8 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
             try store.save(reminder, commit: true)
             if fields.mentionsPlaceAlarm, fields.placeAlarm != nil {
                 // D9: verify the place alarm was actually saved.
-                let saved = try await findReminder(Self.reminderID(reminder))
-                // Without refresh() this could be the unsaved copy in memory.
-                guard saved.refresh(), saved.alarms?.contains(where: { $0.structuredLocation != nil && $0.proximity != .none }) == true else {
-                    throw PhoneCalendarSourceError.locationAlarmNotVerified
+                guard try await hasSavedPlaceAlarm(Self.reminderID(reminder)) else {
+                    throw PhoneCalendarSourceError.locationAlarmNotVerified(addedID: nil)
                 }
             }
             return Self.reminderID(reminder)
@@ -598,6 +606,14 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
         } catch {
             throw PhoneCalendarSourceError.locationLookupFailed(name)
         }
+    }
+
+    /// Checks a new reminder's place alarm after the save. Without one the
+    /// reminder is taken back, so trying again can't leave two.
+    static func confirmNewPlaceAlarm(reminderID: String, isSaved: () async throws -> Bool, remove: () throws -> Void) async throws {
+        if (try? await isSaved()) == true { return }
+        do { try remove() } catch { throw PhoneCalendarSourceError.locationAlarmNotVerified(addedID: reminderID) }
+        throw PhoneCalendarSourceError.locationAlarmNotSaved
     }
 
     /// Builds a `EKAlarm` with a structured location for a place alarm.

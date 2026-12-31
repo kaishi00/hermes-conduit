@@ -1995,6 +1995,51 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertNil(plain.fields.placeAlarm, "A place never adds an alarm nobody asked for")
     }
 
+    /// A new reminder whose place alarm isn't there after the save is taken
+    /// back, so trying again can't leave two.
+    func testPlaceAlarmMissingAfterSaveTakesTheNewReminderBack() async throws {
+        struct StoreError: Error {}
+        var removals = 0
+        try await EventKitPhoneSource.confirmNewPlaceAlarm(reminderID: "r_1", isSaved: { true }, remove: { removals += 1 })
+        XCTAssertEqual(removals, 0)
+
+        let unreadable: () async throws -> Bool = { throw StoreError() }
+        for isSaved in [{ false }, unreadable] {
+            do {
+                try await EventKitPhoneSource.confirmNewPlaceAlarm(reminderID: "r_1", isSaved: isSaved, remove: { removals += 1 })
+                XCTFail("Expected locationAlarmNotSaved")
+            } catch PhoneCalendarSourceError.locationAlarmNotSaved {}
+        }
+        XCTAssertEqual(removals, 2)
+
+        do {
+            try await EventKitPhoneSource.confirmNewPlaceAlarm(reminderID: "r_1", isSaved: { false }, remove: { throw StoreError() })
+            XCTFail("Expected locationAlarmNotVerified")
+        } catch PhoneCalendarSourceError.locationAlarmNotVerified(let addedID) {
+            XCTAssertEqual(addedID, "r_1")
+        }
+    }
+
+    /// Added without asking, then neither confirmed nor taken back: Hermes
+    /// hears it failed, and the user hears it and can undo it.
+    func testPlaceAlarmReminderThatCouldNotBeTakenBackOffersUndo() async throws {
+        for (error, undoes) in [(PhoneCalendarSourceError.locationAlarmNotVerified(addedID: "r_kept"), true), (.locationAlarmNotSaved, false)] {
+            let host = FakePhoneHost()
+            let source = FakePhoneCalendarSource()
+            source.applyError = error
+            let engine = makePhoneEngine(source: source)
+            var preferences = phonePreferences()
+            preferences.autoAdd = true
+            engine.savePreferences(preferences)
+            host.changes = [["id": "ch_auto", "kind": "add_reminder", "auto": true,
+                             "fields": ["title": "Call", "location_alarm": ["name": "clinic", "proximity": "arrive"]]]]
+            _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+            XCTAssertEqual(engine.state.answered["ch_auto"]?.outcome, .failed)
+            XCTAssertEqual(engine.autoAdded?.itemID, undoes ? "r_kept" : nil)
+            XCTAssertEqual(engine.lastError != nil, undoes)
+        }
+    }
+
     func testPlaceSummarySaysTheNameOnce() {
         func summary(_ name: String?, _ address: String?) -> String {
             PhoneResolvedPlace(name: name, address: address, latitude: 0, longitude: 0).summary
@@ -2779,6 +2824,7 @@ private final class FakePhoneCalendarSource: PhoneCalendarSource {
     var reminderItems: [[String: Any]] = []
     private(set) var applied: [String] = []
     private(set) var appliedChanges: [PhoneChange] = []
+    var applyError: Error?
 
     var eventAccess: PhoneCalendarAccess { .full }
     var remindersAuthorized: Bool { true }
@@ -2810,6 +2856,7 @@ private final class FakePhoneCalendarSource: PhoneCalendarSource {
         }
         applied.append(change.id)
         appliedChanges.append(change)
+        if let applyError { throw applyError }
         return "item_\(change.id)"
     }
     func removeAdded(itemID: String, isEvent: Bool, window: (from: Date, to: Date)) async throws {}

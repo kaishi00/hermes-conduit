@@ -9582,8 +9582,11 @@ place use what the name matches, and nobody sees the address first) ·
 what a call's model hears of a waiting change (`PhoneVoiceTools.describe`: the
 place, arriving or leaving, or that the place alarm is removed) ·
 the failure messages the host gets in the change's result note, which models
-read (`PhoneCalendarSourceError` locationNotFound, locationLookupFailed and
-locationAlarmNotVerified, sent by `PhoneSyncEngine`) ·
+read (`PhoneCalendarSourceError` locationNotFound, locationLookupFailed,
+locationAlarmNotSaved and locationAlarmNotVerified, sent by
+`PhoneSyncEngine`) · the Undo banner for a reminder added without asking
+(offered too when its place alarm wasn't confirmed and it couldn't be taken
+back) ·
 phone voice tools (gap: `PhoneVoiceTools` does not yet set place alarms) ·
 Pulse suggestions (gap: a suggested reminder can carry a place alarm, but its
 card doesn't name the place) ·
@@ -9594,13 +9597,13 @@ not a standalone alarm)
 Conduit for desktop has no reminders.
 
 **Code**
-- Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (place(for:), lookUpPlace, resolvePlace, defaultGeocode, makeLocationAlarm, replacePlaceAlarms, locationNotFound, locationLookupFailed, locationAlarmNotVerified)
+- Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (place(for:), lookUpPlace, resolvePlace, defaultGeocode, makeLocationAlarm, replacePlaceAlarms, hasSavedPlaceAlarm, confirmNewPlaceAlarm, locationNotFound, locationLookupFailed, locationAlarmNotSaved, locationAlarmNotVerified)
 - Change fields and model: `Conduit/Phone/PhoneSyncModels.swift` (PhonePlaceAlarm, PhoneResolvedPlace, PhoneChangeFields.placeAlarm, PhoneChangeFields.mentionsPlaceAlarm)
 - Approval card detail: `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeWording.detail)
 - Matched place and picker: `Conduit/Views/PhonePlaceViews.swift` (PhonePlaceMatchRow, PhonePlacePicker, PlaceSearchList), `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeCard.waitsForPlace), `Conduit/Phone/PhoneSyncEngine.swift` (showPlace, keepingShownPlace)
 - Address search shared with: `Conduit/Views/LocationSettingsViews.swift` (LocationPlaceEditor)
 - A waiting change in a voice call: `Conduit/Phone/PhoneVoiceTools.swift` (describe)
-- Failure note: `Conduit/Phone/PhoneSyncEngine.swift` (applyNow, describe)
+- Failure note: `Conduit/Phone/PhoneSyncEngine.swift` (applyNow, offerUndo, describe)
 - Strings: `Conduit/Strings/Phone.xcstrings`
 - Notifier schema (reference only): `notifier/phone_tool.py`
 
@@ -9615,6 +9618,7 @@ Conduit for desktop has no reminders.
 
 **Must preserve**
 - The place the card showed is the one the alarm is set at (`testPlaceAlarmUsesThePlaceChosenOnTheCard`).
+- A new reminder whose place alarm isn't there after the save is taken back before the change fails, so a retry can't leave two (`testPlaceAlarmMissingAfterSaveTakesTheNewReminderBack`).
 - The approval card says a place alarm is removed only for an update: the host sends every new reminder without one as `location_alarm: null` (`testPhoneChangeWordingDetailIncludesPlaceText`).
 
 **Open gaps**
@@ -9622,6 +9626,7 @@ Conduit for desktop has no reminders.
 - `conduit_calendar` can't clear a place alarm yet: the phone and the host's store take `null`, but `notifier/phone_tool.py` (_change_fields) drops null arguments.
 - A Pulse suggestion's card (`notifier/pulse_proposals.py`, line) leaves out the place of a reminder that has one.
 - An approval that never shows the card ("add without asking", Add on a Pulse card, a spoken yes before a card showed a place) sets the alarm at whatever the name matches, without showing the address. Whether that is allowed is the maintainer's call.
+- An update whose place alarm isn't confirmed after the save fails, but its other edits stay saved.
 - Calendar events do not get structured locations; a request for a location-triggered event goes unset.
 
 **Checked:** 2026-12-31, #5693

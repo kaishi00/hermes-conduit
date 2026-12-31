@@ -20641,6 +20641,88 @@
         }
       }
     },
+    "The place alarm couldn't be saved, so the reminder wasn't added." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ortsalarm konnte nicht gesichert werden, daher wurde die Erinnerung nicht hinzugefügt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo guardar la alarma de lugar, así que no se añadió el recordatorio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'alarme de lieu n'a pas pu être enregistrée, le rappel n'a donc pas été ajouté."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarm lokasi tidak dapat disimpan, jadi pengingat tidak ditambahkan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile salvare l'allarme luogo, quindi il promemoria non è stato aggiunto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "場所アラームを保存できなかったため、リマインダーは追加されませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "장소 알림을 저장할 수 없어 미리 알림을 추가하지 않았습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się zapisać alarmu miejsca, więc przypomnienie nie zostało dodane."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível salvar o alarme de lugar, então o lembrete não foi adicionado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сохранить оповещение о месте, поэтому напоминание не добавлено."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konum alarmı kaydedilemedi, bu yüzden hatırlatıcı eklenmedi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存地点提醒，因此未添加该提醒事项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存地點提醒，因此未加入該提醒事項。"
+          }
+        }
+      }
+    },
     "arriving at %@" : {
       "localizations" : {
         "de" : {
