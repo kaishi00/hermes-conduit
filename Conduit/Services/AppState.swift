@@ -3173,25 +3173,58 @@ final class AppState: ObservableObject {
         return video
     }()
 
-    /// Captures a frozen high-resolution frame from live video, pins it on the
-    /// fast model, and sends it immediately to Hermes with a silent reference prompt.
-    func freezeLocalLiveVideoSnapshot(_ image: UIImage) async {
+    /// Captures a frozen high-resolution frame from live video, sends it immediately
+    /// to the call's Hermes chat with a silent reference prompt, and—only once sent—
+    /// pins it on the fast model with a quiet environment note.
+    func freezeLocalLiveVideoSnapshot(_ image: UIImage) async -> String? {
+        let target = voicePhotoTarget
+        guard let thread = target.callThread else {
+            return AppLocalization.string("The photo goes to the call's chat. Ask for something first, so the call has a chat, then add it.", table: .voice)
+        }
         let limit = AttachmentSizeLimit.clampedMegabytes(
             UserDefaults.standard.integer(forKey: AttachmentSizeLimit.preferenceKey)
         )
         let (outcome, frame) = await Task.detached(priority: .userInitiated) {
             (ComposerBar.stageCapturedPhoto(image, limitMegabytes: limit), LiveVoicePhotoFrame.jpeg(from: image))
         }.value
-        if let frame {
-            activeLocalLiveSession?.sendPinnedVideoFrame(frame, source: "camera")
-            activeLocalLiveSession?.sendAgentNote("[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]")
+        let photo: Attachment
+        switch outcome {
+        case .staged(let staged):
+            photo = staged
+        case .tooLarge(let name):
+            return AttachmentSizeLimit.tooLargeMessage(names: [name], megabytes: limit)
+        case .failed:
+            return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
         }
-        guard case .staged(let photo) = outcome else { return }
-        _ = await sendMessage(
+        guard activeDashboardID == target.dashboard,
+              let current = voiceBackgroundJobSupervisor.liveThread,
+              current.isSameConversation(as: thread) else {
+            Self.deleteStagedScreenshot(photo)
+            return AppLocalization.string("The conversation changed while the photo saved, so it wasn't added. Try again.", table: .voice)
+        }
+        if current.profile == nil, !isOpenChat(current) {
+            _ = await openSession(current.storedSessionID ?? current.runtimeSessionID)
+        }
+        guard activeDashboardID == target.dashboard,
+              let now = voiceBackgroundJobSupervisor.liveThread,
+              now.isSameConversation(as: thread) else {
+            Self.deleteStagedScreenshot(photo)
+            return AppLocalization.string("The conversation changed while the photo saved, so it wasn't added. Try again.", table: .voice)
+        }
+        let sent = await sendMessage(
             LocalLiveProtocol.freezeSnapshotPrompt,
             attachments: [photo],
             preservesRunningTurn: true
         )
+        guard sent else {
+            Self.deleteStagedScreenshot(photo)
+            return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
+        }
+        if let frame {
+            activeLocalLiveSession?.sendPinnedVideoFrame(frame, source: "camera")
+        }
+        activeLocalLiveSession?.sendAgentNote("[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]")
+        return nil
     }
 
     /// Local Live's relay socket and status on the Hermes host (the
@@ -3443,6 +3476,9 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
+        controller.onMicrophoneMuteChanged = { [weak self] muted in
+            self?.activeLocalLiveSession?.sendLiveAudioState(muted: muted)
+        }
         // Reconcile committed session mode at readiness before pending notices
         // drain, in case the agent setting was toggled mid-handshake (#5189).
         controller.onSessionReady = { [weak self] in
@@ -3450,6 +3486,9 @@ final class AppState: ObservableObject {
             self.syncLiveCallReadsReplies()
             if !self.localLiveController.sessionRunsAgentTurns {
                 self.voiceBackgroundJobSupervisor.dropPendingNotices()
+            }
+            if self.localLiveController.isMicrophoneMuted {
+                self.activeLocalLiveSession?.sendLiveAudioState(muted: true)
             }
             if self.localLiveVideoControllerCreated, self.localLiveVideoController.isStreaming {
                 self.activeLocalLiveSession?.sendLiveVideoState(

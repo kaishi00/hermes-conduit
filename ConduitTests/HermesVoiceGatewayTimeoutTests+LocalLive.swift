@@ -1722,9 +1722,29 @@ extension HermesVoiceGatewayTimeoutTests {
         video.start()
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertNotNil(video.captureHighResImage())
+
+        // Hardware path preserves full-resolution image separately from the 320 px preview.
+        let fullSize = UIGraphicsImageRenderer(size: CGSize(width: 1280, height: 720)).image { ctx in
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 1280, height: 720))
+        }
+        let previewSize = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180)).image { ctx in
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 180))
+        }
+        video.receiveHardwareFrame(fullImage: fullSize, previewImage: previewSize, jpeg: Data([0xFF, 0xD8, 0xFF]))
+        XCTAssertEqual(video.previewImage?.size, CGSize(width: 320, height: 180))
+        XCTAssertEqual(video.captureHighResImage()?.size, CGSize(width: 1280, height: 720))
+
         video.flipCamera()
         video.stop()
         XCTAssertNil(video.captureHighResImage())
         XCTAssertEqual(events.map(\.2), ["Back Camera", "Front Camera", "Front Camera"])
+
+        // Freeze on a call with no attached chat returns the localized alert message instead of silently dropping.
+        let appState = AppState()
+        let noChatError = await appState.freezeLocalLiveVideoSnapshot(fullSize)
+        XCTAssertNotNil(noChatError)
+        XCTAssertTrue(noChatError?.contains("Ask for something first") == true)
     }
 }
