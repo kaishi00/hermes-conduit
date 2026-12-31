@@ -40,8 +40,9 @@ struct ConduitWatchApp: App {
                 .environmentObject(call)
                 .environmentObject(link)
                 .onOpenURL { url in
-                    // The watch face complication.
+                    // The watch face complications.
                     if WatchCallURL.isTalk(url) { call.requestCall(source: "complication") }
+                    if WatchCallURL.isHome(url) { call.openedForHome() }
                 }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

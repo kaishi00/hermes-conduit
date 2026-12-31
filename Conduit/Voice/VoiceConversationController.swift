@@ -1210,6 +1210,7 @@ final class VoiceConversationController: ObservableObject {
                 break
             }
             if talkOverSpeech.observe(level, at: date) {
+                talkOverLevels?.talkedOver(at: configuration.bargeInActivityThreshold)
                 if overAcknowledgement {
                     stopAcknowledgement()
                     scheduleSteer()

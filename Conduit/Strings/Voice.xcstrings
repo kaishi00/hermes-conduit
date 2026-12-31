@@ -55361,6 +55361,88 @@
         }
       }
     },
+    "With Classic push to talk, the button interrupts instead, on headphones too." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Push-to-Talk im Classic-Modus unterbricht stattdessen die Taste, auch mit Kopfhörern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Pulsar para hablar en Classic, interrumpe el botón, también con auriculares."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec Appuyer pour parler en Classic, c’est le bouton qui interrompt, même avec un casque."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dengan Tekan untuk bicara di Classic, tombollah yang menyela, juga saat memakai headphone."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Premi per parlare in Classic è il pulsante a interrompere, anche con le cuffie."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Classic のプッシュ・トゥ・トークでは、ヘッドフォン使用時も、代わりにボタンで割り込みます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Classic의 눌러서 말하기에서는 헤드폰을 써도 버튼으로 끼어듭니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W trybie Classic z Naciśnij i mów przerywa przycisk, także w słuchawkach."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com Apertar para falar no Classic, quem interrompe é o botão, também com fones."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В Classic с «Нажми и говори» прерывает кнопка, в том числе в наушниках."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Classic'te Bas konuş açıkken, kulaklıkta da sözü düğme keser."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Classic 中使用按住说话时，改由按钮打断，戴耳机时也一样。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Classic 中使用按住說話時，改由按鈕打斷，戴耳機時也一樣。"
+          }
+        }
+      }
+    },
     "Working in %@. Say “quick…” for a fast side job." : {
       "localizations" : {
         "de" : {

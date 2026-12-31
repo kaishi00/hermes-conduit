@@ -581,6 +581,17 @@ final class WatchVoiceCall: ObservableObject {
         tappedNotification = tap
     }
 
+    /// The Open Conduit complication, for picking a voice or a bot first: this
+    /// open starts no call, whatever Call on open says, as with a tapped
+    /// notification that isn't a call.
+    func openedForHome() {
+        WatchCallLog.shared.note("openedForHome", ["screen": scenePhase.map { "\($0)" } ?? "launching"])
+        deferred.notificationTapped()
+        // A call the user is in goes on; the summary of one that ended goes, for Home.
+        if callOnOpen.notificationTapped(), isActive { takeBackCall() }
+        dismissEnded()
+    }
+
     func dismissTappedNotification() { tappedNotification = nil }
 
     /// Ends the call this open just started, all of it at once, so the next
