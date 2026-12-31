@@ -33,10 +33,15 @@ final class LocalLivePhotoRequests: ObservableObject {
         case withdrawn
     }
 
+    /// The card's title.
+    static var title: String { AppLocalization.string("Hermes wants a closer look", table: .voice) }
+
     @Published private(set) var request: Request?
     @Published private(set) var isSending = false
     /// The Camera is open for it.
     private(set) var isTaking = false
+    /// Nobody would see the card for another try.
+    private var hidWhileSending = false
     /// Why the last try didn't go; the card stays for another.
     @Published private(set) var failure: String?
 
@@ -50,6 +55,8 @@ final class LocalLivePhotoRequests: ObservableObject {
         return await withCheckedContinuation { continuation in
             waiting = continuation
             request = Request(id: id, reason: reason)
+            // Once a request, however often the card is drawn again.
+            UIAccessibility.post(notification: .announcement, argument: "\(Self.title): \(reason)")
         }
     }
 
@@ -61,11 +68,14 @@ final class LocalLivePhotoRequests: ObservableObject {
     }
 
     /// The call was minimised or the phone locked, so nobody sees the card. A
-    /// picture already on its way goes on.
+    /// picture already on its way goes on, and says itself how it went.
     func hide() {
-        guard request != nil, !isSending else { return }
-        settle(.notOnScreen)
+        guard request != nil else { return }
+        if isSending { hidWhileSending = true } else { settle(.notOnScreen) }
     }
+
+    /// The card is on screen again.
+    func show() { hidWhileSending = false }
 
     /// Whether `asked` is still the one on the card and not being sent yet;
     /// from here its picture is.
@@ -81,6 +91,7 @@ final class LocalLivePhotoRequests: ObservableObject {
     func finishSending(_ asked: Request, failure: String?, seen: Bool) {
         guard request == asked, isSending else { return }
         if let failure {
+            if hidWhileSending { return settle(.failed(failure)) }
             isSending = false
             self.failure = failure
         } else {
@@ -109,6 +120,7 @@ final class LocalLivePhotoRequests: ObservableObject {
         request = nil
         isSending = false
         isTaking = false
+        hidWhileSending = false
         failure = nil
         asked?.resume(returning: answer)
     }
@@ -180,6 +192,11 @@ struct LocalLivePhotoRequestPanel: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                 requests.hide()
             }
+            // Back on screen before its picture failed: the card stays for another try.
+            .onAppear { requests.show() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                requests.show()
+            }
         }
     }
 
@@ -219,21 +236,27 @@ private struct LocalLivePhotoRequestCard: View {
     let onCamera: (Bool) -> Void
     let onDecline: () -> Void
 
+    private static let reasonMaxHeight: CGFloat = 120
+    @State private var reasonHeight: CGFloat = 0
     @State private var showsCamera = false
     /// The conversation the Camera was opened for.
     @State private var target: VoicePhotoTarget?
 
-    private static var title: String { AppLocalization.string("Hermes wants a closer look", table: .voice) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(Self.title)
+            Text(LocalLivePhotoRequests.title)
                 .scaledFont(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            Text(verbatim: request.reason)
-                .scaledFont(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            // A long one scrolls, so the buttons stay on a small screen.
+            ScrollView {
+                Text(verbatim: request.reason)
+                    .scaledFont(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { reasonHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: reasonHeight > 0 ? min(reasonHeight, Self.reasonMaxHeight) : Self.reasonMaxHeight)
             if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
                     .scaledFont(.footnote)
@@ -259,9 +282,6 @@ private struct LocalLivePhotoRequestCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .conduitGlassControl(cornerRadius: 18, interactive: false)
         .accessibilityIdentifier("voice.localLive.photoRequest")
-        .onAppear {
-            UIAccessibility.post(notification: .announcement, argument: "\(Self.title): \(request.reason)")
-        }
         .fullScreenCover(isPresented: $showsCamera, onDismiss: { onCamera(false) }) {
             CameraCapture { image in
                 guard let target else { return }
@@ -273,9 +293,9 @@ private struct LocalLivePhotoRequestCard: View {
 
     private func take() {
         let target = appState.voicePhotoTarget
-        // Two cameras can't run at once: live video's own frame is the picture.
-        if isStreaming {
-            guard let image = snap() else { return }
+        // Two cameras can't run at once: live video's own frame is the picture,
+        // unless it stopped as they tapped.
+        if isStreaming, let image = snap() {
             Task { await appState.answerLocalLivePhotoRequest(request, with: image, for: target) }
         } else {
             self.target = target

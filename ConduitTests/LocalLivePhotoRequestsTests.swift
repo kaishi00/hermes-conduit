@@ -114,6 +114,25 @@ final class LocalLivePhotoRequestsTests: XCTestCase {
         requests.finishSending(shown, failure: nil, seen: true)
         let second = await sending.value
         XCTAssertEqual(second, .sent(seen: true), "one on its way goes on")
+
+        let failing = await ask(requests, "c")
+        let last = try XCTUnwrap(requests.request)
+        XCTAssertTrue(requests.startSending(last))
+        requests.hide()
+        requests.finishSending(last, failure: "No chat yet.", seen: false)
+        let third = await failing.value
+        XCTAssertEqual(third, .failed("No chat yet."), "nobody sees the card for another try")
+        XCTAssertNil(requests.request)
+
+        let reopened = await ask(requests, "d")
+        let seen = try XCTUnwrap(requests.request)
+        XCTAssertTrue(requests.startSending(seen))
+        requests.hide()
+        requests.show()
+        requests.finishSending(seen, failure: "No chat yet.", seen: false)
+        XCTAssertEqual(requests.request, seen, "back on screen, it stays for another try")
+        requests.end()
+        _ = await reopened.value
     }
 
     func testACallThatEndsWhileAPictureIsSentFreesTheNextOne() async throws {
@@ -176,6 +195,19 @@ final class LocalLivePhotoRequestsTests: XCTestCase {
         let nothing = await dropped.value
         XCTAssertTrue(nothing.isEmpty)
         XCTAssertNil(requests.request)
+    }
+
+    func testAPictureThatCannotReachAChatKeepsTheCard() async throws {
+        let appState = AppState()
+        let requests = appState.localLivePhotoRequests
+        let task = await ask(requests, "a")
+        let shown = try XCTUnwrap(requests.request)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+        await appState.answerLocalLivePhotoRequest(shown, with: image, for: appState.voicePhotoTarget)
+        XCTAssertEqual(requests.request, shown)
+        XCTAssertEqual(requests.failure?.contains("Ask for something first"), true)
+        requests.end()
+        _ = await task.value
     }
 
     func testOnlyACallWithACameraIsOfferedTheTool() {

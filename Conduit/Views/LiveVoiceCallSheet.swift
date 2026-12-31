@@ -211,6 +211,8 @@ struct LiveVoiceCallSheet: View {
         guard let card = cards.last,
               pendingJobChat == nil,
               canReplaceSelection,
+              // Not over a photo request that waits on the user.
+              photoRequests?.request == nil,
               card.callAnchor.callID == jobs.liveCallID,
               !autoOpenedCardIDs.contains(card.id),
               Date().timeIntervalSince(card.shownAt) < Self.screenCardFreshness else { return }
