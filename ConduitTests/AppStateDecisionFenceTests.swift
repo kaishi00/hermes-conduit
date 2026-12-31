@@ -383,6 +383,139 @@ final class AppStateDecisionFenceTests: XCTestCase {
         XCTAssertEqual(appState.messages.last?.approval?.status, .pending)
     }
 
+    func testApprovalResponseWakesNeedsYouButRetainsTheWaitUntilTheHostListsItsReplacement() async throws {
+        let appState = makeAppState()
+        prepareActiveSession(appState)
+        appState.messages = [approvalFixture(requestId: "approval-a")]
+        appState.messages[0].approval?.sessionId = "runtime-queue"
+        let transport = ClarifyFakeTransport()
+        let socket = ClarifyFakeSocket()
+        _ = try await installConnectedClient(appState, socket: socket, transport: transport)
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(version: "0.316.0", capabilities: [NeedsYouStore.capability]))
+        appState.isConnected = true
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+        func listed(_ id: String) -> [String: Any] {
+            ["id": id, "kind": "approval", "session_ids": ["runtime-queue"], "title": "Queue", "summary": id, "at": 10]
+        }
+        let old = try XCTUnwrap(NeedsYouItem(host: listed("wait-a"), profile: "default"))
+        let next = try XCTUnwrap(NeedsYouItem(host: listed("wait-b"), profile: "default"))
+        appState.needsYou.apply([old], profile: "default", dashboardID: appState.activeDashboardID) { _ in true }
+        let parked = try await parkApprovalRespond(appState: appState, socket: socket, choice: "deny")
+        deliverResult(socket, rpcID: parked.rpcID, result: ["resolved": 1])
+        await parked.task.value
+        _ = try await held.requests(1, method: "GET", path: NeedsYouStore.path)
+        XCTAssertEqual(appState.needsYou.items.map(\.id), [old.id], "the read, not a local dismissal, decides the row")
+        for _ in 0..<1_000 where socket.sentTexts.count < 2 { await Task.yield() }
+        let pending = try rpcID(try XCTUnwrap(socket.sentTexts.dropFirst().first))
+        deliverResult(socket, rpcID: pending, result: ["approvals": [["request_id": "approval-b", "description": "Run B?"]]])
+        try await held.answer(["waiting": [listed("wait-b")], "questions": []], toPathEnding: NeedsYouStore.path)
+        for _ in 0..<1_000 where appState.needsYou.items.map(\.id) != [next.id] {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(appState.needsYou.items.map(\.id), [next.id], "the next approval in the same session is still waiting")
+        XCTAssertEqual(appState.messages.first?.approval?.status, .rejected)
+    }
+
+    func testFailedNativeApprovalDoesNotDismissOrWakeNeedsYou() async throws {
+        let appState = makeAppState()
+        appState.messages = [approvalFixture(requestId: "approval-a")]
+        let transport = ClarifyFakeTransport()
+        let socket = ClarifyFakeSocket()
+        _ = try await installConnectedClient(appState, socket: socket, transport: transport)
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(version: "0.316.0", capabilities: [NeedsYouStore.capability]))
+        appState.isConnected = true
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+        let old = try XCTUnwrap(NeedsYouItem(host: ["id": "wait-a", "kind": "approval", "session_ids": ["default"]], profile: "default"))
+        appState.needsYou.apply([old], profile: "default", dashboardID: appState.activeDashboardID) { _ in true }
+        let parked = try await parkApprovalRespond(appState: appState, socket: socket)
+        deliverError(socket, rpcID: parked.rpcID, code: -32000, message: "refused")
+        await parked.task.value
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertEqual(appState.needsYou.items.map(\.id), [old.id])
+        XCTAssertEqual(appState.messages.first?.approval?.status, .error)
+        XCTAssertFalse(held.sent.contains { $0.path == NeedsYouStore.path })
+    }
+
+    func testNativeClarifyWakesNeedsYouOnlyWhenRemainingIsExplicitlyEmpty() async throws {
+        let appState = makeAppState()
+        let transport = ClarifyFakeTransport()
+        let socket = ClarifyFakeSocket()
+        _ = try await installConnectedClient(appState, socket: socket, transport: transport)
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(version: "0.316.0", capabilities: [NeedsYouStore.capability]))
+        appState.isConnected = true
+        let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { held.shutdown() }
+        appState.dashboardTicketBridge = held.bridge
+        // Distinct requests: older gateways omit remaining; a partial batch
+        // leaves a sibling. Neither is a terminal wait-list hint.
+        let nonterminal: [(String, [String: Any])] = [
+            ("req-omitted", ["status": "ok"]),
+            ("req-partial", ["status": "ok", "remaining": ["other"]])
+        ]
+        for (request, result) in nonterminal {
+            appState.messages = [clarifyFixture(requestId: request)]
+            let parked = try await parkClarifyRespond(appState: appState, socket: socket, requestId: request)
+            deliverResult(socket, rpcID: parked.rpcID, result: result)
+            await parked.task.value
+            for _ in 0..<100 { await Task.yield() }
+            XCTAssertFalse(held.sent.contains { $0.path == NeedsYouStore.path })
+        }
+        let request = "req-complete"
+        appState.messages = [clarifyFixture(requestId: request)]
+        let terminal = try await parkClarifyRespond(appState: appState, socket: socket, requestId: request)
+        deliverResult(socket, rpcID: terminal.rpcID, result: ["status": "ok", "remaining": []])
+        await terminal.task.value
+        _ = try await held.requests(1, method: "GET", path: NeedsYouStore.path)
+        try await held.answer(["waiting": [], "questions": []], toPathEnding: NeedsYouStore.path)
+    }
+
+    func testStaleNativeApprovalReceiptDoesNotWakeReplacementClientOrProfile() async throws {
+        for replaceClient in [true, false] {
+            let appState = makeAppState()
+            appState.messages = [approvalFixture(requestId: "approval-a")]
+            let transport = ClarifyFakeTransport()
+            let socket = ClarifyFakeSocket()
+            _ = try await installConnectedClient(appState, socket: socket, transport: transport)
+            appState.notifierPlugin = NotifierPluginStatus(state: .reported(version: "0.316.0", capabilities: [NeedsYouStore.capability]))
+            appState.isConnected = true
+            let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+            defer { held.shutdown() }
+            appState.dashboardTicketBridge = held.bridge
+            let parked = try await parkApprovalRespond(appState: appState, socket: socket)
+            if replaceClient {
+                appState.client = makeReplacementClient(baseURL: "https://replacement.invalid")
+            } else {
+                appState.setActiveProfileForTesting("other")
+            }
+            appState.messages = [approvalFixture(requestId: "approval-b")]
+            deliverResult(socket, rpcID: parked.rpcID, result: ["resolved": 1])
+            await parked.task.value
+            for _ in 0..<100 { await Task.yield() }
+            XCTAssertEqual(appState.messages.first?.approval?.requestId, "approval-b")
+            XCTAssertEqual(appState.messages.first?.approval?.status, .pending)
+            XCTAssertFalse(held.sent.contains { $0.path == NeedsYouStore.path }, "obsolete receipt must not wake this scope")
+        }
+    }
+
+    func testQueuedDecisionHintDoesNotReadReplacementBridge() async throws {
+        let appState = makeAppState()
+        appState.notifierPlugin = NotifierPluginStatus(state: .reported(version: "0.316.0", capabilities: [NeedsYouStore.capability]))
+        appState.isConnected = true
+        let old = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        let replacement = HeldDashboardRequests(baseURL: "http://127.0.0.1:1")
+        defer { old.shutdown(); replacement.shutdown() }
+        appState.dashboardTicketBridge = old.bridge
+        appState.scheduleNeedsYouRefreshAfterDecision()
+        appState.dashboardTicketBridge = replacement.bridge
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertFalse(old.sent.contains { $0.path == NeedsYouStore.path })
+        XCTAssertFalse(replacement.sent.contains { $0.path == NeedsYouStore.path })
+    }
+
     // MARK: - Stale approval completions
 
     func testApprovalCompletionCannotMutateReplacementRequestWithSameMessageID() async throws {
