@@ -205,7 +205,7 @@ extension AppState {
         ))
         catalog.append(boolDescriptor(
             key: "voice.live.speaker_talk_over", section: "Live voice", title: "Talk over Hermes on the speaker",
-            description: "Keeps the microphone open while a live model speaks on the loudspeaker or in the car, so the user can interrupt (echo cancelling, experimental).",
+            description: "Keeps the microphone open while Hermes or a live model speaks on the loudspeaker or in the car, so the user can interrupt (echo cancelling, experimental). Covers Classic voice with any speaking voice, the user's own speech server's included, and Local, Qwen, Gemini and Grok Live. Applies from the next conversation; headsets always allow it.",
             tier: .ask, displayTitle: { AppLocalization.string("Talk over Hermes on the speaker") },
             read: { self.liveVoiceSpeakerBargeInEnabled },
             write: { self.setLiveVoiceSpeakerBargeInEnabled($0) }

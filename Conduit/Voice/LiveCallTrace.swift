@@ -12,6 +12,11 @@
 //  carried, what the host says it applied, session.started, a briefing or
 //  opening sent after the start, who spoke first, drops and error codes.
 //
+//  A Classic conversation's steps are its microphone (whether echo
+//  cancelling is on) and, for each reply, whether the microphone stayed open
+//  over it and how loud what it heard was (`TalkOverLevels`), so talking over
+//  a reply that didn't work says why.
+//
 //  The last Read Aloud reading has a trace of its own (`readAloud`, issue
 //  1641): which voice read it, how its text was split, why each sentence
 //  ended, route changes and how playback ended.
@@ -89,5 +94,34 @@ final class LiveCallTrace {
         var lines = ["Last \(name) \(noun): steps"] + steps
         if droppedSteps > 0 { lines.insert("… \(droppedSteps) steps not kept", at: 1 + Self.keptFirstSteps) }
         return lines.joined(separator: "\n")
+    }
+}
+
+/// What the microphone heard while Classic spoke a reply, for the trace:
+/// levels only.
+struct TalkOverLevels {
+    private(set) var count = 0
+    private(set) var loudest: Float = 0
+    /// The highest level the sound kept up for as long as talking over takes,
+    /// one quiet level allowed: a trigger at or under it would have stopped
+    /// the reply.
+    private(set) var held: Float = 0
+    private var recent: [(level: Float, date: Date)] = []
+
+    mutating func observe(_ level: Float, at date: Date, over duration: TimeInterval) {
+        count += 1
+        loudest = max(loudest, level)
+        recent.append((level, date))
+        while recent.count > 1, date.timeIntervalSince(recent[1].date) >= duration { recent.removeFirst() }
+        guard recent.count > 2, date.timeIntervalSince(recent[0].date) >= duration else { return }
+        held = max(held, recent.map { $0.level }.sorted()[1])
+    }
+
+    func summary(needed: Float, over duration: TimeInterval) -> String {
+        guard count > 0 else { return "Reply over: the open microphone sent nothing" }
+        return String(
+            format: "Reply over: microphone's loudest %.3f, kept up for %.1f s %.3f (%.3f talks over it)",
+            locale: Locale(identifier: "en_US_POSIX"), loudest, duration, held, needed
+        )
     }
 }

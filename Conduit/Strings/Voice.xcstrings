@@ -53347,84 +53347,84 @@
         }
       }
     },
-    "Experimental. Keeps the microphone open while Hermes reads its reply on the phone's speaker or in the car, with iOS echo cancellation, so you can speak over it to start a new turn. Headphones and AirPods always allow this. Turn it off if Hermes keeps cutting itself off. Shared with Qwen Live, Gemini Live, Grok Live and Local Live. Applies to the next conversation." : {
+    "Experimental. Keeps the microphone open while Hermes reads its reply on the phone's speaker or in the car, with iOS echo cancellation, so you can speak over it to start a new turn. Headphones and AirPods always allow this. Turn it off if Hermes keeps cutting itself off. Works with every Classic voice, your own speech server's included, and also covers Local Live, Qwen Live, Gemini Live and Grok Live. Applies to the next conversation." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Experimentell. Hält das Mikrofon offen, während Hermes seine Antwort über den Lautsprecher des iPhone oder im Auto vorliest, mit der Echounterdrückung von iOS, damit du dazwischensprechen und einen neuen Durchgang beginnen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Hermes sich ständig selbst unterbricht. Gilt gemeinsam mit Qwen Live, Gemini Live, Grok Live und Local Live. Gilt ab der nächsten Unterhaltung."
+            "value" : "Experimentell. Hält das Mikrofon offen, während Hermes seine Antwort über den Lautsprecher des iPhone oder im Auto vorliest, mit der Echounterdrückung von iOS, damit du dazwischensprechen und einen neuen Durchgang beginnen kannst. Mit Kopfhörern und AirPods geht das immer. Schalte es aus, wenn Hermes sich ständig selbst unterbricht. Funktioniert mit jeder Classic-Stimme, auch mit der deines eigenen Sprachservers, und gilt auch für Local Live, Qwen Live, Gemini Live und Grok Live. Gilt ab der nächsten Unterhaltung."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Experimental. Mantiene el micrófono abierto mientras Hermes lee su respuesta por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas hablar encima e iniciar un nuevo turno. Con auriculares y AirPods siempre es posible. Desactívalo si Hermes se corta solo una y otra vez. Compartido con Qwen Live, Gemini Live, Grok Live y Local Live. Se aplica a la próxima conversación."
+            "value" : "Experimental. Mantiene el micrófono abierto mientras Hermes lee su respuesta por el altavoz del teléfono o en el coche, con la cancelación de eco de iOS, para que puedas hablar encima e iniciar un nuevo turno. Con auriculares y AirPods siempre es posible. Desactívalo si Hermes se corta solo una y otra vez. Funciona con todas las voces de Classic, incluida la de tu propio servidor de voz, y también se aplica a Local Live, Qwen Live, Gemini Live y Grok Live. Se aplica a la próxima conversación."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Expérimental. Garde le micro ouvert pendant qu'Hermes lit sa réponse sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez parler par-dessus et commencer un nouveau tour. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Hermes n'arrête pas de se couper la parole. Partagé avec Qwen Live, Gemini Live, Grok Live et Local Live. S'applique à la prochaine conversation."
+            "value" : "Expérimental. Garde le micro ouvert pendant qu'Hermes lit sa réponse sur le haut-parleur du téléphone ou dans la voiture, avec l'annulation d'écho d'iOS, pour que vous puissiez parler par-dessus et commencer un nouveau tour. C'est toujours possible avec des écouteurs et des AirPods. Désactivez cette option si Hermes n'arrête pas de se couper la parole. Fonctionne avec toutes les voix de Classic, y compris celle de votre propre serveur vocal, et s'applique aussi à Local Live, Qwen Live, Gemini Live et Grok Live. S'applique à la prochaine conversation."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eksperimental. Mikrofon tetap terbuka saat Hermes membacakan balasannya melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat berbicara menyelanya untuk memulai giliran baru. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Hermes terus memotong ucapannya sendiri. Digunakan bersama dengan Qwen Live, Gemini Live, Grok Live dan Local Live. Berlaku mulai percakapan berikutnya."
+            "value" : "Eksperimental. Mikrofon tetap terbuka saat Hermes membacakan balasannya melalui speaker ponsel atau di mobil, dengan peredam gema iOS, sehingga Anda dapat berbicara menyelanya untuk memulai giliran baru. Headphone dan AirPods selalu mengizinkan ini. Matikan jika Hermes terus memotong ucapannya sendiri. Berfungsi dengan setiap suara Classic, termasuk suara dari server ucapan Anda sendiri, dan juga berlaku untuk Local Live, Qwen Live, Gemini Live dan Grok Live. Berlaku mulai percakapan berikutnya."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sperimentale. Tiene aperto il microfono mentre Hermes legge la risposta dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi parlarci sopra per iniziare un nuovo turno. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Hermes continua a interrompersi da solo. Condiviso con Qwen Live, Gemini Live, Grok Live e Local Live. Vale dalla prossima conversazione."
+            "value" : "Sperimentale. Tiene aperto il microfono mentre Hermes legge la risposta dall'altoparlante del telefono o in auto, con la cancellazione dell'eco di iOS, così puoi parlarci sopra per iniziare un nuovo turno. Con cuffie e AirPods è sempre possibile. Disattiva l'opzione se Hermes continua a interrompersi da solo. Funziona con ogni voce di Classic, compresa quella del tuo server vocale, e vale anche per Local Live, Qwen Live, Gemini Live e Grok Live. Vale dalla prossima conversazione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "試験的な機能です。HermesがiPhoneのスピーカーや車内で返信を読み上げている間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込んで新しいターンを始められるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Hermesの読み上げが勝手に途切れる場合はオフにしてください。Qwen Live、Gemini Live、Grok LiveおよびLocal Liveと共通の設定です。次の会話から適用されます。"
+            "value" : "試験的な機能です。HermesがiPhoneのスピーカーや車内で返信を読み上げている間もマイクをオンのままにし、iOSのエコーキャンセルを使って、話しかけるだけで割り込んで新しいターンを始められるようにします。ヘッドフォンとAirPodsでは常に割り込めます。Hermesの読み上げが勝手に途切れる場合はオフにしてください。自分の音声サーバーの声を含む、Classicのすべての声で使えます。Local Live、Qwen Live、Gemini Live、Grok Liveにも適用されます。次の会話から適用されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "실험적 기능이에요. Hermes가 iPhone 스피커나 차량에서 답장을 읽어 주는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 새 턴을 시작할 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Hermes가 계속 스스로 말을 끊는다면 끄세요. Qwen Live, Gemini Live, Grok Live, Local Live와 공통으로 적용돼요. 다음 대화부터 적용돼요."
+            "value" : "실험적 기능이에요. Hermes가 iPhone 스피커나 차량에서 답장을 읽어 주는 동안에도 iOS 에코 제거를 사용해 마이크를 켜 두므로 말해서 새 턴을 시작할 수 있어요. 헤드폰과 AirPods에서는 항상 가능해요. Hermes가 계속 스스로 말을 끊는다면 끄세요. 내 음성 서버의 음성을 포함해 모든 Classic 음성에서 작동하고, Local Live, Qwen Live, Gemini Live, Grok Live에도 적용돼요. 다음 대화부터 적용돼요."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Hermes czyta odpowiedź przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać i zacząć nową wypowiedź. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Hermes ciągle sam sobie przerywa. Wspólne z Qwen Live, Gemini Live, Grok Live i Local Live. Obowiązuje od następnej rozmowy."
+            "value" : "Funkcja eksperymentalna. Mikrofon pozostaje włączony, gdy Hermes czyta odpowiedź przez głośnik telefonu lub w samochodzie (z redukcją echa iOS), więc możesz mu przerwać i zacząć nową wypowiedź. Ze słuchawkami i AirPods jest to zawsze możliwe. Wyłącz, jeśli Hermes ciągle sam sobie przerywa. Działa z każdym głosem w trybie Classic, także z głosem Twojego własnego serwera mowy, i obejmuje też Local Live, Qwen Live, Gemini Live i Grok Live. Obowiązuje od następnej rozmowy."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Experimental. Mantém o microfone aberto enquanto o Hermes lê a resposta pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder falar por cima e iniciar um novo turno. Fones de ouvido e AirPods sempre permitem isso. Desative se o Hermes ficar se interrompendo. Compartilhado com o Qwen Live, Gemini Live, Grok Live e o Local Live. Vale a partir da próxima conversa."
+            "value" : "Experimental. Mantém o microfone aberto enquanto o Hermes lê a resposta pelo alto-falante do telefone ou no carro, com o cancelamento de eco do iOS, para você poder falar por cima e iniciar um novo turno. Fones de ouvido e AirPods sempre permitem isso. Desative se o Hermes ficar se interrompendo. Funciona com todas as vozes do Classic, inclusive a do seu próprio servidor de voz, e também vale para o Local Live, Qwen Live, Gemini Live e Grok Live. Vale a partir da próxima conversa."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Hermes читает ответ через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно заговорить поверх и начать новую реплику. В наушниках и AirPods это работает всегда. Выключите, если Hermes постоянно прерывает сам себя. Общая настройка с Qwen Live, Gemini Live, Grok Live и Local Live. Действует со следующего разговора."
+            "value" : "Экспериментальная функция. Микрофон остаётся включённым, пока Hermes читает ответ через динамик телефона или в автомобиле, а iOS подавляет эхо, — так можно заговорить поверх и начать новую реплику. В наушниках и AirPods это работает всегда. Выключите, если Hermes постоянно прерывает сам себя. Работает с любым голосом Classic, включая голос вашего собственного речевого сервера, и действует также для Local Live, Qwen Live, Gemini Live и Grok Live. Действует со следующего разговора."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deneysel. Hermes yanıtını telefonun hoparlöründen veya arabada okurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece yeni bir tur başlatmak için araya girip konuşabilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Hermes kendi sözünü kesip duruyorsa bunu kapatın. Qwen Live, Gemini Live, Grok Live ve Local Live ile ortaktır. Sonraki konuşmada geçerli olur."
+            "value" : "Deneysel. Hermes yanıtını telefonun hoparlöründen veya arabada okurken iOS yankı engellemesiyle mikrofonu açık tutar; böylece yeni bir tur başlatmak için araya girip konuşabilirsiniz. Kulaklıklarda ve AirPods'ta bu her zaman mümkündür. Hermes kendi sözünü kesip duruyorsa bunu kapatın. Kendi konuşma sunucunuzun sesi dahil tüm Classic sesleriyle çalışır; Local Live, Qwen Live, Gemini Live ve Grok Live için de geçerlidir. Sonraki konuşmada geçerli olur."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "实验功能。Hermes 通过手机扬声器或在车内朗读回复时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断并开始新一轮对话。耳机和 AirPods 始终支持此功能。如果 Hermes 不断打断自己，请关闭此选项。与 Qwen Live、Gemini Live、Grok Live 和 Local Live 共用此设置。从下一次对话开始生效。"
+            "value" : "实验功能。Hermes 通过手机扬声器或在车内朗读回复时保持麦克风开启，并使用 iOS 回声消除，让你可以直接开口打断并开始新一轮对话。耳机和 AirPods 始终支持此功能。如果 Hermes 不断打断自己，请关闭此选项。适用于 Classic 的所有语音，包括你自己的语音服务器的语音，也适用于 Local Live、Qwen Live、Gemini Live 和 Grok Live。从下一次对话开始生效。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "實驗性功能。Hermes 透過手機揚聲器或在車上朗讀回覆時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接插話，開始新的回合。使用耳機和 AirPods 時一律可以這樣做。若 Hermes 一直打斷自己，請關閉此選項。與 Qwen Live、Gemini Live、Grok Live 和 Local Live 共用此設定。下次對話起生效。"
+            "value" : "實驗性功能。Hermes 透過手機揚聲器或在車上朗讀回覆時，麥克風會保持開啟並使用 iOS 回音消除，讓你可以直接插話，開始新的回合。使用耳機和 AirPods 時一律可以這樣做。若 Hermes 一直打斷自己，請關閉此選項。適用於 Classic 的所有語音，包括你自己的語音伺服器的語音，也適用於 Local Live、Qwen Live、Gemini Live 和 Grok Live。下次對話起生效。"
           }
         }
       }

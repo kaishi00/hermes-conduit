@@ -33,7 +33,9 @@ final class VoiceConversationController: ObservableObject {
         var speechDetector = VoiceSpeechDetectorConstants()
     }
 
-    @Published private(set) var state: VoiceConversationState = .idle
+    @Published private(set) var state: VoiceConversationState = .idle {
+        didSet { if oldValue == .speaking, state != .speaking { traceReplyEnded() } }
+    }
     @Published private(set) var latestTranscript = ""
     /// Words Hermes has recognized so far in the open utterance, when the
     /// profile streams speech-to-text (`stt.streaming`). Cleared when the
@@ -184,6 +186,18 @@ final class VoiceConversationController: ObservableObject {
         var isDipping = false
     }
     private var bargeInSpeech: BargeInSpeech?
+
+    /// Names the conversation in Last connection's trace; nil (tests) keeps
+    /// it out.
+    var traceName: String?
+    /// Whether this conversation's audio cancels Hermes' own voice from the
+    /// microphone, for the trace.
+    var traceCancelsEcho: @MainActor () -> Bool = { false }
+    /// The trace run this conversation opened (`LiveCallTrace.run`).
+    private var traceRun: Int?
+    /// The reply being spoken, heard by an open microphone.
+    private var talkOverLevels: TalkOverLevels?
+    private var tracedReply = false
     /// System uptime at the press: a clock change can't turn a hold into a tap.
     private var pushToTalkPressedAt: TimeInterval?
     /// Whether a surface that can hold the push-to-talk button presents
@@ -652,6 +666,7 @@ final class VoiceConversationController: ObservableObject {
             // or not), which decides the route policy: classify it afresh
             // rather than trust a value cached while idle.
             cachedRoutePolicy = nil
+            traceMicrophoneStarted()
             // Defense in depth: capture must never end up live over audible
             // playback, whichever flag paused it.
             if isMicrophonePaused || isPlaybackCaptureSuspended { capture.pause() }
@@ -879,6 +894,8 @@ final class VoiceConversationController: ObservableObject {
         isRuntimeSuspended = false
         announcedApprovals = []
         state = .idle
+        if let traceRun, traceRun == LiveCallTrace.shared.run { LiveCallTrace.shared.end("Ended") }
+        traceRun = nil
     }
 
     /// Lifecycle suspension (app backgrounded / scene inactive) for a Voice
@@ -1178,6 +1195,7 @@ final class VoiceConversationController: ObservableObject {
                 bargeInSpeech = nil
                 break
             }
+            if state == .speaking { talkOverLevels?.observe(level, at: date, over: configuration.bargeInDuration) }
             // Speech over an audible reply talks over it (a new turn).
             // Speech while Hermes thinks steers the running turn. Anything
             // else (silent gaps mid-reply, muted output) is ignored, so it
@@ -1865,6 +1883,7 @@ final class VoiceConversationController: ObservableObject {
         // Fast path for the per-encoded-chunk callback: once suspended, the
         // policy can only flip back at a playback boundary.
         guard !isPlaybackCaptureSuspended else { return }
+        traceReplyStarted()
         if currentRoutePolicy() == .speakerSafeHalfDuplex {
             suspendCaptureForPlayback()
         } else {
@@ -1876,6 +1895,38 @@ final class VoiceConversationController: ObservableObject {
     /// `AVAudioSession.currentRoute` materializes port descriptions, which
     /// is too expensive to repeat on every encoded-audio chunk.
     private var cachedRoutePolicy: VoiceBargeInRoutePolicy?
+
+    // MARK: Trace
+
+    private func trace(_ label: String) {
+        guard let traceRun else { return }
+        LiveCallTrace.shared.note(label, run: traceRun)
+    }
+
+    /// The conversation's first microphone start opens its trace; later ones
+    /// go on in it, unless a live call has taken it since.
+    private func traceMicrophoneStarted() {
+        guard let traceName, traceRun == nil || traceRun != LiveCallTrace.shared.run else { return }
+        LiveCallTrace.shared.begin(traceName, first: "Starting conversation")
+        traceRun = LiveCallTrace.shared.run
+        trace("Microphone started: \(GeminiLiveConversationController.traceInputRoute()), echo cancelling \(traceCancelsEcho() ? "on" : "off")\(isPushToTalkActive ? ", push to talk" : "")")
+    }
+
+    /// Once per reply: whether the microphone stays open over it.
+    private func traceReplyStarted() {
+        guard traceRun != nil, !tracedReply else { return }
+        tracedReply = true
+        let isOpen = currentRoutePolicy() == .fullDuplex && !isMicrophonePaused
+        trace("Speaking: microphone \(isMicrophonePaused ? "paused" : isOpen ? "open" : "closed, the speaker would reach it")")
+        talkOverLevels = isOpen && !isPushToTalkActive ? TalkOverLevels() : nil
+    }
+
+    private func traceReplyEnded() {
+        tracedReply = false
+        guard let levels = talkOverLevels else { return }
+        talkOverLevels = nil
+        trace(levels.summary(needed: configuration.bargeInActivityThreshold, over: configuration.bargeInDuration))
+    }
 
     private func currentRoutePolicy() -> VoiceBargeInRoutePolicy {
         if let cachedRoutePolicy { return cachedRoutePolicy }
@@ -2272,6 +2323,7 @@ final class VoiceConversationController: ObservableObject {
         guard !isPlaybackCaptureSuspended else { return }
         guard isTalkOverAvailable else { return }
         lastBargeInState = state
+        trace("Talked over the reply")
         // Talking over the steered reply moves on from its follow-up too.
         dropPromotedSteerReply()
         // A reply that already arrived in full has no Hermes turn left to

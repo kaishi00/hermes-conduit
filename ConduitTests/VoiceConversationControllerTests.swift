@@ -2989,6 +2989,56 @@ final class VoiceSpeakerSafeBargeInTests: XCTestCase {
         XCTAssertEqual(controller.state, .speaking)
     }
 
+    private func traceSteps() -> [String] {
+        LiveCallTrace.shared.steps.map { $0.split(separator: " ", maxSplits: 1).last.map(String.init) ?? "" }
+    }
+
+    func testTheTraceSaysHowLoudSpeechOverAReplyWasWhenItDidNotStopIt() async {
+        let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true),
+            playback: MockPlayback(),
+            gateway: gateway,
+            routePolicyProvider: { .fullDuplex },
+            submit: { _ in true },
+            interrupt: { true }
+        )
+        controller.traceName = "Classic voice"
+        controller.traceCancelsEcho = { true }
+        await Self.driveToSpeaking(controller, gateway: gateway)
+
+        // Half a second at 0.05, under the trigger, with one loud click.
+        let start = Date()
+        for step in 0..<25 {
+            controller.ingestAudioLevel(step == 12 ? 0.3 : 0.05, at: start.addingTimeInterval(Double(step) * 0.02))
+        }
+        XCTAssertEqual(controller.state, .speaking)
+        controller.stop()
+        let steps = traceSteps()
+        XCTAssertTrue(steps.contains { $0.hasPrefix("Microphone started: ") && $0.hasSuffix(", echo cancelling on") }, "Got \(steps)")
+        XCTAssertEqual(Array(steps.suffix(3)), [
+            "Speaking: microphone open",
+            "Reply over: microphone's loudest 0.300, kept up for 0.3 s 0.050 (0.075 talks over it)",
+            "Ended"
+        ])
+    }
+
+    func testTheTraceSaysTheMicrophoneWasClosedOverAReply() async {
+        let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true),
+            playback: MockPlayback(),
+            gateway: gateway,
+            routePolicyProvider: { .speakerSafeHalfDuplex },
+            submit: { _ in true },
+            interrupt: { true }
+        )
+        controller.traceName = "Classic voice"
+        await Self.driveToSpeaking(controller, gateway: gateway)
+        controller.stop()
+        XCTAssertEqual(Array(traceSteps().suffix(2)), ["Speaking: microphone closed, the speaker would reach it", "Ended"])
+    }
+
     func testUserPauseRemainsAuthoritativeAcrossAutomaticSuspension() async {
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
