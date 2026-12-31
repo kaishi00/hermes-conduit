@@ -49,6 +49,10 @@ enum SpokenApprovals {
         /// The phone changes whose card hasn't shown yet which place they
         /// go off at: a no answers one, a yes doesn't.
         var waitingForPlace: Set<String> = []
+        /// The phone change the user's last spoken words said yes to too
+        /// soon, before its place showed: stale now, but a no right after
+        /// still means it.
+        var heldForPlace: Set<String> = []
         var presented: [PresentedConfirm] = []
         var chatApprovals: [String] = []
         var jobApprovals: [UUID] = []
@@ -80,7 +84,9 @@ enum SpokenApprovals {
         if let id = waiting.phoneChanges.first {
             // Asked for before the reply now answered: which question the
             // words answer would be a guess, and a yes can delete.
-            guard !waiting.staleChanges.contains(id) else { return nil }
+            guard !waiting.staleChanges.contains(id) else {
+                return declines && waiting.heldForPlace.contains(id) ? (.phoneChange(id: id), false) : nil
+            }
             target = .phoneChange(id: id)
             // A yes, or a short "change it" / "delete it" naming the change.
             approves = !waiting.waitingForPlace.contains(id) && PhoneVoiceTools.confirmsChange(words, cancelsAlarm: cancelsAlarm)
@@ -112,6 +118,15 @@ enum SpokenApprovals {
         if ledByNo, !cancelsAlarm { return declines ? (target, false) : nil }
         if approves { return (target, true) }
         return declines ? (target, false) : nil
+    }
+
+    /// The one phone change `words` say yes to while its card hasn't shown
+    /// its place yet, so the yes does nothing (`Waiting.heldForPlace`).
+    static func heldForPlace(_ words: String, waiting: Waiting) -> Set<String> {
+        guard waiting.count == 1, let id = waiting.phoneChanges.first, waiting.waitingForPlace.contains(id),
+              !waiting.staleChanges.contains(id) || waiting.heldForPlace.contains(id),
+              PhoneVoiceTools.confirmsChange(words) else { return [] }
+        return [id]
     }
 
     /// "Don't start", "do not start it": the action's no, with nothing more.

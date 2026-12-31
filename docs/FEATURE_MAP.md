@@ -9573,7 +9573,8 @@ Hermes can add or update a reminder whose alarm fires when the user arrives
 at or leaves a named location. The host's `conduit_calendar` tool's
 `add_reminder` and `update_reminder` accept an optional `location_alarm` field
 (`{"name": "…", "proximity": "arrive"|"leave"}`); `null` clears an existing
-place alarm on an update. The approval card shows the place the name matched,
+place alarm on an update (on the phone; the host's tool can't send it yet, see
+Open gaps). The approval card shows the place the name matched,
 with its address when it was looked up (a saved place shows only its name),
 and can pick another: a saved place, or an address found with Apple Maps. Add
 or Change waits until a place is shown, and so does every other yes. The
@@ -9608,7 +9609,7 @@ Conduit for desktop has no reminders.
 - Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (place(for:), lookUpPlace, resolvePlace, defaultGeocode, makeLocationAlarm, replacePlaceAlarms, hasSavedPlaceAlarm, confirmNewPlaceAlarm, locationNotFound, locationLookupFailed, locationAlarmNotSaved, locationAlarmNotVerified)
 - Change fields and model: `Conduit/Phone/PhoneSyncModels.swift` (PhonePlaceAlarm, PhoneResolvedPlace, PhoneChangeFields.placeAlarm, PhoneChangeFields.mentionsPlaceAlarm, PhoneChange.waitsForPlace)
 - Approval card detail: `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeWording.detail)
-- Matched place and picker: `Conduit/Views/PhonePlaceViews.swift` (PhonePlaceMatchRow, PhonePlacePicker, PlaceSearchList), `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeCard.waitsForPlace), `Conduit/Phone/PhoneSyncEngine.swift` (showPlace, keepingShownPlace; exchange and answer hold a yes until a place shows), `Conduit/Services/AppState+SpokenApprovals.swift` (spokenApprovalsWaiting), `Conduit/Voice/SpokenApprovals.swift` (Waiting.waitingForPlace)
+- Matched place and picker: `Conduit/Views/PhonePlaceViews.swift` (PhonePlaceMatchRow, PhonePlacePicker, PlaceSearchList), `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeCard.waitsForPlace), `Conduit/Phone/PhoneSyncEngine.swift` (showPlace, keepingShownPlace; exchange and answer hold a yes until a place shows), `Conduit/Services/AppState+SpokenApprovals.swift` (spokenApprovalsWaiting), `Conduit/Voice/SpokenApprovals.swift` (Waiting.waitingForPlace, heldForPlace)
 - Address search shared with: `Conduit/Views/LocationSettingsViews.swift` (LocationPlaceEditor)
 - A waiting change in a voice call: `Conduit/Phone/PhoneVoiceTools.swift` (describe)
 - Failure note: `Conduit/Phone/PhoneSyncEngine.swift` (applyNow, describe)
@@ -9617,7 +9618,7 @@ Conduit for desktop has no reminders.
 
 **Rulings**
 - Always its own card: no yes is taken before the card has shown which place the name matched, whatever "add without asking" says, since a name can match the wrong place (2026-12-31, #5719).
-- A spoken no puts it away at any time, before a place shows too. A place found while the picker covers the card counts once the picker closes (2026-12-31, #5719).
+- A spoken no puts it away before a place shows too, and right after a yes that came too soon. After any other words it takes a tap, as every phone change does. A place found while the picker covers the card counts once the picker closes (2026-12-31, #5719).
 - Picking another place renames the alarm after it, on the card, in Reminders and to a call, so "clinic" never labels a station; its address and coordinates stay on the phone (2026-12-31, #5719).
 - Name resolution order: (1) Conduit saved places, case-insensitive; (2) CLGeocoder on the name string. Coordinates never leave the phone. The contacts me-card step was dropped: `CNContactStore.unifiedMeContactWithKeysToFetch:` is macOS-only (iOS SDK marks it NA), so there is no public me-card API on iOS; enumerating all contacts and taking the first home/work address would use a random contact's address, not the user's (2026-12-30, #5693; corrected 2026-12-31, #5693).
 - Failure is explicit: place not found and lookup failed (geocoder error) are distinct errors that reach the host as the change's failure note (2026-12-30, #5693).

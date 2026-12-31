@@ -2087,6 +2087,27 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(SpokenApprovals.answer("yes", waiting: waiting)?.approve, true)
     }
 
+    /// A yes that came before the place showed doesn't keep the no right after it from working.
+    func testASpokenNoAfterAYesTooSoonPutsThePlaceReminderAway() {
+        var waiting = SpokenApprovals.Waiting()
+        waiting.phoneChanges = ["c1"]
+        waiting.waitingForPlace = ["c1"]
+        XCTAssertEqual(SpokenApprovals.heldForPlace("yes", waiting: waiting), ["c1"])
+        XCTAssertEqual(SpokenApprovals.heldForPlace("what's the weather", waiting: waiting), [])
+
+        // The next words: the place has shown meanwhile, and the change is stale.
+        waiting.staleChanges = ["c1"]
+        waiting.heldForPlace = ["c1"]
+        waiting.waitingForPlace = []
+        let no = SpokenApprovals.answer("no", waiting: waiting)
+        XCTAssertEqual(no?.target, .phoneChange(id: "c1"))
+        XCTAssertEqual(no?.approve, false)
+        XCTAssertNil(SpokenApprovals.answer("yes", waiting: waiting), "a yes to a later question adds nothing")
+        // After other words it's as stale as any change.
+        waiting.heldForPlace = []
+        XCTAssertNil(SpokenApprovals.answer("no", waiting: waiting))
+    }
+
     func testPlaceSummarySaysTheNameOnce() {
         func summary(_ name: String?, _ address: String?) -> String {
             PhoneResolvedPlace(name: name, address: address, latitude: 0, longitude: 0).summary

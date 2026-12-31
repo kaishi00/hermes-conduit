@@ -22,6 +22,7 @@ extension AppState {
         // yes or no answers it.
         let cardOnly = phoneSync.prompts.filter { SpokenApprovals.answeredOnlyOnCard($0.change.kind) }.map(\.id)
         waiting.staleChanges = (phoneChangesWaitingAtLastWords ?? Set(waiting.phoneChanges)).union(cardOnly)
+        waiting.heldForPlace = phoneChangesHeldForPlace
         // Only the voice profile's: another bot's confirmation waits for a tap.
         waiting.presented = presentedConfirmsForCall
         if let sessionId = activeSessionId, !sessionId.isEmpty {
@@ -50,6 +51,7 @@ extension AppState {
     func answerWaitingBySpeech(_ words: String) async -> Bool {
         let waiting = spokenApprovalsWaiting()
         noteUserWordsSent()
+        phoneChangesHeldForPlace = SpokenApprovals.heldForPlace(words, waiting: waiting)
         guard let answer = SpokenApprovals.answer(words, waiting: waiting) else {
             // Nothing waits on a yes or no: the words may answer a question.
             return waiting.count == 0 ? await answerQuestionBySpeech(words) : false

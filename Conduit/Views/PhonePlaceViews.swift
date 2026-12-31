@@ -186,6 +186,7 @@ struct PhonePlacePicker: View {
     let name: String
     let choose: (PhoneResolvedPlace) -> Void
     let cancel: () -> Void
+    @State private var centre = CLLocationManager().location?.coordinate
 
     var body: some View {
         let saved = LocationSharingController.shared.places
@@ -198,7 +199,13 @@ struct PhonePlacePicker: View {
                                 choose(PhoneResolvedPlace(saved: place))
                             } label: {
                                 Label {
-                                    Text(verbatim: place.name)
+                                    // Two places can share a name.
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: place.name)
+                                        Text(verbatim: LocationSettingsText.kindTitle(place.kind) + " · " + LocationSettingsText.radius(place.radius))
+                                            .scaledFont(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 } icon: {
                                     Image(systemName: place.kind.symbol).accessibilityHidden(true)
                                 }
@@ -210,7 +217,7 @@ struct PhonePlacePicker: View {
                     }
                 }
                 ConduitSettingsSection(title: AppLocalization.string("Where", table: .phone), symbol: "map", tint: .blue) {
-                    PlaceSearchList(initialQuery: name, centre: CLLocationManager().location?.coordinate) { item in
+                    PlaceSearchList(initialQuery: name, centre: centre) { item in
                         choose(PhoneResolvedPlace(item: item))
                     }
                 }

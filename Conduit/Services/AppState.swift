@@ -2731,6 +2731,9 @@ final class AppState: ObservableObject {
     /// until they first do in this run. Classic voice's yes answers only a
     /// card asked for since (`noteUserWordsSent`).
     var phoneChangesWaitingAtLastWords: Set<String>?
+    /// The reminder at a place the user's last spoken words said yes to
+    /// before its card had shown the place: a no right after still answers it.
+    var phoneChangesHeldForPlace: Set<String> = []
     /// Seam for tests: takes the plugin's turn-surface reports.
     var turnSurfaceSender: (([String: Any]) async throws -> Void)?
     /// Test seam: the plugin's voice message routes (VoiceMessageArrival).
