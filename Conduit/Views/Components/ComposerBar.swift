@@ -1071,13 +1071,18 @@ struct ComposerBar: View {
                 let otherQuotesHaveComment = quotes.enumerated().contains { idx, item in
                     idx != target.index && item.hasComment
                 }
+                let screenshotCounts = pendingScreenshot != nil && !chat.turnState.isRunning
+                let hasFiles = !attachments.isEmpty || screenshotCounts
                 let canSendWithoutComment = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || !attachments.isEmpty
-                    || pendingScreenshot != nil
+                    || hasFiles
                     || otherQuotesHaveComment
+                let carriesQuote = ComposerReplyReference.appliesToDraft(text, hasAttachments: hasFiles)
                 let canSendNow = chat.composerTakesText
                     && !isStagingDrop
                     && !(dictation.isDictating || dictation.isStarting || dictation.isTranscribing)
+                    && carriesQuote
+                    && (!chat.composerWaitsForChat || !hasFiles)
+                    && chat.composerAction(hasText: true, hasAttachments: hasFiles) == .send
                 ComposerQuoteCommentSheet(
                     number: target.index + 1,
                     quote: quotes[target.index],
