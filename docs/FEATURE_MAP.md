@@ -2088,7 +2088,7 @@ notifier's README
 **Open gaps**
 - Live provider interoperability has not been verified. No native iPhone/desktop viewer, speech or model-based analysis; provider authorization, TLS endpoint assignment and a trusted authenticated relay require an approved real test setup.
 
-**Checked:** 2026-12-31, notifier base 615ed53 and iOS main 36e09dd; candidate not yet submitted.
+**Checked:** 2026-12-31, #5716 and notifier#2187 (consented Zoom transcript-only viewer).
 
 ## The user's words in a call's transcript
 
