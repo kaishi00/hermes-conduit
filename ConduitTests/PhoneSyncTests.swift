@@ -2066,7 +2066,10 @@ extension HermesVoiceGatewayTimeoutTests {
         var change = try XCTUnwrap(PhoneChange(json: [
             "id": "c1", "kind": "add_reminder", "fields": ["title": "Call", "location_alarm": ["name": "clinic", "proximity": "arrive"]]
         ]))
+        // Before its place shows, a call sends the user to the card.
+        XCTAssertTrue(PhoneVoiceTools.note(for: PhoneChangePrompt(change: change)).contains("lets them pick another"))
         change.fields.placeAlarm = alarm
+        XCTAssertFalse(PhoneVoiceTools.note(for: PhoneChangePrompt(change: change)).contains("lets them pick another"))
         let said = PhoneVoiceTools.describe(PhoneChangePrompt(change: change))
         XCTAssertEqual(said["place_alarm"] as? [String: String], ["name": "Central Station", "when": "arriving"], "Its address isn't said")
     }
@@ -2155,6 +2158,13 @@ extension HermesVoiceGatewayTimeoutTests {
         let nulled = PhoneChangeFields(json: ["location_alarm": NSNull()])
         XCTAssertTrue(nulled.mentionsPlaceAlarm)
         XCTAssertNil(nulled.placeAlarm)
+
+        // Neither null nor a place: nothing is taken away.
+        for unusable in [[String: Any](), ["name": ""], "clinic"] as [Any] {
+            let fields = PhoneChangeFields(json: ["location_alarm": unusable])
+            XCTAssertFalse(fields.mentionsPlaceAlarm)
+            XCTAssertNil(fields.placeAlarm)
+        }
 
         // Key present with value → both set.
         let present = PhoneChangeFields(json: ["location_alarm": ["name": "house", "proximity": "arrive"]])

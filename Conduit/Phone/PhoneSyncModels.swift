@@ -576,7 +576,7 @@ struct PhoneChangeFields: Equatable {
     var completed: Bool?
     /// Set when `location_alarm` key was present and non-null.
     var placeAlarm: PhonePlaceAlarm?
-    /// True when `location_alarm` key was present at all (includes null).
+    /// True when `location_alarm` was a place, or null to take it away.
     var mentionsPlaceAlarm: Bool
     /// An alarm's or timer's name.
     var label: String?
@@ -618,7 +618,6 @@ struct PhoneChangeFields: Equatable {
         listID = json["list_id"] as? String
         completed = json["completed"] as? Bool
         let locationAlarmRaw = json["location_alarm"]
-        mentionsPlaceAlarm = locationAlarmRaw != nil
         if let alarmDict = locationAlarmRaw as? [String: Any],
            let name = alarmDict["name"] as? String, !name.isEmpty {
             let proximity = (alarmDict["proximity"] as? String) ?? "arrive"
@@ -626,6 +625,8 @@ struct PhoneChangeFields: Equatable {
         } else {
             placeAlarm = nil
         }
+        // Only a null takes a place alarm away: a value without a name changes nothing.
+        mentionsPlaceAlarm = placeAlarm != nil || locationAlarmRaw is NSNull
         label = (json["label"] as? String).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)) }
             .flatMap { $0.isEmpty ? nil : $0 }
         at = (json["at"] as? String).flatMap(PhoneDates.parse)

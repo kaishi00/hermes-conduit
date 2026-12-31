@@ -715,6 +715,9 @@ enum PhoneVoiceTools {
         if prompt.change.kind == .sendPhoto {
             return "[Hermes is asking for a photo from this iPhone: \(details). At the next natural pause, tell the user in a sentence that it's waiting on the iPhone's screen, where they can see it and send it or not. You can't send it. Don't interrupt the user for it.]"
         }
+        if prompt.change.waitsForPlace {
+            return "[Hermes is asking for a change on this iPhone: \(details). At the next natural pause, tell the user in a sentence that it's waiting on the iPhone's screen, which shows the place it matched and lets them pick another. They can answer there, or tell you once they've seen the place; then call \(changesTool) with approve or dismiss and its id. Don't interrupt the user for it.]"
+        }
         return "[Hermes is asking for a change on this iPhone: \(details). At the next natural pause, tell the user in a sentence and ask whether to go ahead; then call \(changesTool) with approve or dismiss and its id. Don't interrupt the user for it.]"
     }
 

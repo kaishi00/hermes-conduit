@@ -9588,7 +9588,8 @@ in Location settings, which shares the picker's address search
 asking", Add on a Pulse card, a spoken yes, a call's `phone_changes`: done,
 each leaves the change on its card until the place has shown) ·
 what a call's model hears of a waiting change (`PhoneVoiceTools.describe`: the
-place, arriving or leaving, or that the place alarm is removed) ·
+place, arriving or leaving, or that the place alarm is removed; `note` and
+`phone_changes`' refusal send the user to the card first) ·
 the failure messages the host gets in the change's result note, which models
 read (`PhoneCalendarSourceError` locationNotFound, locationLookupFailed,
 locationAlarmNotSaved and locationAlarmNotVerified, sent by
@@ -9622,7 +9623,7 @@ Conduit for desktop has no reminders.
 - Failure is explicit: place not found and lookup failed (geocoder error) are distinct errors that reach the host as the change's failure note (2026-12-30, #5693).
 - Radius: saved place uses its own radius (100–500 m); geocoded result uses 150 m (LocationSavedPlace.defaultRadius) (2026-12-30, #5693).
 - Missing or unknown proximity on the phone side is treated as "arrive" (2026-12-30, #5693).
-- An update that does not mention `location_alarm` leaves the reminder's existing alarms alone; `null` removes all place alarms; a value replaces all place alarms and keeps time/offset alarms (2026-12-30, #5693).
+- An update that does not mention `location_alarm` leaves its place alarms alone; `null`, and nothing else, removes all place alarms; a value replaces all place alarms and keeps time/offset alarms (2026-12-30, #5693).
 - After saving, the reminder is re-read and checked for the structured location; if absent, the change fails rather than reporting success (2026-12-30, #5693).
 - Calendar events (`EKEvent`) are out of scope; their structured locations are not touched (2026-12-30, #5693).
 
