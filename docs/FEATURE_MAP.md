@@ -9572,6 +9572,82 @@ it)
 
 **Checked:** 2026-11-18, #2727 (a job's run history and the projects list share the check; Text listed); 2026-11-18, #2720.
 
+## Reminders that go off at a place (location alarm)
+
+Hermes can add or update a reminder whose alarm fires when the user arrives
+at or leaves a named location. The host's `conduit_calendar` tool's
+`add_reminder` and `update_reminder` accept an optional `location_alarm` field
+(`{"name": "…", "proximity": "arrive"|"leave"}`); `null` clears an existing
+place alarm on an update (on the phone; the host's tool can't send it yet, see
+Open gaps). The approval card shows the place the name matched,
+with its address when it was looked up (a saved place shows only its name),
+and can pick another: a saved place, or an address found with Apple Maps. Add
+or Change waits until a place is shown, and so does every other yes. The
+alarm is set at that place, with no second lookup, however the yes is given:
+the button, speech or a call.
+
+**Siblings:** `conduit_calendar` tool wording + the `using-calendar` skill
+in the notifier · `PhoneChangeWording` approval card detail line · the card's matched place and
+its picker (`PhonePlaceMatchRow`, `PhonePlacePicker`) · the saved place editor
+in Location settings, which shares the picker's address search
+(`PlaceSearchList`) · the ways to say yes without that card ("add without
+asking", Add on a Pulse card, a spoken yes, a call's `phone_changes`: done,
+each leaves the change on its card until the place has shown) ·
+what a call's model hears of a waiting change (`PhoneVoiceTools.describe`: the
+place, arriving or leaving, or that the place alarm is removed; `note` and
+`phone_changes`' refusal send the user to the card first) ·
+the failure messages the host gets in the change's result note, which models
+read (`PhoneCalendarSourceError` locationNotFound, locationLookupFailed,
+locationAlarmNotSaved and locationAlarmNotVerified, sent by
+`PhoneSyncEngine`) · the Undo banner (not needed: a reminder at a place is
+never added without asking) ·
+phone voice tools (gap: `PhoneVoiceTools` does not yet set place alarms) ·
+Pulse suggestions (gap: a suggested reminder can carry a place alarm, but its
+card doesn't name the place; its Add brings up the phone's card, which does) ·
+alarms and timers (not for this feature: a place alarm is part of a reminder,
+not a standalone alarm)
+
+**Desktop app:** not applicable: phone changes run on the phone, and
+Conduit for desktop has no reminders.
+
+**Code**
+- Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (place(for:), lookUpPlace, resolvePlace, defaultGeocode, makeLocationAlarm, replacePlaceAlarms, hasSavedPlaceAlarm, confirmNewPlaceAlarm, locationNotFound, locationLookupFailed, locationAlarmNotSaved, locationAlarmNotVerified)
+- Change fields and model: `Conduit/Phone/PhoneSyncModels.swift` (PhonePlaceAlarm, PhoneResolvedPlace, PhoneChangeFields.placeAlarm, PhoneChangeFields.mentionsPlaceAlarm, PhoneChange.waitsForPlace)
+- Approval card detail: `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeWording.detail)
+- Matched place and picker: `Conduit/Views/PhonePlaceViews.swift` (PhonePlaceMatchRow, PhonePlacePicker, PlaceSearchList), `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeCard.waitsForPlace), `Conduit/Phone/PhoneSyncEngine.swift` (showPlace, keepingShownPlace; exchange and answer hold a yes until a place shows), `Conduit/Services/AppState+SpokenApprovals.swift` (spokenApprovalsWaiting), `Conduit/Voice/SpokenApprovals.swift` (Waiting.waitingForPlace, heldForPlace)
+- Address search shared with: `Conduit/Views/LocationSettingsViews.swift` (LocationPlaceEditor)
+- A waiting change in a voice call: `Conduit/Phone/PhoneVoiceTools.swift` (describe)
+- Failure note: `Conduit/Phone/PhoneSyncEngine.swift` (applyNow, describe)
+- Strings: `Conduit/Strings/Phone.xcstrings`
+- Notifier schema (reference only): `notifier/phone_tool.py`
+
+**Rulings**
+- Always its own card: no yes is taken before the card has shown which place the name matched, whatever "add without asking" says, since a name can match the wrong place (2026-12-31, #5719).
+- A spoken no puts it away before a place shows too, and right after a yes that came too soon. After any other words it takes a tap, as every phone change does. A place found while the picker covers the card counts once the picker closes (2026-12-31, #5719).
+- Picking another place renames the alarm after it, on the card, in Reminders and to a call, so "clinic" never labels a station; its address and coordinates stay on the phone (2026-12-31, #5719).
+- Name resolution order: (1) Conduit saved places, case-insensitive; (2) CLGeocoder on the name string. Coordinates never leave the phone. The contacts me-card step was dropped: `CNContactStore.unifiedMeContactWithKeysToFetch:` is macOS-only (iOS SDK marks it NA), so there is no public me-card API on iOS; enumerating all contacts and taking the first home/work address would use a random contact's address, not the user's (2026-12-30, #5693; corrected 2026-12-31, #5693).
+- Failure is explicit: place not found and lookup failed (geocoder error) are distinct errors that reach the host as the change's failure note (2026-12-30, #5693).
+- Radius: saved place uses its own radius (100–500 m); geocoded result uses 150 m (LocationSavedPlace.defaultRadius) (2026-12-30, #5693).
+- Missing or unknown proximity on the phone side is treated as "arrive" (2026-12-30, #5693).
+- An update that does not mention `location_alarm` leaves its place alarms alone; `null`, and nothing else, removes all place alarms; a value replaces all place alarms and keeps time/offset alarms (2026-12-30, #5693).
+- After saving, the reminder is re-read and checked for the structured location; if absent, the change fails rather than reporting success (2026-12-30, #5693).
+- Calendar events (`EKEvent`) are out of scope; their structured locations are not touched (2026-12-30, #5693).
+
+**Must preserve**
+- A reminder at a place never goes in unseen (`testPlaceAlarmAlwaysWaitsForItsCard`).
+- The place the card showed is the one the alarm is set at (`testPlaceAlarmUsesThePlaceChosenOnTheCard`).
+- A new reminder whose place alarm isn't there after the save is taken back before the change fails, so a retry can't leave two (`testPlaceAlarmMissingAfterSaveTakesTheNewReminderBack`).
+- The approval card says a place alarm is removed only for an update: the host sends every new reminder without one as `location_alarm: null` (`testPhoneChangeWordingDetailIncludesPlaceText`).
+
+**Open gaps**
+- Phone voice tools (`PhoneVoiceTools`) do not yet set or clear place alarms on reminders: the tools have no field for one, so a reminder asked for in a call is saved without it.
+- `conduit_calendar` can't clear a place alarm yet: the phone and the host's store take `null`, but `notifier/phone_tool.py` (_change_fields) drops null arguments.
+- A Pulse suggestion's card (`notifier/pulse_proposals.py`, line) leaves out the place of a reminder that has one.
+- An update whose place alarm isn't confirmed after the save fails, but its other edits stay saved.
+- Calendar events do not get structured locations; a request for a location-triggered event goes unset.
+
+**Checked:** 2026-12-31, #5719, carrying 3F3Feng's #5693 (added; every yes waits for the card's place)
+
 ## Phone change errors
 
 What Hermes and the user are told when a calendar, reminder or alarm change
