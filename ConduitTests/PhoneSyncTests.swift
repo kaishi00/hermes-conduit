@@ -1895,7 +1895,6 @@ extension HermesVoiceGatewayTimeoutTests {
     }
 
     func testPlaceAlarmProximityDefaultsToArrive() {
-        let store = EKEventStore()
         let alarm = EventKitPhoneSource.makeLocationAlarm(
             location: CLLocation(latitude: 37.0, longitude: -122.0),
             radius: 150,
@@ -1918,7 +1917,6 @@ extension HermesVoiceGatewayTimeoutTests {
             proximity: "unknown"
         )
         XCTAssertEqual(unknownAlarm.proximity, .enter)
-        _ = store  // Silence unused-variable warning; EKEventStore not needed here.
     }
 
     func testPlaceAlarmNotFoundThrows() async {

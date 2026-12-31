@@ -9586,7 +9586,7 @@ Conduit for desktop has no reminders.
 - Notifier schema (reference only): `notifier/phone_tool.py`
 
 **Rulings**
-- Name resolution order: (1) Conduit saved places, case-insensitive; (2) user's me-card home/work from CNContacts, only when already authorized; (3) CLGeocoder on the name string. Coordinates never leave the phone (2026-12-30, #5693).
+- Name resolution order: (1) Conduit saved places, case-insensitive; (2) CLGeocoder on the name string. Coordinates never leave the phone. The contacts me-card step was dropped: `CNContactStore.unifiedMeContactWithKeysToFetch:` is macOS-only (iOS SDK marks it NA), so there is no public me-card API on iOS; enumerating all contacts and taking the first home/work address would use a random contact's address, not the user's (2026-12-30, #5693; corrected 2026-12-31, #5693).
 - Failure is explicit: place not found and lookup failed (geocoder error) are distinct errors that reach the host as the change's failure note (2026-12-30, #5693).
 - Radius: saved place uses its own radius (100–500 m); geocoded result uses 150 m (LocationSavedPlace.defaultRadius) (2026-12-30, #5693).
 - Missing or unknown proximity on the phone side is treated as "arrive" (2026-12-30, #5693).

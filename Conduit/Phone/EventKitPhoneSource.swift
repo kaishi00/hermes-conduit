@@ -15,7 +15,6 @@
 //  their EventKit ids, hashed. The host never sees EventKit's own ids.
 //
 
-import Contacts
 import CoreGraphics
 import CoreLocation
 import CryptoKit
@@ -560,8 +559,8 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
     }
 
     /// Resolves a place name to a coordinate and radius (D1–D2).
-    /// Tries saved places first, then the user's me-card for "home"/"work",
-    /// then the geocoder. Throws `locationNotFound` or `locationLookupFailed`.
+    /// Tries Conduit saved places first, then `CLGeocoder` on the name string.
+    /// Throws `locationNotFound` or `locationLookupFailed`.
     static func resolveCoordinate(
         name: String,
         savedPlaces: [LocationSavedPlace],
@@ -572,14 +571,7 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
         if let saved = savedPlaces.first(where: { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }) {
             return (CLLocation(latitude: saved.latitude, longitude: saved.longitude), saved.radius)
         }
-        // Step 2: User's own contact card for "home"/"work" — only when authorized.
-        let lowered = trimmed.lowercased()
-        if lowered == "home" || lowered == "work",
-           CNContactStore.authorizationStatus(for: .contacts) == .authorized,
-           let location = try? await geocodeContactAddress(label: lowered, geocode: geocode) {
-            return (location, LocationSavedPlace.defaultRadius)
-        }
-        // Step 3: CLGeocoder on the name string.
+        // Step 2: CLGeocoder on the name string.
         do {
             if let location = try await geocode(trimmed) {
                 return (location, LocationSavedPlace.defaultRadius)
@@ -590,30 +582,6 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
         } catch {
             throw PhoneCalendarSourceError.locationLookupFailed(name)
         }
-    }
-
-    /// Looks up the user's "home" or "work" postal address from the first
-    /// contact in the default Contacts container that carries that label,
-    /// then geocodes it. Best-effort: CNContacts has no public me-card API
-    /// on iOS; skip silently on any failure.
-    private static func geocodeContactAddress(label: String, geocode: (String) async throws -> CLLocation?) async -> CLLocation? {
-        let store = CNContactStore()
-        let postalKey = CNContactPostalAddressesKey as CNKeyDescriptor
-        let cnLabel = label == "home" ? CNLabelHome : CNLabelWork
-        var postalAddress: CNPostalAddress?
-        do {
-            let request = CNContactFetchRequest(keysToFetch: [postalKey])
-            try store.enumerateContacts(with: request) { contact, stop in
-                if let la = contact.postalAddresses.first(where: { $0.label == cnLabel }) {
-                    postalAddress = la.value
-                    stop.pointee = true
-                }
-            }
-        } catch { return nil }
-        guard let addr = postalAddress else { return nil }
-        let parts = [addr.street, addr.city, addr.state, addr.postalCode, addr.country].filter { !$0.isEmpty }
-        guard !parts.isEmpty else { return nil }
-        return try? await geocode(parts.joined(separator: ", "))
     }
 
     /// Builds a `EKAlarm` with a structured location for a place alarm.
