@@ -913,6 +913,12 @@ final class AppState: ObservableObject {
     var chatMutesPendingWrites: [String: Int] = [:]
     var chatMutesWrites: [String: Int] = [:]
     var chatMutesWriteTail: [String: Task<Void, Never>] = [:]
+    /// Muted group rooms, as the plugin keeps them (RoomMutes),
+    /// AppState+RoomMute. Each write moves the menu at once.
+    @Published var roomMutes = RoomMutes() {
+        didSet { scheduleRoomMuteEnd() }
+    }
+    var roomMutesEnd: (at: Date, task: Task<Void, Never>)?
     /// The other combined dashboards' Done marks and mutes, each as its own
     /// plugin keeps them (AppState+FarChatMarks.swift): their chats show
     /// and change them without a switch.

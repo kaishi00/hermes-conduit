@@ -28,7 +28,7 @@ struct ChatMutes: Equatable {
 
     /// How long a mute lasts, as the menu offers it.
     enum Duration: CaseIterable, Identifiable {
-        case fifteenMinutes, oneHour, oneDay, untilUnmuted
+        case fifteenMinutes, oneHour, threeHours, eightHours, oneDay, untilUnmuted
 
         var id: Self { self }
 
@@ -37,6 +37,8 @@ struct ChatMutes: Equatable {
             switch self {
             case .fifteenMinutes: 15 * 60
             case .oneHour: 60 * 60
+            case .threeHours: 3 * 60 * 60
+            case .eightHours: 8 * 60 * 60
             case .oneDay: 24 * 60 * 60
             case .untilUnmuted: nil
             }

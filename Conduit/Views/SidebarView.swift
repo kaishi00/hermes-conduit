@@ -1732,8 +1732,8 @@ struct ChatCategoryMenu: View {
     }
 }
 
-/// Mute Notifications (for 15 minutes, an hour, a day or until unmuted) or
-/// Unmute Notifications for one conversation (ChatMutes).
+/// Mute Notifications (for 15 minutes, an hour, 3 hours, 8 hours, a day or
+/// until unmuted) or Unmute Notifications for one conversation (ChatMutes).
 struct ChatMuteMenu: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     @EnvironmentObject private var appState: AppState
@@ -1772,6 +1772,8 @@ struct ChatMuteMenu: View {
         switch duration {
         case .fifteenMinutes: AppLocalization.string("For 15 Minutes", table: .chat)
         case .oneHour: AppLocalization.string("For 1 Hour", table: .chat)
+        case .threeHours: AppLocalization.string("For 3 Hours", table: .chat)
+        case .eightHours: AppLocalization.string("For 8 Hours", table: .chat)
         case .oneDay: AppLocalization.string("For 1 Day", table: .chat)
         case .untilUnmuted: AppLocalization.string("Until I Unmute", table: .chat)
         }
