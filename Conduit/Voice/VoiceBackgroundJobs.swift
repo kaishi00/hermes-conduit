@@ -237,6 +237,11 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     /// Latest live step label observed on Hermes' tool stream (`list_jobs`
     /// and quiet background progress sync).
     var currentStep: String?
+    /// The tool call `currentStep` names: tools can overlap, so another one's
+    /// end says nothing about it.
+    var currentStepToolID: String?
+    /// Whether that tool call is over: a step is only told while it runs.
+    var currentStepEnded = false
     /// When the last quiet background progress note went to the call.
     var lastProgressNoteAt: Date?
     /// The step that note named: one held back by the wait is still news later.
@@ -1030,7 +1035,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         }
         if let index = jobs.firstIndex(where: { $0.id == jobID }), jobs[index].waitingApproval == approval {
             jobs[index].waitingApproval = nil
-            if resolved, jobs[index].status == .needsInput { jobs[index].status = .running }
+            if resolved, jobs[index].status == .needsInput {
+                jobs[index].status = .running
+                // The wait can end while the step waits for this yes: Hermes only starts it once.
+                if choice == "once" { tellHeldProgress(jobID) }
+            }
         }
         guard resolved else { return .expired }
         return choice == "deny" ? .denied : .approved
@@ -3942,12 +3951,16 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 jobs[index].waitingApproval = nil
                 jobs[index].waitingQuestion = nil
             }
-            if case .toolStart(_, let toolName, _, _, _) = event {
+            if case .toolStart(_, let toolName, _, let toolID, _) = event {
                 let step = Self.progressStepLabel(forTool: toolName)
                 jobs[index].currentStep = step
+                jobs[index].currentStepToolID = toolID
+                jobs[index].currentStepEnded = false
                 pendingProgressNote = progressNoteIfDue(at: index)
-            } else if case .toolComplete = event {
+            } else if case .toolComplete(_, _, _, let toolID) = event,
+                      toolID == nil || before.currentStepToolID == nil || toolID == before.currentStepToolID {
                 // Over before it was told: no longer what Hermes is doing.
+                jobs[index].currentStepEnded = true
                 heldProgressChecks.removeValue(forKey: before.id)?.cancel()
             }
         case .approval(_, let activity):
@@ -4198,7 +4211,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         heldProgressChecks.removeValue(forKey: job.id)?.cancel()
         // A turn left running at a hang-up is never told to a later call.
         guard liveCallReceivesProgressNotes, !job.isDetachedThreadTurn, job.status == .running,
-              let step = job.currentStep, step != job.lastProgressNoteStep else { return nil }
+              !job.currentStepEnded, let step = job.currentStep, step != job.lastProgressNoteStep else { return nil }
         let currentTime = now()
         let due = job.lastProgressNoteAt?.addingTimeInterval(Self.progressNoteCooldownSeconds)
             ?? job.startedAt.addingTimeInterval(Self.progressNoteInitialDelaySeconds)

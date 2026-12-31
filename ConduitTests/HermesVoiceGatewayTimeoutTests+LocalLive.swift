@@ -1638,6 +1638,57 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
     }
 
+    /// Another tool's end leaves the held step alone, its own drops it, and a wait that ends
+    /// while the step needs a yes tells it after the yes.
+    func testAHeldStepOutlivesAnotherToolsEndAndAnApproval() async throws {
+        let fake = FakeVoiceJobBackend()
+        var backend = fake.backend
+        backend.respondToApproval = { _, _, _ in true }
+        var clock = Date()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: backend, pollInterval: .seconds(3_600))
+        supervisor.now = { clock }
+        supervisor.beginLiveCall()
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-call", storedSessionID: "st-call", title: "Call"),
+            receivesProgressNotes: true
+        )
+        _ = await supervisor.startJob(instructions: "Compare prices", profile: nil, joinsCall: false, onJobCreated: nil)
+        let sessionID = try XCTUnwrap(supervisor.jobs.first?.runtimeSessionID)
+        let jobID = try XCTUnwrap(supervisor.jobs.first?.id)
+        func start(_ tool: String, id: String) {
+            supervisor.observe(.toolStart(sessionId: sessionID, toolName: tool, toolInput: "x", toolID: id))
+        }
+        func complete(_ tool: String, id: String) {
+            supervisor.observe(.toolComplete(sessionId: sessionID, toolName: tool, toolOutput: "ok", toolID: id))
+        }
+        start("read_file", id: "a")
+        start("web_search", id: "b")
+        complete("read_file", id: "a")
+        clock = clock.addingTimeInterval(13)
+        supervisor.tellHeldProgress(jobID)
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
+
+        // Over before its wait was: never told.
+        start("edit_file", id: "c")
+        complete("edit_file", id: "c")
+        clock = clock.addingTimeInterval(21)
+        supervisor.tellHeldProgress(jobID)
+        XCTAssertNil(supervisor.takePendingChatContext())
+
+        start("read_file", id: "d")
+        XCTAssertNotNil(supervisor.takePendingChatContext())
+        start("terminal", id: "e")
+        let approval = ApprovalActivity(sessionId: sessionID, requestId: "req-1", command: "make",
+                                        description: "Build it", choices: nil, allowPermanent: false,
+                                        smartDenied: false, status: .pending, choice: nil, error: nil)
+        supervisor.observe(.approval(sessionId: sessionID, activity: approval))
+        clock = clock.addingTimeInterval(21)
+        supervisor.tellHeldProgress(jobID)
+        _ = supervisor.takePendingChatContext()
+        _ = await supervisor.answerJobApproval(jobID, choice: "once")
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("running terminal commands") == true)
+    }
+
     func testToolStartEventBindsToolNamePreservesPhotoNotesAndClearsOnSettle() async throws {
         let fake = FakeVoiceJobBackend()
         var clock = Date()
