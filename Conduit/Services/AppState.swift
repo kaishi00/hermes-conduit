@@ -3147,13 +3147,21 @@ final class AppState: ObservableObject {
     var localLivePersonaLookup = 0
     /// Whether the active Local Live backend supports live 1 fps video and
     /// still photos (`video: true` on `/local-live/status`).
-    @Published var localLiveVideoSupported = false
+    @Published var localLiveVideoSupported = false {
+        didSet {
+            if !localLiveVideoSupported, localLiveVideoControllerCreated {
+                localLiveVideoController.stop()
+            }
+        }
+    }
+    @Published var isLocalLiveVideoStreaming = false
     weak var activeLocalLiveSession: LocalLiveSession?
     var localLiveVideoControllerCreated = false
     lazy var localLiveVideoController: LocalLiveVideoController = {
         localLiveVideoControllerCreated = true
         let video = LocalLiveVideoController()
         video.onStateChanged = { [weak self] active, source in
+            self?.isLocalLiveVideoStreaming = active
             self?.activeLocalLiveSession?.sendLiveVideoState(active: active, source: source)
         }
         video.onFrame = { [weak self] jpeg, source in

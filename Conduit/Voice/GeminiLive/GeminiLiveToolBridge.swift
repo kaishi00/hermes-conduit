@@ -86,6 +86,8 @@ protocol GeminiLiveJobSupervising: AnyObject {
     func showOnScreen(title: String, markdown: String, cards: [[String: Any]]) -> VoiceScreenCard?
     /// Exchanges typed in the attached chat, for the call to keep quietly.
     func takePendingChatContext() -> String?
+    func takePendingChatContextNote() -> (text: String, progressJobID: UUID?)?
+    func isJobActive(_ jobID: UUID) -> Bool
     /// What the chat of a call from Hermes waits on anew, for the model to
     /// say now.
     func takePendingCallPrompt() -> String?
@@ -137,6 +139,12 @@ extension GeminiLiveJobSupervising {
     /// A supervisor that can't tell a call's own jobs apart reports nothing
     /// before the user speaks, rather than an earlier call's notice (#4096).
     func takePendingNoticeForJob(among jobIDs: Set<UUID>) -> (notice: VoiceBackgroundJobNotice, jobID: UUID)? { nil }
+    func takePendingChatContextNote() -> (text: String, progressJobID: UUID?)? {
+        takePendingChatContext().map { ($0, nil) }
+    }
+    func isJobActive(_ jobID: UUID) -> Bool {
+        jobs.contains { $0.id == jobID && $0.status.isActive }
+    }
     func threadFollowUpTarget() -> UUID? { nil }
     func sendToWorkstream(_ request: String) async -> VoiceWorkstreamSend? { nil }
     func backgroundJob(numbered number: Int) -> VoiceBackgroundJob? { nil }
@@ -1355,10 +1363,31 @@ final class GeminiLiveToolBridge {
         while let prompt = supervisor.takePendingCallPrompt() {
             outgoing.append(.textWhenIdle(prompt))
         }
-        while let context = supervisor.takePendingChatContext() {
-            outgoing.append(.contextWhenIdle(context))
+        while let item = supervisor.takePendingChatContextNote() {
+            if let progressJobID = item.progressJobID {
+                progressContextJobs[item.text] = progressJobID
+            }
+            outgoing.append(.contextWhenIdle(item.text))
         }
         return outgoing
+    }
+
+    /// Maps queued progress-note texts to their owning background job ID so
+    /// the controller's idle queue drops a progress note if its job settles
+    /// before the conversation goes idle.
+    private var progressContextJobs: [String: UUID] = [:]
+
+    func isContextNoteCurrent(_ text: String) -> Bool {
+        guard let jobID = progressContextJobs[text] else { return true }
+        if supervisor.isJobActive(jobID) { return true }
+        progressContextJobs.removeValue(forKey: text)
+        return false
+    }
+
+    func contextNotesSent(_ texts: [String]) {
+        for text in texts {
+            progressContextJobs.removeValue(forKey: text)
+        }
     }
 
     /// Job notices handed out as text updates but not yet sent, so they can

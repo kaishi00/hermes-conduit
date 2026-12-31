@@ -161,7 +161,8 @@ plugin on your Hermes host has the setting), or leave it on Model default if
 the model's server refuses that. With an omni fast model (for example
 MiniCPM-o 5.5 on Hyperflare), turn on **Send audio directly to model** and
 **See live video and photos** there so the model hears your spoken audio and
-sees 1 fps camera frames or shared photos directly; if you also set **Speech
+can see 1 fps camera frames or shared photos directly (camera capture stays off
+until you tap **Live video** during the call); if you also set **Speech
 address** to an OpenAI-compatible `/audio/speech` server (such as a second
 `flare run` process serving `minicpm-o-5.5-speech`), Local Live runs directly
 over HTTP without a separate WebSocket speech server. A provider that asks for a header
@@ -178,11 +179,14 @@ Watch, Hermes still answers each turn itself.
 A hosted or local realtime model (including **MiniCPM-o 5.5 Realtime** over
 `map.realtime`, offered under **Known servers**) can hold the call itself instead of a separate fast
 model, the way Grok Live's model does. With plugin 0.175 or later, turn on
-**The speech server's own model answers** in step 3 of **Live > Local**
-(picking **MiniCPM-o 5.5 Realtime** turns it on for you when you save). The
+**The speech server's own model answers** in step 3 of **Live > Local**; the
+**MiniCPM-o 5.5 Realtime** preset and `map.realtime` translator require the
+newer plugin adding MiniCPM-o support (picking **MiniCPM-o 5.5 Realtime**
+turns the switch on for you when you save). The
 plugin then gives the server the call's instructions and tools when the call
-connects: its model listens, answers and speaks, sees live 1 fps camera frames
-or photos when the server supports video, and hands real work to
+connects: its model listens, answers and speaks, sees shared photos or 1 fps
+camera frames once you tap **Live video** during the call when the server
+supports video, and hands real work to
 Hermes as jobs, with their cards in the call's chat. The call's
 instructions go to that service, with the profile's SOUL.md when **Use
 Hermes personality** is on. It takes the place of the fast model, so none

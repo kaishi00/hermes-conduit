@@ -24,12 +24,16 @@ final class LocalLiveVideoController: ObservableObject {
     var onStateChanged: (@MainActor (_ active: Bool, _ source: String) -> Void)?
     var onFrame: (@MainActor (_ jpeg: Data, _ source: String) -> Void)?
 
+    private let forceSyntheticCapture: Bool
     private var worker: LocalLiveCameraWorker?
+    private var startTask: Task<Void, Never>?
     private var simulatorTimer: Task<Void, Never>?
     private var backgroundObserver: NSObjectProtocol?
+    private var captureGeneration: UInt64 = 0
     private var syntheticTick = 0
 
-    init() {
+    init(forceSyntheticCapture: Bool = false) {
+        self.forceSyntheticCapture = forceSyntheticCapture
         backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
@@ -45,6 +49,7 @@ final class LocalLiveVideoController: ObservableObject {
         if let backgroundObserver {
             NotificationCenter.default.removeObserver(backgroundObserver)
         }
+        startTask?.cancel()
         simulatorTimer?.cancel()
         worker?.stop()
     }
@@ -69,20 +74,31 @@ final class LocalLiveVideoController: ObservableObject {
     func start() {
         guard !isStreaming else { return }
         errorMessage = nil
-        #if targetEnvironment(simulator)
-        startSyntheticFeed()
-        #else
-        if !Self.isSupportedOnDevice {
-            startSyntheticFeed()
+        startTask?.cancel()
+        startTask = nil
+        captureGeneration &+= 1
+        let generation = captureGeneration
+        if forceSyntheticCapture {
+            startSyntheticFeed(generation: generation)
             return
         }
-        Task { @MainActor [weak self] in
-            await self?.startHardwareCapture()
+        #if targetEnvironment(simulator)
+        startSyntheticFeed(generation: generation)
+        #else
+        if !Self.isSupportedOnDevice {
+            startSyntheticFeed(generation: generation)
+            return
+        }
+        startTask = Task { @MainActor [weak self] in
+            await self?.startHardwareCapture(generation: generation)
         }
         #endif
     }
 
     func stop() {
+        captureGeneration &+= 1
+        startTask?.cancel()
+        startTask = nil
         simulatorTimer?.cancel()
         simulatorTimer = nil
         worker?.stop()
@@ -99,26 +115,32 @@ final class LocalLiveVideoController: ObservableObject {
     func flipCamera() {
         cameraPosition = (cameraPosition == .back) ? .front : .back
         guard isStreaming else { return }
+        let generation = captureGeneration
+        if forceSyntheticCapture {
+            emitSyntheticFrame(generation: generation)
+            return
+        }
         #if targetEnvironment(simulator)
-        emitSyntheticFrame()
+        emitSyntheticFrame(generation: generation)
         #else
         if let worker {
             worker.switchCamera(to: cameraPosition)
         } else {
-            emitSyntheticFrame()
+            emitSyntheticFrame(generation: generation)
         }
         #endif
     }
 
     // MARK: Hardware capture
 
-    private func startHardwareCapture() async {
+    private func startHardwareCapture(generation: UInt64) async {
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         switch status {
         case .authorized:
             break
         case .notDetermined:
             let granted = await AVCaptureDevice.requestAccess(for: .video)
+            guard !Task.isCancelled, self.captureGeneration == generation else { return }
             guard granted else {
                 errorMessage = AppLocalization.string("Camera access is off in Settings.", table: .voice)
                 return
@@ -130,16 +152,34 @@ final class LocalLiveVideoController: ObservableObject {
             return
         }
 
-        guard !isStreaming else { return }
+        guard !Task.isCancelled, self.captureGeneration == generation, !isStreaming else { return }
         let position = cameraPosition
-        let captureWorker = LocalLiveCameraWorker(position: position) { [weak self] image, jpeg in
-            Task { @MainActor [weak self] in
-                guard let self, self.isStreaming else { return }
-                self.previewImage = image
-                self.latestFrameJPEG = jpeg
-                self.onFrame?(jpeg, "camera")
+        let captureWorker = LocalLiveCameraWorker(
+            position: position,
+            onFrame: { [weak self] image, jpeg in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isStreaming, self.captureGeneration == generation else { return }
+                    self.previewImage = image
+                    self.latestFrameJPEG = jpeg
+                    self.onFrame?(jpeg, "camera")
+                }
+            },
+            onSetupFailed: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.captureGeneration == generation else { return }
+                    self.worker?.stop()
+                    self.worker = nil
+                    let wasStreaming = self.isStreaming
+                    self.isStreaming = false
+                    self.previewImage = nil
+                    self.latestFrameJPEG = nil
+                    self.errorMessage = AppLocalization.string("Could not start the camera.", table: .voice)
+                    if wasStreaming {
+                        self.onStateChanged?(false, "camera")
+                    }
+                }
             }
-        }
+        )
         worker = captureWorker
         isStreaming = true
         onStateChanged?(true, "camera")
@@ -148,22 +188,22 @@ final class LocalLiveVideoController: ObservableObject {
 
     // MARK: Deterministic 1 fps synthetic camera (Simulator & headless verification)
 
-    private func startSyntheticFeed() {
+    private func startSyntheticFeed(generation: UInt64) {
         isStreaming = true
         syntheticTick = 0
         onStateChanged?(true, "camera")
-        emitSyntheticFrame()
+        emitSyntheticFrame(generation: generation)
         simulatorTimer?.cancel()
         simulatorTimer = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, let self, self.isStreaming else { return }
-                self.emitSyntheticFrame()
+                guard !Task.isCancelled, let self, self.isStreaming, self.captureGeneration == generation else { return }
+                self.emitSyntheticFrame(generation: generation)
             }
         }
     }
 
-    private func emitSyntheticFrame() {
+    private func emitSyntheticFrame(generation: UInt64) {
         syntheticTick &+= 1
         let lens = cameraPosition == .front ? "FRONT" : "REAR"
         let tick = syntheticTick
@@ -171,7 +211,7 @@ final class LocalLiveVideoController: ObservableObject {
             let image = Self.renderSyntheticCameraImage(lens: lens, tick: tick)
             guard let jpeg = LiveVoicePhotoFrame.jpeg(from: image) else { return }
             await MainActor.run {
-                guard let self, self.isStreaming else { return }
+                guard let self, self.isStreaming, self.captureGeneration == generation else { return }
                 self.previewImage = image
                 self.latestFrameJPEG = jpeg
                 self.onFrame?(jpeg, "camera")
@@ -229,12 +269,18 @@ private final class LocalLiveCameraWorker: NSObject, AVCaptureVideoDataOutputSam
     private let session = AVCaptureSession()
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private let onFrame: @Sendable (UIImage, Data) -> Void
+    private let onSetupFailed: @Sendable () -> Void
     private var lastFrameTime: CFTimeInterval = 0
     private var currentPosition: AVCaptureDevice.Position
 
-    init(position: AVCaptureDevice.Position, onFrame: @escaping @Sendable (UIImage, Data) -> Void) {
+    init(
+        position: AVCaptureDevice.Position,
+        onFrame: @escaping @Sendable (UIImage, Data) -> Void,
+        onSetupFailed: @escaping @Sendable () -> Void
+    ) {
         self.currentPosition = position
         self.onFrame = onFrame
+        self.onSetupFailed = onSetupFailed
         super.init()
     }
 
@@ -251,14 +297,22 @@ private final class LocalLiveCameraWorker: NSObject, AVCaptureVideoDataOutputSam
             } else if self.session.canSetSessionPreset(.vga640x480) {
                 self.session.sessionPreset = .vga640x480
             }
-            self.installVideoInput(position: self.currentPosition)
+            let addedInput = self.installVideoInput(position: self.currentPosition)
             let output = AVCaptureVideoDataOutput()
             output.alwaysDiscardsLateVideoFrames = true
             output.setSampleBufferDelegate(self, queue: self.queue)
-            if self.session.canAddOutput(output) {
+            let addedOutput: Bool
+            if addedInput, self.session.canAddOutput(output) {
                 self.session.addOutput(output)
+                addedOutput = true
+            } else {
+                addedOutput = false
             }
             self.session.commitConfiguration()
+            guard addedInput, addedOutput else {
+                self.onSetupFailed()
+                return
+            }
             self.session.startRunning()
         }
     }
@@ -266,12 +320,20 @@ private final class LocalLiveCameraWorker: NSObject, AVCaptureVideoDataOutputSam
     func switchCamera(to position: AVCaptureDevice.Position) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.currentPosition = position
+            let previousPosition = self.currentPosition
+            let previousInputs = self.session.inputs
             self.session.beginConfiguration()
-            for input in self.session.inputs {
+            for input in previousInputs {
                 self.session.removeInput(input)
             }
-            self.installVideoInput(position: position)
+            if self.installVideoInput(position: position) {
+                self.currentPosition = position
+            } else {
+                self.currentPosition = previousPosition
+                for input in previousInputs where self.session.canAddInput(input) {
+                    self.session.addInput(input)
+                }
+            }
             self.session.commitConfiguration()
         }
     }
@@ -284,12 +346,14 @@ private final class LocalLiveCameraWorker: NSObject, AVCaptureVideoDataOutputSam
         }
     }
 
-    private func installVideoInput(position: AVCaptureDevice.Position) {
+    @discardableResult
+    private func installVideoInput(position: AVCaptureDevice.Position) -> Bool {
         let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
             ?? AVCaptureDevice.default(for: .video)
         guard let device, let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else { return }
+              session.canAddInput(input) else { return false }
         session.addInput(input)
+        return true
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {

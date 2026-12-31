@@ -470,6 +470,11 @@ struct LocalLiveFrontModelSettingsView: View {
                 errorMessage = service.errorMessage ?? AppLocalization.string("Could not load voice settings to save this change.", table: .voice)
                 return
             }
+            // Update the comparison baseline immediately so a failed follow-up
+            // status read cannot leave Save disabled when reversing a saved toggle.
+            self.omniStatus?.audioInput = audioInputDraft
+            self.omniStatus?.vision = visionDraft
+            self.omniStatus?.speechURL = trimmedSpeechURL.isEmpty ? nil : trimmedSpeechURL
         }
         let key = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         var keyWritten: Bool?

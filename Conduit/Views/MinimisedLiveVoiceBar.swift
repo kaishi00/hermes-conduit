@@ -47,7 +47,7 @@ struct MinimisedLiveVoiceBar: View {
             GeminiLiveBarContent(
                 controller: appState.localLiveController,
                 jobs: appState.voiceBackgroundJobSupervisor,
-                name: appState.localLiveVideoControllerCreated && appState.localLiveVideoController.isStreaming
+                name: appState.isLocalLiveVideoStreaming
                     ? "\(AppLocalization.string("Local Live")) · \(AppLocalization.string("Live video", table: .voice))"
                     : AppLocalization.string("Local Live")
             )

@@ -100,6 +100,7 @@ extension AppState {
     private func dropLocalLivePersonality() {
         localLivePersonality = nil
         localLiveVideoSupported = false
+        isLocalLiveVideoStreaming = false
         if localLiveVideoControllerCreated { localLiveVideoController.stop() }
         localLivePersonaLookup &+= 1
     }

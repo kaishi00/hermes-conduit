@@ -147,6 +147,10 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     private var responseHadTranscript = false
     /// Frames go out one after another, in order, with bounded audio.
     private var writer: LiveVoiceSocketWriter?
+    /// Connection ID with a 1 fps live video frame currently queued on the
+    /// writer, so slow uplinks drop intermediate 1 fps frames instead of
+    /// filling `maxQueuedOther` and tripping `Backlogged` reconnect loops.
+    private var videoFrameInFlightConnectionID: UUID?
     /// A turn Conduit asks the server to answer (an opening, a typed turn,
     /// a late tool answer): its item and response.create.
     private struct AskedTurn {
@@ -362,10 +366,28 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     }
 
     /// Sends one 1 fps live video JPEG frame to the plugin's Local Live relay.
+    /// At most one live video frame is held on the socket writer at a time:
+    /// if a slow uplink hasn't finished sending the previous 1 fps frame,
+    /// newer frames drop cleanly rather than backlogging the non-audio queue.
     func sendLiveVideoFrame(_ jpeg: Data, source: String = "camera") {
+        let id = connectionID
         guard supportsVideo(), state == .ready, socket != nil,
+              videoFrameInFlightConnectionID != id,
               let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: false, source: source)) else { return }
-        enqueue([text], onSent: nil, onFailure: nil)
+        videoFrameInFlightConnectionID = id
+        enqueue(
+            [text],
+            onSent: { [weak self] in
+                if self?.videoFrameInFlightConnectionID == id {
+                    self?.videoFrameInFlightConnectionID = nil
+                }
+            },
+            onFailure: { [weak self] in
+                if self?.videoFrameInFlightConnectionID == id {
+                    self?.videoFrameInFlightConnectionID = nil
+                }
+            }
+        )
     }
 
     /// The user stopped the reply: the server stops it, and one that shuts

@@ -312,6 +312,8 @@ struct GeminiLiveVoiceSheet: View {
     /// Passed to the call screen for its own sheets; not observed.
     let appState: AppState
     var engine: Engine = .gemini
+    /// Resolved `video` capability for Local Live from `AppState`, observed by `RootView`.
+    var localLiveVideoSupported = false
     /// Up before its call opens, for a widget's Talk or Siri waiting on
     /// Hermes (`AppState.waitingCall`).
     var waitsToStart = false
@@ -342,7 +344,7 @@ struct GeminiLiveVoiceSheet: View {
             // A call still waiting on Hermes has no chat to add a photo to,
             // and the Token Plan's qwen-audio takes voice only.
             showsCamera: !isWaiting && controller.takesPhotos,
-            liveVideo: (!isWaiting && engine == .local && controller.takesPhotos) ? appState.localLiveVideoController : nil,
+            liveVideo: (!isWaiting && engine == .local && localLiveVideoSupported && controller.takesPhotos) ? appState.localLiveVideoController : nil,
             onEnd: onClose,
             onRetry: onRetry,
             // A call still waiting on Hermes has no mode to move yet; one on
@@ -366,6 +368,11 @@ struct GeminiLiveVoiceSheet: View {
             }
         )
         // The status and new turns change without focus moving.
+        .onChange(of: controller.takesPhotos) { _, takesPhotos in
+            if engine == .local, !takesPhotos, appState.localLiveVideoControllerCreated {
+                appState.localLiveVideoController.stop()
+            }
+        }
         .onChange(of: controller.phase) { _, _ in
             // A consent stop shows the question, not the Watch's wording.
             let consentQuestion = controller.awaitingConsent.map { AppLocalization.string("Send your voice to \($0.company)?", table: .voice) }

@@ -124,9 +124,21 @@ struct SpeechServerVoiceSettingsView: View {
         .onChange(of: service.speechServer?.driveTurns) { _, _ in
             Task { await read() }
         }
-        // So does Live > Local's own model switch, whose save reads the
-        // status again.
+        // So do Live > Local's own model and omni direct-speech settings,
+        // whose saves read the status again.
         .onChange(of: service.speechServerVoice?.ownModel) { _, _ in
+            guard let refreshed = service.speechServerVoice, !refreshed.readFailed else { return }
+            show(refreshed)
+        }
+        .onChange(of: service.speechServerVoice?.omniDirect) { _, _ in
+            guard let refreshed = service.speechServerVoice, !refreshed.readFailed else { return }
+            show(refreshed)
+        }
+        .onChange(of: service.speechServerVoice?.available) { _, _ in
+            guard let refreshed = service.speechServerVoice, !refreshed.readFailed else { return }
+            show(refreshed)
+        }
+        .onChange(of: service.speechServerVoice?.video) { _, _ in
             guard let refreshed = service.speechServerVoice, !refreshed.readFailed else { return }
             show(refreshed)
         }

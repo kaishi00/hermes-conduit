@@ -1569,7 +1569,7 @@ extension HermesVoiceGatewayTimeoutTests {
     }
 
     func testLocalLiveSyntheticVideoCaptureEmitsBoundedJPEGFramesAndStopsCleanly() async throws {
-        let video = LocalLiveVideoController()
+        let video = LocalLiveVideoController(forceSyntheticCapture: true)
         var states: [(Bool, String)] = []
         var frames: [Data] = []
         video.onStateChanged = { active, source in states.append((active, source)) }
@@ -1596,5 +1596,69 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "edit_file"), "editing files")
         XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "web_search"), "searching and browsing")
         XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "delegate_task"), "coordinating subagents")
+    }
+
+    func testToolStartEventBindsToolNamePreservesPhotoNotesAndClearsOnSettle() async throws {
+        let fake = FakeVoiceJobBackend()
+        var clock = Date()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        supervisor.now = { clock }
+        supervisor.beginLiveCall()
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-call", storedSessionID: "st-call", title: "Call")
+        )
+
+        _ = await supervisor.startJob(instructions: "Inspect build logs", profile: nil, joinsCall: false, onJobCreated: nil)
+        let job = try XCTUnwrap(supervisor.jobs.first)
+        let sessionID = try XCTUnwrap(job.runtimeSessionID)
+
+        // Queue a waiting photo note before any tool progress notes arrive.
+        supervisor.notePhotoShared(attachmentURI: "file:///tmp/photo.jpg", seenByModel: true)
+
+        // Advance past the 12 s gate and emit a toolStart where toolName ("terminal")
+        // differs from toolInput ("pwd --secret-token=xyz").
+        clock = clock.addingTimeInterval(13)
+        supervisor.observe(.toolStart(
+            sessionId: sessionID,
+            toolName: "terminal",
+            toolInput: "pwd --secret-token=xyz",
+            toolID: "t-1"
+        ))
+
+        let updated = try XCTUnwrap(supervisor.jobs.first)
+        XCTAssertEqual(updated.currentStep, "running terminal commands")
+        let pending = supervisor.pendingChatContext
+        XCTAssertEqual(pending.count, 2)
+        XCTAssertEqual(pending.first, VoiceBackgroundJobSupervisor.photoSeenPrompt)
+        XCTAssertTrue(pending.last?.contains("running terminal commands") == true)
+        XCTAssertFalse(pending.joined(separator: "\n").contains("pwd"))
+        XCTAssertFalse(pending.joined(separator: "\n").contains("secret-token"))
+
+        // Settling the job clears currentStep and invalidates the queued progress note,
+        // while keeping the waiting photo note intact!
+        supervisor.observe(.messageComplete(
+            sessionId: sessionID,
+            messageId: "m-1",
+            content: "All logs clean.",
+            reasoning: nil
+        ))
+        XCTAssertNil(supervisor.jobs.first?.currentStep)
+        XCTAssertEqual(supervisor.takePendingChatContext(), VoiceBackgroundJobSupervisor.photoSeenPrompt)
+        XCTAssertNil(supervisor.takePendingChatContext())
+
+        // After hang-up (detachLiveThread), late toolStart events on another running job
+        // must never queue stale progress notes for a future call.
+        _ = await supervisor.startJob(instructions: "Long audit", profile: nil, joinsCall: false, onJobCreated: nil)
+        let secondSession = try XCTUnwrap(supervisor.jobs.last?.runtimeSessionID)
+        supervisor.detachLiveThread()
+        clock = clock.addingTimeInterval(15)
+        supervisor.observe(.toolStart(
+            sessionId: secondSession,
+            toolName: "read_file",
+            toolInput: "/etc/hosts",
+            toolID: "t-2"
+        ))
+        XCTAssertEqual(supervisor.jobs.last?.currentStep, "inspecting files")
+        XCTAssertNil(supervisor.takePendingChatContext())
     }
 }
