@@ -2054,6 +2054,36 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(engine.prompts.isEmpty)
     }
 
+    /// Picking another place renames the alarm; the name's own match keeps the name asked for.
+    func testAPickedPlaceNamesTheAlarm() throws {
+        var alarm = PhonePlaceAlarm(name: "clinic", proximity: "arrive")
+        XCTAssertEqual(alarm.title, "clinic")
+        alarm.chosen = PhoneResolvedPlace(name: "City Clinic", address: "1 High St", latitude: 51.5, longitude: -0.1)
+        XCTAssertEqual(alarm.title, "clinic")
+        alarm.chosen = PhoneResolvedPlace(name: "Central Station", address: "2 Low St", latitude: 51.6, longitude: -0.1, isPicked: true)
+        XCTAssertEqual(alarm.title, "Central Station")
+
+        var change = try XCTUnwrap(PhoneChange(json: [
+            "id": "c1", "kind": "add_reminder", "fields": ["title": "Call", "location_alarm": ["name": "clinic", "proximity": "arrive"]]
+        ]))
+        change.fields.placeAlarm = alarm
+        let said = PhoneVoiceTools.describe(PhoneChangePrompt(change: change))
+        XCTAssertEqual(said["place_alarm"] as? [String: String], ["name": "Central Station", "when": "arriving"], "Its address isn't said")
+    }
+
+    /// Before its card shows a place, a spoken no puts the reminder away and a yes does nothing.
+    func testASpokenNoAnswersAReminderStillLookingUpItsPlace() {
+        var waiting = SpokenApprovals.Waiting()
+        waiting.phoneChanges = ["c1"]
+        waiting.waitingForPlace = ["c1"]
+        XCTAssertNil(SpokenApprovals.answer("yes", waiting: waiting))
+        let no = SpokenApprovals.answer("no", waiting: waiting)
+        XCTAssertEqual(no?.target, .phoneChange(id: "c1"))
+        XCTAssertEqual(no?.approve, false)
+        waiting.waitingForPlace = []
+        XCTAssertEqual(SpokenApprovals.answer("yes", waiting: waiting)?.approve, true)
+    }
+
     func testPlaceSummarySaysTheNameOnce() {
         func summary(_ name: String?, _ address: String?) -> String {
             PhoneResolvedPlace(name: name, address: address, latitude: 0, longitude: 0).summary

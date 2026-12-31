@@ -1102,7 +1102,7 @@ enum PhoneChangeWording {
             let key = pa.proximity == "leave"
                 ? AppLocalization.string("leaving %@", table: .phone)
                 : AppLocalization.string("arriving at %@", table: .phone)
-            parts.append(String(format: key, pa.name))
+            parts.append(String(format: key, pa.title))
         } else if change.kind == .updateReminder, change.fields.mentionsPlaceAlarm {
             // Updates only: the host sends every new reminder without a
             // place alarm as null.

@@ -55,6 +55,9 @@ struct PlaceSearchList: View {
         if isSearching { ProgressView() }
         ForEach(results, id: \.self) { item in
             Button {
+                // A search still running must not fill the list again.
+                searching?.cancel()
+                isSearching = false
                 results = []
                 choose(item)
             } label: {
@@ -80,6 +83,8 @@ struct PlaceSearchList: View {
         searching?.cancel()
         isSearching = true
         message = nil
+        // The last search's addresses aren't this one's.
+        results = []
         searching = Task {
             var found: [MKMapItem] = []
             var problem: String?
@@ -111,6 +116,9 @@ struct PhonePlaceMatchRow: View {
     @State private var problem: String?
     @State private var attempt = 0
     @State private var showsPicker = false
+    /// Found while the picker covered the card: shown once it closes, as a
+    /// yes is taken from then on.
+    @State private var foundBehindPicker: PhoneResolvedPlace?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -150,14 +158,19 @@ struct PhonePlaceMatchRow: View {
                 let found = try await lookUp(name)
                 // Picked by hand while this ran: that one stands.
                 guard !Task.isCancelled, place == nil else { return }
-                place = found
+                if showsPicker { foundBehindPicker = found } else { place = found }
             } catch {
                 guard !Task.isCancelled, place == nil else { return }
                 problem = PhoneSyncEngine.describe(error)
             }
         }
-        .sheet(isPresented: $showsPicker) {
+        .sheet(isPresented: $showsPicker, onDismiss: {
+            if place == nil, let foundBehindPicker { place = foundBehindPicker }
+            foundBehindPicker = nil
+        }) {
             PhonePlacePicker(name: name) { chosen in
+                var chosen = chosen
+                chosen.isPicked = true
                 place = chosen
                 showsPicker = false
             } cancel: {

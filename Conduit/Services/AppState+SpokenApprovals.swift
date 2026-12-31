@@ -15,11 +15,12 @@ extension AppState {
         var waiting = SpokenApprovals.Waiting()
         waiting.phoneChanges = phoneSync.prompts.map(\.id)
         waiting.cancellingAlarms = Set(phoneSync.prompts.filter { $0.change.kind == .cancelAlarm }.map(\.id))
-        // A photo or a shortcut run goes only from its card, and a reminder at
-        // a place once its card has shown which place: like a stale
+        // A reminder at a place takes a yes once its card has shown which place.
+        waiting.waitingForPlace = Set(phoneSync.prompts.filter(\.change.waitsForPlace).map(\.id))
+        // A photo or a shortcut run goes only from its card: like a stale
         // one, it counts (a yes with it waiting answers nothing else) but no
         // yes or no answers it.
-        let cardOnly = phoneSync.prompts.filter { SpokenApprovals.answeredOnlyOnCard($0.change.kind) || $0.change.waitsForPlace }.map(\.id)
+        let cardOnly = phoneSync.prompts.filter { SpokenApprovals.answeredOnlyOnCard($0.change.kind) }.map(\.id)
         waiting.staleChanges = (phoneChangesWaitingAtLastWords ?? Set(waiting.phoneChanges)).union(cardOnly)
         // Only the voice profile's: another bot's confirmation waits for a tap.
         waiting.presented = presentedConfirmsForCall

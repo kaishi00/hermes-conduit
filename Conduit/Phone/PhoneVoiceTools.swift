@@ -695,7 +695,7 @@ enum PhoneVoiceTools {
         if let taken = change.fields.taken { entry["taken"] = PhoneDates.format(taken) }
         if let place = change.fields.place { entry["place"] = place }
         if let placeAlarm = change.fields.placeAlarm {
-            entry["place_alarm"] = ["name": placeAlarm.name,
+            entry["place_alarm"] = ["name": placeAlarm.title,
                                     "when": placeAlarm.proximity == "leave" ? "leaving" : "arriving"]
         } else if change.kind == .updateReminder, change.fields.mentionsPlaceAlarm {
             // Updates only, as on the card: the host sends every new

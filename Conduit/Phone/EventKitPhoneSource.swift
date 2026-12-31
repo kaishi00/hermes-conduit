@@ -390,7 +390,7 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
             if let pa = fields.placeAlarm {
                 let place = try await Self.place(for: pa)
                 let alarm = Self.makeLocationAlarm(location: CLLocation(latitude: place.latitude, longitude: place.longitude),
-                                                   radius: place.radius, title: pa.name, proximity: pa.proximity)
+                                                   radius: place.radius, title: pa.title, proximity: pa.proximity)
                 var alarms = reminder.alarms ?? []
                 alarms.append(alarm)
                 reminder.alarms = alarms
@@ -415,7 +415,7 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
                 if let pa = fields.placeAlarm {
                     let place = try await Self.place(for: pa)
                     newPlaceAlarm = Self.makeLocationAlarm(location: CLLocation(latitude: place.latitude, longitude: place.longitude),
-                                                           radius: place.radius, title: pa.name, proximity: pa.proximity)
+                                                           radius: place.radius, title: pa.title, proximity: pa.proximity)
                 }
                 if let moved = try Self.moveDestination(fields.listID, find: { calendar(id: $0, type: .reminder) }, isWritable: \.allowsContentModifications) {
                     reminder.calendar = moved

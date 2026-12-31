@@ -525,10 +525,17 @@ struct PhonePlaceAlarm: Equatable {
     /// The place the card shows, or the user picked there. Nil until the
     /// card has shown one, and the change waits for it.
     var chosen: PhoneResolvedPlace?
+
+    /// What the alarm is called: the name asked for, or the place's own
+    /// once the user picked another, so "clinic" never labels a station.
+    var title: String {
+        guard let chosen, chosen.isPicked, let picked = chosen.name, !picked.isEmpty else { return name }
+        return picked
+    }
 }
 
-/// Where a place alarm goes off. Stays on this iPhone: the host only ever
-/// has the name it sent.
+/// Where a place alarm goes off. Its address and coordinates stay on this
+/// iPhone. A place the user picked gives the alarm its name.
 struct PhoneResolvedPlace: Equatable {
     var name: String?
     var address: String?
@@ -536,6 +543,8 @@ struct PhoneResolvedPlace: Equatable {
     var latitude: Double
     var longitude: Double
     var radius: Double = LocationSavedPlace.defaultRadius
+    /// The user picked it on the card, instead of what the name matched.
+    var isPicked = false
 
     /// The place in a line: its name, then its address unless that
     /// already starts with the name.

@@ -46,6 +46,9 @@ enum SpokenApprovals {
         /// answered wasn't where Hermes asked for one, so a yes may mean
         /// something else, and these take a tap or a live call's question.
         var staleChanges: Set<String> = []
+        /// The phone changes whose card hasn't shown yet which place they
+        /// go off at: a no answers one, a yes doesn't.
+        var waitingForPlace: Set<String> = []
         var presented: [PresentedConfirm] = []
         var chatApprovals: [String] = []
         var jobApprovals: [UUID] = []
@@ -80,7 +83,7 @@ enum SpokenApprovals {
             guard !waiting.staleChanges.contains(id) else { return nil }
             target = .phoneChange(id: id)
             // A yes, or a short "change it" / "delete it" naming the change.
-            approves = PhoneVoiceTools.confirmsChange(words, cancelsAlarm: cancelsAlarm)
+            approves = !waiting.waitingForPlace.contains(id) && PhoneVoiceTools.confirmsChange(words, cancelsAlarm: cancelsAlarm)
         } else if let prompt = waiting.presented.first {
             // A Link's question is answered only on the panel: it still
             // counts as waiting, but no yes or no answers it.
