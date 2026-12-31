@@ -1746,5 +1746,14 @@ extension HermesVoiceGatewayTimeoutTests {
         let noChatError = await appState.freezeLocalLiveVideoSnapshot(fullSize)
         XCTAssertNotNil(noChatError)
         XCTAssertTrue(noChatError?.contains("Ask for something first") == true)
+
+        // Mute hook fires on setMicrophoneMuted toggles (wired to LocalLiveSession.sendLiveAudioState).
+        let controller = appState.localLiveController
+        var muteEvents: [Bool] = []
+        controller.onMicrophoneMuteChanged = { muteEvents.append($0) }
+        controller.setMicrophoneMuted(true)
+        controller.setMicrophoneMuted(true) // duplicate no-op
+        controller.setMicrophoneMuted(false)
+        XCTAssertEqual(muteEvents, [true, false])
     }
 }

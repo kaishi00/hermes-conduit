@@ -3205,11 +3205,16 @@ final class AppState: ObservableObject {
         if current.profile == nil, !isOpenChat(current) {
             _ = await openSession(current.storedSessionID ?? current.runtimeSessionID)
         }
-        guard activeDashboardID == target.dashboard,
+        guard liveVoiceCallActiveForTesting ?? isLiveVoiceCallActive,
+              activeDashboardID == target.dashboard,
               let now = voiceBackgroundJobSupervisor.liveThread,
               now.isSameConversation(as: thread) else {
             Self.deleteStagedScreenshot(photo)
             return AppLocalization.string("The conversation changed while the photo saved, so it wasn't added. Try again.", table: .voice)
+        }
+        guard isOpenChat(now), activeSessionId != nil else {
+            Self.deleteStagedScreenshot(photo)
+            return AppLocalization.string("The photo goes to the chat this conversation is in, and Conduit couldn't open it. Open the chat and try again.", table: .voice)
         }
         let sent = await sendMessage(
             LocalLiveProtocol.freezeSnapshotPrompt,

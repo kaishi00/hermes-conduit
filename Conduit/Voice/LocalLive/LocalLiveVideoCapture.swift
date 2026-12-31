@@ -120,6 +120,7 @@ final class LocalLiveVideoController: ObservableObject {
         previewImage = nil
         latestHighResImage = nil
         latestFrameJPEG = nil
+        errorMessage = nil
         if wasStreaming {
             onStateChanged?(false, "camera", cameraLabel)
         }
@@ -141,6 +142,7 @@ final class LocalLiveVideoController: ObservableObject {
             self.isFreezingSnapshot = false
             if let err, !err.isEmpty {
                 self.errorMessage = err
+                UIAccessibility.post(notification: .announcement, argument: err)
             }
         }
     }
@@ -419,6 +421,7 @@ struct LocalLiveVideoPreviewCard: View {
 
     var body: some View {
         if controller.isStreaming {
+            VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 ZStack(alignment: .topLeading) {
                     if let image = controller.previewImage {
@@ -499,6 +502,13 @@ struct LocalLiveVideoPreviewCard: View {
             .padding(10)
             .conduitGlassControl(cornerRadius: 18, interactive: false)
             .accessibilityIdentifier("voice.localLive.videoPreview")
+            if let error = controller.errorMessage {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .scaledFont(.footnote)
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("voice.localLive.videoError")
+            }
+            }
         } else if let error = controller.errorMessage {
             Label(error, systemImage: "video.slash")
                 .scaledFont(.footnote)
