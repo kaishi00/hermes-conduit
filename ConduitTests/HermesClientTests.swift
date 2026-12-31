@@ -2770,6 +2770,7 @@ final class HermesClientTests: XCTestCase {
         let submit = Task<PromptSubmissionOutcome, Error> { try await client.sendPrompt("sess-1", text: "Hello") }
         let prompt = try await answerRequest(on: socket, after: count, method: "prompt.submit", result: ["status": "queued"])
         XCTAssertNil(prompt["submission_id"], "hermes dashboard refuses keys it doesn't know")
+        XCTAssertNil(prompt["attachments"], "Only the session authority accepts explicit attachments")
         let outcome = try await awaitResult(of: submit, "the prompt.submit response")
         XCTAssertEqual(outcome, .queued)
         client.disconnect()
@@ -3966,11 +3967,56 @@ final class HermesClientTests: XCTestCase {
         client.disconnect()
     }
 
+    func testAuthorityMediaStaysWithItsSenderAndSubmission() async throws {
+        let (client, socket) = try await authorityClient(profile: "default")
+        let (other, otherSocket) = try await authorityClient(profile: "default")
+        defer { client.disconnect(); other.disconnect() }
+        let chat = "same-session"
+        let media = HermesClient.PromptMedia(client, session: chat)
+        let before = socket.sentTexts.count
+        let clip = Task { try await client.attachMedia(chat, base64: "Y2xpcA==", filename: "only.mp4", media: media) }
+        try await answerRequest(on: socket, after: before, method: "media.attach_bytes", result: [
+            "path": "/synthetic/only.mp4", "mime": "video/mp4"
+        ])
+        _ = try await awaitResult(of: clip, "the staged clip")
+        let otherBefore = otherSocket.sentTexts.count
+        func refused(_ sender: HermesClient, _ session: String, hidden: Bool = false) async {
+            do {
+                _ = try await sender.sendPrompt(session, text: "unrelated", hidden: hidden, media: media)
+                XCTFail("No other send can use this staging")
+            } catch {
+                XCTAssertTrue(error is HermesClient.MediaNotSent)
+                XCTAssertFalse(AppState.isAmbiguousPromptDelivery(error))
+            }
+        }
+        await refused(other, chat)
+        await refused(client, "other-session")
+        await refused(client, chat, hidden: true)
+        client.noteSessionProfile("separate", for: [chat])
+        await refused(client, chat)
+        client.noteSessionProfile("default", for: [chat])
+        XCTAssertEqual(otherSocket.sentTexts.count, otherBefore)
+        XCTAssertEqual(socket.sentTexts.count, before + 1)
+        let send = Task { try await client.sendPrompt(chat, text: "play", titlePreview: "title", media: media) }
+        let first = try await answerRequest(on: socket, after: before + 1, method: "prompt.submit", error: [
+            "code": 4000, "message": "invalid params for prompt.submit: title_preview: Extra inputs are not permitted"
+        ])
+        let again = try await answerRequest(on: socket, after: before + 2, method: "prompt.submit", result: ["status": "queued"])
+        _ = try await awaitResult(of: send, "reshape")
+        XCTAssertEqual(first["submission_id"] as? String, try XCTUnwrap(again["submission_id"] as? String))
+        for params in [first, again] {
+            XCTAssertEqual(params["attachments"] as? [[String: String]], [["path": "/synthetic/only.mp4", "mime": "video/mp4"]])
+        }
+        await refused(client, chat)
+        XCTAssertEqual(socket.sentTexts.count, before + 3)
+    }
+
     func testAuthorityPromptNamesTheChatsStagedPictures() async throws {
         let (client, socket) = try await authorityClient()
         var count = socket.sentTexts.count
+        let media = HermesClient.PromptMedia(client, session: "sess-pics")
         let attach = Task<String?, Error> {
-            try await client.attachImage("sess-pics", base64: "AAAA", filename: "a.png")
+            try await client.attachImage("sess-pics", base64: "AAAA", filename: "a.png", media: media)
         }
         try await answerRequest(on: socket, after: count, method: "image.attach_bytes", result: [
             "attached": true, "path": "/h/cache/images/upload_a.png", "mime": "image/png"
@@ -3979,18 +4025,18 @@ final class HermesClientTests: XCTestCase {
         XCTAssertEqual(path, "/h/cache/images/upload_a.png")
         count = socket.sentTexts.count
         let second = Task<String?, Error> {
-            try await client.attachImage("sess-pics", base64: "BBBB", filename: "b.jpg")
+            try await client.attachImage("sess-pics", base64: "BBBB", filename: "b.jpg", media: media)
         }
         try await answerRequest(on: socket, after: count, method: "image.attach_bytes", result: [
             "attached": true, "path": "/h/cache/images/upload_b.jpg", "mime": "image/jpeg"
         ])
         _ = try await awaitResult(of: second, "the second picture")
         // Taken back before the send: nothing to tell Hermes, and it isn't named.
-        try await client.detachImage("sess-pics", path: "/h/cache/images/upload_b.jpg")
+        try await client.detachImage("sess-pics", path: "/h/cache/images/upload_b.jpg", media: media)
         XCTAssertEqual(socket.sentTexts.count, count + 1, "No image.detach on the authority")
 
         count = socket.sentTexts.count
-        let send = Task<PromptSubmissionOutcome, Error> { try await client.sendPrompt("sess-pics", text: "look") }
+        let send = Task<PromptSubmissionOutcome, Error> { try await client.sendPrompt("sess-pics", text: "look", media: media) }
         let sent = try await answerRequest(on: socket, after: count, method: "prompt.submit", result: ["status": "queued"])
         let attachments = try XCTUnwrap(sent["attachments"] as? [[String: String]])
         XCTAssertEqual(attachments, [["path": "/h/cache/images/upload_a.png", "mime": "image/png"]])
@@ -4000,7 +4046,7 @@ final class HermesClientTests: XCTestCase {
         count = socket.sentTexts.count
         let next = Task<PromptSubmissionOutcome, Error> { try await client.sendPrompt("sess-pics", text: "again") }
         let nextSent = try await answerRequest(on: socket, after: count, method: "prompt.submit", result: ["status": "queued"])
-        XCTAssertNil(nextSent["attachments"])
+        XCTAssertTrue(nextSent["attachments"] is NSNull, "Omission can adopt another send’s pending upload")
         _ = try await awaitResult(of: next, "the next send")
         client.disconnect()
     }

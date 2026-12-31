@@ -406,12 +406,13 @@ extension AppState {
             if !heard.isEmpty { (transcript, isComplete) = (heard, true) }
             guard stillWhereItWasRecorded() else { return notSent() }
         }
+        let media = HermesClient.PromptMedia(client, session: target)
         let fileReferences: [String]
         do {
             // The check just above covers before its audio goes up;
             // `isCurrent` covers after (an upload under way isn't stopped).
             let up = try await stageAttachments(
-                [file] + files, client: client, sessionId: target, isCurrent: stillWhereItWasRecorded
+                [file] + files, client: client, sessionId: target, media: media, isCurrent: stillWhereItWasRecorded
             )
             fileReferences = up.fileReferences
             stagedImagePaths = up.stagedImagePaths
@@ -462,11 +463,11 @@ extension AppState {
             if queued, let sendQueuedPrompt = chatResumeLifecycleOperations.sendQueuedPrompt {
                 _ = try await sendQueuedPrompt(client, target, prompt)
             } else if queued {
-                _ = try await client.sendPrompt(target, text: prompt, queued: true)
+                _ = try await client.sendPrompt(target, text: prompt, queued: true, media: media)
             } else if let sendPrompt = chatResumeLifecycleOperations.sendPrompt {
                 _ = try await sendPrompt(client, target, prompt)
             } else {
-                _ = try await client.sendPrompt(target, text: prompt)
+                _ = try await client.sendPrompt(target, text: prompt, media: media)
             }
         } catch {
             discardTurnSurface(runtimeSessionID: target, text: prompt, after: error, reportedOn: reportedOn)

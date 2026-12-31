@@ -252,6 +252,7 @@ extension AppState {
         turnState = .running
 
         // Images this send staged, taken back if it fails (stageAttachments).
+        let media = HermesClient.PromptMedia(client, session: sessionId)
         var stagedImagePaths: [String] = []
         var fileReferences: [String] = []
         // Named before the upload: a turn that begins during it runs on.
@@ -269,7 +270,7 @@ extension AppState {
         let stagingStartedAt = Date()
         do {
             (fileReferences, stagedImagePaths) = try await stageAttachments(
-                attachments, client: client, sessionId: sessionId
+                attachments, client: client, sessionId: sessionId, media: media
             ) { isCurrentComposerSubmission(submissionContext) }
             if !attachments.isEmpty {
                 SendTrace.shared.noteSend(attachments.count == 1 ? "1 file sent up" : "\(attachments.count) files sent up", since: stagingStartedAt)
@@ -384,7 +385,7 @@ extension AppState {
                     voiceTurn: voiceTurn,
                     queued: queued,
                     stopping: stopping,
-                    titlePreview: PastedText.titlePreview(in: attachments), receipt: receipt
+                    titlePreview: PastedText.titlePreview(in: attachments), media: media, receipt: receipt
                 )
             }
             // The gateway accepted the prompt. A session handoff may have
@@ -1350,7 +1351,7 @@ extension AppState {
     /// carries, goes as a file from every path, as Hermes keeps a voice note
     /// on speech to text.
     func stageAttachments(
-        _ attachments: [Attachment], client: HermesClient, sessionId: String,
+        _ attachments: [Attachment], client: HermesClient, sessionId: String, media: HermesClient.PromptMedia,
         isCurrent: () -> Bool
     ) async throws -> (fileReferences: [String], stagedImagePaths: [String]) {
         var stagedImagePaths: [String] = []
@@ -1366,7 +1367,7 @@ extension AppState {
                 try await attachImageBytes(client, session, base64, filename)
                 return nil
             }
-            return try await client.attachImage(session, base64: base64, filename: filename)
+            return try await client.attachImage(session, base64: base64, filename: filename, media: media)
         }
         let attachFile: @MainActor (HermesClient, String, String, String) async throws -> String? =
             chatResumeLifecycleOperations.attachFileData ?? { client, session, dataUrl, name in
@@ -1374,7 +1375,7 @@ extension AppState {
             }
         let attachMedia: @MainActor (HermesClient, String, String, String) async throws -> String? =
             chatResumeLifecycleOperations.attachMediaBytes ?? { client, session, base64, filename in
-                try await client.attachMedia(session, base64: base64, filename: filename)
+                try await client.attachMedia(session, base64: base64, filename: filename, media: media)
             }
         var fileReferences: [String] = []
         do {
