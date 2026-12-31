@@ -24,6 +24,10 @@ struct ChatRowState: Equatable {
     var petDashboard: UUID?
     var coordinatorRows: [Int: WorkstreamBrief.Receipt] = [:]
     var isBusy = false
+    /// The running turn's live thinking row draws at the end of the transcript
+    /// (TranscriptModel.LiveTurn.rows): One step at a time folds the settled
+    /// cards under it.
+    var liveThinking = false
     var isBranchingChat = false
     var isOffline = false
     var canQuoteIntoComposer = false
@@ -146,6 +150,11 @@ struct ChatRowState: Equatable {
         petProfile = appState.conversationIdentityProfile
         petDashboard = Self.petDashboard(inScope: appState.chatOnScreenIsInScope, chatDashboard: appState.chatOnScreenDashboardID)
         isBusy = appState.chatOnScreenIsBusy
+        // The live thinking card at the end of the transcript: not on a saved
+        // copy of another chat, and not a background wake's partial reply.
+        liveThinking = appState.savedCopyScrollSessionKey == nil
+            && appState.offlineChatPresentation?.isBackgroundReply != true
+            && appState.liveTurn.reasoningSegment != nil
         // By any id the chat answers to, as its workstream is found: a chat
         // opened again runs under a new one.
         coordinatorRows = appState.activeWorkstream?.item.coordinatorRows ?? [:]

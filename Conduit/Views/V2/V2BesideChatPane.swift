@@ -601,21 +601,26 @@ enum BesideChatTurn {
         if preferences.runningScope == .turn {
             return ActiveSteps(thoughts: runningThoughts(in: rows, isRunning: isRunning))
         }
-        // A streaming thought, when Thinking shows it, is the newest step.
-        if liveThinking, preferences.showReasoning { return ActiveSteps() }
+        // A streaming thought, when Thinking shows it and Open thinking is
+        // While running, is the newest step: no settled card stays open.
+        if liveThinking, preferences.showReasoning, preferences.openThinking == .running { return ActiveSteps() }
         let thinking = preferences.openThinking == .running
         let tools = preferences.openRunningSteps && !preferences.expandToolsByDefault
         for row in rows[ChatMessage.lastTurnStart(in: rows)...].reversed() {
-            // A reply, an interim note or a question after the run ends it:
-            // no older step stays open.
-            guard ChatStepGroup.isStep(row) else { return ActiveSteps() }
+            // A reply, an interim note or a question after the run ends it: no
+            // older step stays open. A queued prompt still waiting for its turn
+            // does not.
+            guard ChatStepGroup.isStep(row) else {
+                if row.isQueuedPrompt && !row.queuedTurnStarted { continue }
+                return ActiveSteps()
+            }
             switch row.role {
             case .reasoning:
                 guard preferences.showReasoning else { continue }
-                return thinking ? ActiveSteps(thoughts: [row.id]) : ActiveSteps()
+                if thinking { return ActiveSteps(thoughts: [row.id]) }
             case .tool:
                 guard preferences.showToolProgress else { continue }
-                return tools ? ActiveSteps(toolID: row.id) : ActiveSteps()
+                if tools { return ActiveSteps(toolID: row.id) }
             default:
                 continue
             }

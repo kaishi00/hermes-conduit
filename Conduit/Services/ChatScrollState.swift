@@ -269,6 +269,12 @@ struct ChatMessageScrollTargetCache: Equatable {
         }
     }
 
+    /// Everything that follows is a queued prompt still waiting for a later
+    /// turn (issue 3769): the run is still the live tail for One step at a time.
+    private static func onlyWaitingQueuedPromptsFollow(_ rows: [ChatMessage]) -> Bool {
+        !rows.isEmpty && rows.allSatisfy { $0.isQueuedPrompt && !$0.queuedTurnStarted }
+    }
+
     /// Re-place the runs of steps from `index` on, starting at the run
     /// that reaches it: a change at the end can grow that run, settle its
     /// steps, or end it.
@@ -295,7 +301,8 @@ struct ChatMessageScrollTargetCache: Equatable {
             }
             let group = ChatStepGroup(
                 members: targets[i..<end].map { ChatStepGroupMember($0.message) },
-                isTrailing: end == targets.count
+                isTrailing: end == targets.count,
+                onlyQueuedPromptsFollow: Self.onlyWaitingQueuedPromptsFollow(targets[end...].map(\.message))
             )
             for k in i..<end {
                 let placement = ChatStepPlacement(group: group, index: k - i)
@@ -341,7 +348,8 @@ struct ChatMessageScrollTargetCache: Equatable {
             let group = ChatStepGroup(
                 members: rows[i..<end].map { ChatStepGroupMember($0) },
                 isTrailing: end == rows.count,
-                worked: turn
+                worked: turn,
+                onlyQueuedPromptsFollow: Self.onlyWaitingQueuedPromptsFollow(Array(rows[end...]))
             )
             for k in i..<end {
                 let placement = ChatStepPlacement(group: group, index: k - i)

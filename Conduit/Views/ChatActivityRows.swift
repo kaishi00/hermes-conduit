@@ -705,6 +705,10 @@ struct ChatStepGroup: Equatable {
     /// The turn it is the work of, when Fold progress notes folds notes in
     /// too; nil for a plain run of steps.
     var worked: Worked? = nil
+    /// Only queued prompts still waiting for a later turn follow the run
+    /// (issue 3769): While running's One step at a time still treats it as
+    /// the live run's tail.
+    var onlyQueuedPromptsFollow = false
 
     /// What a worked section knows of its turn.
     struct Worked: Equatable {
@@ -873,17 +877,23 @@ struct ChatStepPlacement: Equatable {
 
     /// The step While running keeps open with One step at a time: the newest
     /// visible step of a kind set to While running, in this live run. Nil for
-    /// Whole turn, or once the run is no longer live.
+    /// Whole turn, or once the run is no longer live (a queued prompt still
+    /// waiting for its turn does not end it).
     @MainActor
     func activeStepID(
         preferences: ProfileDisplayPreferences,
         isBusy: Bool,
-        disclosure: ChatRowDisclosure
+        disclosure: ChatRowDisclosure,
+        liveThinking: Bool = false
     ) -> String? {
-        guard preferences.runningScope == .step, group.isTrailing, isBusy else { return nil }
+        guard preferences.runningScope == .step, group.isTrailing || group.onlyQueuedPromptsFollow, isBusy else { return nil }
         let thinking = preferences.openThinking == .running
         let tools = preferences.openRunningSteps && !preferences.expandToolsByDefault
         guard thinking || tools else { return nil }
+        // The live thought streaming at the end, when Thinking shows it and
+        // Open thinking is While running, is the newest step: no settled card
+        // stays open beside it.
+        if liveThinking, preferences.showReasoning, thinking { return nil }
         let showReasoning = preferences.showReasoning
             || (preferences.offersShowThinking && disclosure.showsThinking(in: group))
         return group.visibleMembers(showReasoning: showReasoning, showTools: preferences.showToolProgress)
@@ -1040,6 +1050,7 @@ struct ChatStepRow: View {
                 showTools: preferences.showToolProgress,
                 preferences: preferences,
                 isBusy: rowState.isBusy,
+                liveThinking: rowState.liveThinking,
                 summary: key.flatMap { rowState.stepSummaries[$0] },
                 lookingBack: key.map { rowState.stepSummariesAsked.contains($0) } ?? false,
                 explain: rowState.canExplainStepRuns && key != nil ? { [actions] in
@@ -1103,6 +1114,9 @@ private struct ChatStepRowBody: View {
     /// as drawsRow reads it).
     let preferences: ProfileDisplayPreferences
     let isBusy: Bool
+    /// The running turn's live thinking row is drawn at the end of the
+    /// transcript (ChatLiveThinkingRow).
+    var liveThinking = false
     /// The run's summary, once Hermes wrote one.
     var summary: String?
     /// Hermes is writing it now.
@@ -1149,7 +1163,7 @@ private struct ChatStepRowBody: View {
         let counted = group.countedMembers(showReasoning: profileShowsReasoning, thinkingShown: thinkingShown, showTools: showTools)
         let live = group.isTrailing && isBusy
         // While running's One step at a time opens only the step Hermes is on.
-        let activeID = placement.activeStepID(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
+        let activeID = placement.activeStepID(preferences: preferences, isBusy: isBusy, disclosure: disclosure, liveThinking: liveThinking)
         let isActive = activeID == message.id
         let opensTool = preferences.opensToolCard(live: live, active: isActive)
         if let position = visible.firstIndex(where: { $0.messageID == message.id }) {
@@ -1223,7 +1237,7 @@ private struct ChatStepRowBody: View {
     /// was asked (its menu).
     private func singleExplained(thinkingShown: Bool) -> some View {
         let live = placement.group.isTrailing && isBusy
-        let isActive = placement.activeStepID(preferences: preferences, isBusy: isBusy, disclosure: disclosure) == message.id
+        let isActive = placement.activeStepID(preferences: preferences, isBusy: isBusy, disclosure: disclosure, liveThinking: liveThinking) == message.id
         return VStack(alignment: .leading, spacing: 6) {
             Self.single(
                 message,

@@ -4245,6 +4245,29 @@ extension AppStateMultiDashboardTests {
         XCTAssertEqual(appState.displayPreferences.openThinking, .never)
     }
 
+    /// Saving While running moves the chat on screen at once, an unknown value is refused before
+    /// anything is sent, and an unread config reads as the chats read it: unset or unknown is Whole
+    /// turn.
+    func testSavingWhileRunningKeepsTheNewChoice() async throws {
+        let (appState, held, _) = heldSwitchFixture()
+        for raw in ["step", "turn"] {
+            let save = Task { await appState.setProfileSetting(RunningScope.configKey, value: .text(raw)) }
+            try await held.answer(["display": [String: Any]()])   // the config read
+            try await held.answer()                                  // the write
+            let saved = await save.value
+
+            XCTAssertTrue(saved, raw)
+            XCTAssertEqual(appState.displayPreferences.runningScope.rawValue, raw)
+        }
+        let refused = await appState.setProfileSetting(RunningScope.configKey, value: .text("phase"))
+        XCTAssertFalse(refused)
+        XCTAssertEqual(appState.displayPreferences.runningScope, .turn)
+        let load = Task { await appState.loadProfileSettings(keys: [RunningScope.configKey]) }
+        try await held.answer(["display": ["conduit_running_scope": " Phase "]])
+        let settings = await load.value
+        XCTAssertEqual(settings[RunningScope.configKey], .text("turn"))
+    }
+
     /// A display choice whose save lands after a switch away is kept for the
     /// profile it was saved on, so a return there whose config read fails
     /// still draws it; the dashboard switched to keeps its own.

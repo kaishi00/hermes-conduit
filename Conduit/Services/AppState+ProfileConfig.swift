@@ -149,6 +149,11 @@ extension AppState {
                 let display = config["display"] as? [String: Any] ?? [:]
                 return (key, .text(ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName]).rawValue))
             }
+            if key == RunningScope.configKey {
+                // Read as the chats read it: unset or unknown is Whole turn.
+                let display = config["display"] as? [String: Any] ?? [:]
+                return (key, .text(RunningScope(configValue: display[RunningScope.configName]).rawValue))
+            }
             return profileSettingValue(in: config, key: key).map { (key, $0) }
         })
     }
@@ -590,6 +595,7 @@ extension AppState {
             let toolCardsOpen = key == ToolCardsOpenMode.settingKey ? value.textValue.flatMap(ToolCardsOpenMode.init(rawValue:)) : nil
             if key == ToolCardsOpenMode.settingKey, toolCardsOpen == nil { return false }
             if key == ThinkingOpenMode.configKey, value.textValue.flatMap(ThinkingOpenMode.init(rawValue:)) == nil { return false }
+            if key == RunningScope.configKey, value.textValue.flatMap(RunningScope.init(rawValue:)) == nil { return false }
             try await updateProfileConfig(profile: profile) { [weak self] config in
                 if let reasoning {
                     var display = config["display"] as? [String: Any] ?? [:]

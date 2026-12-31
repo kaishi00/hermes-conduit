@@ -729,9 +729,9 @@ extension ChatTypographyTests {
         let r2 = ChatMessage(id: "r2", role: .reasoning, content: "Think two", timestamp: "now")
         let t2 = ChatMessage(id: "t2", role: .tool, content: "", timestamp: "now",
                              tool: ToolActivity(id: "t2", name: "run", input: "{}", output: "", status: .running))
-        func active(_ members: [ChatMessage], _ prefs: ProfileDisplayPreferences, trailing: Bool = true, busy: Bool = true) -> String? {
+        func active(_ members: [ChatMessage], _ prefs: ProfileDisplayPreferences, trailing: Bool = true, busy: Bool = true, liveThinking: Bool = false) -> String? {
             let group = ChatStepGroup(members: members.map { ChatStepGroupMember($0) }, isTrailing: trailing)
-            return ChatStepPlacement(group: group, index: 0).activeStepID(preferences: prefs, isBusy: busy, disclosure: ChatRowDisclosure())
+            return ChatStepPlacement(group: group, index: 0).activeStepID(preferences: prefs, isBusy: busy, disclosure: ChatRowDisclosure(), liveThinking: liveThinking)
         }
         let both = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .running, runningScope: .step)
         XCTAssertEqual(active([user, r1, t1, r2], both), "r2")
@@ -751,6 +751,40 @@ extension ChatTypographyTests {
         // Always tool cards stay open everywhere: the thought is the active While running step.
         let alwaysTools = ProfileDisplayPreferences(expandToolsByDefault: true, openThinking: .running, runningScope: .step)
         XCTAssertEqual(active([user, r1, t1, r2], alwaysTools), "r2")
+        // The live thought streaming at the end, when Open thinking is While running and Thinking shows it, is
+        // the newest step: no settled card stays open beside it.
+        XCTAssertNil(active([user, r1, t1], both, liveThinking: true))
+        XCTAssertEqual(active([user, r1, t1], toolsOnly, liveThinking: true), "t1", "a streaming thought isn't a While-running kind")
+        var hiddenLive = both
+        hiddenLive.showReasoning = false
+        XCTAssertEqual(active([user, t1], hiddenLive, liveThinking: true), "t1", "hidden thinking doesn't fold the card")
+        // A queued prompt still waiting for its turn after the run doesn't end the live tail.
+        let tail = ChatStepGroup(members: [ChatStepGroupMember(r2), ChatStepGroupMember(t1)], isTrailing: false, onlyQueuedPromptsFollow: true)
+        XCTAssertEqual(ChatStepPlacement(group: tail, index: 1).activeStepID(preferences: both, isBusy: true, disclosure: ChatRowDisclosure()), "t1")
+        let ended = ChatStepGroup(members: [ChatStepGroupMember(r2), ChatStepGroupMember(t1)], isTrailing: false)
+        XCTAssertNil(ChatStepPlacement(group: ended, index: 1).activeStepID(preferences: both, isBusy: true, disclosure: ChatRowDisclosure()), "a reply or question after it ends the run")
+    }
+
+    /// A queued prompt waiting for a later turn after a run leaves the run the live tail, for the
+    /// placer, without making the run the trailing group of the transcript.
+    @MainActor
+    func testAWaitingQueuedPromptAfterARunLeavesItTheLiveTail() throws {
+        let user = ChatMessage(id: "u", role: .user, content: "Work", timestamp: "t")
+        let thought = ChatMessage(id: "r", role: .reasoning, content: "Think", timestamp: "t")
+        let call = ChatMessage(id: "t", role: .tool, content: "", timestamp: "t",
+                               tool: ToolActivity(id: "t", name: "terminal", input: "{}", output: "", status: .complete))
+        var queued = ChatMessage(id: "q", role: .user, content: "Then this", timestamp: "t")
+        queued.isQueuedPrompt = true
+        var cache = ChatMessageScrollTargetCache()
+        cache.update(for: [user, thought, call, queued], foldsNotes: false)
+        let group = try XCTUnwrap(cache.targets[1].step?.group)
+        XCTAssertFalse(group.isTrailing)
+        XCTAssertTrue(group.onlyQueuedPromptsFollow)
+        var answered = ChatMessageScrollTargetCache()
+        answered.update(for: [user, thought, call, ChatMessage(id: "a", role: .assistant, content: "Done.", timestamp: "t")], foldsNotes: false)
+        let ended = try XCTUnwrap(answered.targets[1].step?.group)
+        XCTAssertFalse(ended.isTrailing)
+        XCTAssertFalse(ended.onlyQueuedPromptsFollow)
     }
 
     /// The kept chat pane follows the same scope: only the newest thought of
@@ -791,5 +825,20 @@ extension ChatTypographyTests {
         let noted = upToTool + [ChatMessage(id: "n1", role: .assistant, content: "Checking…", timestamp: "t")]
         XCTAssertEqual(BesideChatTurn.activeSteps(in: noted, isRunning: true, preferences: step, liveThinking: false),
                        .init(thoughts: [], toolID: nil))
+        // A queued prompt still waiting for its turn after the run doesn't end it.
+        var queued = ChatMessage(id: "q1", role: .user, content: "Next", timestamp: "t")
+        queued.isQueuedPrompt = true
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: upToTool + [queued], isRunning: true, preferences: step, liveThinking: false),
+                       .init(thoughts: [], toolID: "t1"))
+        // One kind While running: its newest step stays active through the other kind's phases.
+        let thoughtsOnly = ProfileDisplayPreferences(openRunningSteps: false, openThinking: .running, runningScope: .step)
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: upToTool, isRunning: true, preferences: thoughtsOnly, liveThinking: false),
+                       .init(thoughts: ["r2"], toolID: nil))
+        let toolsOnly = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .never, runningScope: .step)
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: rows, isRunning: true, preferences: toolsOnly, liveThinking: false),
+                       .init(thoughts: [], toolID: "t1"))
+        // A streaming thought that isn't a While-running kind doesn't fold the active tool card.
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: upToTool, isRunning: true, preferences: toolsOnly, liveThinking: true),
+                       .init(thoughts: [], toolID: "t1"))
     }
 }
