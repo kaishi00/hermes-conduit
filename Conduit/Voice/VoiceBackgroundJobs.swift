@@ -234,6 +234,11 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     /// The saved ledger it belongs to (the dashboard and profile it was
     /// made on), so a profile change doesn't file it under the next one.
     var ledgerKey: String?
+    /// Latest live step label observed on Hermes' tool stream (`list_jobs`
+    /// and quiet background progress sync).
+    var currentStep: String?
+    /// When the last quiet background progress note went to the call.
+    var lastProgressNoteAt: Date?
 
     func owns(sessionID: String) -> Bool {
         guard !sessionID.isEmpty else { return false }
@@ -647,10 +652,34 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         var screenshotURI: String?
     }
     private var chatNotes: [ChatNote] = []
-    /// Exchanges in the attached chat the call didn't start (#363), and
-    /// screenshot notes, oldest first, waiting to go to the live model as
-    /// quiet context.
-    var pendingChatContext: [String] { chatNotes.map(\.text) }
+    /// Replaceable progress notes for active background jobs, kept separate
+    /// from `chatNotes` so job progress never evicts photo/screenshot context
+    /// and settles/clears with the job or call.
+    private struct ProgressNote {
+        let jobID: UUID
+        let text: String
+    }
+    static let progressNoteInitialDelaySeconds: TimeInterval = 12
+    static let progressNoteCooldownSeconds: TimeInterval = 20
+    private var progressNotes: [ProgressNote] = []
+    /// Quiet background-job progress notes are Local Live only: paid live
+    /// voices (Gemini, Qwen, Grok, GPT-Live) still see `step` and `elapsed`
+    /// when they ask `list_jobs`, without extra unsolicited context.
+    private var liveCallReceivesProgressNotes = false
+    /// Exchanges in the attached chat the call didn't start (#363),
+    /// screenshot notes, and active-job progress notes, oldest first,
+    /// waiting to go to the live model as quiet context.
+    var pendingChatContext: [String] {
+        chatNotes.map(\.text) + progressNotes.filter { isJobActive($0.jobID) }.map(\.text)
+    }
+
+    func isJobActive(_ jobID: UUID) -> Bool {
+        job(jobID)?.status.isActive == true
+    }
+
+    private var hasAttachedLiveCall: Bool {
+        liveThread != nil || (liveCallID != nil && liveCallID != callChatClosedCallID)
+    }
     /// Screenshots the call was sent a note about, by attachment URI: true
     /// once it heard one.
     private var screenshotNotesHeard: [String: Bool] = [:]
@@ -832,6 +861,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         chatMatches = []
         // A switch the last call never heard about isn't this call's.
         chatNotes.removeAll { $0.text == Self.askFirstOnPrompt || $0.text == Self.askFirstOffPrompt }
+        progressNotes.removeAll()
         // Only the running call's cards are ever shown.
         screenCards.removeAll()
         // A read-back reads only this call's results.
@@ -2676,7 +2706,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// Attaches a new call to `thread`. Whatever an earlier call left
     /// attached (one that failed rather than hung up) lets go first, so its
     /// turns are never announced to this call.
-    func attachLiveThread(_ thread: VoiceThreadTarget?) {
+    func attachLiveThread(_ thread: VoiceThreadTarget?, receivesProgressNotes: Bool = false) {
         let side = thread == nil ? pendingSideChat : nil
         let takesNoTurns = side != nil && pendingSideChatTakesNoTurns
         let carried = side != nil ? pendingSideChatContext : nil
@@ -2688,6 +2718,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         // call's chat from the start, as after a new side chat's first
         // request, and has the home's turns already.
         liveThread = continuing ?? thread
+        liveCallReceivesProgressNotes = receivesProgressNotes
         sideChatHome = side
         sideChatHomeTakesNoTurns = takesNoTurns
         sideChatContext = continuing == nil ? carried : nil
@@ -2731,6 +2762,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// among them, and any job update.
     func dropPendingNotices() {
         chatNotes.removeAll()
+        progressNotes.removeAll()
         workUpdates.removeAll()
         workUpdatesOut.removeAll()
         callChatPrompts.removeAll()
@@ -2950,6 +2982,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         callChatJobID = nil
         callChatClaim = nil
         chatNotes.removeAll()
+        progressNotes.removeAll()
         callChatPrompts.removeAll()
         callChatContextSent.removeAll()
         callChatContextChat = nil
@@ -2990,7 +3023,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         callChatJobID = nil
         callChatClaim = nil
         callChatClosedCallID = liveCallID
+        liveCallReceivesProgressNotes = false
         chatNotes.removeAll()
+        progressNotes.removeAll()
         workUpdates.removeAll()
         workUpdatesOut.removeAll()
         callChatPrompts.removeAll()
@@ -3611,7 +3646,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             update(job.id) {
                 $0.status = .cancelled
                 $0.outcomeDelivered = true
+                $0.currentStep = nil
             }
+            progressNotes.removeAll { $0.jobID == job.id }
             callbackJobMayHaveSettled(job.id)
         }
         // The chat is free: the call's turns waiting on it go in (#1250).
@@ -3644,7 +3681,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         update(job.id) {
             $0.status = .cancelled
             $0.outcomeDelivered = true
+            $0.currentStep = nil
         }
+        progressNotes.removeAll { $0.jobID == job.id }
         callbackJobMayHaveSettled(job.id)
         // Still waiting its turn in the call's chat: what runs there is
         // another request's, so nothing is interrupted.
@@ -3768,6 +3807,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         screenCards.removeAll()
         threadTargets.removeAll()
         chatNotes.removeAll()
+        progressNotes.removeAll()
         workUpdates.removeAll()
         workUpdatesOut.removeAll()
         callChatPrompts.removeAll()
@@ -3884,6 +3924,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             // A notice for a reply cut off by a correction is never a result.
             return
         }
+        var pendingProgressNote: ProgressNote?
         switch event {
         case .messageStart, .messageDelta, .messageInterim, .reasoningDelta, .toolStart, .toolComplete:
             if before.status == .needsInput || before.status == .starting {
@@ -3891,6 +3932,25 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 jobs[index].inputRequestDelivered = false
                 jobs[index].waitingApproval = nil
                 jobs[index].waitingQuestion = nil
+            }
+            if case .toolStart(_, let toolName, _, _, _) = event {
+                let step = Self.progressStepLabel(forTool: toolName)
+                jobs[index].currentStep = step
+                let currentTime = now()
+                let cooldownElapsed: Bool
+                if let lastAt = before.lastProgressNoteAt {
+                    cooldownElapsed = currentTime.timeIntervalSince(lastAt) >= Self.progressNoteCooldownSeconds
+                } else {
+                    cooldownElapsed = currentTime.timeIntervalSince(before.startedAt) >= Self.progressNoteInitialDelaySeconds
+                }
+                if liveCallReceivesProgressNotes,
+                   step != before.currentStep, cooldownElapsed {
+                    jobs[index].lastProgressNoteAt = currentTime
+                    pendingProgressNote = ProgressNote(
+                        jobID: jobs[index].id,
+                        text: Self.backgroundProgressPrompt(title: jobs[index].title, step: step)
+                    )
+                }
             }
         case .approval(_, let activity):
             jobs[index].status = .needsInput
@@ -3965,11 +4025,15 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             return
         }
         // A request that ended any other way takes no more follow-up.
-        if !jobs[index].status.isActive {
+        let settledID = !jobs[index].status.isActive ? jobs[index].id : nil
+        if let settledID {
             jobs[index].followUp = nil
             jobs[index].heldCompletion = nil
             jobs[index].waitingApproval = nil
             jobs[index].waitingQuestion = nil
+            jobs[index].currentStep = nil
+            progressNotes.removeAll { $0.jobID == settledID }
+            pendingProgressNote = nil
         }
         if jobs[index] != before {
             // Read before notifying: the host delivers the notice right away,
@@ -3978,6 +4042,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             let settledThreadTurn = runsInCallChat(before) && !jobs[index].status.isActive
             noticeMayBePending()
             if settledThreadTurn { pumpThreadTurns() }
+        }
+        if let pendingProgressNote, isJobActive(pendingProgressNote.jobID), liveCallReceivesProgressNotes {
+            queueProgressNote(pendingProgressNote)
         }
     }
 
@@ -3994,6 +4061,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         jobs[index].heldCompletion = nil
         jobs[index].waitingApproval = nil
         jobs[index].waitingQuestion = nil
+        jobs[index].currentStep = nil
+        progressNotes.removeAll { $0.jobID == job.id }
         // A new job still being started: that start's own reply says it was
         // cancelled, so no notice says it again.
         if job.status == .starting, !job.continuesChat, !job.isThreadTurn {
@@ -4119,6 +4188,15 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         chatNotes.append(note)
         if chatNotes.count > Self.maximumPendingChatContext {
             chatNotes.removeFirst(chatNotes.count - Self.maximumPendingChatContext)
+        }
+        onNoticePending?()
+    }
+
+    private func queueProgressNote(_ note: ProgressNote) {
+        progressNotes.removeAll { $0.jobID == note.jobID }
+        progressNotes.append(note)
+        if progressNotes.count > Self.maximumPendingChatContext {
+            progressNotes.removeFirst(progressNotes.count - Self.maximumPendingChatContext)
         }
         onNoticePending?()
     }
@@ -4265,12 +4343,42 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     static let screenshotRemovedPrompt = "[Background only. The user removed the screenshot they shared: the chat's next turn won't carry one. Don't respond to this note now.]"
     static let photoRemovedPrompt = "[Background only. The user removed the photo they took: the chat's next turn won't carry it, and it's no longer there to talk about. Don't respond to this note now.]"
 
+    static func progressStepLabel(forTool rawName: String) -> String {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if name.contains("terminal") || name.contains("bash") || name.contains("exec") { return "running terminal commands" }
+        if name.contains("search") || name.contains("web") || name.contains("browser") { return "searching and browsing" }
+        if name.contains("read") || name.contains("grep") || name.contains("find") { return "inspecting files" }
+        if name.contains("write") || name.contains("edit") || name.contains("patch") { return "editing files" }
+        if name.contains("delegate") || name.contains("subagent") || name.contains("agent") { return "coordinating subagents" }
+        return name.isEmpty ? "working" : "running \(name)"
+    }
+
+    static func backgroundProgressPrompt(title: String, step: String) -> String {
+        "[Background progress only — do not speak or interrupt the user for this note. Hermes job \"\(title)\" is currently \(step). Use this only if the user asks how it's going or adds details for it.]"
+    }
+
+    /// Removes and returns the oldest exchange or active progress note
+    /// waiting for the call, carrying `progressJobID` when the note came from
+    /// an active job's tool step so idle queues can drop it if the job
+    /// settles before sending.
+    func takePendingChatContextNote() -> (text: String, progressJobID: UUID?)? {
+        if !chatNotes.isEmpty {
+            let note = chatNotes.removeFirst()
+            if let uri = note.screenshotURI { screenshotNotesHeard[uri] = true }
+            return (note.text, nil)
+        }
+        while !progressNotes.isEmpty {
+            let note = progressNotes.removeFirst()
+            if isJobActive(note.jobID) {
+                return (note.text, note.jobID)
+            }
+        }
+        return nil
+    }
+
     /// Removes and returns the oldest exchange waiting for the call.
     func takePendingChatContext() -> String? {
-        guard !chatNotes.isEmpty else { return nil }
-        let note = chatNotes.removeFirst()
-        if let uri = note.screenshotURI { screenshotNotesHeard[uri] = true }
-        return note.text
+        takePendingChatContextNote()?.text
     }
 
     static let maximumTypedCharacters = 2_000

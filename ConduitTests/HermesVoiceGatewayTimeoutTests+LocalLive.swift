@@ -1521,3 +1521,183 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(roundTrip.localLiveEnabled)
     }
 }
+
+@MainActor
+extension HermesVoiceGatewayTimeoutTests {
+    func testLocalLiveVideoProtocolAndSessionFrames() async throws {
+        let state = LocalLiveProtocol.videoState(active: true, source: "camera")
+        XCTAssertEqual(state["type"] as? String, "conduit.video.state")
+        XCTAssertEqual(state["active"] as? Bool, true)
+        XCTAssertEqual(state["source"] as? String, "camera")
+
+        let sampleJPEG = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        let frame = LocalLiveProtocol.videoFrame(jpeg: sampleJPEG, pinned: true, source: "photo")
+        XCTAssertEqual(frame["type"] as? String, "conduit.video.frame")
+        XCTAssertEqual(frame["pinned"] as? Bool, true)
+        XCTAssertEqual(frame["source"] as? String, "photo")
+        XCTAssertEqual(frame["data"] as? String, sampleJPEG.base64EncodedString())
+
+        let (session, sockets) = makeLocalLiveSession()
+        var videoAllowed = false
+        session.supportsVideo = { videoAllowed }
+        session.start()
+        await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
+        let socket = try XCTUnwrap(sockets().first)
+        socket.deliver(["type": "session.updated", "session": [String: Any]()])
+        try await passLocalLiveReadiness(socket, session: session)
+        socket.deliver(["type": "response.done"])
+
+        // When supportsVideo is false, images are dropped silently.
+        let countBefore = socket.sent.count
+        var sentWithoutVideo = false
+        session.send(.image(jpeg: sampleJPEG), onSent: { sentWithoutVideo = true }, onFailure: nil)
+        XCTAssertTrue(sentWithoutVideo)
+        XCTAssertEqual(socket.sent.count, countBefore)
+
+        // When supportsVideo is true, pinned photos and 1 fps live frames stream as conduit.video.* frames.
+        videoAllowed = true
+        XCTAssertTrue(session.takesPhotos)
+        session.sendLiveVideoState(active: true, source: "camera")
+        session.sendLiveVideoFrame(sampleJPEG, source: "camera")
+        session.send(.image(jpeg: sampleJPEG), onSent: nil, onFailure: nil)
+        await localLiveSettle(until: { socket.sent.count >= countBefore + 3 })
+        let tail = Array(socket.sent.suffix(3))
+        XCTAssertEqual(tail.map { $0["type"] as? String }, ["conduit.video.state", "conduit.video.frame", "conduit.video.frame"])
+        XCTAssertEqual(tail[1]["pinned"] as? Bool, false)
+        XCTAssertEqual(tail[2]["pinned"] as? Bool, true)
+        session.stop()
+    }
+
+    func testLocalLiveSyntheticVideoCaptureEmitsBoundedJPEGFramesAndStopsCleanly() async throws {
+        let video = LocalLiveVideoController(forceSyntheticCapture: true)
+        var states: [(Bool, String)] = []
+        var frames: [Data] = []
+        video.onStateChanged = { active, source in states.append((active, source)) }
+        video.onFrame = { jpeg, _ in frames.append(jpeg) }
+
+        video.start()
+        XCTAssertTrue(video.isStreaming)
+        await localLiveSettle(until: { !frames.isEmpty })
+        let first = try XCTUnwrap(frames.first)
+        XCTAssertLessThanOrEqual(first.count, LiveVoicePhotoFrame.maximumBytes)
+        XCTAssertNotNil(video.previewImage)
+
+        video.flipCamera()
+        XCTAssertEqual(video.cameraPosition, .front)
+        video.stop()
+        XCTAssertFalse(video.isStreaming)
+        XCTAssertNil(video.previewImage)
+        XCTAssertEqual(states.map(\.0), [true, false])
+    }
+
+    func testBackgroundProgressStepLabelsCategorizeHermesTools() {
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "terminal"), "running terminal commands")
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "read_file"), "inspecting files")
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "edit_file"), "editing files")
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "web_search"), "searching and browsing")
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "delegate_task"), "coordinating subagents")
+    }
+
+    func testToolStartEventBindsToolNamePreservesPhotoNotesAndClearsOnSettle() async throws {
+        let fake = FakeVoiceJobBackend()
+        var clock = Date()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        supervisor.now = { clock }
+        supervisor.beginLiveCall()
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-call", storedSessionID: "st-call", title: "Call"),
+            receivesProgressNotes: true
+        )
+
+        _ = await supervisor.startJob(instructions: "Inspect build logs", profile: nil, joinsCall: false, onJobCreated: nil)
+        let job = try XCTUnwrap(supervisor.jobs.first)
+        let sessionID = try XCTUnwrap(job.runtimeSessionID)
+
+        // Queue a waiting photo note before any tool progress notes arrive.
+        supervisor.notePhotoShared(attachmentURI: "file:///tmp/photo.jpg", seenByModel: true)
+
+        // Advance past the 12 s initial delay and emit a toolStart where toolName ("terminal")
+        // differs from toolInput ("pwd --secret-token=xyz").
+        clock = clock.addingTimeInterval(13)
+        supervisor.observe(.toolStart(
+            sessionId: sessionID,
+            toolName: "terminal",
+            toolInput: "pwd --secret-token=xyz",
+            toolID: "t-1"
+        ))
+
+        let updated = try XCTUnwrap(supervisor.jobs.first)
+        XCTAssertEqual(updated.currentStep, "running terminal commands")
+        let pending = supervisor.pendingChatContext
+        XCTAssertEqual(pending.count, 2)
+        XCTAssertEqual(pending.first, VoiceBackgroundJobSupervisor.photoSeenPrompt)
+        XCTAssertTrue(pending.last?.contains("running terminal commands") == true)
+        XCTAssertFalse(pending.joined(separator: "\n").contains("pwd"))
+        XCTAssertFalse(pending.joined(separator: "\n").contains("secret-token"))
+
+        // A second step change after 15 s (< 20 s post-first-note cooldown) updates currentStep
+        // for list_jobs without queuing a second progress note.
+        clock = clock.addingTimeInterval(15)
+        supervisor.observe(.toolStart(
+            sessionId: sessionID,
+            toolName: "web_search",
+            toolInput: "latest docs",
+            toolID: "t-1b"
+        ))
+        XCTAssertEqual(supervisor.jobs.first?.currentStep, "searching and browsing")
+        XCTAssertTrue(supervisor.pendingChatContext.last?.contains("running terminal commands") == true)
+
+        // Once 20 s have elapsed since the first note, the next step change replaces it.
+        clock = clock.addingTimeInterval(6)
+        supervisor.observe(.toolStart(
+            sessionId: sessionID,
+            toolName: "read_file",
+            toolInput: "README.md",
+            toolID: "t-1c"
+        ))
+        XCTAssertEqual(supervisor.jobs.first?.currentStep, "inspecting files")
+        XCTAssertTrue(supervisor.pendingChatContext.last?.contains("inspecting files") == true)
+
+        // Settling the job clears currentStep and invalidates the queued progress note,
+        // while keeping the waiting photo note intact!
+        supervisor.observe(.messageComplete(
+            sessionId: sessionID,
+            messageId: "m-1",
+            content: "All logs clean.",
+            reasoning: nil
+        ))
+        XCTAssertNil(supervisor.jobs.first?.currentStep)
+        XCTAssertEqual(supervisor.takePendingChatContext(), VoiceBackgroundJobSupervisor.photoSeenPrompt)
+        XCTAssertNil(supervisor.takePendingChatContext())
+
+        // Non-Local-Live calls (Gemini/Qwen/Grok/GPT-Live use default receivesProgressNotes: false)
+        // still update currentStep for list_jobs but must never queue quiet progress notes.
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-paid", storedSessionID: "st-paid", title: "Paid Call")
+        )
+        _ = await supervisor.startJob(instructions: "Paid call audit", profile: nil, joinsCall: false, onJobCreated: nil)
+        let paidSession = try XCTUnwrap(supervisor.jobs.last?.runtimeSessionID)
+        clock = clock.addingTimeInterval(15)
+        supervisor.observe(.toolStart(
+            sessionId: paidSession,
+            toolName: "read_file",
+            toolInput: "/etc/hosts",
+            toolID: "t-2"
+        ))
+        XCTAssertEqual(supervisor.jobs.last?.currentStep, "inspecting files")
+        XCTAssertNil(supervisor.takePendingChatContext())
+
+        // After hang-up (detachLiveThread), late toolStart events on another running job
+        // must never queue stale progress notes for a future call.
+        supervisor.detachLiveThread()
+        clock = clock.addingTimeInterval(25)
+        supervisor.observe(.toolStart(
+            sessionId: paidSession,
+            toolName: "terminal",
+            toolInput: "ls",
+            toolID: "t-3"
+        ))
+        XCTAssertEqual(supervisor.jobs.last?.currentStep, "running terminal commands")
+        XCTAssertNil(supervisor.takePendingChatContext())
+    }
+}

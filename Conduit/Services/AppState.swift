@@ -3145,6 +3145,30 @@ final class AppState: ObservableObject {
     /// Counts persona lookups and teardowns, so a lookup that finishes
     /// after its call ended or a newer one started stores nothing.
     var localLivePersonaLookup = 0
+    /// Whether the active Local Live backend supports live 1 fps video and
+    /// still photos (`video: true` on `/local-live/status`).
+    @Published var localLiveVideoSupported = false {
+        didSet {
+            if !localLiveVideoSupported, localLiveVideoControllerCreated {
+                localLiveVideoController.stop()
+            }
+        }
+    }
+    @Published var isLocalLiveVideoStreaming = false
+    weak var activeLocalLiveSession: LocalLiveSession?
+    var localLiveVideoControllerCreated = false
+    lazy var localLiveVideoController: LocalLiveVideoController = {
+        localLiveVideoControllerCreated = true
+        let video = LocalLiveVideoController()
+        video.onStateChanged = { [weak self] active, source in
+            self?.isLocalLiveVideoStreaming = active
+            self?.activeLocalLiveSession?.sendLiveVideoState(active: active, source: source)
+        }
+        video.onFrame = { [weak self] jpeg, source in
+            self?.activeLocalLiveSession?.sendLiveVideoFrame(jpeg, source: source)
+        }
+        return video
+    }()
 
     /// Local Live's relay socket and status on the Hermes host (the
     /// conduit_push plugin), through whichever dashboard bridge is current
@@ -3326,6 +3350,8 @@ final class AppState: ObservableObject {
         let controller = GeminiLiveConversationController(
             makeSession: { [weak self] in
                 let session = LocalLiveSession(client: client)
+                self?.activeLocalLiveSession = session
+                session.supportsVideo = { [weak self] in self?.localLiveVideoSupported == true }
                 session.onTrace = { LiveCallTrace.shared.note($0) }
                 // The greeting setting, said by the speech server itself:
                 // Hermes isn't asked, so "own words" is a short fixed line.
@@ -3400,6 +3426,12 @@ final class AppState: ObservableObject {
             self.syncLiveCallReadsReplies()
             if !self.localLiveController.sessionRunsAgentTurns {
                 self.voiceBackgroundJobSupervisor.dropPendingNotices()
+            }
+            if self.localLiveVideoControllerCreated, self.localLiveVideoController.isStreaming {
+                self.activeLocalLiveSession?.sendLiveVideoState(active: true, source: "camera")
+                if let jpeg = self.localLiveVideoController.latestFrameJPEG {
+                    self.activeLocalLiveSession?.sendLiveVideoFrame(jpeg, source: "camera")
+                }
             }
         }
         controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: .localLive) ?? false }

@@ -724,6 +724,7 @@ struct MainView: View {
                 jobs: appState.voiceBackgroundJobSupervisor,
                 appState: appState,
                 engine: .local,
+                localLiveVideoSupported: appState.localLiveVideoSupported,
                 waitsToStart: appState.waitingCall?.engine == .localLive,
                 onClose: appState.closeLocalLiveConversation,
                 onRetry: { Task { await appState.localLiveController.start() } }

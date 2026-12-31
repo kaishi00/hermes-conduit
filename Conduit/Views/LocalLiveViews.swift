@@ -203,6 +203,7 @@ struct LocalLiveFrontModelSettingsView: View {
     @ObservedObject var service: HermesVoiceConfigurationService
 
     @State private var status: LocalLiveFrontModelStatus?
+    @State private var omniStatus: LocalLiveOmniStatus?
     /// The host answered. Until then the fields show the fast model it gave
     /// last time, kept on the phone, and wait (#1533): a kept address has
     /// no user or password to write back.
@@ -213,6 +214,9 @@ struct LocalLiveFrontModelSettingsView: View {
     @State private var modelDraft = ""
     @State private var keyDraft = ""
     @State private var thinkingDraft = ""
+    @State private var audioInputDraft = false
+    @State private var visionDraft = false
+    @State private var speechURLDraft = ""
     @State private var isSaving = false
     /// A save's error, or a read's that kept what's shown.
     @State private var errorMessage: String?
@@ -285,6 +289,31 @@ struct LocalLiveFrontModelSettingsView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if omniStatus != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(AppLocalization.string("Send audio directly to model", table: .voice), isOn: $audioInputDraft)
+                            .accessibilityIdentifier("voice.localLive.frontModel.audioInput")
+                        Text(AppLocalization.string("Sends your spoken audio directly to an omni fast model, such as MiniCPM-o, instead of text alone.", table: .voice))
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(AppLocalization.string("See live video and photos", table: .voice), isOn: $visionDraft)
+                            .accessibilityIdentifier("voice.localLive.frontModel.vision")
+                        Text(AppLocalization.string("Lets an omni fast model see live 1 fps camera video and photos you share during the call.", table: .voice))
+                            .scaledFont(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    field(AppLocalization.string("Speech address", table: .voice), text: $speechURLDraft,
+                          prompt: "http://192.168.1.20:8011/v1",
+                          identifier: "voice.localLive.frontModel.speechURL", keyboard: .URL)
+                    Text(AppLocalization.string("Optional. An OpenAI-compatible /audio/speech server, such as a local speech model, so your fast model can talk without a separate WebSocket speech server.", table: .voice))
+                        .scaledFont(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 16) {
                     Button(AppLocalization.string("Save")) { Task { await save() } }
                         .disabled(isSaving || !hasChanges)
@@ -353,11 +382,20 @@ struct LocalLiveFrontModelSettingsView: View {
 
     private var trimmedURL: String { urlDraft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedModel: String { modelDraft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedSpeechURL: String { speechURLDraft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var hasOmniChanges: Bool {
+        guard let omniStatus else { return false }
+        return audioInputDraft != omniStatus.audioInput
+            || visionDraft != omniStatus.vision
+            || trimmedSpeechURL != (omniStatus.speechURL ?? "")
+    }
 
     private var hasChanges: Bool {
         trimmedURL != (status?.baseURL ?? "") || trimmedModel != (status?.model ?? "")
             || thinkingDraft != (status?.reasoningEffort ?? "")
             || !keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || hasOmniChanges
     }
 
     /// A profile switch starts from that profile's saved values, as the
@@ -387,17 +425,25 @@ struct LocalLiveFrontModelSettingsView: View {
 
     private func showKept() {
         status = service.lastFrontModel
+        omniStatus = service.speechServerVoice?.omni
         urlDraft = status?.baseURL ?? ""
         modelDraft = status?.model ?? ""
         thinkingDraft = status?.reasoningEffort ?? ""
+        audioInputDraft = omniStatus?.audioInput ?? false
+        visionDraft = omniStatus?.vision ?? false
+        speechURLDraft = omniStatus?.speechURL ?? ""
     }
 
     private func apply(_ voice: SpeechServerVoiceStatus) {
         pluginOffReason = voice.pluginOff ? voice.reason : nil
         status = voice.frontModel
+        omniStatus = voice.omni
         urlDraft = voice.frontModel?.baseURL ?? ""
         modelDraft = voice.frontModel?.model ?? ""
         thinkingDraft = voice.frontModel?.reasoningEffort ?? ""
+        audioInputDraft = voice.omni?.audioInput ?? false
+        visionDraft = voice.omni?.vision ?? false
+        speechURLDraft = voice.omni?.speechURL ?? ""
         loaded = true
     }
 
@@ -413,6 +459,22 @@ struct LocalLiveFrontModelSettingsView: View {
         }
         if thinkingDraft != (status?.reasoningEffort ?? "") {
             guard await save(thinkingDraft, for: Self.reasoningEffortKey) else { return }
+        }
+        if let omniStatus, hasOmniChanges {
+            let savedOmni = await service.saveLocalLiveFrontOmni(
+                audioInput: audioInputDraft != omniStatus.audioInput ? audioInputDraft : nil,
+                vision: visionDraft != omniStatus.vision ? visionDraft : nil,
+                speechURL: trimmedSpeechURL != (omniStatus.speechURL ?? "") ? trimmedSpeechURL : nil
+            )
+            if !savedOmni {
+                errorMessage = service.errorMessage ?? AppLocalization.string("Could not load voice settings to save this change.", table: .voice)
+                return
+            }
+            // Update the comparison baseline immediately so a failed follow-up
+            // status read cannot leave Save disabled when reversing a saved toggle.
+            self.omniStatus?.audioInput = audioInputDraft
+            self.omniStatus?.vision = visionDraft
+            self.omniStatus?.speechURL = trimmedSpeechURL.isEmpty ? nil : trimmedSpeechURL
         }
         let key = keyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         var keyWritten: Bool?

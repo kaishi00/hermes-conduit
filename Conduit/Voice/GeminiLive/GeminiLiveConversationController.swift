@@ -1978,11 +1978,17 @@ final class GeminiLiveConversationController: ObservableObject {
     /// ended drops it.
     private func sendPendingContextNotes(on session: GeminiLiveSessionControlling) {
         guard !pendingContextNotes.isEmpty else { return }
-        let notes = pendingContextNotes
+        let rawNotes = pendingContextNotes
         pendingContextNotes = []
-        session.send(.contextNote(notes.joined(separator: "\n\n")), onSent: nil, onFailure: { [weak self, weak session] in
+        let notes = rawNotes.filter { tools.isContextNoteCurrent($0) }
+        guard !notes.isEmpty else { return }
+        session.send(.contextNote(notes.joined(separator: "\n\n")), onSent: { [weak self] in
+            self?.tools.contextNotesSent(notes)
+        }, onFailure: { [weak self, weak session] in
             guard let self, self.isActive, self.endRequestedAt == nil, let session, self.session === session else { return }
-            self.pendingContextNotes.insert(contentsOf: notes, at: 0)
+            let stillCurrent = notes.filter { self.tools.isContextNoteCurrent($0) }
+            guard !stillCurrent.isEmpty else { return }
+            self.pendingContextNotes.insert(contentsOf: stillCurrent, at: 0)
             self.scheduleIdleFlush()
         })
     }

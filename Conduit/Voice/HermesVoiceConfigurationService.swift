@@ -607,7 +607,13 @@ final class HermesVoiceConfigurationService: ObservableObject {
     /// PUT merges what it's sent over the file, so a key left out keeps its
     /// old value, and Hermes answers couldn't be turned off (app issue
     /// 3153). The plugin reads "" and false as unset.
-    func saveSpeechServer(names: [String: String], drivesTurns: Bool?, ownModel: Bool? = nil) async -> Bool {
+    func saveSpeechServer(
+        names: [String: String],
+        drivesTurns: Bool?,
+        ownModel: Bool? = nil,
+        protocolName: String? = nil,
+        video: Bool? = nil
+    ) async -> Bool {
         await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in
             let key = "voice.speech_server"
             guard var config = try? await requester.requestJSON(path: profilePath("/api/config"), method: "GET", body: nil) else {
@@ -622,11 +628,48 @@ final class HermesVoiceConfigurationService: ObservableObject {
             if let ownModel {
                 change["own_model"] = ownModel
             }
+            if let protocolName {
+                change["protocol"] = protocolName.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let video {
+                change["video"] = video
+            }
             let server = voice["speech_server"] as? [String: Any] ?? [:]
             voice["speech_server"] = server.merging(change) { _, new in new }
             config["voice"] = voice
             do {
                 try await putConfig(["voice": ["speech_server": change]], leaving: config)
+                return true
+            } catch {
+                errorMessage = AppLocalization.string("Could not save \(key): \(UserFacingError.message(for: error))")
+                return false
+            }
+        }
+    }
+
+    /// Saves Local Live's multimodal front-model settings (`audio_input`,
+    /// `vision`, `speech_url`) explicitly as Booleans and "" when cleared,
+    /// matching Hermes' merge semantics (issue 3153).
+    func saveLocalLiveFrontOmni(audioInput: Bool?, vision: Bool?, speechURL: String?) async -> Bool {
+        await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in
+            let key = "voice.local_live.front_model"
+            guard var config = try? await requester.requestJSON(path: profilePath("/api/config"), method: "GET", body: nil) else {
+                errorMessage = AppLocalization.string("Could not load voice settings to save this change.", table: .voice)
+                return false
+            }
+            var change: [String: Any] = [:]
+            if let audioInput { change["audio_input"] = audioInput }
+            if let vision { change["vision"] = vision }
+            if let speechURL { change["speech_url"] = speechURL.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard !change.isEmpty else { return true }
+            var voice = config["voice"] as? [String: Any] ?? [:]
+            var localLive = voice["local_live"] as? [String: Any] ?? [:]
+            let front = localLive["front_model"] as? [String: Any] ?? [:]
+            localLive["front_model"] = front.merging(change) { _, new in new }
+            voice["local_live"] = localLive
+            config["voice"] = voice
+            do {
+                try await putConfig(["voice": ["local_live": ["front_model": change]]], leaving: config)
                 return true
             } catch {
                 errorMessage = AppLocalization.string("Could not save \(key): \(UserFacingError.message(for: error))")

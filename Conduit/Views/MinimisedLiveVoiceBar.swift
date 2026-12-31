@@ -44,7 +44,13 @@ struct MinimisedLiveVoiceBar: View {
         case .grokLive?:
             GeminiLiveBarContent(controller: appState.grokLiveController, jobs: appState.voiceBackgroundJobSupervisor, name: "Grok Live")
         case .localLive?:
-            GeminiLiveBarContent(controller: appState.localLiveController, jobs: appState.voiceBackgroundJobSupervisor, name: AppLocalization.string("Local Live"))
+            GeminiLiveBarContent(
+                controller: appState.localLiveController,
+                jobs: appState.voiceBackgroundJobSupervisor,
+                name: appState.isLocalLiveVideoStreaming
+                    ? "\(AppLocalization.string("Local Live")) · \(AppLocalization.string("Live video", table: .voice))"
+                    : AppLocalization.string("Local Live")
+            )
         case .gptLive?:
             GPTLiveBarContent(controller: appState.gptLiveController, jobs: appState.voiceBackgroundJobSupervisor)
         case nil:

@@ -85,10 +85,12 @@ extension AppState {
                 if self.localLivePersonaLookup == lookup {
                     self.localLiveWebLookUps = webLookUps
                     self.localLivePersonality = self.voiceCallProfile == profile ? persona : nil
+                    self.localLiveVideoSupported = currentStatus.video
                 }
                 await hostTools
             } else if self.localLivePersonaLookup == lookup {
                 self.localLivePersonality = nil
+                self.localLiveVideoSupported = currentStatus.video
             }
             return .available(model: currentStatus.modelName)
         }
@@ -97,6 +99,9 @@ extension AppState {
     /// Personal text goes, and any lookup still running is dropped.
     private func dropLocalLivePersonality() {
         localLivePersonality = nil
+        localLiveVideoSupported = false
+        isLocalLiveVideoStreaming = false
+        if localLiveVideoControllerCreated { localLiveVideoController.stop() }
         localLivePersonaLookup &+= 1
     }
 
@@ -236,7 +241,7 @@ extension AppState {
             handBackEndedCallJobsNow()
             // A new call is attached to the chat it was started from; a
             // running one keeps what it had.
-            voiceBackgroundJobSupervisor.attachLiveThread(thread)
+            voiceBackgroundJobSupervisor.attachLiveThread(thread, receivesProgressNotes: true)
             localLiveTurns.reset()
             localLiveOwnChat = nil
             beginVoiceCallRecording(engine: .localLive)
@@ -268,7 +273,7 @@ extension AppState {
         // A call started from CarPlay's chat list is attached to that chat,
         // as one started from a chat on the phone is.
         // With no chat, a long chat's call takes its home here (notifier issue 1247).
-        voiceBackgroundJobSupervisor.attachLiveThread(thread)
+        voiceBackgroundJobSupervisor.attachLiveThread(thread, receivesProgressNotes: true)
         localLiveTurns.reset()
         localLiveOwnChat = nil
         beginVoiceCallRecording(engine: .localLive)
