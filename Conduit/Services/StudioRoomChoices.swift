@@ -108,7 +108,9 @@ struct StudioRoomChoices: Codable, Equatable {
         var listed = shown(agents)
         listed.move(fromOffsets: source, toOffset: destination)
         let here = (listed + arranged(agents).filter { isHidden($0) }).map(Agent.init)
-        order = here + order.filter { gone in !here.contains { $0.id == gone.id || $0.name == gone.name } }
+        // one of its name that wasn't in the order yet took its place; one that was is another agent
+        let joined = Set(here.filter { agent in !order.contains { $0.id == agent.id } }.map(\.name))
+        order = here + order.filter { gone in !joined.contains(gone.name) && !here.contains { $0.id == gone.id } }
     }
 }
 

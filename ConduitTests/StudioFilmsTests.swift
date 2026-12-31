@@ -715,6 +715,24 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertNil(choices.opener([one, back, twin]))
     }
 
+    func testAnAgentAwayKeepsItsPlaceBesideAnotherOfItsName() throws {
+        let one = try agent("one", "Claude Code"), away = try agent("away", "Claude Code")
+        let two = try agent("two"), new = try agent("new")
+        var choices = StudioRoomChoices(order: [one, away, two].map(StudioRoomChoices.Agent.init))
+        choices.move(fromOffsets: [1], toOffset: 0, among: [one, two])
+        XCTAssertEqual(choices.arranged([new, one, two, away]).map(\.id), ["two", "one", "away", "new"])
+    }
+
+    func testAFilmTooBigToShareDoesntHoldBackTheRest() throws {
+        var clock = 0.0
+        let (store, _) = try roomStore { clock += 1; return Date(timeIntervalSince1970: clock) }
+        let one = try agent("one")
+        store.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: one) }
+        let many = try (0..<300).map { try agent("agent-\($0)", "エージェント\($0)") }
+        store.change(dashboard: "home", film: "f6e5d4c3b2") { for agent in many { $0.hide(agent, among: many) } }
+        XCTAssertEqual(store.synced(dashboard: "home").map { Array($0.keys) }, ["a1b2c3d4e5"])
+    }
+
     func testSigningOutForgetsADashboardsRooms() throws {
         let (store, defaults) = try roomStore()
         let one = try agent("one")
