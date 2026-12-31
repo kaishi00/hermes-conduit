@@ -59,7 +59,7 @@ struct StudioRoomChoices: Codable, Equatable {
         let present = Set(agents.map(\.id))
         let places = agents.enumerated().map { offset, agent in
             let place = order.firstIndex { $0.id == agent.id }
-                ?? order.firstIndex { $0.name == agent.name && !present.contains($0.id) }
+                ?? order.firstIndex { $0.name == Agent(agent).name && !present.contains($0.id) }
             return (agent: agent, place: place ?? Int.max, offset: offset)
         }
         return places.sorted { ($0.place, $0.offset) < ($1.place, $1.offset) }.map(\.agent)
@@ -82,7 +82,7 @@ struct StudioRoomChoices: Codable, Equatable {
         let listed = shown(agents)
         if let agent = listed.first(where: { $0.id == first.id }) { return agent }
         guard !agents.contains(where: { $0.id == first.id }) else { return nil }
-        let named = listed.filter { $0.name == first.name }
+        let named = listed.filter { Agent($0).name == first.name }
         return named.count == 1 ? named[0] : nil
     }
 
@@ -148,7 +148,7 @@ final class StudioRoomChoicesStore: ObservableObject {
     }
 
     /// What this dashboard's host gets: each film's choices as JSON, the
-    /// newest first until it's full; nil with none.
+    /// newest first while they fit; nil with none.
     func synced(dashboard: String) -> [String: Any]? {
         var value: [String: Any] = [:]
         var bytes = 2
@@ -157,7 +157,7 @@ final class StudioRoomChoicesStore: ObservableObject {
                   let object = try? JSONSerialization.jsonObject(with: data) else { continue }
             // Counted at its longest: a letter outside ASCII may be written as six bytes.
             let size = (String(data: data, encoding: .utf8) ?? "").utf16.reduce(film.utf8.count + 8) { $0 + ($1 < 128 ? 1 : 6) }
-            guard bytes + size <= Self.maxSyncedBytes else { break }
+            guard bytes + size <= Self.maxSyncedBytes else { continue }
             bytes += size
             value[film] = object
         }
