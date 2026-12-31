@@ -598,7 +598,7 @@ extension AppState {
                 voiceTurn: voiceTurn, turnSurface: turnSurface
             )
         }) { return done }
-        noteUserWordsSent()
+        noteUserWordsSent(spoken: voiceTurn)
         var submissionContext = context ?? composerSubmissionContext()
         // The canvas a closed chat leaves (archive, delete) has no chat
         // behind it: the first message starts one, as New Chat would, and

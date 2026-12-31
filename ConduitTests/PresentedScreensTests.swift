@@ -1197,6 +1197,17 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertEqual(state.presentedScreens.prompts.map(\.title), ["B?"], "the other bot's still waits for a tap")
     }
 
+    /// A yes that came before a reminder's place showed lets a no right
+    /// after it answer; typed words in between end that.
+    func testTypedWordsEndWhatAYesTooSoonLeftForANo() {
+        let state = AppState(defaults: makeScratchDefaults("PresentedScreensHeldForPlace"), loadSavedConnection: false)
+        state.phoneChangesHeldForPlace = ["c1"]
+        state.noteUserWordsSent(spoken: true)
+        XCTAssertEqual(state.spokenApprovalsWaiting().heldForPlace, ["c1"], "the yes itself going to Hermes")
+        state.noteUserWordsSent()
+        XCTAssertEqual(state.spokenApprovalsWaiting().heldForPlace, [])
+    }
+
     /// GPT-Live's spoken answer (issue 4605) takes only the call's own
     /// confirmation that is the panel in front, the one thing waiting, and
     /// never from the turn already under way when it showed.

@@ -50,7 +50,7 @@ extension AppState {
     @discardableResult
     func answerWaitingBySpeech(_ words: String) async -> Bool {
         let waiting = spokenApprovalsWaiting()
-        noteUserWordsSent()
+        noteUserWordsSent(spoken: true)
         phoneChangesHeldForPlace = SpokenApprovals.heldForPlace(words, waiting: waiting)
         guard let answer = SpokenApprovals.answer(words, waiting: waiting) else {
             // Nothing waits on a yes or no: the words may answer a question.
@@ -129,9 +129,12 @@ extension AppState {
     }
 
     /// The user sent words (typed or spoken): a phone change waiting now
-    /// wasn't asked for in the reply their next words answer.
-    func noteUserWordsSent() {
+    /// wasn't asked for in the reply their next words answer. Typed words
+    /// also end what a spoken yes left for a no right after it; spoken ones
+    /// set that themselves (`answerWaitingBySpeech`), before they're sent.
+    func noteUserWordsSent(spoken: Bool = false) {
         phoneChangesWaitingAtLastWords = Set(phoneSync.prompts.map(\.id))
+        if !spoken { phoneChangesHeldForPlace = [] }
     }
 
     /// A job's approval answered out loud in a call: through the open
