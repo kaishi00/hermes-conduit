@@ -1538,6 +1538,31 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(controller.canShowPhoto)
     }
 
+    /// Whoever owns the camera hears it from the call, as its sheet may be closed.
+    func testACallSaysWhenItCanShowNothingMore() async {
+        let (controller, session, _, _, _) = makeGeminiController(clock: { Date(timeIntervalSince1970: 1_000) })
+        var stops = 0
+        controller.onPicturesStopped = { stops += 1 }
+        await controller.start()
+        session.becomeReady()
+        XCTAssertEqual(stops, 0)
+        session.takesPhotos = false
+        session.becomeReady()
+        XCTAssertEqual(stops, 1)
+    }
+
+    func testAFailedCallSaysItCanShowNothingMore() async {
+        let (controller, session, _, _, _) = makeGeminiController(clock: { Date(timeIntervalSince1970: 1_000) })
+        var stops = 0
+        controller.onPicturesStopped = { stops += 1 }
+        await controller.start()
+        session.becomeReady()
+        session.onStateChange?(.reconnecting)
+        XCTAssertEqual(stops, 0)
+        session.onStateChange?(.failed("gone"))
+        XCTAssertEqual(stops, 1)
+    }
+
     func testGeminiLiveBridgeFollowsWhetherTheConnectionThinks() async {
         let supervisor = VoiceBackgroundJobSupervisor(backend: FakeVoiceJobBackend().backend, pollInterval: .seconds(3_600))
         // Set up for a thinking model, as a Thinking level asks for.

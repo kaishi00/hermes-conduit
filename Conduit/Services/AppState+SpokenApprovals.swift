@@ -15,11 +15,14 @@ extension AppState {
         var waiting = SpokenApprovals.Waiting()
         waiting.phoneChanges = phoneSync.prompts.map(\.id)
         waiting.cancellingAlarms = Set(phoneSync.prompts.filter { $0.change.kind == .cancelAlarm }.map(\.id))
+        // A reminder at a place takes a yes once its card has shown which place.
+        waiting.waitingForPlace = Set(phoneSync.prompts.filter(\.change.waitsForPlace).map(\.id))
         // A photo or a shortcut run goes only from its card: like a stale
         // one, it counts (a yes with it waiting answers nothing else) but no
         // yes or no answers it.
         let cardOnly = phoneSync.prompts.filter { SpokenApprovals.answeredOnlyOnCard($0.change.kind) }.map(\.id)
         waiting.staleChanges = (phoneChangesWaitingAtLastWords ?? Set(waiting.phoneChanges)).union(cardOnly)
+        waiting.heldForPlace = phoneChangesHeldForPlace
         // Only the voice profile's: another bot's confirmation waits for a tap.
         waiting.presented = presentedConfirmsForCall
         if let sessionId = activeSessionId, !sessionId.isEmpty {
@@ -47,7 +50,8 @@ extension AppState {
     @discardableResult
     func answerWaitingBySpeech(_ words: String) async -> Bool {
         let waiting = spokenApprovalsWaiting()
-        noteUserWordsSent()
+        noteUserWordsSent(spoken: true)
+        phoneChangesHeldForPlace = SpokenApprovals.heldForPlace(words, waiting: waiting)
         guard let answer = SpokenApprovals.answer(words, waiting: waiting) else {
             // Nothing waits on a yes or no: the words may answer a question.
             return waiting.count == 0 ? await answerQuestionBySpeech(words) : false
@@ -125,9 +129,12 @@ extension AppState {
     }
 
     /// The user sent words (typed or spoken): a phone change waiting now
-    /// wasn't asked for in the reply their next words answer.
-    func noteUserWordsSent() {
+    /// wasn't asked for in the reply their next words answer. Typed words
+    /// also end what a spoken yes left for a no right after it; spoken ones
+    /// set that themselves (`answerWaitingBySpeech`), before they're sent.
+    func noteUserWordsSent(spoken: Bool = false) {
         phoneChangesWaitingAtLastWords = Set(phoneSync.prompts.map(\.id))
+        if !spoken { phoneChangesHeldForPlace = [] }
     }
 
     /// A job's approval answered out loud in a call: through the open

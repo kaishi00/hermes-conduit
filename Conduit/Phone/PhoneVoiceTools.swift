@@ -347,6 +347,11 @@ enum PhoneVoiceTools {
                 return ["error": "A photo is sent only from its card on the iPhone's screen, where the user sees it. "
                     + "Tell the user it's waiting there."]
             }
+            // Where it goes off is seen first: a name can match the wrong place.
+            if action == "approve", prompt.change.waitsForPlace {
+                return ["error": "Not approved: the user hasn't seen which place it matched. Its card on the iPhone's screen "
+                    + "shows it and lets them pick another. Tell the user it's waiting there."]
+            }
             // Applying one takes the user's own yes, as a change made here does.
             if action == "approve", !(await confirmed(prompt.change.kind == .cancelAlarm, arrivalTurns[prompt.id])) {
                 return ["error": "Not approved: the user's own last words weren't a yes. Say back the change and approve "
@@ -689,6 +694,14 @@ enum PhoneVoiceTools {
         if let input = change.fields.input { entry["input"] = String(input.prefix(300)) }
         if let taken = change.fields.taken { entry["taken"] = PhoneDates.format(taken) }
         if let place = change.fields.place { entry["place"] = place }
+        if let placeAlarm = change.fields.placeAlarm {
+            entry["place_alarm"] = ["name": placeAlarm.title,
+                                    "when": placeAlarm.proximity == "leave" ? "leaving" : "arriving"]
+        } else if change.kind == .updateReminder, change.fields.mentionsPlaceAlarm {
+            // Updates only, as on the card: the host sends every new
+            // reminder without a place alarm as null.
+            entry["place_alarm"] = "removed"
+        }
         if let alarm = prompt.alarmTitle { entry["alarm"] = alarm }
         if let reason = change.reason { entry["reason"] = reason }
         return entry
@@ -701,6 +714,9 @@ enum PhoneVoiceTools {
         let details = String(data: data, encoding: .utf8) ?? ""
         if prompt.change.kind == .sendPhoto {
             return "[Hermes is asking for a photo from this iPhone: \(details). At the next natural pause, tell the user in a sentence that it's waiting on the iPhone's screen, where they can see it and send it or not. You can't send it. Don't interrupt the user for it.]"
+        }
+        if prompt.change.waitsForPlace {
+            return "[Hermes is asking for a change on this iPhone: \(details). At the next natural pause, tell the user in a sentence that it's waiting on the iPhone's screen, which shows the place it matched and lets them pick another. They can answer there, or tell you once they've seen the place; then call \(changesTool) with approve or dismiss and its id. Don't interrupt the user for it.]"
         }
         return "[Hermes is asking for a change on this iPhone: \(details). At the next natural pause, tell the user in a sentence and ask whether to go ahead; then call \(changesTool) with approve or dismiss and its id. Don't interrupt the user for it.]"
     }

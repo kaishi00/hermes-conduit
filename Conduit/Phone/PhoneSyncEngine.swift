@@ -1107,10 +1107,12 @@ final class PhoneSyncEngine: ObservableObject {
             // showed (an event or reminder added, or its Undo): anything else
             // under that id, a contact change, a run or a photo, gets its own
             // card.
+            // So does one that goes off at a place, which neither a Pulse card
+            // nor "add without asking" shows: a name can match the wrong one.
             if let approved = approvedOnCard.removeValue(forKey: change.id), approved.until > now(),
-               approved.kind == change.kind {
+               approved.kind == change.kind, !change.waitsForPlace {
                 await applyNow(change, auto: false)
-            } else if change.auto, change.kind.addsWithoutAsking, preferences.autoAdd {
+            } else if change.auto, change.kind.addsWithoutAsking, preferences.autoAdd, !change.waitsForPlace {
                 await applyNow(change, auto: true)
             } else if change.kind == .runShortcut, change.auto, preferences.shortcutsRunWithoutAsking,
                       shortcutRunner.canRun {
@@ -1131,10 +1133,27 @@ final class PhoneSyncEngine: ObservableObject {
         // other keeps its card.
         let current = now()
         prompts = fresh.filter { prompt in
-            guard let approved = approvedOnCard[prompt.id] else { return true }
+            guard let approved = approvedOnCard[prompt.id], !prompt.change.waitsForPlace else { return true }
             return approved.kind != prompt.change.kind || approved.until <= current
-        }
+        }.map(keepingShownPlace)
         persist()
+    }
+
+    /// The place a waiting change's card shows, which any yes to it then
+    /// uses: the card's button, a spoken one, or one in a call.
+    func showPlace(_ place: PhoneResolvedPlace?, for changeID: String) {
+        guard let index = prompts.firstIndex(where: { $0.id == changeID }) else { return }
+        prompts[index].change.fields.placeAlarm?.chosen = place
+    }
+
+    /// `prompt` with the place its card shows now, while it asks for the
+    /// same place name.
+    private func keepingShownPlace(_ prompt: PhoneChangePrompt) -> PhoneChangePrompt {
+        guard let shown = prompts.first(where: { $0.id == prompt.id })?.change.fields.placeAlarm,
+              shown.name == prompt.change.fields.placeAlarm?.name else { return prompt }
+        var prompt = prompt
+        prompt.change.fields.placeAlarm?.chosen = shown.chosen
+        return prompt
     }
 
     /// A change the user approved on a Pulse card, by its id and the kind
@@ -1164,6 +1183,10 @@ final class PhoneSyncEngine: ObservableObject {
 
     /// The user's answer to a card (or to the question in a voice call).
     func answer(_ prompt: PhoneChangePrompt, approve: Bool) async {
+        // The caller's copy can be from before the card showed a place.
+        let prompt = keepingShownPlace(prompt)
+        // Nobody has seen where it goes off yet: its card keeps waiting.
+        if approve, prompt.change.waitsForPlace { return }
         prompts.removeAll { $0.id == prompt.id }
         if approve {
             await applyNow(prompt.change, auto: false)
