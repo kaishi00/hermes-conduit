@@ -1059,15 +1059,40 @@ final class CodeTerminalView: TerminalView {
     }
 }
 
-private struct CodeTerminalSurface: UIViewRepresentable {
+struct CodeTerminalSurface: UIViewRepresentable {
     let view: CodeTerminalView
     let acceptsInput: Bool
     let pointSize: CGFloat
 
-    func makeUIView(context: Context) -> CodeTerminalView { view }
-    func updateUIView(_ uiView: CodeTerminalView, context: Context) {
-        uiView.updatePointSize(pointSize)
-        uiView.acceptsInput = acceptsInput
+    // SwiftUI may make a second representation while switching scenes.
+    // A temporary representation must not take the terminal from a live one.
+    final class Mount: UIView {
+        var terminal: CodeTerminalView?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            installIfNeeded()
+        }
+
+        func installIfNeeded() {
+            guard let terminal else { return }
+            guard window != nil, terminal.window == nil, terminal.superview !== self else { return }
+            terminal.frame = bounds
+            terminal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(terminal)
+        }
+    }
+
+    func makeUIView(context: Context) -> Mount {
+        let mount = Mount(frame: view.bounds)
+        mount.terminal = view
+        return mount
+    }
+
+    func updateUIView(_ mount: Mount, context: Context) {
+        mount.installIfNeeded()
+        guard view.superview === mount || view.window == nil else { return }
+        view.updatePointSize(pointSize)
+        view.acceptsInput = acceptsInput
     }
 }
 

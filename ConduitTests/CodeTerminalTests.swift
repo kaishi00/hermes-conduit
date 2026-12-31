@@ -790,6 +790,48 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testTemporarySurfaceCannotTakeTheVisibleTerminal() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let terminal = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { terminal.retire() }
+        terminal.feedOutput(Data("retained\r\n".utf8))
+
+        func mount(acceptsInput: Bool) -> UIWindow {
+            let window = UIWindow(windowScene: scene)
+            window.frame = terminal.bounds
+            window.rootViewController = UIHostingController(rootView:
+                CodeTerminalSurface(view: terminal, acceptsInput: acceptsInput, pointSize: 13))
+            window.isHidden = false
+            window.layoutIfNeeded()
+            window.rootViewController?.view.layoutIfNeeded()
+            return window
+        }
+
+        let original = mount(acceptsInput: true)
+        defer { original.isHidden = true }
+        XCTAssertTrue(terminal.window === original)
+        XCTAssertTrue(terminal.acceptsInput)
+
+        // During an app switch SwiftUI can mount another copy before the
+        // first leaves its window. Both refer to the same tab's buffer.
+        let temporary = mount(acceptsInput: false)
+        XCTAssertTrue(terminal.window === original)
+        XCTAssertTrue(terminal.acceptsInput)
+        temporary.isHidden = true
+        temporary.rootViewController = nil
+        XCTAssertTrue(terminal.window === original)
+
+        // A later real mount must still get that buffer once the first is gone.
+        original.rootViewController = nil
+        XCTAssertNil(terminal.window)
+        let next = mount(acceptsInput: false)
+        defer { next.isHidden = true }
+        XCTAssertTrue(terminal.window === next)
+        XCTAssertFalse(terminal.acceptsInput)
+        XCTAssertTrue(CodeSearch(terminal: terminal.getTerminal()).text.contains("retained"))
+    }
+
+    @MainActor
     func testForegroundReopensAtLastDrawnByteInSameTerminal() async throws {
         let host = ScratchHost()
         let session = CodeSession(host: host)
