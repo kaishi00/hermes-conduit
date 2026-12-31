@@ -187,6 +187,19 @@ final class LocalLivePhotoRequestsTests: XCTestCase {
         XCTAssertNil(requests.request)
     }
 
+    func testAPictureThatCannotReachAChatKeepsTheCard() async throws {
+        let appState = AppState()
+        let requests = appState.localLivePhotoRequests
+        let task = await ask(requests, "a")
+        let shown = try XCTUnwrap(requests.request)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+        await appState.answerLocalLivePhotoRequest(shown, with: image, for: appState.voicePhotoTarget)
+        XCTAssertEqual(requests.request, shown)
+        XCTAssertEqual(requests.failure?.contains("Ask for something first"), true)
+        requests.end()
+        _ = await task.value
+    }
+
     func testOnlyACallWithACameraIsOfferedTheTool() {
         XCTAssertTrue(GeminiLiveToolBridge.declarations(webSearch: false, photos: true).contains { $0.name == "request_photo" })
         XCTAssertFalse(GeminiLiveToolBridge.declarations(webSearch: false).contains { $0.name == "request_photo" })
