@@ -6618,8 +6618,8 @@ Watch and CarPlay (not needed: no context ring)
 ## Reply speed
 
 Settings > Chat > Show reply speed (off by default, kept on each device) puts
-each reply's speed, "42 tok/s", at the start of its row on the phone and
-beside its time, under the reply, on the desktop. The notifier measures it: Hermes'
+each reply's speed, "42 tok/s", beside its time under the reply on both
+the phone and the desktop. The notifier measures it: Hermes'
 `post_api_request` hook reports every model call of a turn with the
 provider's token counts and its times, the plugin adds up the turn's output
 tokens over the time the model spent writing, and its route ties each turn to
@@ -6661,8 +6661,8 @@ Hermes' own provider and model are in the Model sheet)
 **Code**
 - Measure: `notifier/reply_speed.py` (call_measure, ReplySpeedStore, replies, provider_name), `notifier/__init__.py` (_post_api_request)
 - Route: `notifier/dashboard/api/session_usage.py` (chat_reply_speeds, `/sessions/reply-speeds`), `notifier/tests/test_reply_speed.py`
-- Phone: `Conduit/Models/ReplySpeeds.swift` (the answer, the label, the preference key), `Conduit/Services/AppState+ReplySpeeds.swift` (loadOpenChatReplySpeeds, replySpeedsOnScreen), `Conduit/Views/Components/ReplySpeedReader.swift` (reads as the chat opens and as each turn ends), `Conduit/Views/ChatRowState.swift` (replySpeed(for:), replyProviders(for:)), `Conduit/Views/ChatView.swift` (ReplyDetailsLabel, the row's labels), `Conduit/Views/AuxiliaryViews.swift` (ReplySpeedSettings)
-- Tests: `ConduitTests/ReplySpeedsTests.swift`
+- Phone: `Conduit/Models/ReplySpeeds.swift` (the answer, the label, the preference key), `Conduit/Services/AppState+ReplySpeeds.swift` (loadOpenChatReplySpeeds, replySpeedsOnScreen), `Conduit/Views/Components/ReplySpeedReader.swift` (reads from the chat bar on open and at turn end, even without background work), `Conduit/Views/ChatRowState.swift` (replySpeed(for:), replyProviders(for:)), `Conduit/Views/ChatView.swift` (ReplyDetailsLabel, the row's labels), `Conduit/Views/AuxiliaryViews.swift` (ReplySpeedSettings)
+- Tests: `ConduitTests/ReplySpeedsTests.swift` (includes a mounted chat with no background work)
 
 **Rulings**
 - In the reply row, as grey text behind a Settings switch that is off by default: seen without a tap by those who turn it on, no new icon in the row (Eric, 2026-11-27, #3414).
@@ -6678,7 +6678,7 @@ Hermes' own provider and model are in the Model sheet)
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-21, #5165 (collapsible Last reply; desktop#2298, notifier#1847); 2026-12-19, #5015 (a new turn or failed read drops the last read's newest row, so the next reply never borrows its speed or provider; labels follow the App Language); 2026-12-19, #5011 (Show provider: who an aggregator served each reply with, with notifier#1780 and desktop#2152); 2026-12-13, #4450 (issue 4401: the newest saved reply still drawn from the stream shows the newest turn's speed; tested; desktop not needed); 2026-12-04, #3926 (the reply's time moved into its row on both apps, the speed still first; desktop#1277); 2026-11-29, #3518 (the composer chip only shows, desktop#784); 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
+**Checked:** 2026-12-31, #5698 (issue 5634, an idle chat loads reply speeds and providers without a work strip); 2026-12-21, #5165 (collapsible Last reply; desktop#2298, notifier#1847); 2026-12-19, #5015 (a new turn or failed read drops the last read's newest row, so the next reply never borrows its speed or provider; labels follow the App Language); 2026-12-19, #5011 (Show provider: who an aggregator served each reply with, with notifier#1780 and desktop#2152); 2026-12-13, #4450 (issue 4401: the newest saved reply still drawn from the stream shows the newest turn's speed; tested; desktop not needed); 2026-12-04, #3926 (the reply's time moved into its row on both apps, the speed still first; desktop#1277); 2026-11-29, #3518 (the composer chip only shows, desktop#784); 2026-11-27, #3437 (issue 3419: the drop rules in the ruling, the saved copy's blanking tested); 2026-11-27, #3435 (the desktop composer's chip, desktop#724 for desktop#718; phone composer not needed); 2026-11-27, #3417 (saved copy and kept-beside chat recorded, a late row id keeps the newest speed, notifier #1129 noted); 2026-11-27, #3414 (added with notifier #1127 and desktop#698).
 
 ## Prompt cache live or cold
 
