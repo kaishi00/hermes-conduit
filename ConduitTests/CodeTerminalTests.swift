@@ -1055,6 +1055,56 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testCodeTabReturnKeepsOnlyTheLiveTerminalsFocus() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let host = ScratchHost()
+        let session = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(session)
+        session.activate(true)
+        await settle { session.phase == .choosing }
+        session.choose(row)
+        await settle { session.phase == .live }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        let terminal = display.view
+        window.rootViewController?.view.addSubview(terminal)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; session.activate(false) }
+
+        func leaveTab(focused: Bool) {
+            terminal.acceptsInput = true
+            if focused { XCTAssertTrue(terminal.becomeFirstResponder()) }
+            terminal.acceptsInput = false
+            terminal.acceptsInput = false // A second view update must not erase the edge.
+            XCTAssertFalse(terminal.isFirstResponder)
+            display.rememberTabFocus()
+        }
+
+        leaveTab(focused: true)
+        terminal.acceptsInput = true
+        XCTAssertTrue(display.takePausedFocus())
+        XCTAssertFalse(display.takePausedFocus())
+        leaveTab(focused: false)
+        XCTAssertFalse(display.takePausedFocus(), "An explicit hide stays hidden")
+        leaveTab(focused: true)
+        host.current = false
+        XCTAssertFalse(display.takePausedFocus(), "A stale owner cannot restore focus")
+        host.current = true
+        XCTAssertFalse(display.takePausedFocus())
+        leaveTab(focused: true)
+        let other = ScratchHost()
+        other.shortcutAccount = "other"
+        let replacement = CodeSession(host: other)
+        display.bind(replacement)
+        display.bind(session)
+        XCTAssertFalse(display.takePausedFocus(), "A replacement session cannot inherit the pending focus")
+        leaveTab(focused: true)
+        session.showPicker()
+        XCTAssertFalse(display.takePausedFocus(), "Never transfer focus to another terminal")
+    }
+
+    @MainActor
     func testKeyboardReturnRemembersOnlyTheFocusedTerminalOnce() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let host = ScratchHost()

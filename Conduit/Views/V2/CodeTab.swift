@@ -145,7 +145,7 @@ struct CodeTab: View {
     private func terminal(host: CodeHost, resuming shellToResume: CodeShell? = nil,
                           eligible: Bool = true, onBusy: @escaping (Bool) -> Void = { _ in },
                           onSelected: @escaping (String?) -> Void = { _ in }) -> some View {
-        CodeTerminalPage(host: host, active: eligible && shell.isTabActive,
+        CodeTerminalPage(host: host, active: shell.isTabActive, eligible: eligible,
                          connected: appState.isConnected, supported: supported,
                          pending: appState.notifierPlugin.mayServe("terminals") && !supported,
                          resuming: shellToResume, onBusy: onBusy, onSelected: onSelected)
@@ -297,6 +297,7 @@ struct CodeTerminalPage: View {
     @State private var search: CodeSearch?
     private var fontSize: CGFloat { max(9, pointSize + CGFloat(zoom)) }
     let active: Bool
+    private let awayFromTab: Bool
     let connected: Bool
     let supported: Bool
     private let hostWatch: CodePageWatch
@@ -308,12 +309,14 @@ struct CodeTerminalPage: View {
     /// Tells the tab which shell this page's session currently shows.
     private let onSelected: (String?) -> Void
 
-    init(host: CodeHost, active: Bool, connected: Bool, supported: Bool, pending: Bool = false,
+    init(host: CodeHost, active: Bool, eligible: Bool = true, connected: Bool, supported: Bool, pending: Bool = false,
          resuming shell: CodeShell? = nil, onBusy: @escaping (Bool) -> Void = { _ in },
          onSelected: @escaping (String?) -> Void = { _ in }) {
         _session = StateObject(wrappedValue: CodeSession(host: host, resuming: shell, defaults: .standard))
-        self.active = active
-        hostWatch = CodePageWatch(host: host, eligible: active && connected && supported)
+        self.active = active && eligible
+        // A covered folder or fenced Resume viewer is not a tab switch.
+        awayFromTab = !active && eligible
+        hostWatch = CodePageWatch(host: host, eligible: active && eligible && connected && supported)
         self.connected = connected
         self.supported = supported
         self.pending = pending
@@ -387,6 +390,12 @@ struct CodeTerminalPage: View {
         .onChange(of: session.updating) { _, value in onBusy(value) }
         .onChange(of: session.selected?.id) { _, id in onSelected(id) }
         .onChange(of: watch) { previous, current in
+            if previous.connection != current.connection {
+                display.focusedOnTabExit = nil
+            } else if previous.watching && !current.watching && awayFromTab && scene == .active &&
+                        connected && supported && search == nil {
+                display.rememberTabFocus()
+            }
             current.transition(from: previous, update: updateWatching)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) { note in
@@ -447,6 +456,7 @@ struct CodeTerminalPage: View {
             onBusy(false)
             onSelected(nil)
             display.focusedOnPause = nil
+            display.focusedOnTabExit = nil
             resign()
             session.activate(false)
         }
@@ -803,6 +813,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
     private var buffers: [String: CodeTerminalView] = [:]
     private var displayedID: String?
     fileprivate weak var focusedOnPause: CodeTerminalView?
+    fileprivate weak var focusedOnTabExit: CodeTerminalView?
     @Published var confirmPaste = false
     @Published var tooLarge = false
     private var pendingPaste: String?
@@ -850,6 +861,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
     private func show(_ id: String?, session: CodeSession) {
         guard displayedID != id else { return }
         focusedOnPause = nil
+        focusedOnTabExit = nil
         cancelPaste()
         if displayedID == nil, let id, buffers[id] == nil {
             displayedID = id
@@ -874,6 +886,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 
     func bind(_ session: CodeSession) {
         guard self.session !== session || view.terminalDelegate == nil else { return }
+        if self.session !== session { focusedOnTabExit = nil }
         self.session = session
         session.showBuffer = { [weak self, weak session] id in
             if let session { self?.show(id, session: session) }
@@ -907,15 +920,27 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         focusedOnPause = typing && view.isFirstResponder ? view : nil
     }
 
+    func rememberTabFocus() {
+        focusedOnTabExit = nil
+        guard let session, session.acceptsInput, session.host.current,
+              let displayedID, displayedID == session.selected?.id,
+              view.focusedBeforeInputPause || view.isFirstResponder else { return }
+        focusedOnTabExit = view
+    }
+
     func takePausedFocus() -> Bool {
-        defer { focusedOnPause = nil }
-        return focusedOnPause === view
+        defer {
+            focusedOnPause = nil
+            focusedOnTabExit = nil
+        }
+        return focusedOnPause === view ||
+            (focusedOnTabExit === view && session?.host.current == true && session?.acceptsInput == true)
     }
 
     func focus() {
         Task { @MainActor [weak self, weak target = view] in
-            guard let self, self.view === target, self.session?.phase == .live, self.view.window != nil,
-                  self.view.acceptsInput else { return }
+            guard let self, self.view === target, self.session?.acceptsInput == true,
+                  self.session?.host.current == true, self.view.window != nil, self.view.acceptsInput else { return }
             _ = self.view.becomeFirstResponder()
         }
     }
@@ -1039,8 +1064,11 @@ final class CodeTerminalView: TerminalView {
     var onPaste: ((String, Bool) -> Void)?
 
     // Keep the scroll view and selection gestures usable with a closed socket.
+    fileprivate private(set) var focusedBeforeInputPause = false
     var acceptsInput = false {
         didSet {
+            // SwiftUI can update the surface before the page observes the tab change.
+            if oldValue != acceptsInput { focusedBeforeInputPause = !acceptsInput && isFirstResponder }
             if !acceptsInput {
                 allowMouseReporting = false
                 if isFirstResponder { _ = resignFirstResponder() }
