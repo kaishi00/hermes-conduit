@@ -104,8 +104,7 @@ final class NotificationClearTests: XCTestCase {
         let held = HeldDashboardRequests(baseURL: "http://127.0.0.1:1", dashboardID: host.id)
         defer { held.shutdown() }
         app.dashboardTicketBridge = held.bridge
-        let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
-        XCTAssertTrue(delivered.isEmpty, "run on the fresh disposable test simulator")
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         let push: [AnyHashable: Any] = ["conduit": ["type": "notifications.clear", "dashboard_id": host.id.uuidString,
                                                    "clear": ["kind": "waiting", "session_ids": ["synthetic-chat"]]]]
         let removed = await app.handleNotificationClearPush(push)

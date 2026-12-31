@@ -832,6 +832,35 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testAWaitingSurfaceTakesTheTerminalOnceTheFirstIsGone() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let terminal = CodeTerminalView.fresh(frame: CGRect(x: 0, y: 0, width: 360, height: 440))
+        defer { terminal.retire() }
+        func mount(acceptsInput: Bool) -> (UIWindow, CodeTerminalSurface.Mount) {
+            let window = UIWindow(windowScene: scene)
+            window.frame = terminal.bounds
+            window.isHidden = false
+            let mount = CodeTerminalSurface.Mount(frame: window.bounds)
+            mount.terminal = terminal
+            mount.pointSize = 13
+            mount.acceptsInput = acceptsInput
+            window.addSubview(mount)
+            return (window, mount)
+        }
+        let (original, first) = mount(acceptsInput: false)
+        let (replacement, second) = mount(acceptsInput: true)
+        defer { original.isHidden = true; replacement.isHidden = true }
+        XCTAssertTrue(terminal.superview === first)
+
+        // Nothing else asks the replacement to look again.
+        first.removeFromSuperview()
+        for _ in 0..<100 where terminal.superview !== second { await Task.yield() }
+        XCTAssertTrue(terminal.superview === second)
+        XCTAssertTrue(terminal.window === replacement)
+        XCTAssertTrue(terminal.acceptsInput)
+    }
+
+    @MainActor
     func testForegroundReopensAtLastDrawnByteInSameTerminal() async throws {
         let host = ScratchHost()
         let session = CodeSession(host: host)

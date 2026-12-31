@@ -266,6 +266,9 @@ extension AppState {
             // The client as of the send: a reconnect during the report replaced it.
             let sender = self.client ?? client
             noteKeptChatProfile(chat, for: target, on: sender)
+            // Still this chat on this dashboard, checked above: its files
+            // are on the host, so they go with the words on the new socket.
+            media.move(to: sender)
             let elsewhereReadAtSend = keptTurnElsewhereReads[ObjectIdentifier(chat.state)]
             do {
                 let receipt = HermesClient.PromptReceipt()

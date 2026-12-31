@@ -6372,7 +6372,7 @@ final class HermesClient: ObservableObject {
     /// One composer operation owns its authority uploads. Other sends, even
     /// to this same chat while an upload awaits, have no way to claim them.
     @MainActor final class PromptMedia {
-        private let sender: HermesClient
+        private var sender: HermesClient
         private let session: String
         private let profile: String?
         private var images: [[String: String]] = []
@@ -6382,6 +6382,12 @@ final class HermesClient: ObservableObject {
             self.sender = sender
             self.session = session
             profile = sender.sessionProfile(for: session) ?? sender.profile
+        }
+
+        /// A reconnect replaced the client between the upload and the send.
+        /// Only for a caller that knows it's the same dashboard.
+        func move(to client: HermesClient) {
+            sender = client
         }
 
         fileprivate func verify(_ client: HermesClient, session: String) throws {

@@ -1121,13 +1121,17 @@ struct CodeTerminalSurface: UIViewRepresentable {
     // A temporary representation must not take the terminal from a live one.
     final class Mount: UIView {
         var terminal: CodeTerminalView?
+        /// What SwiftUI last asked of this representation, applied while it
+        /// holds the terminal.
+        var acceptsInput = false
+        var pointSize: CGFloat?
         override func didMoveToWindow() {
             super.didMoveToWindow()
             installIfNeeded()
-            // Leaving the screen, the one that waited for it takes it.
-            if window == nil, let terminal, terminal.superview === self,
-               let next = terminal.waitingMount, next !== self {
-                next.installIfNeeded()
+            // Leaving the screen, the one that waited for it takes it, once
+            // this one's own removal is over.
+            if window == nil, let next = terminal?.waitingMount, next !== self {
+                Task { @MainActor [weak next] in next?.installIfNeeded() }
             }
         }
 
@@ -1142,6 +1146,13 @@ struct CodeTerminalSurface: UIViewRepresentable {
             terminal.frame = bounds
             terminal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             addSubview(terminal)
+            applySettings()
+        }
+
+        func applySettings() {
+            guard let terminal, let pointSize, terminal.superview === self || terminal.window == nil else { return }
+            terminal.updatePointSize(pointSize)
+            terminal.acceptsInput = acceptsInput
         }
     }
 
@@ -1152,10 +1163,10 @@ struct CodeTerminalSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ mount: Mount, context: Context) {
+        mount.pointSize = pointSize
+        mount.acceptsInput = acceptsInput
         mount.installIfNeeded()
-        guard view.superview === mount || view.window == nil else { return }
-        view.updatePointSize(pointSize)
-        view.acceptsInput = acceptsInput
+        mount.applySettings()
     }
 }
 
