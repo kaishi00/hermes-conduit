@@ -1,0 +1,13 @@
+{
+  "title": "Invite a Teams bot without recording",
+  "level": "guided",
+  "feature": "Invite a Teams meeting participant",
+  "benefit": "Ask the registered bot to appear in one meeting that the organizer expects.",
+  "discover": "On a configured host, open the default owner dashboard, Sessions, Conduit, Teams meeting participant.",
+  "needs": ["A Teams meeting ID, and its passcode if required", "An administrator-approved calling bot with its existing public callback, configured on the host"],
+  "ready": "The control appears only after the trusted host has a configured calling bot. A native app ticket cannot manage it.",
+  "setup": ["Have the administrator enable the registered bot for this meeting tenant", "Confirm the organizer expects the bot", "Enter the meeting ID and review it before choosing Invite"],
+  "resume": "Reopen the same dashboard control. Check with Teams to request fresh status. Closing this view does not disconnect the bot.",
+  "success": "Teams reports the registered bot established in the intended meeting; Leave hangs up its call leg. No audio or transcript is captured.",
+  "apps": {"ios": {"status":"planned","note":"Native iPhone controls do not exist; the owner dashboard is separate."}, "desktop": {"status":"planned","note":"Native Conduit desktop controls do not exist; the owner dashboard is separate."}}
+}
