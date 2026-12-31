@@ -1077,12 +1077,14 @@ struct ComposerBar: View {
                     || hasFiles
                     || otherQuotesHaveComment
                 let carriesQuote = ComposerReplyReference.appliesToDraft(text, hasAttachments: hasFiles)
+                    && (!chat.composerWaitsForChat || Self.slashPrefix(in: text) == nil)
+                let sheetAction = chat.composerAction(hasText: true, hasAttachments: hasFiles)
                 let canSendNow = chat.composerTakesText
                     && !isStagingDrop
                     && !(dictation.isDictating || dictation.isStarting || dictation.isTranscribing)
                     && carriesQuote
                     && (!chat.composerWaitsForChat || !hasFiles)
-                    && chat.composerAction(hasText: true, hasAttachments: hasFiles) == .send
+                    && ComposerReturnKey.canSubmit(action: sheetAction)
                 ComposerQuoteCommentSheet(
                     number: target.index + 1,
                     quote: quotes[target.index],
