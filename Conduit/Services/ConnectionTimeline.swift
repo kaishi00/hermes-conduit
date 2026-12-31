@@ -266,7 +266,12 @@ struct ConnectionTimeline: Equatable, Codable {
         URLError.Code.notConnectedToInternet.rawValue: "offline",
         URLError.Code.cannotConnectToHost.rawValue: "can't connect",
         URLError.Code.dnsLookupFailed.rawValue: "name lookup failed",
-        URLError.Code.secureConnectionFailed.rawValue: "TLS failed"
+        URLError.Code.secureConnectionFailed.rawValue: "TLS failed",
+        URLError.Code.cannotFindHost.rawValue: "host not found",
+        URLError.Code.cannotParseResponse.rawValue: "unreadable answer",
+        URLError.Code.badServerResponse.rawValue: "bad answer",
+        URLError.Code.dataNotAllowed.rawValue: "data not allowed",
+        URLError.Code.unknown.rawValue: "unknown"
     ]
 
     private static let posixErrorNames: [Int32: String] = [

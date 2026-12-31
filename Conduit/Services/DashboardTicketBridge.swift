@@ -1301,7 +1301,7 @@ final class DashboardTicketBridge: NSObject {
     /// out a second time, once (#4845). When the device's network path
     /// changes under the app (Wi-Fi or VPN flapping, a tablet waking),
     /// WebKit's fetch rejects with `TypeError: Load failed`, and the page-free
-    /// path's URLSession fails with the connection gone. The native sign-in's
+    /// path's URLSession fails with a network error. The native sign-in's
     /// requests are left to NativeOAuthSession, whose own renewal retries a
     /// second round here could repeat with a spent grant. Neither says anything about the dashboard's state: the
     /// server can be healthy and may even have finished the very work the read
@@ -1310,7 +1310,8 @@ final class DashboardTicketBridge: NSObject {
     /// caller hears, in the same words as before. Writes go out once, always,
     /// and so does a read its caller paces itself (`retriesDroppedRead`
     /// false). A slow answer (an abort, a timeout) is the caller's budget, not
-    /// a lost request, and stays alone.
+    /// a lost request, and stays alone. The Connection timeline gets what each
+    /// failure was, since its caller only hears status 0 (issue 5687).
     private func sendJSON(
         path: String,
         method: String,
@@ -1323,7 +1324,7 @@ final class DashboardTicketBridge: NSObject {
         acceptAfterSwitch: Bool = false
     ) async throws -> [String: Any] {
         let isRead = readsOnly || ["GET", "HEAD"].contains(method.uppercased())
-        let once = { (raisesDroppedTransport: Bool) async throws -> [String: Any] in
+        let once = { (raisesUnansweredRead: Bool) async throws -> [String: Any] in
             try await self.sendJSONOnce(
                 path: path,
                 method: method,
@@ -1332,35 +1333,79 @@ final class DashboardTicketBridge: NSObject {
                 maxResponseBytes: maxResponseBytes,
                 isRead: isRead,
                 readsOnly: readsOnly,
-                raisesDroppedTransport: raisesDroppedTransport,
+                raisesUnansweredRead: raisesUnansweredRead,
                 beforeSend: beforeSend,
                 acceptAfterSwitch: acceptAfterSwitch
             )
         }
-        guard isRead, retriesDroppedRead else { return try await once(false) }
+        guard isRead else { return try await once(false) }
+        let firstCause: String
         do {
             return try await once(true)
-        } catch is DashboardDroppedTransport {
+        } catch let unanswered as DashboardUnansweredRead {
             guard !Task.isCancelled else { throw CancellationError() }
-        } catch DashboardTicketBridgeError.http(let status, let detail) where Self.isDroppedFetchTransport(status: status, detail: detail) {
+            firstCause = unanswered.cause
+            guard retriesDroppedRead, Self.asksAgain(after: unanswered.code) else {
+                onPageEvent?("Dashboard read got no answer, asked once: \(firstCause)")
+                throw unanswered.failure
+            }
+        } catch DashboardTicketBridgeError.http(let status, let detail) where status == 0 {
             guard !Task.isCancelled else { throw CancellationError() }
+            firstCause = Self.pageFailureCause(detail)
+            guard retriesDroppedRead, Self.isDroppedFetchTransport(status: status, detail: detail) else {
+                onPageEvent?("Dashboard read got no answer, asked once: \(firstCause)")
+                throw DashboardTicketBridgeError.http(status: status, detail: detail)
+            }
         }
         // The ticket mint's recoveries wait the same length: a moment for
         // the path to come back before asking again.
         try await Task.sleep(for: Self.recoveryWait)
         do {
-            return try await once(true)
-        } catch let dropped as DashboardDroppedTransport {
-            throw dropped.failure
+            let answer = try await once(true)
+            onPageEvent?("Dashboard read answered when asked again, after \(firstCause)")
+            return answer
+        } catch let unanswered as DashboardUnansweredRead {
+            onPageEvent?("Dashboard read got no answer, asked twice: \(firstCause), then \(unanswered.cause)")
+            throw unanswered.failure
+        } catch DashboardTicketBridgeError.http(let status, let detail) where status == 0 {
+            onPageEvent?("Dashboard read got no answer, asked twice: \(firstCause), then \(Self.pageFailureCause(detail))")
+            throw DashboardTicketBridgeError.http(status: status, detail: detail)
         }
     }
 
-    /// URLSession's codes for a request that died in transport: host, route,
-    /// connection and interface gone. The caller's time budget (`timedOut`)
-    /// is not transport trouble and stays out.
-    static let droppedTransportCodes: Set<URLError.Code> = [
-        .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed,
+    /// Whether a read URLSession failed with `code` is asked once more: any
+    /// death in transport, named by what it is not. A list of the codes that
+    /// are left the rest (a TLS handshake cut off, an answer cut short)
+    /// failing a chat's open at once, with the next one working (issue 5687).
+    static func asksAgain(after code: URLError.Code) -> Bool {
+        !settledCodes.contains(code)
+    }
+
+    /// The codes another try a moment later can't change, or mustn't: the
+    /// read was cancelled, its time ran out, the address or the certificate
+    /// is refused, or the phone may not use its data connection now.
+    private static let settledCodes: Set<URLError.Code> = [
+        .cancelled, .timedOut,
+        .badURL, .unsupportedURL, .appTransportSecurityRequiresSecureConnection,
+        .httpTooManyRedirects, .redirectToNonExistentLocation, .dataLengthExceedsMaximum,
+        .userCancelledAuthentication, .userAuthenticationRequired,
+        .serverCertificateHasBadDate, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+        .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired,
+        .internationalRoamingOff, .callIsActive, .dataNotAllowed,
     ]
+
+    /// What a status-0 failure of a request through the page was, for the
+    /// Connection timeline: WebKit's own cancel told apart from a lost
+    /// connection. Fixed words, never WebKit's, which can name a host.
+    static func pageFailureCause(_ detail: String) -> String {
+        let lowered = detail.lowercased()
+        if lowered.contains("load failed") { return "the page's request lost its connection" }
+        if lowered.contains("cancel") { return "WebKit cancelled the page's request" }
+        if DashboardTicketBridgeError.slowAnswerWords.contains(where: lowered.contains) {
+            return "the page's request timed out or was aborted"
+        }
+        return "the page's request failed for another reason"
+    }
 
     /// How long the ticket mint's recoveries and a dropped read's retry wait
     /// for the path to come back before asking again.
@@ -1388,7 +1433,7 @@ final class DashboardTicketBridge: NSObject {
         maxResponseBytes: Int,
         isRead: Bool,
         readsOnly: Bool,
-        raisesDroppedTransport: Bool,
+        raisesUnansweredRead: Bool,
         beforeSend: (@MainActor @Sendable () throws -> Void)?,
         acceptAfterSwitch: Bool = false
     ) async throws -> [String: Any] {
@@ -1426,7 +1471,7 @@ final class DashboardTicketBridge: NSObject {
                     timeoutMilliseconds: timeoutMilliseconds,
                     maxResponseBytes: maxResponseBytes,
                     beforeSend: beforeSend,
-                    raisesDroppedTransport: raisesDroppedTransport,
+                    raisesUnansweredRead: raisesUnansweredRead,
                     acceptAfterSwitch: acceptAfterSwitch
                 )
             } catch DashboardTicketBridgeError.notReady where webViewCanRun() && !isInvalidated {

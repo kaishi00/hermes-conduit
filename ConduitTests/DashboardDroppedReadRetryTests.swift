@@ -28,12 +28,24 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
     }
 
     /// URLSession's deaths are known by their code, which no locale or host
-    /// renames; the time budget's code is not one of them.
+    /// renames: any of them, not a list of the usual ones (issue 5687).
     func testURLSessionDeathsAreKnownByTheirCode() {
-        for code in [URLError.Code.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed] {
-            XCTAssertTrue(DashboardTicketBridge.droppedTransportCodes.contains(code), "\(code)")
+        for code in [
+            URLError.Code.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost,
+            .dnsLookupFailed, .secureConnectionFailed, .cannotParseResponse, .badServerResponse, .unknown
+        ] {
+            XCTAssertTrue(DashboardTicketBridge.asksAgain(after: code), "\(code)")
         }
-        XCTAssertFalse(DashboardTicketBridge.droppedTransportCodes.contains(.timedOut))
+    }
+
+    /// A cancel, a spent time budget, and what another try can't change.
+    func testCancelsTimeoutsAndRefusalsAreNotAskedAgain() {
+        for code in [
+            URLError.Code.cancelled, .timedOut, .badURL, .appTransportSecurityRequiresSecureConnection,
+            .serverCertificateUntrusted, .clientCertificateRequired, .dataNotAllowed
+        ] {
+            XCTAssertFalse(DashboardTicketBridge.asksAgain(after: code), "\(code)")
+        }
     }
 
     func testTheClassifierLeavesSlowAnswersAndRealAnswersAlone() {
@@ -171,6 +183,57 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
         XCTAssertEqual(h.paths, ["/api/test/cancelled"])
     }
 
+    /// Issue 5687: a chat's history failed in 0.00 to 0.14 s, sooner than
+    /// the retry's wait, on a code the retry didn't list.
+    func testAReadCutOffInItsHandshakeIsAskedAgain() async throws {
+        let h = try Harness()
+        h.failFirstAttempt(with: URLError(.secureConnectionFailed))
+        h.thenAnswer(["ok": true])
+        let answer = try await h.bridge.requestJSON(path: "/api/test/read")
+        XCTAssertEqual(answer["ok"] as? Bool, true)
+        XCTAssertEqual(h.paths, ["/api/test/read", "/api/test/read"])
+        XCTAssertEqual(h.events, ["Dashboard read answered when asked again, after network error -1200 (TLS failed)"])
+    }
+
+    // MARK: - What the Connection timeline says
+
+    func testTheTimelineSaysWhatFailedAndHowOftenItWasAsked() async throws {
+        let twice = try Harness()
+        twice.alwaysFail(with: URLError(.networkConnectionLost))
+        _ = try? await twice.bridge.requestJSON(path: "/api/test/dead")
+        XCTAssertEqual(twice.events, [
+            "Dashboard read got no answer, asked twice: network error -1005 (connection lost), then network error -1005 (connection lost)"
+        ])
+        let once = try Harness()
+        once.alwaysFail(with: URLError(.timedOut))
+        _ = try? await once.bridge.requestJSON(path: "/api/test/slow")
+        XCTAssertEqual(once.events, ["Dashboard read got no answer, asked once: network error -1001 (timed out)"])
+    }
+
+    /// The caller's own cancel is no failure of the network's.
+    func testACancelledReadIsNoFailedRead() async throws {
+        let h = try Harness()
+        h.failFirstAttempt(with: URLError(.cancelled))
+        do {
+            _ = try await h.bridge.requestJSON(path: "/api/test/cancelled")
+            XCTFail("cancellation must reach the caller")
+        } catch is CancellationError {}
+        XCTAssertEqual(h.paths, ["/api/test/cancelled"])
+        XCTAssertEqual(h.events, [])
+    }
+
+    /// WebKit's words can name a host; the timeline's never do.
+    func testThePagesFailuresAreToldApartInFixedWords() {
+        XCTAssertEqual(DashboardTicketBridge.pageFailureCause("TypeError: Load failed (host.example.test)"),
+                       "the page's request lost its connection")
+        XCTAssertEqual(DashboardTicketBridge.pageFailureCause("TypeError: cancelled"),
+                       "WebKit cancelled the page's request")
+        XCTAssertEqual(DashboardTicketBridge.pageFailureCause("AbortError: Fetch is aborted"),
+                       "the page's request timed out or was aborted")
+        XCTAssertEqual(DashboardTicketBridge.pageFailureCause("Error at host.example.test"),
+                       "the page's request failed for another reason")
+    }
+
     // MARK: - The seam
 
     /// A bridge whose requests go out page-free (the way background requests
@@ -180,6 +243,7 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
         let bridge: DashboardTicketBridge
         private(set) var methods: [String] = []
         private(set) var paths: [String] = []
+        private(set) var events: [String] = []
         private var failures: [Error] = []
         private var scriptedAnswers: [[String: Any]] = []
         private var failForever: Error?
@@ -188,6 +252,7 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
             let baseURL = "https://dashboard.example.test"
             bridge = DashboardTicketBridge(baseURL: baseURL, dashboardID: nil)
             bridge.webViewCanRun = { false }
+            bridge.onPageEvent = { [weak self] in self?.events.append($0) }
             let host = try XCTUnwrap(URL(string: baseURL)?.host)
             let cookie = try XCTUnwrap(HTTPCookie(properties: [
                 .name: "session", .value: "test", .domain: host, .path: "/"
