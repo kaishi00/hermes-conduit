@@ -3040,6 +3040,16 @@ final class VoiceSpeakerSafeBargeInTests: XCTestCase {
         XCTAssertNil(levels.held)
         XCTAssertEqual(levels.loudestIgnored, 0.3)
 
+        var gapsOnly = TalkOverLevels(duration: 0.3, dipTolerance: 0.04)
+        gapsOnly.observe(0.3, at: start, counts: false)
+        XCTAssertEqual(gapsOnly.summary(needed: 0.075), "Reply over: the microphone heard sound only while talking over was off, loudest 0.300 (0.075 talks over it)")
+
+        // Speech from before the reply that stops it just as it starts.
+        var carried = TalkOverLevels(duration: 0.3, dipTolerance: 0.04)
+        carried.observe(0.2, at: start, counts: true)
+        carried.talkedOver(at: 0.075)
+        XCTAssertEqual(carried.held, 0.075)
+
         // Two separate dips are still one sound, as for the trigger.
         for step in 0..<20 {
             levels.observe(step == 5 || step == 10 ? 0 : 0.1, at: start.addingTimeInterval(2 + Double(step) * 0.02), counts: true)

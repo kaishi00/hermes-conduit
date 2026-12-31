@@ -167,6 +167,12 @@ struct TalkOverLevels {
         for index in detectors.indices { detectors[index].reset() }
     }
 
+    /// The sound stopped the reply. Speech begun while Hermes still thought
+    /// counts for the trigger but came before these levels.
+    mutating func talkedOver(at threshold: Float) {
+        held = max(held ?? 0, threshold)
+    }
+
     /// `counts`: talking over was possible as this level came.
     mutating func observe(_ level: Float, at date: Date, counts: Bool) {
         count += 1
@@ -185,6 +191,9 @@ struct TalkOverLevels {
         guard count > 0 else { return "Reply over: the open microphone sent nothing" }
         func text(_ level: Float) -> String {
             String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), level)
+        }
+        guard loudest > 0 || loudestIgnored == 0 else {
+            return "Reply over: the microphone heard sound only while talking over was off, loudest \(text(loudestIgnored)) (\(text(needed)) talks over it)"
         }
         let kept = held.map { "kept up long enough at \(text($0))" } ?? "nothing kept up long enough"
         let gaps = loudestIgnored > 0 ? ", loudest while talking over was off \(text(loudestIgnored))" : ""
