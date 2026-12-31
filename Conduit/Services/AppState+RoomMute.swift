@@ -41,8 +41,7 @@ extension AppState {
                 sessionCatalogLog.notice("Room mute not saved: \(LogRedaction.describing(error), privacy: .public)")
                 if !(error is CancellationError), self.dashboardTicketBridge === bridge {
                     self.errorMessage = AppLocalization.string(
-                        "Could not change this group chat's notifications: \(UserFacingError.message(for: error))",
-                        table: .rooms)
+                        "Could not change this group chat's notifications: \(UserFacingError.message(for: error))")
                 }
                 return
             }

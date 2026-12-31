@@ -314,55 +314,6 @@ struct GroupRoomTileMenu: View {
     }
 }
 
-/// Mute Notifications (for 15 minutes, an hour, 3 hours, 8 hours, a day or
-/// until unmuted) or Unmute Notifications for one group room (RoomMutes).
-struct RoomMuteMenu: View {
-    @ObservedObject var appLanguage = AppLanguageStore.shared
-    let appState: AppState
-    let room: GroupRoom
-
-    var body: some View {
-        if let mute = appState.roomMute(room.roomID) {
-            Button {
-                Haptics.light()
-                appState.setRoomMute(room.roomID, duration: nil)
-            } label: {
-                Label(unmuteTitle(mute), systemImage: "bell")
-            }
-        } else {
-            Menu {
-                ForEach(ChatMutes.Duration.allCases) { duration in
-                    Button(title(duration)) {
-                        Haptics.light()
-                        appState.setRoomMute(room.roomID, duration: duration)
-                    }
-                }
-            } label: {
-                Label(AppLocalization.string("Mute Notifications", table: .rooms), systemImage: "bell.slash")
-            }
-        }
-        .task(id: room.roomID) { appState.refreshRoomMutes() }
-    }
-
-    /// Says until when, for a timed mute.
-    private func unmuteTitle(_ mute: RoomMutes.Mute) -> String {
-        guard let until = mute.until else { return AppLocalization.string("Unmute Notifications", table: .rooms) }
-        let time = until.formatted(date: Calendar.current.isDateInToday(until) ? .omitted : .abbreviated, time: .shortened)
-        return AppLocalization.string("Unmute (Muted Until \(time))", table: .rooms)
-    }
-
-    private func title(_ duration: ChatMutes.Duration) -> String {
-        switch duration {
-        case .fifteenMinutes: AppLocalization.string("For 15 Minutes", table: .rooms)
-        case .oneHour: AppLocalization.string("For 1 Hour", table: .rooms)
-        case .threeHours: AppLocalization.string("For 3 Hours", table: .rooms)
-        case .eightHours: AppLocalization.string("For 8 Hours", table: .rooms)
-        case .oneDay: AppLocalization.string("For 1 Day", table: .rooms)
-        case .untilUnmuted: AppLocalization.string("Until I Unmute", table: .rooms)
-        }
-    }
-}
-
 /// A room's tile picked up by a touch and hold that moves: dropped on
 /// another room it moves before it, past the last one to the end. Its
 /// payload is marked as a room's, so a bot's portrait never takes it for a
