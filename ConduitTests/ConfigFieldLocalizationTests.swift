@@ -38,6 +38,7 @@ final class ConfigFieldLocalizationTests: XCTestCase {
         ReasoningDisplayMode.settingKey: ["show", "on_request", "off"],
         ToolCardsOpenMode.settingKey: ["always", "running", "never"],
         ThinkingOpenMode.configKey: ["always", "running", "never"],
+        RunningScope.configKey: ["step", "turn"],
         "display.tool_progress": ["all", "off"],
         "updates.non_interactive_local_changes": ["stash", "discard"],
     ]
