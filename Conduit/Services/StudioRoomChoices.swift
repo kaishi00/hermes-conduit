@@ -102,11 +102,13 @@ struct StudioRoomChoices: Codable, Equatable {
         hidden.removeAll { $0.id == agent.id }
     }
 
-    /// A row of the listed agents moved; hidden ones keep their order after them.
+    /// A row of the listed agents moved; hidden ones keep their order after
+    /// them, then ones the film doesn't list now, for when they're back.
     mutating func move(fromOffsets source: IndexSet, toOffset destination: Int, among agents: [StudioAgent]) {
         var listed = shown(agents)
         listed.move(fromOffsets: source, toOffset: destination)
-        order = (listed + arranged(agents).filter { isHidden($0) }).map(Agent.init)
+        let here = (listed + arranged(agents).filter { isHidden($0) }).map(Agent.init)
+        order = here + order.filter { gone in !here.contains { $0.id == gone.id || $0.name == gone.name } }
     }
 }
 

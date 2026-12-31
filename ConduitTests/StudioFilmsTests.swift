@@ -697,6 +697,19 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertTrue(SyncedPreferencesEngine.changes(slots: [slot], ledger: ledger, host: nil, start: .useHost).isEmpty)
     }
 
+    func testAnAgentAwayWhileTheOrderChangesKeepsAPlaceInIt() throws {
+        let one = try agent("one"), two = try agent("two"), new = try agent("new")
+        let long = String(repeating: "n", count: 70)
+        let away = try agent("away", long), back = try agent("back", long)
+        var choices = StudioRoomChoices(order: [one, away, two].map(StudioRoomChoices.Agent.init))
+        choices.move(fromOffsets: [1], toOffset: 0, among: [one, two])
+        XCTAssertEqual(choices.arranged([new, one, two, away]).map(\.id), ["two", "one", "away", "new"])
+        // a long name is still its own when it joins under another id
+        XCTAssertEqual(choices.arranged([new, one, two, back]).map(\.id), ["two", "one", "back", "new"])
+        choices.open(on: away)
+        XCTAssertEqual(choices.opener([one, back])?.id, "back")
+    }
+
     func testSigningOutForgetsADashboardsRooms() throws {
         let (store, defaults) = try roomStore()
         let one = try agent("one")
@@ -718,7 +731,7 @@ final class StudioFilmsTests: XCTestCase {
             }
         }
         let synced = try XCTUnwrap(store.synced(dashboard: "home"))
-        XCTAssertLessThanOrEqual(try JSONSerialization.data(withJSONObject: synced).count, 16 * 1024)
+        XCTAssertLessThanOrEqual(try JSONSerialization.data(withJSONObject: synced).count, StudioRoomChoicesStore.maxSyncedBytes)
         XCTAssertNotNil(synced["film-1059"], "the film changed last goes first")
         XCTAssertNil(synced["film-1000"])
         XCTAssertEqual(store.rooms["home"]?.count, 60, "the rest stay on this device")
