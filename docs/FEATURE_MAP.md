@@ -9586,19 +9586,19 @@ Conduit for desktop has no reminders.
 - Notifier schema (reference only): `notifier/phone_tool.py`
 
 **Rulings**
-- Name resolution order: (1) Conduit saved places, case-insensitive; (2) user's me-card home/work from CNContacts, only when already authorized; (3) CLGeocoder on the name string. Coordinates never leave the phone (2026-12-30, 8d7c96c8e).
-- Failure is explicit: place not found and lookup failed (geocoder error) are distinct errors that reach the host as the change's failure note (2026-12-30, 8d7c96c8e).
-- Radius: saved place uses its own radius (100–500 m); geocoded result uses 150 m (LocationSavedPlace.defaultRadius) (2026-12-30, 8d7c96c8e).
-- Missing or unknown proximity on the phone side is treated as "arrive" (2026-12-30, 8d7c96c8e).
-- An update that does not mention `location_alarm` leaves the reminder's existing alarms alone; `null` removes all place alarms; a value replaces all place alarms and keeps time/offset alarms (2026-12-30, 8d7c96c8e).
-- After saving, the reminder is re-read and checked for the structured location; if absent, the change fails rather than reporting success (2026-12-30, 8d7c96c8e).
-- Calendar events (`EKEvent`) are out of scope; their structured locations are not touched (2026-12-30, 8d7c96c8e).
+- Name resolution order: (1) Conduit saved places, case-insensitive; (2) user's me-card home/work from CNContacts, only when already authorized; (3) CLGeocoder on the name string. Coordinates never leave the phone (2026-12-30, #5693).
+- Failure is explicit: place not found and lookup failed (geocoder error) are distinct errors that reach the host as the change's failure note (2026-12-30, #5693).
+- Radius: saved place uses its own radius (100–500 m); geocoded result uses 150 m (LocationSavedPlace.defaultRadius) (2026-12-30, #5693).
+- Missing or unknown proximity on the phone side is treated as "arrive" (2026-12-30, #5693).
+- An update that does not mention `location_alarm` leaves the reminder's existing alarms alone; `null` removes all place alarms; a value replaces all place alarms and keeps time/offset alarms (2026-12-30, #5693).
+- After saving, the reminder is re-read and checked for the structured location; if absent, the change fails rather than reporting success (2026-12-30, #5693).
+- Calendar events (`EKEvent`) are out of scope; their structured locations are not touched (2026-12-30, #5693).
 
 **Open gaps**
 - Phone voice tools (`PhoneVoiceTools`) do not yet set or clear place alarms on reminders; a voice-driven add or update with a place alarm will fail.
 - Calendar events do not get structured locations; a request for a location-triggered event goes unset.
 
-**Checked:** 2026-12-30, 8d7c96c8e
+**Checked:** 2026-12-30, #5693
 
 ## Phone change errors
 
