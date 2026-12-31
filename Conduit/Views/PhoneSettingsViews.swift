@@ -1175,8 +1175,10 @@ struct PhoneChangeCard: View {
     var photo: (@MainActor (String) async -> UIImage?)?
     /// What a place alarm's name matches on this iPhone.
     var lookUpPlace: @MainActor (String) async throws -> PhoneResolvedPlace = { try await EventKitPhoneSource.lookUpPlace($0) }
-    /// The answer, with the place shown when the change sets a place alarm.
-    let answer: (Bool, PhoneResolvedPlace?) -> Void
+    /// Where the place alarm goes: what its name matched, or the user's
+    /// pick. Kept by the engine, so a spoken yes uses it too.
+    @Binding var place: PhoneResolvedPlace?
+    let answer: (Bool) -> Void
     /// A long shortcut input, shown whole before the user taps Run.
     @State private var showsFullInput = false
     @State private var picture: UIImage?
@@ -1186,8 +1188,6 @@ struct PhoneChangeCard: View {
     @State private var pictureMissing = false
     /// Bumped by Try again, to read the photo once more.
     @State private var pictureAttempt = 0
-    /// Where the place alarm goes: what its name matched, or the user's pick.
-    @State private var place: PhoneResolvedPlace?
 
     /// A photo request is sent only once the user sees that photo.
     private var waitsForPicture: Bool {
@@ -1281,7 +1281,7 @@ struct PhoneChangeCard: View {
             HStack(spacing: 10) {
                 Button {
                     Haptics.selection()
-                    answer(false, nil)
+                    answer(false)
                 } label: {
                     Text("Not now")
                         .frame(maxWidth: .infinity)
@@ -1291,7 +1291,7 @@ struct PhoneChangeCard: View {
                 .accessibilityIdentifier("phone.change.dismiss")
                 Button(role: PhoneChangeWording.isRemoval(change.kind) ? .destructive : nil) {
                     Haptics.success()
-                    answer(true, place)
+                    answer(true)
                 } label: {
                     Text(PhoneChangeWording.approveTitle(change))
                         .frame(maxWidth: .infinity)
@@ -1366,8 +1366,12 @@ struct PhoneChangeOverlay: View {
         VStack(spacing: 8) {
             if let prompt = engine.prompts.first {
                 PhoneChangeCard(prompt: prompt, waiting: engine.prompts.count,
-                                photo: { [engine] id in await engine.photoSource.thumbnail(photoID: id, side: 260) }) { approve, place in
-                    Task { await appState.answerPhoneChange(prompt.choosing(place), approve: approve) }
+                                photo: { [engine] id in await engine.photoSource.thumbnail(photoID: id, side: 260) },
+                                place: Binding(
+                                    get: { [engine] in engine.prompts.first { $0.id == prompt.id }?.change.fields.placeAlarm?.chosen },
+                                    set: { [engine] in engine.showPlace($0, for: prompt.id) }
+                                )) { approve in
+                    Task { await appState.answerPhoneChange(prompt, approve: approve) }
                 }
                 // Each request its own card, so nothing (a photo) carries over.
                 .id(prompt.id)

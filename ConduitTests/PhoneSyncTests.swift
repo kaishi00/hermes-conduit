@@ -1982,7 +1982,13 @@ extension HermesVoiceGatewayTimeoutTests {
             ["id": "ch_plain", "kind": "add_reminder", "fields": ["title": "Buy milk"]],
         ]
         _ = await engine.sync(deadline: .distantFuture, request: host.handle)
-        for prompt in engine.prompts { await engine.answer(prompt.choosing(chosen), approve: true) }
+        // What a call holds from before the card showed a place.
+        let before = engine.prompts
+        for prompt in before { engine.showPlace(chosen, for: prompt.id) }
+        // The host asks again while the card waits: the pick stays.
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(engine.prompts.first { $0.id == "ch_place" }?.change.fields.placeAlarm?.chosen, chosen)
+        for prompt in before { await engine.answer(prompt, approve: true) }
         let placed = try XCTUnwrap(source.appliedChanges.first { $0.id == "ch_place" })
         XCTAssertEqual(placed.fields.placeAlarm, PhonePlaceAlarm(name: "clinic", proximity: "leave", chosen: chosen))
         let plain = try XCTUnwrap(source.appliedChanges.first { $0.id == "ch_plain" })

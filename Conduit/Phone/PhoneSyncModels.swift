@@ -518,8 +518,8 @@ struct PhonePlaceAlarm: Equatable {
     var name: String
     /// `"arrive"` or `"leave"`; default `"arrive"` on the phone side.
     var proximity: String
-    /// The place the user approved on the card. Nil when no card showed
-    /// one: the name is then looked up when the change is applied.
+    /// The place the card shows, or the user picked there. Nil when no card
+    /// showed one: the name is then looked up when the change is applied.
     var chosen: PhoneResolvedPlace?
 }
 

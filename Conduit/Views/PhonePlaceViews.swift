@@ -143,7 +143,8 @@ struct PhonePlaceMatchRow: View {
         }
         .scaledFont(.caption)
         .task(id: "\(attempt)#\(name)") {
-            place = nil
+            // Already shown, before the card went away and came back.
+            guard place == nil else { return }
             problem = nil
             do {
                 let found = try await lookUp(name)

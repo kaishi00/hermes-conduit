@@ -178,13 +178,6 @@ struct PhoneChangePrompt: Identifiable, Equatable {
     /// name the phone knows them by, not the one Hermes sent.
     var personName: String?
     var id: String { change.id }
-
-    /// This prompt with the place its card showed, for the alarm to use.
-    func choosing(_ place: PhoneResolvedPlace?) -> PhoneChangePrompt {
-        var prompt = self
-        prompt.change.fields.placeAlarm?.chosen = place
-        return prompt
-    }
 }
 
 /// An addition made without asking, for the banner's Undo.
@@ -1140,8 +1133,25 @@ final class PhoneSyncEngine: ObservableObject {
         prompts = fresh.filter { prompt in
             guard let approved = approvedOnCard[prompt.id] else { return true }
             return approved.kind != prompt.change.kind || approved.until <= current
-        }
+        }.map(keepingShownPlace)
         persist()
+    }
+
+    /// The place a waiting change's card shows, which any yes to it then
+    /// uses: the card's button, a spoken one, or one in a call.
+    func showPlace(_ place: PhoneResolvedPlace?, for changeID: String) {
+        guard let index = prompts.firstIndex(where: { $0.id == changeID }) else { return }
+        prompts[index].change.fields.placeAlarm?.chosen = place
+    }
+
+    /// `prompt` with the place its card shows now, while it asks for the
+    /// same place name.
+    private func keepingShownPlace(_ prompt: PhoneChangePrompt) -> PhoneChangePrompt {
+        guard let shown = prompts.first(where: { $0.id == prompt.id })?.change.fields.placeAlarm,
+              shown.name == prompt.change.fields.placeAlarm?.name else { return prompt }
+        var prompt = prompt
+        prompt.change.fields.placeAlarm?.chosen = shown.chosen
+        return prompt
     }
 
     /// A change the user approved on a Pulse card, by its id and the kind
@@ -1171,6 +1181,8 @@ final class PhoneSyncEngine: ObservableObject {
 
     /// The user's answer to a card (or to the question in a voice call).
     func answer(_ prompt: PhoneChangePrompt, approve: Bool) async {
+        // The caller's copy can be from before the card showed a place.
+        let prompt = keepingShownPlace(prompt)
         prompts.removeAll { $0.id == prompt.id }
         if approve {
             await applyNow(prompt.change, auto: false)
