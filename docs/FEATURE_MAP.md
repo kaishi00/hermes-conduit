@@ -7457,6 +7457,7 @@ keyboard): the menu bar's commands, the keys a screen keeps for itself,
 ⌘Return in the composer, the command palette on ⌘K and the Keyboard Shortcuts sheet (issue 2219).
 
 **Siblings:** the Code tab (see Coding workspace) ·
+the command palette (its round search button beside the tab capsule and in the status strip, its search field, result rows and their text) ·
 the menu bar on a Mac and an iPad (⌘N New Chat in place of
 New Window, ⌘, Settings, ⌘1 to ⌘5 the tabs, ⌘+ ⌘− ⌘0 the chat text size,
 ⌘/ the sheet) · the iPad's ⌘-held overlay (the same items) · the V2 tab
