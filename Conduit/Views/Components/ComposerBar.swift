@@ -1075,6 +1075,9 @@ struct ComposerBar: View {
                     || !attachments.isEmpty
                     || pendingScreenshot != nil
                     || otherQuotesHaveComment
+                let canSendNow = chat.composerIsEnabled
+                    && !isStagingDrop
+                    && !(dictation.isDictating || dictation.isStarting || dictation.isTranscribing)
                 ComposerQuoteCommentSheet(
                     number: target.index + 1,
                     quote: quotes[target.index],
@@ -1087,7 +1090,7 @@ struct ComposerBar: View {
                         }
                     },
                     canSendWithoutComment: canSendWithoutComment,
-                    onSend: chat.composerIsEnabled && !dictation.isActive ? { comment in
+                    onSend: canSendNow ? { comment in
                         replyReference = replyReference?.commenting(comment, at: target.index)
                         submit()
                     } : nil
