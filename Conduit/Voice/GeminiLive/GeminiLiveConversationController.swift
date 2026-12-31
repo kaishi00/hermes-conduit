@@ -316,7 +316,13 @@ final class GeminiLiveConversationController: ObservableObject {
     @Published private(set) var finishedTurn: FinishedTurn?
     /// Whether the call's model takes a photo from the call screen's
     /// Camera: not the Bailian Token Plan's voice-only qwen-audio.
-    @Published private(set) var takesPhotos = true
+    @Published private(set) var takesPhotos = true {
+        didSet { if !takesPhotos { onPicturesStopped?() } }
+    }
+    /// The call can't show its model anything more: it failed for good, or
+    /// its connection takes no pictures. The call sheet may be closed then,
+    /// so whoever owns the camera stops it here. A reconnect isn't one.
+    var onPicturesStopped: (@MainActor () -> Void)?
 
     var isActive: Bool {
         switch phase {
@@ -1290,6 +1296,7 @@ final class GeminiLiveConversationController: ObservableObject {
             clearAudioPause()
             stopInput()
             output.stop()
+            onPicturesStopped?()
             // Close the socket too, so nothing from it reaches a failed
             // conversation.
             retireSession()

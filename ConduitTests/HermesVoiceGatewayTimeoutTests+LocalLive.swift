@@ -1598,6 +1598,34 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "delegate_task"), "coordinating subagents")
     }
 
+    /// A step that came too soon after the last note is told once the wait is over, if it still runs.
+    func testAStepHeldBackByTheWaitIsToldLater() async throws {
+        let fake = FakeVoiceJobBackend()
+        var clock = Date()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: fake.backend, pollInterval: .seconds(3_600))
+        supervisor.now = { clock }
+        supervisor.beginLiveCall()
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-call", storedSessionID: "st-call", title: "Call"),
+            receivesProgressNotes: true
+        )
+        _ = await supervisor.startJob(instructions: "Compare prices", profile: nil, joinsCall: false, onJobCreated: nil)
+        let sessionID = try XCTUnwrap(supervisor.jobs.first?.runtimeSessionID)
+        func step(_ tool: String, after seconds: TimeInterval) {
+            clock = clock.addingTimeInterval(seconds)
+            supervisor.observe(.toolStart(sessionId: sessionID, toolName: tool, toolInput: "x", toolID: UUID().uuidString))
+        }
+        step("terminal", after: 13)
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("running terminal commands") == true)
+        step("web_search", after: 15)
+        XCTAssertNil(supervisor.takePendingChatContext())
+        step("web_search", after: 6)
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
+        // Told once: the same step again is no news.
+        step("web_search", after: 30)
+        XCTAssertNil(supervisor.takePendingChatContext())
+    }
+
     func testToolStartEventBindsToolNamePreservesPhotoNotesAndClearsOnSettle() async throws {
         let fake = FakeVoiceJobBackend()
         var clock = Date()

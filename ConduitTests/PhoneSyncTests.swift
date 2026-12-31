@@ -2108,6 +2108,31 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertNil(SpokenApprovals.answer("no", waiting: waiting))
     }
 
+    /// The same two answers said to the app itself: the yes is kept for the
+    /// no after it, though the yes made the change stale.
+    func testANoSaidAfterAYesTooSoonDeclinesThroughTheApp() async throws {
+        let host = FakePhoneHost()
+        let source = FakePhoneCalendarSource()
+        let engine = makePhoneEngine(source: source)
+        engine.savePreferences(phonePreferences())
+        let state = AppState(defaults: makeScratchDefaults("PhoneSyncYesTooSoon"), loadSavedConnection: false)
+        state.phoneSync = engine
+        state.noteUserWordsSent()
+        host.changes = [["id": "ch_place", "kind": "add_reminder",
+                         "fields": ["title": "Call", "location_alarm": ["name": "clinic", "proximity": "arrive"]]]]
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        XCTAssertEqual(engine.prompts.map(\.id), ["ch_place"])
+
+        let early = await state.answerWaitingBySpeech("yes")
+        XCTAssertFalse(early)
+        XCTAssertEqual(engine.prompts.map(\.id), ["ch_place"])
+        engine.showPlace(PhoneResolvedPlace(name: "City Clinic", address: "1 High St", latitude: 51.5, longitude: -0.1), for: "ch_place")
+        let declined = await state.answerWaitingBySpeech("no")
+        XCTAssertTrue(declined)
+        XCTAssertTrue(engine.prompts.isEmpty)
+        XCTAssertTrue(source.appliedChanges.isEmpty)
+    }
+
     func testPlaceSummarySaysTheNameOnce() {
         func summary(_ name: String?, _ address: String?) -> String {
             PhoneResolvedPlace(name: name, address: address, latitude: 0, longitude: 0).summary

@@ -239,6 +239,8 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     var currentStep: String?
     /// When the last quiet background progress note went to the call.
     var lastProgressNoteAt: Date?
+    /// The step that note named: one held back by the wait is still news later.
+    var lastProgressNoteStep: String?
 
     func owns(sessionID: String) -> Bool {
         guard !sessionID.isEmpty else { return false }
@@ -3943,9 +3945,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 } else {
                     cooldownElapsed = currentTime.timeIntervalSince(before.startedAt) >= Self.progressNoteInitialDelaySeconds
                 }
-                if liveCallReceivesProgressNotes,
-                   step != before.currentStep, cooldownElapsed {
+                // A turn left running at a hang-up is never told to a later call.
+                if liveCallReceivesProgressNotes, !before.isDetachedThreadTurn,
+                   step != before.lastProgressNoteStep, cooldownElapsed {
                     jobs[index].lastProgressNoteAt = currentTime
+                    jobs[index].lastProgressNoteStep = step
                     pendingProgressNote = ProgressNote(
                         jobID: jobs[index].id,
                         text: Self.backgroundProgressPrompt(title: jobs[index].title, step: step)
