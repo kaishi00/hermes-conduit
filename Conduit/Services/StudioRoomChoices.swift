@@ -76,14 +76,14 @@ struct StudioRoomChoices: Codable, Equatable {
 
     /// The agent the Room opens on, among the ones it lists: the one chosen,
     /// or the one of its name that joined in its place. Two of that name are
-    /// never guessed between.
+    /// never guessed between, one of them hidden or not.
     func opener(_ agents: [StudioAgent]) -> StudioAgent? {
         guard let first else { return nil }
         let listed = shown(agents)
         if let agent = listed.first(where: { $0.id == first.id }) { return agent }
         guard !agents.contains(where: { $0.id == first.id }) else { return nil }
-        let named = listed.filter { Agent($0).name == first.name }
-        return named.count == 1 ? named[0] : nil
+        let named = agents.filter { Agent($0).name == first.name }
+        return named.count == 1 && !isHidden(named[0]) ? named[0] : nil
     }
 
     /// The Room opens on `agent` from now on; nil goes back to Conduit's own pick.

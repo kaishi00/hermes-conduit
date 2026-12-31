@@ -708,6 +708,11 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertEqual(choices.arranged([new, one, two, back]).map(\.id), ["two", "one", "back", "new"])
         choices.open(on: away)
         XCTAssertEqual(choices.opener([one, back])?.id, "back")
+        // two of its name are never guessed between, nor once one is hidden
+        let twin = try agent("twin", long)
+        XCTAssertNil(choices.opener([one, back, twin]))
+        choices.hide(twin, among: [one, back, twin])
+        XCTAssertNil(choices.opener([one, back, twin]))
     }
 
     func testSigningOutForgetsADashboardsRooms() throws {
