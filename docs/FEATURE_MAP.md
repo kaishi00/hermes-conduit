@@ -2198,6 +2198,26 @@ started any other way (the button, the watch face complication, Siri and the Act
 
 **Checked:** 2026-12-11, #4402 (multi-Watch `ContextSyncState` reset on deactivate/unpair/uninstall, on-demand uplink flush timer clearing stale `pendingSamples` on disconnect/interruption/reset, AoD/Done contrast polish, and 14-locale `ConduitWatch/AppShortcuts.xcstrings`; tested); 2026-10-31, #1593; 2026-10-31, #1591.
 
+## Export one approved Teams transcript
+
+**Siblings:** the default owner’s host Sessions dashboard retrieves an existing transcript only after explicit confirmation; the separate desktop local transcript review can accept a saved WebVTT when available. Native iPhone, meeting capture, calendar Join and Hermes live-call transcript are not this provider workflow.
+
+**Desktop app:** gap: native provider controls are not present. Separate local Artifacts transcript-import candidate desktop#2732 can review a user-chosen compatible WebVTT.
+
+**Discovery:** Guided (planned) `docs/guides/teams-transcript-export.json`
+
+**Code**
+- Provider export and owner control use `notifier/dashboard/api/__init__.py` and `notifier/dashboard/dist/index.js`. An optional local receipt carries opaque references and original content digest, not a Microsoft signature or credential.
+
+**Rulings**
+- Disabled by default. Only an exact pre-approved Graph meeting/transcript with separate registered application, provider authorization and explicit user confirmation may be read. No background subscriptions, listing, media capture or blanket access.
+- Preserve the original provider's bytes. Retrieval never writes a file or chat automatically. Explicitly save the original and, if desired, a separate source receipt; provenance matching does not establish current consent or provider authentication.
+
+**Open gaps**
+- Native iPhone/desktop retrieval not implemented. Some Graph cue formats cannot be parsed by the local reviewer. Live tenant interoperability remains untested.
+
+**Checked:** 2026-12-31, notifier base 615ed53, iOS main 36e09dd; candidate not yet submitted.
+
 ## Calls from Hermes
 
 Hermes rings the user (a job is done, it waits on an answer, a scheduled
