@@ -643,6 +643,9 @@ struct GroupRoomActionItems: View {
         Button(action: onShowInfo) {
             Label(AppLocalization.string("Group Info", table: .rooms), systemImage: "info.circle")
         }
+        if let room = appState.activeRoomSurface?.room, appState.canMuteRoom(room) {
+            RoomMuteMenu(room: room, appState: appState)
+        }
         // A room someone else hosts is theirs to change.
         if let copy = appState.activeRoomSurface?.copy {
             if appState.canDelete(copy) {
