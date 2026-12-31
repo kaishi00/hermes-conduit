@@ -269,7 +269,10 @@ final class GeminiLiveConversationController: ObservableObject {
             syncHeadsetMute()
             syncBackgroundInactivityWatchdog()
             // A host issue labels only the failure it caused.
-            if case .failed = phase {} else {
+            if case .failed = phase {
+                // A start that never got a session fails here too.
+                onPicturesStopped?()
+            } else {
                 hostIssue = nil
                 awaitingConsent = nil
             }
@@ -1296,7 +1299,6 @@ final class GeminiLiveConversationController: ObservableObject {
             clearAudioPause()
             stopInput()
             output.stop()
-            onPicturesStopped?()
             // Close the socket too, so nothing from it reaches a failed
             // conversation.
             retireSession()

@@ -664,6 +664,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     static let progressNoteInitialDelaySeconds: TimeInterval = 12
     static let progressNoteCooldownSeconds: TimeInterval = 20
     private var progressNotes: [ProgressNote] = []
+    /// Steps held back by the wait, by job: each is looked at again when it ends.
+    private var heldProgressChecks: [UUID: Task<Void, Never>] = [:]
     /// Quiet background-job progress notes are Local Live only: paid live
     /// voices (Gemini, Qwen, Grok, GPT-Live) still see `step` and `elapsed`
     /// when they ask `list_jobs`, without extra unsolicited context.
@@ -863,7 +865,12 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         chatMatches = []
         // A switch the last call never heard about isn't this call's.
         chatNotes.removeAll { $0.text == Self.askFirstOnPrompt || $0.text == Self.askFirstOffPrompt }
-        progressNotes.removeAll()
+        clearProgressNotes()
+        // What the last call was told of a job still running is news to this one.
+        for index in jobs.indices where jobs[index].lastProgressNoteStep != nil {
+            jobs[index].lastProgressNoteStep = nil
+            jobs[index].lastProgressNoteAt = nil
+        }
         // Only the running call's cards are ever shown.
         screenCards.removeAll()
         // A read-back reads only this call's results.
@@ -2764,7 +2771,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// among them, and any job update.
     func dropPendingNotices() {
         chatNotes.removeAll()
-        progressNotes.removeAll()
+        clearProgressNotes()
         workUpdates.removeAll()
         workUpdatesOut.removeAll()
         callChatPrompts.removeAll()
@@ -2984,7 +2991,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         callChatJobID = nil
         callChatClaim = nil
         chatNotes.removeAll()
-        progressNotes.removeAll()
+        clearProgressNotes()
         callChatPrompts.removeAll()
         callChatContextSent.removeAll()
         callChatContextChat = nil
@@ -3027,7 +3034,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         callChatClosedCallID = liveCallID
         liveCallReceivesProgressNotes = false
         chatNotes.removeAll()
-        progressNotes.removeAll()
+        clearProgressNotes()
         workUpdates.removeAll()
         workUpdatesOut.removeAll()
         callChatPrompts.removeAll()
@@ -3809,7 +3816,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         screenCards.removeAll()
         threadTargets.removeAll()
         chatNotes.removeAll()
-        progressNotes.removeAll()
+        clearProgressNotes()
         workUpdates.removeAll()
         workUpdatesOut.removeAll()
         callChatPrompts.removeAll()
@@ -3938,23 +3945,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             if case .toolStart(_, let toolName, _, _, _) = event {
                 let step = Self.progressStepLabel(forTool: toolName)
                 jobs[index].currentStep = step
-                let currentTime = now()
-                let cooldownElapsed: Bool
-                if let lastAt = before.lastProgressNoteAt {
-                    cooldownElapsed = currentTime.timeIntervalSince(lastAt) >= Self.progressNoteCooldownSeconds
-                } else {
-                    cooldownElapsed = currentTime.timeIntervalSince(before.startedAt) >= Self.progressNoteInitialDelaySeconds
-                }
-                // A turn left running at a hang-up is never told to a later call.
-                if liveCallReceivesProgressNotes, !before.isDetachedThreadTurn,
-                   step != before.lastProgressNoteStep, cooldownElapsed {
-                    jobs[index].lastProgressNoteAt = currentTime
-                    jobs[index].lastProgressNoteStep = step
-                    pendingProgressNote = ProgressNote(
-                        jobID: jobs[index].id,
-                        text: Self.backgroundProgressPrompt(title: jobs[index].title, step: step)
-                    )
-                }
+                pendingProgressNote = progressNoteIfDue(at: index)
+            } else if case .toolComplete = event {
+                // Over before it was told: no longer what Hermes is doing.
+                heldProgressChecks.removeValue(forKey: before.id)?.cancel()
             }
         case .approval(_, let activity):
             jobs[index].status = .needsInput
@@ -4194,6 +4188,45 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             chatNotes.removeFirst(chatNotes.count - Self.maximumPendingChatContext)
         }
         onNoticePending?()
+    }
+
+    /// The note for the step a job is on, when the call takes notes, wasn't
+    /// told that step yet and the wait is over. Before that the step is
+    /// looked at again when the wait ends: one long step sends nothing more.
+    private func progressNoteIfDue(at index: Int) -> ProgressNote? {
+        let job = jobs[index]
+        heldProgressChecks.removeValue(forKey: job.id)?.cancel()
+        // A turn left running at a hang-up is never told to a later call.
+        guard liveCallReceivesProgressNotes, !job.isDetachedThreadTurn, job.status == .running,
+              let step = job.currentStep, step != job.lastProgressNoteStep else { return nil }
+        let currentTime = now()
+        let due = job.lastProgressNoteAt?.addingTimeInterval(Self.progressNoteCooldownSeconds)
+            ?? job.startedAt.addingTimeInterval(Self.progressNoteInitialDelaySeconds)
+        let wait = due.timeIntervalSince(currentTime)
+        guard wait <= 0 else {
+            let jobID = job.id
+            heldProgressChecks[jobID] = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
+                self?.tellHeldProgress(jobID)
+            }
+            return nil
+        }
+        jobs[index].lastProgressNoteAt = currentTime
+        jobs[index].lastProgressNoteStep = step
+        return ProgressNote(jobID: job.id, text: Self.backgroundProgressPrompt(title: job.title, step: step))
+    }
+
+    /// The wait is over for a step held back by it: told if it still runs.
+    func tellHeldProgress(_ jobID: UUID) {
+        guard let index = jobs.firstIndex(where: { $0.id == jobID }), let note = progressNoteIfDue(at: index) else { return }
+        queueProgressNote(note)
+    }
+
+    private func clearProgressNotes() {
+        progressNotes.removeAll()
+        heldProgressChecks.values.forEach { $0.cancel() }
+        heldProgressChecks.removeAll()
     }
 
     private func queueProgressNote(_ note: ProgressNote) {

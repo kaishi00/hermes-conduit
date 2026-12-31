@@ -1619,11 +1619,23 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(supervisor.takePendingChatContext()?.contains("running terminal commands") == true)
         step("web_search", after: 15)
         XCTAssertNil(supervisor.takePendingChatContext())
-        step("web_search", after: 6)
+        // One long search, with nothing more from Hermes: told as the wait ends.
+        let jobID = try XCTUnwrap(supervisor.jobs.first?.id)
+        clock = clock.addingTimeInterval(6)
+        supervisor.tellHeldProgress(jobID)
         XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
         // Told once: the same step again is no news.
         step("web_search", after: 30)
         XCTAssertNil(supervisor.takePendingChatContext())
+        // It is to the next call, which never heard it.
+        supervisor.detachLiveThread()
+        supervisor.beginLiveCall()
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-next", storedSessionID: "st-next", title: "Next"),
+            receivesProgressNotes: true
+        )
+        step("web_search", after: 1)
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
     }
 
     func testToolStartEventBindsToolNamePreservesPhotoNotesAndClearsOnSettle() async throws {
