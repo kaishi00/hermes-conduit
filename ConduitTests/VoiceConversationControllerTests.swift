@@ -2941,6 +2941,54 @@ final class VoiceSpeakerSafeBargeInTests: XCTestCase {
         XCTAssertEqual(controller.state, .speaking)
     }
 
+    func testTwoQuietLevelsInARowStartTheTalkOverCountOver() async {
+        let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
+        let interrupts = AwaitableCounter()
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true),
+            playback: MockPlayback(),
+            gateway: gateway,
+            routePolicyProvider: { .fullDuplex },
+            submit: { _ in true },
+            interrupt: { interrupts.increment(); return true }
+        )
+        await Self.driveToSpeaking(controller, gateway: gateway)
+
+        // One loud level, then two quiet ones 19 ms apart, both within the
+        // dip tolerance of the loud one: a rattle, not speech.
+        let start = Date()
+        for step in 0..<50 {
+            controller.ingestAudioLevel(step % 3 == 0 ? 0.5 : 0.01, at: start.addingTimeInterval(Double(step) * 0.019))
+        }
+        await drainPendingMainActorWork()
+        XCTAssertEqual(interrupts.value, 0, "only one quiet level counts as a dip")
+        XCTAssertEqual(controller.state, .speaking)
+    }
+
+    func testALoudLevelAfterAStallInADipStartsTheTalkOverCountOver() async {
+        let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
+        let interrupts = AwaitableCounter()
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true),
+            playback: MockPlayback(),
+            gateway: gateway,
+            routePolicyProvider: { .fullDuplex },
+            submit: { _ in true },
+            interrupt: { interrupts.increment(); return true }
+        )
+        await Self.driveToSpeaking(controller, gateway: gateway)
+
+        // The levels stop coming right after a quiet one, then one loud
+        // level arrives: a single sound, not half a second of speech.
+        let start = Date()
+        controller.ingestAudioLevel(0.5, at: start)
+        controller.ingestAudioLevel(0.01, at: start.addingTimeInterval(0.02))
+        controller.ingestAudioLevel(0.5, at: start.addingTimeInterval(0.5))
+        await drainPendingMainActorWork()
+        XCTAssertEqual(interrupts.value, 0, "a stall is not speech")
+        XCTAssertEqual(controller.state, .speaking)
+    }
+
     func testUserPauseRemainsAuthoritativeAcrossAutomaticSuspension() async {
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
