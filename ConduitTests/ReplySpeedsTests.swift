@@ -6,6 +6,8 @@
 //  which reply's row shows which speed.
 //
 
+import SwiftUI
+import UIKit
 import XCTest
 @testable import Conduit
 
@@ -155,5 +157,60 @@ final class ReplySpeedsTests: XCTestCase {
 
     func testTheRouteNamesTheChat() {
         XCTAssertEqual(ReplySpeeds.route(sessionID: "20261127_abc"), "/api/plugins/conduit_push/sessions/reply-speeds?session_id=20261127_abc")
+    }
+
+    /// Issue 5634. A chat with no Kanban cards or processes has no background
+    /// strip to draw. The reader still has to run when this chat opens.
+    @MainActor
+    func testAnIdleChatWithoutBackgroundWorkLoadsItsReplyDetails() throws {
+        let defaults = makeScratchDefaults("ReplySpeedsTests")
+        defaults.set(true, forKey: ReplySpeeds.preferenceKey)
+        defaults.set(true, forKey: ReplySpeeds.providerPreferenceKey)
+        let dashboard = SavedDashboard(id: UUID(), label: "One", normalizedURL: "https://one.example")
+        let app = AppState(
+            defaults: defaults, loadSavedConnection: false,
+            dashboardRegistry: SavedDashboardRegistry(activeDashboardID: dashboard.id, dashboards: [dashboard]),
+            clearSessionPresentationCache: {}
+        )
+        app.notifierPlugin.state = .reported(version: nil, capabilities: [ReplySpeeds.capability])
+        let bridge = DashboardTicketBridge(baseURL: "https://one.example", dashboardID: dashboard.id)
+        bridge.webViewCanRun = { false }
+        bridge.backgroundIssuedCookies = [try XCTUnwrap(HTTPCookie(properties: [
+            .name: "session", .value: "test", .domain: "one.example", .path: "/"
+        ]))]
+        bridge.loadWithoutPageForTesting = { request in
+            let url = try XCTUnwrap(request.url)
+            var body: [String: Any] = [:]
+            if url.path == ReplySpeeds.path {
+                XCTAssertEqual(request.httpMethod, "GET")
+                XCTAssertEqual(url.query, "session_id=chat")
+                body = ["replies": [["row_id": 12, "tokens_per_s": 48.6, "providers": ["Example"]] as [String: Any]]]
+            }
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (try JSONSerialization.data(withJSONObject: body), response)
+        }
+        app.dashboardTicketBridge = bridge
+        app.activeSessionId = "chat"
+        app.isConnected = true
+        let reply = ChatMessage(id: "12", role: .assistant, content: "Saved", timestamp: "2", rowId: 12)
+        app.messages = [ChatMessage(id: "1", role: .user, content: "One", timestamp: "1"), reply]
+
+        let view = DormancyHarnessEnvironment.applying(ChatView().environmentObject(app)).defaultAppStorage(defaults)
+        let host = UIHostingController(rootView: view)
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            app.isConnected = false
+            app.dashboardTicketBridge = nil
+        }
+        XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: host.view, cap: 10) {
+            app.replySpeedsOnScreen != nil
+        }, "The chat must read reply details even with no work strip")
+        let row = ChatRowState(app)
+        XCTAssertEqual(row.replySpeed(for: reply), 48.6)
+        XCTAssertEqual(row.replyProviders(for: reply), ["Example"])
     }
 }
