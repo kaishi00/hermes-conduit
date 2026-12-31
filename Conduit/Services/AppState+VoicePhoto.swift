@@ -91,10 +91,11 @@ extension AppState {
     }
 
     /// The running call's conversation when its model takes pictures
-    /// (Gemini, Qwen); nil for every other call.
+    /// (Gemini, Qwen, or a vision-capable Local Live call); nil otherwise.
     private var livePhotoController: GeminiLiveConversationController? {
         if isGeminiLiveActive { return geminiLiveController }
         if isQwenLiveActive { return qwenLiveController }
+        if isLocalLiveActive, localLiveController.takesPhotos { return localLiveController }
         return nil
     }
 

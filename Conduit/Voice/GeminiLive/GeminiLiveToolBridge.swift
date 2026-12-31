@@ -1548,9 +1548,20 @@ final class GeminiLiveToolBridge {
 
     private func listResult() -> [String: String] {
         let visible = supervisor.listedJobs
+        let current = now()
         var result: [String: String] = ["summary": supervisor.statusSummary()]
         for (index, job) in visible.enumerated() {
-            result["job_\(index + 1)"] = "id=\(job.id.uuidString); title=\(job.title); status=\(Self.statusName(job.status))"
+            var line = "id=\(job.id.uuidString); title=\(job.title); status=\(Self.statusName(job.status))"
+            if let step = job.currentStep, !step.isEmpty, job.status.isActive {
+                line += "; step=\(step)"
+            }
+            if job.status.isActive {
+                let elapsed = max(0, Int(current.timeIntervalSince(job.startedAt)))
+                if elapsed > 0 {
+                    line += "; elapsed=\(elapsed)s"
+                }
+            }
+            result["job_\(index + 1)"] = line
         }
         return result
     }

@@ -276,7 +276,8 @@ struct SpeechServerSettingsView: View {
     private var hasChanges: Bool {
         let url = urlDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         return url != savedURL || !keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !changedNames.isEmpty || presetDrivesTurns != nil
+            || !changedNames.isEmpty || presetDrivesTurns != nil || presetOwnModel != nil
+            || presetProtocol != nil || presetVideo != nil
     }
 
     /// The names that differ from what the host has, by their config key
@@ -296,6 +297,25 @@ struct SpeechServerSettingsView: View {
     private var presetDrivesTurns: Bool? {
         guard let pickedPreset, let saved = status?.driveTurns, saved != pickedPreset.drivesTurns else { return nil }
         return pickedPreset.drivesTurns
+    }
+
+    private var presetOwnModel: Bool? {
+        guard let pickedPreset else { return nil }
+        let saved = status?.ownModel ?? false
+        return saved != pickedPreset.ownModel ? pickedPreset.ownModel : nil
+    }
+
+    private var presetProtocol: String? {
+        guard let pickedPreset else { return nil }
+        let wanted = pickedPreset.protocolName ?? ""
+        let saved = status?.protocolName ?? ""
+        return wanted != saved ? wanted : nil
+    }
+
+    private var presetVideo: Bool? {
+        guard let pickedPreset else { return nil }
+        let saved = status?.video ?? false
+        return saved != pickedPreset.video ? pickedPreset.video : nil
     }
 
     private func nameField(_ title: String, text: Binding<String>, example: String, identifier: String) -> some View {
@@ -435,14 +455,26 @@ struct SpeechServerSettingsView: View {
         }
         let names = changedNames
         let drivesTurns = presetDrivesTurns
+        let ownModel = presetOwnModel
+        let proto = presetProtocol
+        let video = presetVideo
         var sentNames: [String: String] = [:]
-        if !names.isEmpty || drivesTurns != nil {
-            let saved = await service.saveSpeechServer(names: names, drivesTurns: drivesTurns)
+        if !names.isEmpty || drivesTurns != nil || ownModel != nil || proto != nil || video != nil {
+            let saved = await service.saveSpeechServer(
+                names: names,
+                drivesTurns: drivesTurns,
+                ownModel: ownModel,
+                protocolName: proto,
+                video: video
+            )
             guard draftsProfile == profile else { return }
             if saved {
                 sentNames = names
                 pickedPreset = nil
                 pickedURL = nil
+                if ownModel != nil || video != nil {
+                    _ = await service.speechServerVoiceStatus()
+                }
             } else {
                 errorMessage = service.errorMessage ?? AppLocalization.string("Could not load voice settings to save this change.", table: .voice)
             }

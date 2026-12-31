@@ -1509,6 +1509,84 @@ extension HermesVoiceConfigurationServiceTests {
 
         XCTAssertEqual(groups, [.init(keys: ["VOICE_TOOLS_OPENAI_KEY", "OPENAI_API_KEY"], note: "OpenAI API key")])
     }
+
+    func testMiniCPMPresetAndOmniLocalLiveSettingsParseAndSaveExplicitly() async throws {
+        let presets = SpeechServerPreset.list(response: [
+            "presets": [[
+                "id": "minicpm-o-realtime",
+                "name": "MiniCPM-o 5.5 Realtime",
+                "url_hint": "ws://192.168.1.20:8000/v1/realtime",
+                "model": "minicpm-o5-5-realtime",
+                "needs_key": false,
+                "drive_turns": false,
+                "own_model": true,
+                "protocol": "map.realtime",
+                "video": true,
+            ]]
+        ])
+        let preset = try XCTUnwrap(presets.first)
+        XCTAssertTrue(preset.ownModel)
+        XCTAssertEqual(preset.protocolName, "map.realtime")
+        XCTAssertTrue(preset.video)
+
+        let voiceStatus = SpeechServerVoiceStatus(
+            response: [
+                "available": true,
+                "omni_direct": true,
+                "video": true,
+                "omni": [
+                    "audio_input": true,
+                    "vision": true,
+                    "speech_url": "http://192.168.1.20:8011/v1",
+                    "speech_model": "minicpm-o-5.5-speech",
+                    "speech_voice": "default",
+                    "speech_available": true,
+                ],
+                "front_model": [
+                    "configured": true,
+                    "available": true,
+                    "base_url": "http://192.168.1.20:8010/v1",
+                    "model": "minicpm-o-5.5",
+                    "has_key": false,
+                ],
+            ],
+            dashboardBaseURL: "https://hermes.local"
+        )
+        XCTAssertTrue(voiceStatus.omniDirect)
+        XCTAssertTrue(voiceStatus.video)
+        XCTAssertEqual(voiceStatus.omni?.audioInput, true)
+        XCTAssertEqual(voiceStatus.omni?.vision, true)
+        XCTAssertEqual(voiceStatus.omni?.speechURL, "http://192.168.1.20:8011/v1")
+
+        let requester = MockVoiceConfigurationRequester()
+        requester.routes = ["/api/config": ["voice": [String: Any]()]]
+        let service = HermesVoiceConfigurationService(requester: requester, profile: "default")
+
+        let savedPreset = await service.saveSpeechServer(
+            names: ["model": "minicpm-o5-5-realtime"],
+            drivesTurns: false,
+            ownModel: true,
+            protocolName: "map.realtime",
+            video: true
+        )
+        XCTAssertTrue(savedPreset)
+
+        // Turning omni switches off and clearing speech_url writes explicit false and "" (issue 3153).
+        let savedOmni = await service.saveLocalLiveFrontOmni(audioInput: false, vision: false, speechURL: "  ")
+        XCTAssertTrue(savedOmni)
+
+        let puts = requester.recorded.filter { $0.method == "PUT" && $0.path == "/api/config" }
+        XCTAssertEqual(puts.count, 2)
+        let speechPut = ((puts[0].body?["config"] as? [String: Any])?["voice"] as? [String: Any])?["speech_server"] as? [String: Any]
+        XCTAssertEqual(speechPut?["own_model"] as? Bool, true)
+        XCTAssertEqual(speechPut?["protocol"] as? String, "map.realtime")
+        XCTAssertEqual(speechPut?["video"] as? Bool, true)
+
+        let omniPut = (((puts[1].body?["config"] as? [String: Any])?["voice"] as? [String: Any])?["local_live"] as? [String: Any])?["front_model"] as? [String: Any]
+        XCTAssertEqual(omniPut?["audio_input"] as? Bool, false)
+        XCTAssertEqual(omniPut?["vision"] as? Bool, false)
+        XCTAssertEqual(omniPut?["speech_url"] as? String, "")
+    }
 }
 
 @MainActor

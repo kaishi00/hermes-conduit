@@ -67,6 +67,10 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     /// Agent mode (Live > Local): the fast model's instructions and tools,
     /// sent on each connection. Nil runs one Hermes turn per utterance.
     var agentSetup: (@MainActor () -> LocalLiveProtocol.AgentSetup?)?
+    /// Whether this profile's Local Live backend accepts live video and
+    /// still photo frames (`conduit.video.frame`).
+    var supportsVideo: (@MainActor () -> Bool) = { false }
+    var takesPhotos: Bool { supportsVideo() }
     /// Whether the current connection runs in agent mode.
     private var isAgent = false
     /// That mode, for the phone: what Hermes finds out mid-call (a finished
@@ -229,10 +233,19 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
             // the speech server's model is only a pipe to Hermes.
             onSent?()
             return
-        case .image:
-            // A speech server takes no pictures: questions about the photo
-            // go to Hermes with the chat's next turn.
-            onSent?()
+        case .image(let jpeg):
+            guard supportsVideo() else {
+                // A speech server without vision takes no pictures: questions
+                // about the photo go to Hermes with the chat's next turn.
+                onSent?()
+                return
+            }
+            guard state == .ready, socket != nil,
+                  let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: "photo")) else {
+                onFailure?()
+                return
+            }
+            enqueue([text], onSent: onSent, onFailure: onFailure)
             return
         case .audio, .audioStreamEnd, .textTurn:
             break
@@ -339,6 +352,20 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
         serverResponseActive = false
         cancelHeldTurnLimit()
         for turn in held { turn.onFailure?() }
+    }
+
+    /// Sends live video on/off state to the plugin's Local Live relay.
+    func sendLiveVideoState(active: Bool, source: String = "camera") {
+        guard state == .ready, socket != nil,
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoState(active: active, source: source)) else { return }
+        enqueue([text], onSent: nil, onFailure: nil)
+    }
+
+    /// Sends one 1 fps live video JPEG frame to the plugin's Local Live relay.
+    func sendLiveVideoFrame(_ jpeg: Data, source: String = "camera") {
+        guard supportsVideo(), state == .ready, socket != nil,
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: false, source: source)) else { return }
+        enqueue([text], onSent: nil, onFailure: nil)
     }
 
     /// The user stopped the reply: the server stops it, and one that shuts

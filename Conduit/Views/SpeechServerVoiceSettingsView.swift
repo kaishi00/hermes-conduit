@@ -44,6 +44,12 @@ struct SpeechServerVoiceSettingsView: View {
                         .foregroundStyle(.green)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("voice.speechServerVoice.ownModel")
+                } else if status.omniDirect, status.available {
+                    Label(AppLocalization.string("Your fast model listens and speaks directly, so no separate speech server setup is needed.", table: .voice), systemImage: "checkmark.circle.fill")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("voice.speechServerVoice.omniDirect")
                 } else if status.drivesTurns, status.available {
                     Label(AppLocalization.string("Hermes answers on this server, so there's nothing to set up on it. The Conduit plugin runs each turn and has the server read the reply aloud.", table: .voice), systemImage: "checkmark.circle.fill")
                         .scaledFont(.caption)
@@ -89,7 +95,7 @@ struct SpeechServerVoiceSettingsView: View {
                     .buttonStyle(.borderless)
                     .scaledFont(.footnote)
                 }
-                if !status.available || (status.modelAddress == nil && !status.drivesTurns) {
+                if !status.available || (status.modelAddress == nil && !status.drivesTurns && !status.omniDirect) {
                     Label(status.reason ?? AppLocalization.string("Your Hermes host didn't send a key.", table: .voice), systemImage: "exclamationmark.triangle.fill")
                         .scaledFont(.footnote)
                         .foregroundStyle(.orange)

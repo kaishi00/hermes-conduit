@@ -85,10 +85,12 @@ extension AppState {
                 if self.localLivePersonaLookup == lookup {
                     self.localLiveWebLookUps = webLookUps
                     self.localLivePersonality = self.voiceCallProfile == profile ? persona : nil
+                    self.localLiveVideoSupported = currentStatus.video
                 }
                 await hostTools
             } else if self.localLivePersonaLookup == lookup {
                 self.localLivePersonality = nil
+                self.localLiveVideoSupported = currentStatus.video
             }
             return .available(model: currentStatus.modelName)
         }
@@ -97,6 +99,8 @@ extension AppState {
     /// Personal text goes, and any lookup still running is dropped.
     private func dropLocalLivePersonality() {
         localLivePersonality = nil
+        localLiveVideoSupported = false
+        if localLiveVideoControllerCreated { localLiveVideoController.stop() }
         localLivePersonaLookup &+= 1
     }
 

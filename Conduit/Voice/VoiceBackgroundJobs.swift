@@ -234,6 +234,11 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     /// The saved ledger it belongs to (the dashboard and profile it was
     /// made on), so a profile change doesn't file it under the next one.
     var ledgerKey: String?
+    /// Latest live step label observed on Hermes' tool stream (`list_jobs`
+    /// and quiet background progress sync).
+    var currentStep: String?
+    /// When the last quiet background progress note went to the call.
+    var lastProgressNoteAt: Date?
 
     func owns(sessionID: String) -> Bool {
         guard !sessionID.isEmpty else { return false }
@@ -3892,6 +3897,15 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 jobs[index].waitingApproval = nil
                 jobs[index].waitingQuestion = nil
             }
+            if case .toolStart(_, _, let toolName, _, _) = event {
+                let step = Self.progressStepLabel(forTool: toolName ?? "")
+                jobs[index].currentStep = step
+                let baseline = before.lastProgressNoteAt ?? before.startedAt
+                if step != before.currentStep, now().timeIntervalSince(baseline) >= 12 {
+                    jobs[index].lastProgressNoteAt = now()
+                    queueChatNote(ChatNote(text: Self.backgroundProgressPrompt(title: jobs[index].title, step: step)))
+                }
+            }
         case .approval(_, let activity):
             jobs[index].status = .needsInput
             jobs[index].inputRequestDelivered = false
@@ -3970,6 +3984,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             jobs[index].heldCompletion = nil
             jobs[index].waitingApproval = nil
             jobs[index].waitingQuestion = nil
+            jobs[index].currentStep = nil
         }
         if jobs[index] != before {
             // Read before notifying: the host delivers the notice right away,
@@ -4264,6 +4279,20 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
 
     static let screenshotRemovedPrompt = "[Background only. The user removed the screenshot they shared: the chat's next turn won't carry one. Don't respond to this note now.]"
     static let photoRemovedPrompt = "[Background only. The user removed the photo they took: the chat's next turn won't carry it, and it's no longer there to talk about. Don't respond to this note now.]"
+
+    static func progressStepLabel(forTool rawName: String) -> String {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if name.contains("terminal") || name.contains("bash") || name.contains("exec") { return "running terminal commands" }
+        if name.contains("search") || name.contains("web") || name.contains("browser") { return "searching and browsing" }
+        if name.contains("read") || name.contains("grep") || name.contains("find") { return "inspecting files" }
+        if name.contains("write") || name.contains("edit") || name.contains("patch") { return "editing files" }
+        if name.contains("delegate") || name.contains("subagent") || name.contains("agent") { return "coordinating subagents" }
+        return name.isEmpty ? "working" : "running \(name)"
+    }
+
+    static func backgroundProgressPrompt(title: String, step: String) -> String {
+        "[Background progress only — do not speak or interrupt the user for this note. Hermes job \"\(title)\" is currently \(step). Use this only if the user asks how it's going or adds details for it.]"
+    }
 
     /// Removes and returns the oldest exchange waiting for the call.
     func takePendingChatContext() -> String? {

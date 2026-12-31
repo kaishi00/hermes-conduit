@@ -57,6 +57,8 @@ struct LiveVoiceCallSheet: View {
     /// Shows the Camera, which puts a photo on the call's chat
     /// (`AppState.addVoicePhoto`).
     var showsCamera = false
+    /// 1 fps live camera video controller for vision-capable Local Live calls.
+    var liveVideo: LocalLiveVideoController? = nil
     let onEnd: () -> Void
     let onRetry: () -> Void
     /// The voice mode menu under the title, and Switch voice on a failed
@@ -343,6 +345,10 @@ struct LiveVoiceCallSheet: View {
             }
             .padding(.horizontal, 24)
             .accessibilityElement(children: .combine)
+            if let liveVideo {
+                LocalLiveVideoPreviewCard(controller: liveVideo)
+                    .padding(.horizontal, 24)
+            }
             Spacer(minLength: 12)
             LiveVoiceQuickHint(jobs: jobs)
                 .padding(.horizontal, 24)
@@ -407,6 +413,11 @@ struct LiveVoiceCallSheet: View {
                 .accessibilityElement(children: .combine)
             }
             .layoutPriority(1)
+            if let liveVideo {
+                LocalLiveVideoPreviewCard(controller: liveVideo)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 10)
+            }
             Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 8 : 16)
             LiveVoiceQuickHint(jobs: jobs)
                 .padding(.horizontal, 24)
@@ -571,6 +582,9 @@ struct LiveVoiceCallSheet: View {
                     LiveVoiceCallPhotoButton(appState: appState)
                         .disabled(!canMute)
                 }
+                if let liveVideo, showsLiveVideo {
+                    LiveVoiceCallLiveVideoButton(controller: liveVideo, enabled: canMute)
+                }
             }
             LiveVoiceCallButton(
                 symbol: "text.bubble.fill",
@@ -599,12 +613,37 @@ struct LiveVoiceCallSheet: View {
     private var controlSlots: Int {
         let shared = 2 // Transcript, End
         if phase == .failed { return shared + 1 + (modeSwitch == nil ? 0 : 1) }
-        return shared + 2 + (onInterrupt == nil ? 0 : 1) + (callSpeaker.isShown ? 1 : 0) + (showsPhoto ? 1 : 0)
+        return shared + 2 + (onInterrupt == nil ? 0 : 1) + (callSpeaker.isShown ? 1 : 0) + (showsPhoto ? 1 : 0) + (showsLiveVideo ? 1 : 0)
     }
 
     /// The Camera, on a device that has one.
     private var showsPhoto: Bool {
         showsCamera && CameraCapture.isAvailable
+    }
+
+    private var showsLiveVideo: Bool {
+        liveVideo != nil && LocalLiveVideoController.isSupportedOnDevice
+    }
+}
+
+private struct LiveVoiceCallLiveVideoButton: View {
+    @ObservedObject var controller: LocalLiveVideoController
+    let enabled: Bool
+
+    var body: some View {
+        LiveVoiceCallButton(
+            symbol: controller.isStreaming ? "video.fill" : "video",
+            title: AppLocalization.string("Live video", table: .voice),
+            style: controller.isStreaming ? .selected : .normal,
+            voiceOverLabel: controller.isStreaming
+                ? AppLocalization.string("Stop live video", table: .voice)
+                : AppLocalization.string("Start live video", table: .voice),
+            voiceOverHint: AppLocalization.string("Shares 1 frame per second from your camera during this Local Live call", table: .voice),
+            action: { controller.toggle() }
+        )
+        .disabled(!enabled)
+        .accessibilityAddTraits(controller.isStreaming ? .isSelected : [])
+        .accessibilityIdentifier("voice.localLive.liveVideoButton")
     }
 }
 

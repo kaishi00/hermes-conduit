@@ -118,7 +118,7 @@ enum LocalLiveProtocol {
     /// model can't reach the user's things, Hermes can, and start_job
     /// answers as soon as the job runs (as on Grok Live). Written for the
     /// model, so not localized.
-    static let agentInstructions = "\nYou answer first on this call and Hermes does the real work, but to the user you are one assistant: never call yourself a front, a relay or a go-between, and never say you're passing something on. You can't see the user's email, messages, calendar and schedule, to-dos, health, bank or other accounts, files or systems yourself; Hermes can. Whenever the user asks you to check, read, find, send or do anything there (\"what's on my plate today?\" included), call start_job with their request instead of saying you can't, and never answer it from guesses." + GrokLiveProtocol.jobClaimInstructions
+    static let agentInstructions = "\nYou answer first on this call and Hermes does the real work, but to the user you are one assistant: never call yourself a front, a relay or a go-between, and never say you're passing something on. You can't see the user's email, messages, calendar and schedule, to-dos, health, bank or other accounts, files or systems yourself; Hermes can. Whenever the user asks you to check, read, find, send or do anything there (\"what's on my plate today?\" included), call start_job with their request instead of saying you can't, and never answer it from guesses. While Hermes is working on a job, keep the conversation natural: if a missing detail from the user or something newly shown on live video would help that running job, gather it briefly and pass it in with interrupt_job (or ask_thread) using kind \"add\" so Hermes folds it into its current work without starting over." + GrokLiveProtocol.jobClaimInstructions
 
     static func agentConfigure(_ setup: AgentSetup) -> [String: Any] {
         ["type": "conduit.agent", "instructions": setup.instructions, "tools": setup.functions.map(GrokLiveProtocol.functionTool)]
@@ -136,6 +136,23 @@ enum LocalLiveProtocol {
     /// attached chat).
     static func agentNote(_ text: String) -> [String: Any] {
         ["type": "conduit.agent.note", "text": text]
+    }
+
+    /// Tells the plugin whether 1 fps live video is active on this call.
+    static func videoState(active: Bool, source: String = "camera") -> [String: Any] {
+        ["type": "conduit.video.state", "active": active, "source": source]
+    }
+
+    /// Sends one 1 fps live video frame or a pinned one-shot still photo
+    /// (`pinned: true`) over `/local-live/socket`.
+    static func videoFrame(jpeg: Data, pinned: Bool = false, source: String = "camera") -> [String: Any] {
+        [
+            "type": "conduit.video.frame",
+            "data": jpeg.base64EncodedString(),
+            "mime_type": "image/jpeg",
+            "pinned": pinned,
+            "source": source,
+        ]
     }
 
     enum AgentFrame: Equatable, Sendable {

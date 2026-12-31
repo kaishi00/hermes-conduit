@@ -457,6 +457,8 @@ struct SpeechServerStatus: Equatable {
     var model: String?
     var voice: String?
     var transcriptionModel: String?
+    var protocolName: String?
+    var video = false
     var namesItsModel = false
     var reason: String?
     var pluginMissing: Bool
@@ -507,6 +509,8 @@ struct SpeechServerStatus: Equatable {
         model = (response["model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         voice = (response["voice"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         transcriptionModel = (response["transcription_model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        protocolName = (response["protocol"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        video = response["video"] as? Bool ?? false
         reason = (response["reason"] as? String ?? response["detail"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         pluginMissing = false
     }
@@ -522,6 +526,8 @@ struct SpeechServerTestResult: Equatable {
     /// of server the Hermes answers switch is for. Nil where it doesn't say.
     var serverModel: String?
     var answersAlone: Bool?
+    var serverProtocol: String?
+    var video = false
 
     init(connected: Bool, latencyMilliseconds: Int?, reason: String?) {
         self.connected = connected
@@ -536,6 +542,8 @@ struct SpeechServerTestResult: Equatable {
         let abilities = response["abilities"] as? [String: Any]
         serverModel = (abilities?["model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         answersAlone = abilities?["answers_alone"] as? Bool
+        serverProtocol = (abilities?["protocol"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        video = abilities?["video"] as? Bool ?? false
     }
 
     var message: String {

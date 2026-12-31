@@ -342,6 +342,7 @@ struct GeminiLiveVoiceSheet: View {
             // A call still waiting on Hermes has no chat to add a photo to,
             // and the Token Plan's qwen-audio takes voice only.
             showsCamera: !isWaiting && controller.takesPhotos,
+            liveVideo: (!isWaiting && engine == .local && controller.takesPhotos) ? appState.localLiveVideoController : nil,
             onEnd: onClose,
             onRetry: onRetry,
             // A call still waiting on Hermes has no mode to move yet; one on

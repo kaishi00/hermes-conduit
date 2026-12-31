@@ -158,7 +158,13 @@ call's chat, the same way GPT-Live works. Set the fast model's address,
 model and key in step 3 of that screen. A model that thinks before it answers
 is slow to start talking: set **Thinking** to Off there (it shows once the
 plugin on your Hermes host has the setting), or leave it on Model default if
-the model's server refuses that. A provider that asks for a header
+the model's server refuses that. With an omni fast model (for example
+MiniCPM-o 5.5 on Hyperflare), turn on **Send audio directly to model** and
+**See live video and photos** there so the model hears your spoken audio and
+sees 1 fps camera frames or shared photos directly; if you also set **Speech
+address** to an OpenAI-compatible `/audio/speech` server (such as a second
+`flare run` process serving `minicpm-o-5.5-speech`), Local Live runs directly
+over HTTP without a separate WebSocket speech server. A provider that asks for a header
 of its own takes it from `headers` in the config file, as the
 [notifier's README](https://github.com/kaishi00/hermes-conduit-notifier#agent-mode-a-fast-model-in-front-of-hermes-plugin-049)
 shows. Without a fast model, Hermes answers
@@ -169,11 +175,14 @@ Watch, Hermes still answers each turn itself.
 
 ### The speech server's own model as the fast model
 
-A hosted realtime model can hold the call itself instead of a separate fast
+A hosted or local realtime model (including **MiniCPM-o 5.5 Realtime** over
+`map.realtime`, offered under **Known servers**) can hold the call itself instead of a separate fast
 model, the way Grok Live's model does. With plugin 0.175 or later, turn on
-**The speech server's own model answers** in step 3 of **Live > Local**. The
+**The speech server's own model answers** in step 3 of **Live > Local**
+(picking **MiniCPM-o 5.5 Realtime** turns it on for you when you save). The
 plugin then gives the server the call's instructions and tools when the call
-connects: its model listens, answers and speaks, and hands real work to
+connects: its model listens, answers and speaks, sees live 1 fps camera frames
+or photos when the server supports video, and hands real work to
 Hermes as jobs, with their cards in the call's chat. The call's
 instructions go to that service, with the profile's SOUL.md when **Use
 Hermes personality** is on. It takes the place of the fast model, so none

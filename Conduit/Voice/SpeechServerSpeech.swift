@@ -459,6 +459,28 @@ struct LocalLiveFrontModelStatus: Equatable {
     }
 }
 
+/// Multimodal and direct-speech options on Local Live's fast model (`omni` on
+/// `/local-live/status`); nil from a plugin before `local-live-omni`.
+struct LocalLiveOmniStatus: Equatable {
+    var audioInput: Bool
+    var vision: Bool
+    var speechURL: String?
+    var speechModel: String?
+    var speechVoice: String?
+    var speechAvailable: Bool
+    var speechReason: String?
+
+    init(response: [String: Any]) {
+        audioInput = response["audio_input"] as? Bool ?? false
+        vision = response["vision"] as? Bool ?? false
+        speechURL = (response["speech_url"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        speechModel = (response["speech_model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        speechVoice = (response["speech_voice"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        speechAvailable = response["speech_available"] as? Bool ?? false
+        speechReason = (response["speech_reason"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
 struct SpeechServerVoiceStatus: Equatable {
     var available: Bool
     var reason: String?
@@ -489,6 +511,14 @@ struct SpeechServerVoiceStatus: Equatable {
     var pluginOff = false
     /// Local's fast model (agent mode); nil from a plugin before it.
     var frontModel: LocalLiveFrontModelStatus?
+    /// Multimodal & direct-speech capabilities of Local's fast model.
+    var omni: LocalLiveOmniStatus?
+    /// True when Local Live runs directly over HTTP/SSE (`front_model` +
+    /// `speech_url`) without a separate WebSocket speech server.
+    var omniDirect = false
+    /// True when the active Local Live backend accepts live 1 fps video and
+    /// still photo frames.
+    var video = false
     /// Hermes didn't answer; `reason` says why. The fast model shown stays
     /// (#1533).
     var readFailed = false
@@ -540,6 +570,9 @@ struct SpeechServerVoiceStatus: Equatable {
         answersAlone = response["answers_alone"] as? Bool ?? false
         pluginMissing = false
         frontModel = (response["front_model"] as? [String: Any]).map(LocalLiveFrontModelStatus.init(response:))
+        omni = (response["omni"] as? [String: Any]).map(LocalLiveOmniStatus.init(response:))
+        omniDirect = response["omni_direct"] as? Bool ?? false
+        video = response["video"] as? Bool ?? false
     }
 
     /// `baseURL` (the dashboard, maybe with a path prefix) joined with the

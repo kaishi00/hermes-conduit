@@ -23,6 +23,12 @@ struct SpeechServerPreset: Equatable, Identifiable {
     var needsKey: Bool
     /// The server has a model of its own, so Hermes answers starts on.
     var drivesTurns: Bool
+    /// The server holds Live > Local calls with its own model.
+    var ownModel: Bool
+    /// Optional realtime wire protocol (for example `map.realtime`).
+    var protocolName: String?
+    /// Whether the server accepts live 1 fps video and still photos.
+    var video: Bool
 
     init?(response: [String: Any]) {
         guard let id = response["id"] as? String, !id.isEmpty,
@@ -39,6 +45,9 @@ struct SpeechServerPreset: Equatable, Identifiable {
         transcriptionModel = text("transcription_model")
         needsKey = response["needs_key"] as? Bool ?? false
         drivesTurns = response["drive_turns"] as? Bool ?? false
+        ownModel = response["own_model"] as? Bool ?? false
+        protocolName = text("protocol")
+        video = response["video"] as? Bool ?? false
     }
 
     static func list(response: [String: Any]) -> [SpeechServerPreset] {

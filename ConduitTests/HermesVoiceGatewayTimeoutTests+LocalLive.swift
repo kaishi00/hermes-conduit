@@ -1521,3 +1521,80 @@ extension AppStateVoiceCapabilityTests {
         XCTAssertTrue(roundTrip.localLiveEnabled)
     }
 }
+
+@MainActor
+extension HermesVoiceGatewayTimeoutTests {
+    func testLocalLiveVideoProtocolAndSessionFrames() async throws {
+        let state = LocalLiveProtocol.videoState(active: true, source: "camera")
+        XCTAssertEqual(state["type"] as? String, "conduit.video.state")
+        XCTAssertEqual(state["active"] as? Bool, true)
+        XCTAssertEqual(state["source"] as? String, "camera")
+
+        let sampleJPEG = Data([0xFF, 0xD8, 0xFF, 0xD9])
+        let frame = LocalLiveProtocol.videoFrame(jpeg: sampleJPEG, pinned: true, source: "photo")
+        XCTAssertEqual(frame["type"] as? String, "conduit.video.frame")
+        XCTAssertEqual(frame["pinned"] as? Bool, true)
+        XCTAssertEqual(frame["source"] as? String, "photo")
+        XCTAssertEqual(frame["data"] as? String, sampleJPEG.base64EncodedString())
+
+        let (session, sockets) = makeLocalLiveSession()
+        var videoAllowed = false
+        session.supportsVideo = { videoAllowed }
+        session.start()
+        await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
+        let socket = try XCTUnwrap(sockets().first)
+        socket.deliver(["type": "session.updated", "session": [String: Any]()])
+        try await passLocalLiveReadiness(socket, session: session)
+        socket.deliver(["type": "response.done"])
+
+        // When supportsVideo is false, images are dropped silently.
+        let countBefore = socket.sent.count
+        var sentWithoutVideo = false
+        session.send(.image(jpeg: sampleJPEG), onSent: { sentWithoutVideo = true }, onFailure: nil)
+        XCTAssertTrue(sentWithoutVideo)
+        XCTAssertEqual(socket.sent.count, countBefore)
+
+        // When supportsVideo is true, pinned photos and 1 fps live frames stream as conduit.video.* frames.
+        videoAllowed = true
+        XCTAssertTrue(session.takesPhotos)
+        session.sendLiveVideoState(active: true, source: "camera")
+        session.sendLiveVideoFrame(sampleJPEG, source: "camera")
+        session.send(.image(jpeg: sampleJPEG), onSent: nil, onFailure: nil)
+        await localLiveSettle(until: { socket.sent.count >= countBefore + 3 })
+        let tail = Array(socket.sent.suffix(3))
+        XCTAssertEqual(tail.map { $0["type"] as? String }, ["conduit.video.state", "conduit.video.frame", "conduit.video.frame"])
+        XCTAssertEqual(tail[1]["pinned"] as? Bool, false)
+        XCTAssertEqual(tail[2]["pinned"] as? Bool, true)
+        session.stop()
+    }
+
+    func testLocalLiveSyntheticVideoCaptureEmitsBoundedJPEGFramesAndStopsCleanly() async throws {
+        let video = LocalLiveVideoController()
+        var states: [(Bool, String)] = []
+        var frames: [Data] = []
+        video.onStateChanged = { active, source in states.append((active, source)) }
+        video.onFrame = { jpeg, _ in frames.append(jpeg) }
+
+        video.start()
+        XCTAssertTrue(video.isStreaming)
+        await localLiveSettle(until: { !frames.isEmpty })
+        let first = try XCTUnwrap(frames.first)
+        XCTAssertLessThanOrEqual(first.count, LiveVoicePhotoFrame.maximumBytes)
+        XCTAssertNotNil(video.previewImage)
+
+        video.flipCamera()
+        XCTAssertEqual(video.cameraPosition, .front)
+        video.stop()
+        XCTAssertFalse(video.isStreaming)
+        XCTAssertNil(video.previewImage)
+        XCTAssertEqual(states.map(\.0), [true, false])
+    }
+
+    func testBackgroundProgressStepLabelsCategorizeHermesTools() {
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "terminal"), "running terminal commands")
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "read_file"), "inspecting files")
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "edit_file"), "editing files")
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "web_search"), "searching and browsing")
+        XCTAssertEqual(VoiceBackgroundJobSupervisor.progressStepLabel(forTool: "delegate_task"), "coordinating subagents")
+    }
+}
