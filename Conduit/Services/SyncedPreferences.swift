@@ -39,6 +39,10 @@ struct SyncedPreferenceSlot {
         /// `{sort, order}` object keeps this device's sort and merges `order`
         /// the same way.
         case appendHostNames
+        /// A map whose `write` merges item by item, the newer of each
+        /// staying. What this device has that the host's copy lacks (another
+        /// device's whole map replaced it) is owed to the host.
+        case newestPerItem
     }
 
     let key: String
@@ -242,6 +246,12 @@ enum SyncedPreferencesEngine {
                         // hasn't changed its copy: reorders, sort changes and
                         // removed names all reach it.
                         slot.write(value)
+                    }
+                case .newestPerItem:
+                    if canonical(value) != current {
+                        slot.write(value)
+                        // Out of the ledger, so the next sync uploads it.
+                        owesUpload = canonical(slot.read()) != canonical(value)
                     }
                 }
             }

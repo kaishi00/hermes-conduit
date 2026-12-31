@@ -675,7 +675,7 @@ struct PageViewerSheet: View {
     }
 
     static func versionTitle(_ version: PageVersion, current: Int?) -> String {
-        var parts = [AppLocalization.string("Version \(String(version.number))", table: .chat)]
+        var parts = [AppLocalization.string("Version \(String(version.number))")]
         if version.number == current { parts.append(AppLocalization.string("Current")) }
         if let date = version.createdAt {
             parts.append(date.formatted(.dateTime.month(.abbreviated).day().hour().minute()

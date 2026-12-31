@@ -224,6 +224,7 @@ extension AppState {
         }
         slots.append(hiddenChatProjectsSlot)
         slots.append(hiddenChatSourcesSlot)
+        slots.append(studioRoomsSlot)
         slots.append(voicePreferencesSlot)
         slots.append(savedDashboardsSlot)
         slots.append(pinnedChatOrderSlot)
@@ -260,6 +261,19 @@ extension AppState {
                 )
                 defaults.set(stored, forKey: HiddenChatProjects.key)
             }
+        )
+    }
+
+    /// How each Studio film's Room is kept (Opens first, the order, hidden
+    /// agents), for this dashboard's films. Each film carries when it was
+    /// last changed, so the newer choice wins whichever copy arrives last.
+    private var studioRoomsSlot: SyncedPreferenceSlot {
+        let dashboard = Self.dashboardPreferenceBucket(activeDashboardID)
+        return SyncedPreferenceSlot(
+            key: StudioRoomChoicesStore.syncKey,
+            read: { StudioRoomChoicesStore.shared.synced(dashboard: dashboard) },
+            write: { StudioRoomChoicesStore.shared.takeSynced($0, dashboard: dashboard) },
+            merge: .newestPerItem
         )
     }
 

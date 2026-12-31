@@ -24,7 +24,7 @@ struct StudioFilesFixtureView: View {
         if ProcessInfo.processInfo.arguments.contains(Self.shelfArgument) {
             if let summary = StudioFilmSummary(["id": Self.filmID, "title": "Fixture film"]) {
                 NavigationStack {
-                    V2StudioFilmPage(client: Self.client, summary: summary, openChat: { _, _ in }, leave: { _ in })
+                    V2StudioFilmPage(client: Self.client, summary: summary, dashboard: "fixture", openChat: { _, _ in }, leave: { _ in })
                 }
             }
         } else if let chat {

@@ -3226,7 +3226,7 @@ private struct BotRosterMenu: View {
             }
             Button(action: actions.toggleHidden) {
                 Label(
-                    bot.isHiddenByMeta ? AppLocalization.string("Unhide", table: .bots) : AppLocalization.string("Hide", table: .bots),
+                    bot.isHiddenByMeta ? AppLocalization.string("Unhide") : AppLocalization.string("Hide"),
                     systemImage: bot.isHiddenByMeta ? "eye" : "eye.slash"
                 )
             }

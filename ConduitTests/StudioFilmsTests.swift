@@ -362,7 +362,7 @@ final class StudioFilmsTests: XCTestCase {
         let stub = StudioStub()
         let sent: [String: Any] = ["id": "e3", "at": 1, "act": ["op": "submit"], "state": "waiting"]
         stub.answers["POST \(base)/a1b2c3d4e5/act"] = .success(["ok": true, "entry": sent])
-        let entry = try await stub.client().act("a1b2c3d4e5", StudioFilmsClient.submitAll(), seen: 12.5)
+        let entry = try await stub.client().act("a1b2c3d4e5", StudioFilmsClient.submitAll(to: nil), seen: 12.5)
         XCTAssertEqual(entry?.id, "e3")
         let body = try XCTUnwrap(stub.requests.last?.body)
         XCTAssertEqual(body["seen"] as? Double, 12.5)
@@ -531,6 +531,215 @@ final class StudioFilmsTests: XCTestCase {
         let toolsOnly = film.agents.filter { $0.talk == .toolsOnly }
         XCTAssertEqual(StudioRoomPick.shown(toolsOnly, picked: nil)?.id, "mcp")
         XCTAssertNil(StudioRoomPick.shown([], picked: nil))
+    }
+
+    // MARK: Which Cut is on screen
+
+    func testWatchNamesTheVersionOfTheCutInThePlayerOnly() throws {
+        let cut = try XCTUnwrap(StudioCut(["key": "w8", "file": "cuts/working-8.mp4", "frames": 240, "fps": 24,
+                                           "version": 8, "at": 1_765_000_000_000]))
+        let version = StudioWords.version(8)
+        XCTAssertTrue(version.contains("8"))
+        XCTAssertEqual(StudioWords.cut(cut, approved: false, loaded: true),
+                       "\(AppLocalization.string("Working Cut")) · \(version)")
+        XCTAssertEqual(StudioWords.cut(cut, approved: true, loaded: true),
+                       "\(AppLocalization.string("Approved Cut")) · \(version)")
+        // still loading: the new number never stands over the picture from before
+        XCTAssertEqual(StudioWords.cut(cut, approved: false, loaded: false), AppLocalization.string("Working Cut"))
+        // a note says the version it was begun on
+        XCTAssertTrue(StudioWords.note(at: 80, on: cut).hasSuffix(" · \(version)"))
+    }
+
+    func testACutFromAStudioThatDoesntNumberThemSaysWhenItWasMade() throws {
+        let millis = try XCTUnwrap(StudioCut(["file": "a.mp4", "at": 1_765_000_000_000]))
+        let seconds = try XCTUnwrap(StudioCut(["file": "a.mp4", "at": 1_765_000_000]))
+        XCTAssertNil(millis.version)
+        XCTAssertEqual(millis.made, Date(timeIntervalSince1970: 1_765_000_000))
+        XCTAssertEqual(seconds.made, millis.made)
+        XCTAssertNotNil(StudioWords.version(millis))
+        let neither = try XCTUnwrap(StudioCut(["file": "a.mp4", "version": 0]))
+        XCTAssertNil(StudioWords.version(neither))
+        XCTAssertEqual(StudioWords.cut(neither, approved: false, loaded: true), AppLocalization.string("Working Cut"))
+    }
+
+    func testAChangeSaysTheVersionItWasWrittenOn() throws {
+        let change = try XCTUnwrap(StudioChange(["id": "c", "text": "Hold", "seenIn": "Working Cut", "cutVersion": 7,
+                                                 "cutFrames": [48, 48], "fps": 24]))
+        XCTAssertEqual(StudioWords.place(change), "Working Cut · \(StudioWords.version(7)) · \(StudioWords.clock(2))")
+        XCTAssertNil(StudioWords.place(try XCTUnwrap(StudioChange(["id": "c", "text": "Warmer"]))))
+    }
+
+    // MARK: How the person keeps a film's Room
+
+    private func agent(_ id: String, _ name: String? = nil, state: String = "idle", live: Bool = true) throws -> StudioAgent {
+        try XCTUnwrap(StudioAgent(["id": id, "name": name ?? id, "kind": "codex", "state": state, "live": live], film: "Duel"))
+    }
+
+    private func roomStore(_ now: @escaping () -> Date = { Date(timeIntervalSince1970: 1000) }) throws -> (StudioRoomChoicesStore, UserDefaults) {
+        let name = "StudioRoomChoices.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return (StudioRoomChoicesStore(defaults: defaults, now: now), defaults)
+    }
+
+    func testTheRoomOpensOnTheAgentChosenWhicheverWasViewedLast() throws {
+        let agents = [try agent("trial"), try agent("coordinator"), try agent("editor")]
+        var choices = StudioRoomChoices()
+        choices.open(on: agents[1])
+        XCTAssertEqual(StudioRoomPick.shown(agents, picked: "editor", choices)?.id, "editor", "a tap still shows another")
+        XCTAssertEqual(StudioRoomPick.shown(agents, picked: nil, choices)?.id, "coordinator", "the Room opened again")
+        choices.open(on: nil)
+        XCTAssertEqual(StudioRoomPick.shown(agents, picked: nil, choices)?.id, "trial")
+    }
+
+    func testTheChosenAgentIsKeptWhenItJoinsAgainUnderAnotherID() throws {
+        var choices = StudioRoomChoices()
+        choices.open(on: try agent("old", "Claude Code"))
+        let back = try agent("new", "Claude Code")
+        XCTAssertEqual(choices.opener([try agent("x"), back])?.id, "new")
+        XCTAssertNil(choices.opener([back, try agent("other", "Claude Code")]), "two of the name are never guessed between")
+        XCTAssertEqual(choices.opener([back, try agent("old", "Claude Code")])?.id, "old")
+    }
+
+    func testAHiddenAgentLeavesTheListAndComesBackWhereItWas() throws {
+        let agents = [try agent("a"), try agent("b"), try agent("c")]
+        var choices = StudioRoomChoices()
+        choices.open(on: agents[1])
+        choices.hide(agents[1], among: agents)
+        XCTAssertEqual(choices.shown(agents).map(\.id), ["a", "c"])
+        XCTAssertNil(choices.first, "the Room no longer opens on it")
+        XCTAssertEqual(StudioRoomPick.shown(agents, picked: "b", choices)?.id, "a", "its conversation goes from view too")
+        choices.unhide(agents[1])
+        XCTAssertEqual(choices.shown(agents).map(\.id), ["a", "b", "c"])
+        for agent in agents { choices.hide(agent, among: agents) }
+        XCTAssertNil(StudioRoomPick.shown(agents, picked: nil, choices))
+        XCTAssertNil(StudioRoomPick.sendsTo(agents, choices))
+    }
+
+    func testTheAgentsKeepThePersonsOrderAndANewOneComesLast() throws {
+        let agents = [try agent("a"), try agent("b"), try agent("c")]
+        var choices = StudioRoomChoices()
+        choices.hide(agents[0], among: agents)
+        choices.move(fromOffsets: IndexSet(integer: 1), toOffset: 0, among: agents)
+        XCTAssertEqual(choices.shown(agents).map(\.id), ["c", "b"])
+        choices.unhide(agents[0])
+        XCTAssertEqual(choices.shown([try agent("new")] + agents).map(\.id), ["c", "b", "a", "new"])
+    }
+
+    func testSendAllGoesToTheAgentTheRoomOpensOnElseOneThatCanTakeIt() throws {
+        let agents = [try agent("left", state: "gone", live: false), try agent("tools", live: false), try agent("live")]
+        var choices = StudioRoomChoices()
+        XCTAssertEqual(StudioRoomPick.sendsTo(agents, choices)?.id, "live")
+        XCTAssertEqual(StudioRoomPick.sendsTo(Array(agents.prefix(2)), choices)?.id, "tools")
+        XCTAssertNil(StudioRoomPick.sendsTo(Array(agents.prefix(1)), choices))
+        choices.open(on: agents[1])
+        XCTAssertEqual(StudioRoomPick.sendsTo(agents, choices)?.id, "tools")
+        XCTAssertEqual(StudioFilmsClient.submitAll(to: agents[1])["to"] as? String, "tools")
+    }
+
+    func testARoomsChoicesAreKeptByFilmAndDashboardAcrossLaunches() throws {
+        let (store, defaults) = try roomStore()
+        let coordinator = try agent("coordinator")
+        store.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: coordinator) }
+        let again = StudioRoomChoicesStore(defaults: defaults)
+        XCTAssertEqual(again.choices(dashboard: "home", film: "a1b2c3d4e5").first?.id, "coordinator")
+        XCTAssertEqual(again.choices(dashboard: "home", film: "f6e5d4c3b2"), StudioRoomChoices())
+        XCTAssertEqual(again.choices(dashboard: "work", film: "a1b2c3d4e5"), StudioRoomChoices())
+    }
+
+    func testTheNewerOfTwoDevicesChoicesWinsFilmByFilm() throws {
+        let (phone, _) = try roomStore { Date(timeIntervalSince1970: 1000) }
+        let (pad, _) = try roomStore { Date(timeIntervalSince1970: 2000) }
+        let one = try agent("one"), two = try agent("two")
+        phone.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: one) }
+        phone.change(dashboard: "home", film: "f6e5d4c3b2") { $0.open(on: one) }
+        pad.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: two) }
+        let fromPhone = phone.synced(dashboard: "home"), fromPad = pad.synced(dashboard: "home")
+        phone.takeSynced(fromPad, dashboard: "home")
+        pad.takeSynced(fromPhone, dashboard: "home")
+        XCTAssertEqual(phone.rooms, pad.rooms)
+        XCTAssertEqual(phone.choices(dashboard: "home", film: "a1b2c3d4e5").first?.id, "two")
+        // a host that has none, or one with a value that isn't ours, changes nothing here
+        phone.takeSynced(nil, dashboard: "home")
+        phone.takeSynced(["a1b2c3d4e5": "x", "../x": ["at": 9000]], dashboard: "home")
+        XCTAssertEqual(phone.rooms, pad.rooms)
+        // undone on one device, it's undone on the other
+        pad.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: nil) }
+        phone.takeSynced(pad.synced(dashboard: "home"), dashboard: "home")
+        XCTAssertNil(phone.choices(dashboard: "home", film: "a1b2c3d4e5").first)
+    }
+
+    /// Two devices changed different films before either synced: the second
+    /// upload replaced the first's map, and the first one's next sync puts
+    /// its film back on the host.
+    func testAFilmAnotherDevicesUploadDroppedIsOwedToTheHost() throws {
+        let (phone, _) = try roomStore { Date(timeIntervalSince1970: 1000) }
+        let (pad, _) = try roomStore { Date(timeIntervalSince1970: 2000) }
+        let one = try agent("one")
+        phone.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: one) }
+        let slot = SyncedPreferenceSlot(
+            key: StudioRoomChoicesStore.syncKey,
+            read: { phone.synced(dashboard: "home") },
+            write: { phone.takeSynced($0, dashboard: "home") },
+            merge: .newestPerItem
+        )
+        let sent = [slot.key: try XCTUnwrap(slot.read())]
+        var ledger = SyncedPreferencesEngine.apply(host: sent, slots: [slot], uploaded: [slot.key], ledger: nil)
+        XCTAssertTrue(SyncedPreferencesEngine.changes(slots: [slot], ledger: ledger, host: nil, start: .useHost).isEmpty)
+
+        pad.change(dashboard: "home", film: "f6e5d4c3b2") { $0.open(on: one) }
+        let padsOnly = [slot.key: try XCTUnwrap(pad.synced(dashboard: "home")) as Any]
+        ledger = SyncedPreferencesEngine.apply(host: padsOnly, slots: [slot], uploaded: [], ledger: ledger)
+        let owed = SyncedPreferencesEngine.changes(slots: [slot], ledger: ledger, host: nil, start: .useHost)
+        XCTAssertEqual((owed[slot.key] as? [String: Any]).map { Set($0.keys) }, ["a1b2c3d4e5", "f6e5d4c3b2"])
+        // the host has both: nothing more to send
+        ledger = SyncedPreferencesEngine.apply(host: owed, slots: [slot], uploaded: Set(owed.keys), ledger: ledger)
+        XCTAssertTrue(SyncedPreferencesEngine.changes(slots: [slot], ledger: ledger, host: nil, start: .useHost).isEmpty)
+    }
+
+    func testAnAgentAwayWhileTheOrderChangesKeepsAPlaceInIt() throws {
+        let one = try agent("one"), two = try agent("two"), new = try agent("new")
+        let long = String(repeating: "n", count: 70)
+        let away = try agent("away", long), back = try agent("back", long)
+        var choices = StudioRoomChoices(order: [one, away, two].map(StudioRoomChoices.Agent.init))
+        choices.move(fromOffsets: [1], toOffset: 0, among: [one, two])
+        XCTAssertEqual(choices.arranged([new, one, two, away]).map(\.id), ["two", "one", "away", "new"])
+        // a long name is still its own when it joins under another id
+        XCTAssertEqual(choices.arranged([new, one, two, back]).map(\.id), ["two", "one", "back", "new"])
+        choices.open(on: away)
+        XCTAssertEqual(choices.opener([one, back])?.id, "back")
+        // two of its name are never guessed between, nor once one is hidden
+        let twin = try agent("twin", long)
+        XCTAssertNil(choices.opener([one, back, twin]))
+        choices.hide(twin, among: [one, back, twin])
+        XCTAssertNil(choices.opener([one, back, twin]))
+    }
+
+    func testSigningOutForgetsADashboardsRooms() throws {
+        let (store, defaults) = try roomStore()
+        let one = try agent("one")
+        store.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: one) }
+        store.change(dashboard: "work", film: "a1b2c3d4e5") { $0.open(on: one) }
+        store.forget(dashboard: "home")
+        XCTAssertEqual(Array(StudioRoomChoicesStore(defaults: defaults).rooms.keys), ["work"])
+        // so the next sign-in takes the host's copy
+        XCTAssertTrue(AppState.dashboardScopedSyncKeys.contains("studio.rooms"))
+    }
+
+    func testWhatsSyncedStaysUnderTheHostsLimit() throws {
+        var clock = 0.0
+        let (store, _) = try roomStore { clock += 1; return Date(timeIntervalSince1970: clock) }
+        let agents = try (0..<20).map { try agent("agent-\($0)", "エージェント\($0)") }
+        for film in 0..<60 {
+            store.change(dashboard: "home", film: "film-\(1000 + film)") {
+                for agent in agents { $0.hide(agent, among: agents) }
+            }
+        }
+        let synced = try XCTUnwrap(store.synced(dashboard: "home"))
+        XCTAssertLessThanOrEqual(try JSONSerialization.data(withJSONObject: synced).count, StudioRoomChoicesStore.maxSyncedBytes)
+        XCTAssertNotNil(synced["film-1059"], "the film changed last goes first")
+        XCTAssertNil(synced["film-1000"])
+        XCTAssertEqual(store.rooms["home"]?.count, 60, "the rest stay on this device")
     }
 
     func testAnActTooLongForTheFilmIsRefusedBeforeItGoesNotCut() async throws {
