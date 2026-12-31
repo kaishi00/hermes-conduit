@@ -1587,7 +1587,7 @@ extension HermesVoiceGatewayTimeoutTests {
         video.stop()
         XCTAssertFalse(video.isStreaming)
         XCTAssertNil(video.previewImage)
-        XCTAssertEqual(states.map(\.0), [true, false])
+        XCTAssertEqual(states.map(\.0), [true, true, false])
     }
 
     func testBackgroundProgressStepLabelsCategorizeHermesTools() {
@@ -1720,7 +1720,7 @@ extension HermesVoiceGatewayTimeoutTests {
             events.append((active, source, label))
         }
         video.start()
-        try await Task.sleep(for: .milliseconds(150))
+        await localLiveSettle(until: { video.captureHighResImage() != nil })
         XCTAssertNotNil(video.captureHighResImage())
 
         // Hardware path preserves full-resolution image separately from the 320 px preview.

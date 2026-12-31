@@ -134,13 +134,14 @@ final class LocalLiveVideoController: ObservableObject {
 
     func freezeAndSendSnapshot() {
         guard canFreezeSnapshot, let image = captureHighResImage(), let onFreezeSnapshot else { return }
+        let generation = captureGeneration
         errorMessage = nil
         isFreezingSnapshot = true
         Task { @MainActor [weak self] in
             let err = await onFreezeSnapshot(image)
             guard let self else { return }
             self.isFreezingSnapshot = false
-            if let err, !err.isEmpty {
+            if let err, !err.isEmpty, self.captureGeneration == generation {
                 self.errorMessage = err
                 UIAccessibility.post(notification: .announcement, argument: err)
             }
