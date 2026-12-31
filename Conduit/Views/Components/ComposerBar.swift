@@ -1068,6 +1068,13 @@ struct ComposerBar: View {
         }
         .sheet(item: $editingQuote) { target in
             if let quotes = replyReference?.quotes, quotes.indices.contains(target.index) {
+                let otherQuotesHaveComment = quotes.enumerated().contains { idx, item in
+                    idx != target.index && item.hasComment
+                }
+                let canSendWithoutComment = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || !attachments.isEmpty
+                    || pendingScreenshot != nil
+                    || otherQuotesHaveComment
                 ComposerQuoteCommentSheet(
                     number: target.index + 1,
                     quote: quotes[target.index],
@@ -1078,7 +1085,12 @@ struct ComposerBar: View {
                         withAnimation(reduceMotion ? nil : ConduitMotion.response) {
                             replyReference = replyReference?.removingQuote(at: target.index)
                         }
-                    }
+                    },
+                    canSendWithoutComment: canSendWithoutComment,
+                    onSend: chat.composerIsEnabled && !dictation.isActive ? { comment in
+                        replyReference = replyReference?.commenting(comment, at: target.index)
+                        submit()
+                    } : nil
                 )
             }
         }

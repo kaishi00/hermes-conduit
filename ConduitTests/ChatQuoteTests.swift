@@ -724,4 +724,11 @@ extension ComposerDraftStoreTests {
         let decoded = try JSONDecoder().decode([ComposerQuote].self, from: data)
         XCTAssertEqual(decoded, threeQuotes.quotes)
     }
+
+    func testQuoteCommentSheetCanSubmitSendRequiresCommentOrExistingDraftContent() {
+        XCTAssertFalse(ComposerQuoteCommentSheet.canSubmitSend(comment: "", canSendWithoutComment: false))
+        XCTAssertFalse(ComposerQuoteCommentSheet.canSubmitSend(comment: "   \n ", canSendWithoutComment: false))
+        XCTAssertTrue(ComposerQuoteCommentSheet.canSubmitSend(comment: "Tell me more", canSendWithoutComment: false))
+        XCTAssertTrue(ComposerQuoteCommentSheet.canSubmitSend(comment: "", canSendWithoutComment: true))
+    }
 }
