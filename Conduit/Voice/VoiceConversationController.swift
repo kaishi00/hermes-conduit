@@ -178,14 +178,11 @@ final class VoiceConversationController: ObservableObject {
     private var utteranceStartedAt: Date?
     private var lastSpeechAt: Date?
     /// The speech over a reply being counted toward `bargeInDuration`.
-    private struct BargeInSpeech {
-        let startedAt: Date
-        /// The last level over the barge-in threshold.
-        var lastLoudAt: Date
-        /// The last level was the one quiet level speech may dip for.
-        var isDipping = false
-    }
-    private var bargeInSpeech: BargeInSpeech?
+    private lazy var talkOverSpeech = TalkOverDetector(
+        threshold: configuration.bargeInActivityThreshold,
+        duration: configuration.bargeInDuration,
+        dipTolerance: configuration.bargeInDipTolerance
+    )
 
     /// Names the conversation in Last connection's trace; nil (tests) keeps
     /// it out.
@@ -197,7 +194,10 @@ final class VoiceConversationController: ObservableObject {
     private var traceRun: Int?
     /// The reply being spoken, heard by an open microphone.
     private var talkOverLevels: TalkOverLevels?
-    private var tracedReply = false
+    /// The microphone's state over the reply, as last noted.
+    private var tracedReplyMicrophone: String?
+    /// The microphone's route and echo cancelling, as last noted.
+    private var tracedMicrophone: String?
     /// System uptime at the press: a clock change can't turn a hold into a tap.
     private var pushToTalkPressedAt: TimeInterval?
     /// Whether a surface that can hold the push-to-talk button presents
@@ -681,7 +681,7 @@ final class VoiceConversationController: ObservableObject {
             resetMicrophoneMeter()
             utteranceStartedAt = Date()
             lastSpeechAt = nil
-            bargeInSpeech = nil
+            talkOverSpeech.reset()
             state = .listening
             scheduleBackgroundJobNoticeDelivery()
         } catch {
@@ -737,6 +737,7 @@ final class VoiceConversationController: ObservableObject {
         speechDetector.reset()
         resetMicrophoneMeter()
         isMicrophonePaused = true
+        if state == .speaking { traceReplyMicrophone() }
     }
 
     func resumeMicrophone() async {
@@ -769,6 +770,8 @@ final class VoiceConversationController: ObservableObject {
             // Resuming may choose this conversation's audio too (after a
             // lifecycle suspension released it): classify the route afresh.
             cachedRoutePolicy = nil
+            traceMicrophoneStarted()
+            if state == .speaking { traceReplyMicrophone() }
             // Un-pausing after a lifecycle suspension is a genuine
             // recapture: the runtime gate must end here exactly as it does
             // in startListening(), or a restored previously-paused session
@@ -781,7 +784,7 @@ final class VoiceConversationController: ObservableObject {
             speechDetector.reset()
             utteranceStartedAt = Date()
             lastSpeechAt = nil
-            bargeInSpeech = nil
+            talkOverSpeech.reset()
             // Listen from a settled continuous-OFF session: capture is live
             // again, so the state must not remain .idle.
             if state == .idle { state = .listening }
@@ -894,8 +897,7 @@ final class VoiceConversationController: ObservableObject {
         isRuntimeSuspended = false
         announcedApprovals = []
         state = .idle
-        if let traceRun, traceRun == LiveCallTrace.shared.run { LiveCallTrace.shared.end("Ended") }
-        traceRun = nil
+        endTrace("Ended")
     }
 
     /// Lifecycle suspension (app backgrounded / scene inactive) for a Voice
@@ -1192,10 +1194,9 @@ final class VoiceConversationController: ObservableObject {
             // Push to talk: the press talks over or steers, never the
             // microphone level.
             guard !isPushToTalkActive else {
-                bargeInSpeech = nil
+                talkOverSpeech.reset()
                 break
             }
-            if state == .speaking { talkOverLevels?.observe(level, at: date, over: configuration.bargeInDuration) }
             // Speech over an audible reply talks over it (a new turn).
             // Speech while Hermes thinks steers the running turn. Anything
             // else (silent gaps mid-reply, muted output) is ignored, so it
@@ -1203,36 +1204,20 @@ final class VoiceConversationController: ObservableObject {
             let talkOver = isTalkOverAvailable
             let overAcknowledgement = state == .speaking && isAcknowledgementSteerable
             if state == .thinking { thinkingRoom.observe(level, at: date) }
+            if state == .speaking { talkOverLevels?.observe(level, at: date, counts: talkOver || overAcknowledgement) }
             guard talkOver || overAcknowledgement || isSteerAvailable else {
-                bargeInSpeech = nil
+                talkOverSpeech.reset()
                 break
             }
-            if level >= configuration.bargeInActivityThreshold {
-                var speech = bargeInSpeech ?? BargeInSpeech(startedAt: date, lastLoudAt: date)
-                if speech.isDipping,
-                   date.timeIntervalSince(speech.lastLoudAt) > configuration.bargeInDipTolerance * 2 {
-                    // Levels stopped coming during the dip: a new sound.
-                    speech = BargeInSpeech(startedAt: date, lastLoudAt: date)
+            if talkOverSpeech.observe(level, at: date) {
+                if overAcknowledgement {
+                    stopAcknowledgement()
+                    scheduleSteer()
+                } else if talkOver {
+                    scheduleBargeIn()
+                } else {
+                    scheduleSteer()
                 }
-                speech.lastLoudAt = date
-                speech.isDipping = false
-                bargeInSpeech = speech
-                if date.timeIntervalSince(speech.startedAt) >= configuration.bargeInDuration {
-                    if overAcknowledgement {
-                        stopAcknowledgement()
-                        scheduleSteer()
-                    } else if talkOver {
-                        scheduleBargeIn()
-                    } else {
-                        scheduleSteer()
-                    }
-                }
-            } else if let speech = bargeInSpeech, !speech.isDipping,
-                      date.timeIntervalSince(speech.lastLoudAt) <= configuration.bargeInDipTolerance {
-                // A dip inside a word: the user is still speaking.
-                bargeInSpeech?.isDipping = true
-            } else {
-                bargeInSpeech = nil
             }
         default:
             break
@@ -1462,7 +1447,7 @@ final class VoiceConversationController: ObservableObject {
             // AVAudioEngine's tap remains valid across normal Bluetooth/wired
             // route changes. The next capture event re-establishes timing,
             // and a different microphone means a different noise floor.
-            bargeInSpeech = nil
+            talkOverSpeech.reset()
             cachedRoutePolicy = nil
             thinkingRoom.reset()
             if state == .listening { speechDetector.reset() }
@@ -1484,6 +1469,7 @@ final class VoiceConversationController: ObservableObject {
     private func suspendIfRouteBecameOpenSpeaker() {
         guard currentRoutePolicy() == .speakerSafeHalfDuplex else { return }
         guard state == .speaking || isPlaybackCaptureSuspended else { return }
+        if state == .speaking { traceReplyMicrophone() }
         suspendCaptureForPlayback()
     }
 
@@ -1500,7 +1486,7 @@ final class VoiceConversationController: ObservableObject {
             // carries over from the silence.
             speechDetector.reset()
             resetMicrophoneMeter()
-            bargeInSpeech = nil
+            talkOverSpeech.reset()
             lastSpeechAt = nil
             utteranceStartedAt = date
         } catch {
@@ -1883,7 +1869,7 @@ final class VoiceConversationController: ObservableObject {
         // Fast path for the per-encoded-chunk callback: once suspended, the
         // policy can only flip back at a playback boundary.
         guard !isPlaybackCaptureSuspended else { return }
-        traceReplyStarted()
+        traceReplyMicrophone()
         if currentRoutePolicy() == .speakerSafeHalfDuplex {
             suspendCaptureForPlayback()
         } else {
@@ -1904,28 +1890,45 @@ final class VoiceConversationController: ObservableObject {
     }
 
     /// The conversation's first microphone start opens its trace; later ones
-    /// go on in it, unless a live call has taken it since.
+    /// go on in it, unless a live call has taken it since, and are noted when
+    /// the route or the echo cancelling changed.
     private func traceMicrophoneStarted() {
-        guard let traceName, traceRun == nil || traceRun != LiveCallTrace.shared.run else { return }
-        LiveCallTrace.shared.begin(traceName, first: "Starting conversation")
-        traceRun = LiveCallTrace.shared.run
-        trace("Microphone started: \(GeminiLiveConversationController.traceInputRoute()), echo cancelling \(traceCancelsEcho() ? "on" : "off")\(isPushToTalkActive ? ", push to talk" : "")")
+        guard let traceName else { return }
+        if traceRun == nil || traceRun != LiveCallTrace.shared.run {
+            LiveCallTrace.shared.begin(traceName, first: "Starting conversation")
+            traceRun = LiveCallTrace.shared.run
+            tracedMicrophone = nil
+        }
+        let microphone = "Microphone started: \(GeminiLiveConversationController.traceInputRoute()), echo cancelling \(traceCancelsEcho() ? "on" : "off")\(isPushToTalkActive ? ", push to talk" : "")"
+        guard microphone != tracedMicrophone else { return }
+        tracedMicrophone = microphone
+        trace(microphone)
     }
 
-    /// Once per reply: whether the microphone stays open over it.
-    private func traceReplyStarted() {
-        guard traceRun != nil, !tracedReply else { return }
-        tracedReply = true
+    /// Whether the microphone stays open over the reply: noted as the reply
+    /// starts, and again when a pause or another route changes it.
+    private func traceReplyMicrophone() {
+        guard traceRun != nil else { return }
         let isOpen = currentRoutePolicy() == .fullDuplex && !isMicrophonePaused
-        trace("Speaking: microphone \(isMicrophonePaused ? "paused" : isOpen ? "open" : "closed, the speaker would reach it")")
-        talkOverLevels = isOpen && !isPushToTalkActive ? TalkOverLevels() : nil
+        let microphone = isMicrophonePaused ? "paused" : isOpen ? "open" : "closed, the speaker would reach it"
+        guard microphone != tracedReplyMicrophone else { return }
+        tracedReplyMicrophone = microphone
+        trace("Speaking: microphone \(microphone)")
+        if isOpen, !isPushToTalkActive, talkOverLevels == nil {
+            talkOverLevels = TalkOverLevels(duration: configuration.bargeInDuration, dipTolerance: configuration.bargeInDipTolerance)
+        }
     }
 
     private func traceReplyEnded() {
-        tracedReply = false
+        tracedReplyMicrophone = nil
         guard let levels = talkOverLevels else { return }
         talkOverLevels = nil
-        trace(levels.summary(needed: configuration.bargeInActivityThreshold, over: configuration.bargeInDuration))
+        trace(levels.summary(needed: configuration.bargeInActivityThreshold))
+    }
+
+    private func endTrace(_ label: String) {
+        if let traceRun, traceRun == LiveCallTrace.shared.run { LiveCallTrace.shared.end(label) }
+        traceRun = nil
     }
 
     private func currentRoutePolicy() -> VoiceBargeInRoutePolicy {
@@ -1948,7 +1951,7 @@ final class VoiceConversationController: ObservableObject {
         bargeInTask = nil
         guard !isPlaybackCaptureSuspended else { return }
         isPlaybackCaptureSuspended = true
-        bargeInSpeech = nil
+        talkOverSpeech.reset()
         // Capture is torn down for the duration of playback: the meter must
         // read zero (not frozen) and the detector must not carry state into
         // the next listening window.
@@ -2026,6 +2029,7 @@ final class VoiceConversationController: ObservableObject {
         // forever after an interruption.
         failedForAudioInterruption = true
         state = .failed(AppLocalization.string("Audio was interrupted.", table: .voice))
+        endTrace("Audio was interrupted")
     }
 
     /// Clears the lifecycle-suspension gate after the capture runtime has
@@ -2072,7 +2076,7 @@ final class VoiceConversationController: ObservableObject {
     /// Stops the acknowledgement's speech and goes back to waiting on the
     /// turn; the caller opens the steer window.
     private func stopAcknowledgement() {
-        bargeInSpeech = nil
+        talkOverSpeech.reset()
         playback.stop()
         cancelSpeechDrainAndStream()
         clearSpeechQueue()

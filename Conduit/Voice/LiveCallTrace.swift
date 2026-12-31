@@ -97,31 +97,92 @@ final class LiveCallTrace {
     }
 }
 
+/// Speech over a reply being counted toward talking over it: loud enough for
+/// long enough, one quiet level allowed. The controller's trigger and the
+/// trace's levels both use it, so the trace can't say other than the trigger
+/// did.
+struct TalkOverDetector {
+    let threshold: Float
+    let duration: TimeInterval
+    let dipTolerance: TimeInterval
+    private var startedAt: Date?
+    /// The last level over the threshold.
+    private var lastLoudAt = Date.distantPast
+    /// The last level was the one quiet level speech may dip for.
+    private var isDipping = false
+
+    init(threshold: Float, duration: TimeInterval, dipTolerance: TimeInterval) {
+        self.threshold = threshold
+        self.duration = duration
+        self.dipTolerance = dipTolerance
+    }
+
+    mutating func reset() {
+        startedAt = nil
+        isDipping = false
+    }
+
+    /// Whether the sound has now gone on for `duration`.
+    mutating func observe(_ level: Float, at date: Date) -> Bool {
+        let sinceLoud = date.timeIntervalSince(lastLoudAt)
+        guard level >= threshold else {
+            if startedAt != nil, !isDipping, sinceLoud <= dipTolerance {
+                // A dip inside a word: the user is still speaking.
+                isDipping = true
+            } else {
+                reset()
+            }
+            return false
+        }
+        // Levels stopped coming during the dip: a new sound.
+        if isDipping, sinceLoud > dipTolerance * 2 { startedAt = nil }
+        let start = startedAt ?? date
+        startedAt = start
+        lastLoudAt = date
+        isDipping = false
+        return date.timeIntervalSince(start) >= duration
+    }
+}
+
 /// What the microphone heard while Classic spoke a reply, for the trace:
 /// levels only.
 struct TalkOverLevels {
+    private static let steps: [Float] = [0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.06, 0.075, 0.1, 0.15, 0.2, 0.3]
+
     private(set) var count = 0
     private(set) var loudest: Float = 0
-    /// The highest level the sound kept up for as long as talking over takes,
-    /// one quiet level allowed: a trigger at or under it would have stopped
-    /// the reply.
-    private(set) var held: Float = 0
-    private var recent: [(level: Float, date: Date)] = []
+    /// The loudest while talking over was off, as in a reply's silent gaps.
+    private(set) var loudestIgnored: Float = 0
+    /// The highest of `steps` that, as the trigger, would have stopped the
+    /// reply.
+    private(set) var held: Float?
+    private var detectors: [TalkOverDetector]
 
-    mutating func observe(_ level: Float, at date: Date, over duration: TimeInterval) {
-        count += 1
-        loudest = max(loudest, level)
-        recent.append((level, date))
-        while recent.count > 1, date.timeIntervalSince(recent[1].date) >= duration { recent.removeFirst() }
-        guard recent.count > 2, date.timeIntervalSince(recent[0].date) >= duration else { return }
-        held = max(held, recent.map { $0.level }.sorted()[1])
+    init(duration: TimeInterval, dipTolerance: TimeInterval) {
+        detectors = Self.steps.map { TalkOverDetector(threshold: $0, duration: duration, dipTolerance: dipTolerance) }
     }
 
-    func summary(needed: Float, over duration: TimeInterval) -> String {
+    /// `counts`: talking over was possible as this level came.
+    mutating func observe(_ level: Float, at date: Date, counts: Bool) {
+        count += 1
+        guard counts else {
+            loudestIgnored = max(loudestIgnored, level)
+            for index in detectors.indices { detectors[index].reset() }
+            return
+        }
+        loudest = max(loudest, level)
+        for index in detectors.indices where detectors[index].observe(level, at: date) {
+            held = max(held ?? 0, detectors[index].threshold)
+        }
+    }
+
+    func summary(needed: Float) -> String {
         guard count > 0 else { return "Reply over: the open microphone sent nothing" }
-        return String(
-            format: "Reply over: microphone's loudest %.3f, kept up for %.1f s %.3f (%.3f talks over it)",
-            locale: Locale(identifier: "en_US_POSIX"), loudest, duration, held, needed
-        )
+        func text(_ level: Float) -> String {
+            String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), level)
+        }
+        let kept = held.map { "kept up long enough at \(text($0))" } ?? "nothing kept up long enough"
+        let gaps = loudestIgnored > 0 ? ", loudest in its silent gaps \(text(loudestIgnored))" : ""
+        return "Reply over: microphone's loudest \(text(loudest)), \(kept) (\(text(needed)) talks over it)\(gaps)"
     }
 }
