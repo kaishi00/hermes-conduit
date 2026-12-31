@@ -2989,6 +2989,109 @@ final class VoiceSpeakerSafeBargeInTests: XCTestCase {
         XCTAssertEqual(controller.state, .speaking)
     }
 
+    private func traceSteps() -> [String] {
+        LiveCallTrace.shared.steps.map { $0.split(separator: " ", maxSplits: 1).last.map(String.init) ?? "" }
+    }
+
+    func testTheTraceSaysHowLoudSpeechOverAReplyWasWhenItDidNotStopIt() async {
+        let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true),
+            playback: MockPlayback(),
+            gateway: gateway,
+            routePolicyProvider: { .fullDuplex },
+            submit: { _ in true },
+            interrupt: { true }
+        )
+        controller.traceName = "Classic voice"
+        controller.traceCancelsEcho = { true }
+        await Self.driveToSpeaking(controller, gateway: gateway)
+
+        // Half a second at 0.05, under the trigger, with one loud click.
+        let start = Date()
+        for step in 0..<25 {
+            controller.ingestAudioLevel(step == 12 ? 0.3 : 0.05, at: start.addingTimeInterval(Double(step) * 0.02))
+        }
+        XCTAssertEqual(controller.state, .speaking)
+        controller.stop()
+        let steps = traceSteps()
+        XCTAssertTrue(steps.contains { $0.hasPrefix("Microphone started: ") && $0.hasSuffix(", echo cancelling on") }, "Got \(steps)")
+        XCTAssertEqual(Array(steps.suffix(3)), [
+            "Speaking: microphone open",
+            "Reply over: microphone's loudest 0.300, kept up long enough at 0.050 (0.075 talks over it)",
+            "Ended"
+        ])
+    }
+
+    func testTheTracesLevelsFollowTheTriggersRules() {
+        var levels = TalkOverLevels(duration: 0.3, dipTolerance: 0.04)
+        let start = Date()
+        // Quiet, then loud for 280 ms: too short to talk over the reply.
+        for step in 0...30 {
+            levels.observe(step < 2 ? 0 : 0.2, at: start.addingTimeInterval(Double(step) * 0.01), counts: true)
+        }
+        XCTAssertNil(levels.held)
+        XCTAssertEqual(levels.summary(needed: 0.075), "Reply over: microphone's loudest 0.200, nothing kept up long enough (0.075 talks over it)")
+
+        // Loud in a silent gap, where talking over is off: said apart.
+        for step in 0..<25 {
+            levels.observe(0.3, at: start.addingTimeInterval(1 + Double(step) * 0.02), counts: false)
+        }
+        XCTAssertNil(levels.held)
+        XCTAssertEqual(levels.loudestIgnored, 0.3)
+
+        // Two separate dips are still one sound, as for the trigger.
+        for step in 0..<20 {
+            levels.observe(step == 5 || step == 10 ? 0 : 0.1, at: start.addingTimeInterval(2 + Double(step) * 0.02), counts: true)
+        }
+        XCTAssertEqual(levels.held, 0.1)
+    }
+
+    func testTheTraceSaysTheMicrophoneWasPausedAndOpenedOverAReply() async {
+        let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true),
+            playback: MockPlayback(),
+            gateway: gateway,
+            routePolicyProvider: { .fullDuplex },
+            submit: { _ in true },
+            interrupt: { true }
+        )
+        controller.traceName = "Classic voice"
+        await Self.driveToSpeaking(controller, gateway: gateway)
+        // Loud before the pause and after it: the time paused doesn't count.
+        let start = Date()
+        controller.ingestAudioLevel(0.2, at: start)
+        controller.pauseMicrophone()
+        await controller.resumeMicrophone()
+        controller.ingestAudioLevel(0.2, at: start.addingTimeInterval(0.5))
+        XCTAssertEqual(controller.state, .speaking)
+        controller.stop()
+        XCTAssertEqual(Array(traceSteps().suffix(5)), [
+            "Speaking: microphone open",
+            "Speaking: microphone paused",
+            "Speaking: microphone open",
+            "Reply over: microphone's loudest 0.200, nothing kept up long enough (0.075 talks over it)",
+            "Ended"
+        ])
+    }
+
+    func testTheTraceSaysTheMicrophoneWasClosedOverAReply() async {
+        let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)
+        let controller = VoiceConversationController(
+            capture: MockCapture(permissionGranted: true),
+            playback: MockPlayback(),
+            gateway: gateway,
+            routePolicyProvider: { .speakerSafeHalfDuplex },
+            submit: { _ in true },
+            interrupt: { true }
+        )
+        controller.traceName = "Classic voice"
+        await Self.driveToSpeaking(controller, gateway: gateway)
+        controller.stop()
+        XCTAssertEqual(Array(traceSteps().suffix(2)), ["Speaking: microphone closed, the speaker would reach it", "Ended"])
+    }
+
     func testUserPauseRemainsAuthoritativeAcrossAutomaticSuspension() async {
         let capture = MockCapture(permissionGranted: true)
         let gateway = MockGateway(transcript: "Question", startsPlaybackOnOpen: true)

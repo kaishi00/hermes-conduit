@@ -3408,46 +3408,51 @@ final class AppState: ObservableObject {
         return controller
     }()
 
-    lazy var voiceConversationController = VoiceConversationController(
-        capture: self.voiceConversationAudio.capture,
-        playback: self.voiceConversationAudio.playback,
-        // With echo cancelled, Hermes' own voice can't reach the
-        // microphone on any route: the speaker behaves like a headset.
-        routePolicyProvider: { [audio = self.voiceConversationAudio] in
-            audio.cancelsEcho ? .fullDuplex : VoiceBargeInRoutePolicy.current()
-        },
-        submit: { [weak self] transcript in
-            guard let self else { return false }
-            return await self.submitVoiceTranscript(transcript)
-        },
-        interrupt: { [weak self] in
-            guard let self else { return false }
-            return await self.interruptForVoice()
-        },
-        steer: { [weak self] text in
-            guard let self else { return .failed }
-            return await self.steerForVoice(text)
-        },
-        queuesBehindRunningTurn: { [weak self] in self?.voiceWordsQueueBehindRunningTurn ?? false },
-        onEndConversation: { [weak self] in
-            self?.closeVoiceConversation()
-        },
-        backgroundJobs: self.voiceBackgroundJobSupervisor,
-        // Push to talk needs the phone's voice screen in front of the user:
-        // CarPlay and a call from Hermes stay hands-free.
-        pushToTalkSurfaceAvailable: { [weak self] in
-            guard let self else { return false }
-            return self.isSceneActive && self.showVoiceSheet
-                && !self.isCarPlayVoiceSurfaceActive && !self.isNativeHermesCallAnswered
-        },
-        // A refused transcript says why, as the live modes do.
-        submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() },
-        onUseChanged: { [weak self] in
-            // At once: another call may begin before the task below runs.
-            self?.forgetPausedClassicCall()
-            Task { @MainActor [weak self] in self?.syncHermesCallPresence() }
-        }
-    )
+    lazy var voiceConversationController: VoiceConversationController = {
+        let controller = VoiceConversationController(
+            capture: self.voiceConversationAudio.capture,
+            playback: self.voiceConversationAudio.playback,
+            // With echo cancelled, Hermes' own voice can't reach the
+            // microphone on any route: the speaker behaves like a headset.
+            routePolicyProvider: { [audio = self.voiceConversationAudio] in
+                audio.cancelsEcho ? .fullDuplex : VoiceBargeInRoutePolicy.current()
+            },
+            submit: { [weak self] transcript in
+                guard let self else { return false }
+                return await self.submitVoiceTranscript(transcript)
+            },
+            interrupt: { [weak self] in
+                guard let self else { return false }
+                return await self.interruptForVoice()
+            },
+            steer: { [weak self] text in
+                guard let self else { return .failed }
+                return await self.steerForVoice(text)
+            },
+            queuesBehindRunningTurn: { [weak self] in self?.voiceWordsQueueBehindRunningTurn ?? false },
+            onEndConversation: { [weak self] in
+                self?.closeVoiceConversation()
+            },
+            backgroundJobs: self.voiceBackgroundJobSupervisor,
+            // Push to talk needs the phone's voice screen in front of the user:
+            // CarPlay and a call from Hermes stay hands-free.
+            pushToTalkSurfaceAvailable: { [weak self] in
+                guard let self else { return false }
+                return self.isSceneActive && self.showVoiceSheet
+                    && !self.isCarPlayVoiceSurfaceActive && !self.isNativeHermesCallAnswered
+            },
+            // A refused transcript says why, as the live modes do.
+            submitRefusal: { [weak self] in self?.callRefusalMessageForOpenChat() },
+            onUseChanged: { [weak self] in
+                // At once: another call may begin before the task below runs.
+                self?.forgetPausedClassicCall()
+                Task { @MainActor [weak self] in self?.syncHermesCallPresence() }
+            }
+        )
+        controller.traceName = "Classic voice"
+        controller.traceCancelsEcho = { [audio = self.voiceConversationAudio] in audio.cancelsEcho }
+        return controller
+    }()
     /// Classic voice audio: the default capture and playback, or one
     /// echo-cancelling engine when speaker talk-over is on, chosen for each
     /// conversation.

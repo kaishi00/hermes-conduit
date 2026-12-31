@@ -12,6 +12,11 @@
 //  carried, what the host says it applied, session.started, a briefing or
 //  opening sent after the start, who spoke first, drops and error codes.
 //
+//  A Classic conversation's steps are its microphone (whether echo
+//  cancelling is on) and, for each reply, whether the microphone stayed open
+//  over it and how loud what it heard was (`TalkOverLevels`), so talking over
+//  a reply that didn't work says why.
+//
 //  The last Read Aloud reading has a trace of its own (`readAloud`, issue
 //  1641): which voice read it, how its text was split, why each sentence
 //  ended, route changes and how playback ended.
@@ -89,5 +94,100 @@ final class LiveCallTrace {
         var lines = ["Last \(name) \(noun): steps"] + steps
         if droppedSteps > 0 { lines.insert("… \(droppedSteps) steps not kept", at: 1 + Self.keptFirstSteps) }
         return lines.joined(separator: "\n")
+    }
+}
+
+/// Speech over a reply being counted toward talking over it: loud enough for
+/// long enough, one quiet level allowed. The controller's trigger and the
+/// trace's levels both use it, so the trace can't say other than the trigger
+/// did.
+struct TalkOverDetector {
+    let threshold: Float
+    let duration: TimeInterval
+    let dipTolerance: TimeInterval
+    private var startedAt: Date?
+    /// The last level over the threshold.
+    private var lastLoudAt = Date.distantPast
+    /// The last level was the one quiet level speech may dip for.
+    private var isDipping = false
+
+    init(threshold: Float, duration: TimeInterval, dipTolerance: TimeInterval) {
+        self.threshold = threshold
+        self.duration = duration
+        self.dipTolerance = dipTolerance
+    }
+
+    mutating func reset() {
+        startedAt = nil
+        isDipping = false
+    }
+
+    /// Whether the sound has now gone on for `duration`.
+    mutating func observe(_ level: Float, at date: Date) -> Bool {
+        let sinceLoud = date.timeIntervalSince(lastLoudAt)
+        guard level >= threshold else {
+            if startedAt != nil, !isDipping, sinceLoud <= dipTolerance {
+                // A dip inside a word: the user is still speaking.
+                isDipping = true
+            } else {
+                reset()
+            }
+            return false
+        }
+        // Levels stopped coming during the dip: a new sound.
+        if isDipping, sinceLoud > dipTolerance * 2 { startedAt = nil }
+        let start = startedAt ?? date
+        startedAt = start
+        lastLoudAt = date
+        isDipping = false
+        return date.timeIntervalSince(start) >= duration
+    }
+}
+
+/// What the microphone heard while Classic spoke a reply, for the trace:
+/// levels only.
+struct TalkOverLevels {
+    private static let steps: [Float] = [0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.06, 0.075, 0.1, 0.15, 0.2, 0.3]
+
+    private(set) var count = 0
+    private(set) var loudest: Float = 0
+    /// The loudest while talking over was off, as in a reply's silent gaps.
+    private(set) var loudestIgnored: Float = 0
+    /// The highest of `steps` that, as the trigger, would have stopped the
+    /// reply.
+    private(set) var held: Float?
+    private var detectors: [TalkOverDetector]
+
+    init(duration: TimeInterval, dipTolerance: TimeInterval) {
+        detectors = Self.steps.map { TalkOverDetector(threshold: $0, duration: duration, dipTolerance: dipTolerance) }
+    }
+
+    /// The trigger starts counting over: so do these. What was heard stays.
+    mutating func startOver() {
+        for index in detectors.indices { detectors[index].reset() }
+    }
+
+    /// `counts`: talking over was possible as this level came.
+    mutating func observe(_ level: Float, at date: Date, counts: Bool) {
+        count += 1
+        guard counts else {
+            loudestIgnored = max(loudestIgnored, level)
+            startOver()
+            return
+        }
+        loudest = max(loudest, level)
+        for index in detectors.indices where detectors[index].observe(level, at: date) {
+            held = max(held ?? 0, detectors[index].threshold)
+        }
+    }
+
+    func summary(needed: Float) -> String {
+        guard count > 0 else { return "Reply over: the open microphone sent nothing" }
+        func text(_ level: Float) -> String {
+            String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), level)
+        }
+        let kept = held.map { "kept up long enough at \(text($0))" } ?? "nothing kept up long enough"
+        let gaps = loudestIgnored > 0 ? ", loudest while talking over was off \(text(loudestIgnored))" : ""
+        return "Reply over: microphone's loudest \(text(loudest)), \(kept) (\(text(needed)) talks over it)\(gaps)"
     }
 }
