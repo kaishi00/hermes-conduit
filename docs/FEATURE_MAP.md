@@ -2070,6 +2070,26 @@ notifier's README
 
 **Checked:** 2026-12-08, #4213 (issue 4015: the tags' calls name each chat's newest id with `chat_chains`, a known call moves there, and an open Bot Chat adopts its bot's calls; the Voice filter's rows unchanged; notifier#1403, desktop#1472); 2026-12-03, #3786 (a long chat's call files its side chat under that chat as one of the call's jobs); 2026-11-12, #2302 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2300 (the code it lists moved out of AppState.swift, issue 828); 2026-11-12, #2296 (the code it lists moved out of AppState.swift, issue 828); 2026-11-01, #1631 (an answer to a question this socket never saw passes the call's chat and profile, for the gateway's own listener; see Two Hermes servers); 2026-10-28, #1462 (the notifier code it lists moved from dashboard/plugin_api.py to dashboard/api/, one module per feature, notifier #449); 2026-10-28, #1445.
 
+## View an approved Zoom live transcript
+
+**Siblings:** the default owner host Sessions dashboard receives plain provider transcript text only after a signed start event and manual review. Native iPhone/desktop controls, Teams calls, calendar Join, local transcript import and existing Hermes voice calls are separate.
+
+**Desktop app:** gap: native Conduit Desktop does not expose the host-only Zoom RTMS viewer. The web owner dashboard is a separate surface.
+
+**Discovery:** Guided (planned) `docs/guides/zoom-rtms-transcript-viewer.json`
+
+**Code**
+- Owner control and private relay route are registered in `notifier/dashboard/api/__init__.py` and rendered by `notifier/dashboard/dist/index.js`.
+
+**Rulings**
+- An organization-approved Zoom transcript-only app, Developer Pack entitlement and signed trusted ingress are prerequisites. The original host must start a disclosed stream. Reviewing/receiving an event is not a provider connection. No automatic capture, raw media, recording, model calls or persistence.
+- A signed fresh exact event can be manually approved once. Close, stop, revoked configuration, expiry or interruption clear the volatile text. A disconnected/uncertain stream is not a confirmed remote stop.
+
+**Open gaps**
+- Live provider interoperability has not been verified. No native iPhone/desktop viewer, speech or model-based analysis; provider authorization, TLS endpoint assignment and a trusted authenticated relay require an approved real test setup.
+
+**Checked:** 2026-12-31, notifier base 615ed53 and iOS main 36e09dd; candidate not yet submitted.
+
 ## The user's words in a call's transcript
 
 How each voice mode turns the provider's transcription of what the user said
