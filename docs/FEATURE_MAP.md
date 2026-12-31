@@ -9566,10 +9566,18 @@ Hermes can add or update a reminder whose alarm fires when the user arrives
 at or leaves a named location. The host's `conduit_calendar` tool's
 `add_reminder` and `update_reminder` accept an optional `location_alarm` field
 (`{"name": "…", "proximity": "arrive"|"leave"}`); `null` clears an existing
-place alarm on an update.
+place alarm on an update. The approval card shows the place the name matched,
+with its address, and can pick another: a saved place, or an address found
+with Apple Maps. Add or Change waits until a place is shown, and the alarm is
+set at that place, with no second lookup.
 
 **Siblings:** `conduit_calendar` tool wording + the `using-calendar` skill
-in the notifier · `PhoneChangeWording` approval card detail line ·
+in the notifier · `PhoneChangeWording` approval card detail line · the card's matched place and
+its picker (`PhonePlaceMatchRow`, `PhonePlacePicker`) · the saved place editor
+in Location settings, which shares the picker's address search
+(`PlaceSearchList`) · approvals that never show the card (gap: a yes in a voice
+call, Add on a Pulse card and "add without asking" use what the name matches,
+and nobody sees the address first) ·
 what a call's model hears of a waiting change (`PhoneVoiceTools.describe`: the
 place, arriving or leaving, or that the place alarm is removed) ·
 the failure messages the host gets in the change's result note, which models
@@ -9585,9 +9593,11 @@ not a standalone alarm)
 Conduit for desktop has no reminders.
 
 **Code**
-- Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (resolveCoordinate, defaultGeocode, makeLocationAlarm, replacePlaceAlarms, locationNotFound, locationLookupFailed, locationAlarmNotVerified)
-- Change fields and model: `Conduit/Phone/PhoneSyncModels.swift` (PhonePlaceAlarm, PhoneChangeFields.placeAlarm, PhoneChangeFields.mentionsPlaceAlarm)
+- Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (place(for:), lookUpPlace, resolvePlace, defaultGeocode, makeLocationAlarm, replacePlaceAlarms, locationNotFound, locationLookupFailed, locationAlarmNotVerified)
+- Change fields and model: `Conduit/Phone/PhoneSyncModels.swift` (PhonePlaceAlarm, PhoneResolvedPlace, PhoneChangeFields.placeAlarm, PhoneChangeFields.mentionsPlaceAlarm)
 - Approval card detail: `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeWording.detail)
+- Matched place and picker: `Conduit/Views/PhonePlaceViews.swift` (PhonePlaceMatchRow, PhonePlacePicker, PlaceSearchList), `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeCard.waitsForPlace), `Conduit/Phone/PhoneSyncEngine.swift` (PhoneChangePrompt.choosing)
+- Address search shared with: `Conduit/Views/LocationSettingsViews.swift` (LocationPlaceEditor)
 - A waiting change in a voice call: `Conduit/Phone/PhoneVoiceTools.swift` (describe)
 - Failure note: `Conduit/Phone/PhoneSyncEngine.swift` (applyNow, describe)
 - Strings: `Conduit/Strings/Phone.xcstrings`
@@ -9603,12 +9613,14 @@ Conduit for desktop has no reminders.
 - Calendar events (`EKEvent`) are out of scope; their structured locations are not touched (2026-12-30, #5693).
 
 **Must preserve**
+- The place the card showed is the one the alarm is set at (`testPlaceAlarmUsesThePlaceChosenOnTheCard`).
 - The approval card says a place alarm is removed only for an update: the host sends every new reminder without one as `location_alarm: null` (`testPhoneChangeWordingDetailIncludesPlaceText`).
 
 **Open gaps**
 - Phone voice tools (`PhoneVoiceTools`) do not yet set or clear place alarms on reminders: the tools have no field for one, so a reminder asked for in a call is saved without it.
 - `conduit_calendar` can't clear a place alarm yet: the phone and the host's store take `null`, but `notifier/phone_tool.py` (_change_fields) drops null arguments.
 - A Pulse suggestion's card (`notifier/pulse_proposals.py`, line) leaves out the place of a reminder that has one.
+- An approval that never shows the card (a yes in a voice call, Add on a Pulse card, "add without asking") sets the alarm at whatever the name matches, without showing the address. Whether that is allowed is the maintainer's call.
 - Calendar events do not get structured locations; a request for a location-triggered event goes unset.
 
 **Checked:** 2026-12-31, #5693

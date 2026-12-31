@@ -376,10 +376,9 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
             reminder.calendar = list
             fill(reminder, with: fields)
             if let pa = fields.placeAlarm {
-                let (loc, radius) = try await Self.resolveCoordinate(name: pa.name,
-                                                                     savedPlaces: LocationSharingController.shared.places,
-                                                                     geocode: Self.defaultGeocode)
-                let alarm = Self.makeLocationAlarm(location: loc, radius: radius, title: pa.name, proximity: pa.proximity)
+                let place = try await Self.place(for: pa)
+                let alarm = Self.makeLocationAlarm(location: CLLocation(latitude: place.latitude, longitude: place.longitude),
+                                                   radius: place.radius, title: pa.name, proximity: pa.proximity)
                 var alarms = reminder.alarms ?? []
                 alarms.append(alarm)
                 reminder.alarms = alarms
@@ -404,10 +403,9 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
                 // leave half an update on EventKit's copy of the reminder.
                 var newPlaceAlarm: EKAlarm?
                 if let pa = fields.placeAlarm {
-                    let (loc, radius) = try await Self.resolveCoordinate(name: pa.name,
-                                                                         savedPlaces: LocationSharingController.shared.places,
-                                                                         geocode: Self.defaultGeocode)
-                    newPlaceAlarm = Self.makeLocationAlarm(location: loc, radius: radius, title: pa.name, proximity: pa.proximity)
+                    let place = try await Self.place(for: pa)
+                    newPlaceAlarm = Self.makeLocationAlarm(location: CLLocation(latitude: place.latitude, longitude: place.longitude),
+                                                           radius: place.radius, title: pa.name, proximity: pa.proximity)
                 }
                 if let moved = try Self.moveDestination(fields.listID, find: { calendar(id: $0, type: .reminder) }, isWritable: \.allowsContentModifications) {
                     reminder.calendar = moved
@@ -549,29 +547,48 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
 
     // MARK: Place alarm helpers (D1–D2, D9)
 
-    /// A geocode closure that uses `CLGeocoder` for the production path.
-    nonisolated static func defaultGeocode(_ name: String) async throws -> CLLocation? {
-        try await CLGeocoder().geocodeAddressString(name).first?.location
+    /// Where a place alarm goes: the place approved on the card, else what
+    /// its name matches now.
+    static func place(for alarm: PhonePlaceAlarm) async throws -> PhoneResolvedPlace {
+        if let chosen = alarm.chosen { return chosen }
+        return try await lookUpPlace(alarm.name)
     }
 
-    /// Resolves a place name to a coordinate and radius (D1–D2).
+    /// What a place name matches on this iPhone, for the card and for a
+    /// change applied without one.
+    static func lookUpPlace(_ name: String) async throws -> PhoneResolvedPlace {
+        try await resolvePlace(name: name, savedPlaces: LocationSharingController.shared.places, geocode: defaultGeocode)
+    }
+
+    /// A geocode closure that uses `CLGeocoder` for the production path.
+    nonisolated static func defaultGeocode(_ name: String) async throws -> PhoneResolvedPlace? {
+        guard let placemark = try await CLGeocoder().geocodeAddressString(name).first,
+              let coordinate = placemark.location?.coordinate else { return nil }
+        let street = [placemark.subThoroughfare, placemark.thoroughfare].compactMap { $0 }.joined(separator: " ")
+        var parts: [String] = []
+        for part in [street, placemark.locality, placemark.administrativeArea, placemark.country] {
+            if let part, !part.isEmpty, !parts.contains(part) { parts.append(part) }
+        }
+        return PhoneResolvedPlace(name: placemark.name, address: parts.joined(separator: ", "),
+                                  latitude: coordinate.latitude, longitude: coordinate.longitude)
+    }
+
+    /// Resolves a place name to a place and radius (D1–D2).
     /// Tries Conduit saved places first, then `CLGeocoder` on the name string.
     /// Throws `locationNotFound` or `locationLookupFailed`.
-    static func resolveCoordinate(
+    static func resolvePlace(
         name: String,
         savedPlaces: [LocationSavedPlace],
-        geocode: (String) async throws -> CLLocation?
-    ) async throws -> (CLLocation, Double) {
+        geocode: (String) async throws -> PhoneResolvedPlace?
+    ) async throws -> PhoneResolvedPlace {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         // Step 1: Conduit saved places — case-insensitive match.
         if let saved = savedPlaces.first(where: { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }) {
-            return (CLLocation(latitude: saved.latitude, longitude: saved.longitude), saved.radius)
+            return PhoneResolvedPlace(saved: saved)
         }
         // Step 2: CLGeocoder on the name string.
         do {
-            if let location = try await geocode(trimmed) {
-                return (location, LocationSavedPlace.defaultRadius)
-            }
+            if let place = try await geocode(trimmed) { return place }
             throw PhoneCalendarSourceError.locationNotFound(name)
         } catch let error as PhoneCalendarSourceError {
             throw error

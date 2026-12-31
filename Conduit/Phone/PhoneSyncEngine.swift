@@ -178,6 +178,13 @@ struct PhoneChangePrompt: Identifiable, Equatable {
     /// name the phone knows them by, not the one Hermes sent.
     var personName: String?
     var id: String { change.id }
+
+    /// This prompt with the place its card showed, for the alarm to use.
+    func choosing(_ place: PhoneResolvedPlace?) -> PhoneChangePrompt {
+        var prompt = self
+        prompt.change.fields.placeAlarm?.chosen = place
+        return prompt
+    }
 }
 
 /// An addition made without asking, for the banner's Undo.

@@ -1173,7 +1173,10 @@ struct PhoneChangeCard: View {
     let waiting: Int
     /// A photo Hermes asks for, from the library, so the user sees it before Send.
     var photo: (@MainActor (String) async -> UIImage?)?
-    let answer: (Bool) -> Void
+    /// What a place alarm's name matches on this iPhone.
+    var lookUpPlace: @MainActor (String) async throws -> PhoneResolvedPlace = { try await EventKitPhoneSource.lookUpPlace($0) }
+    /// The answer, with the place shown when the change sets a place alarm.
+    let answer: (Bool, PhoneResolvedPlace?) -> Void
     /// A long shortcut input, shown whole before the user taps Run.
     @State private var showsFullInput = false
     @State private var picture: UIImage?
@@ -1183,11 +1186,16 @@ struct PhoneChangeCard: View {
     @State private var pictureMissing = false
     /// Bumped by Try again, to read the photo once more.
     @State private var pictureAttempt = 0
+    /// Where the place alarm goes: what its name matched, or the user's pick.
+    @State private var place: PhoneResolvedPlace?
 
     /// A photo request is sent only once the user sees that photo.
     private var waitsForPicture: Bool {
         prompt.change.kind == .sendPhoto && (picture == nil || pictureFor != prompt.id)
     }
+
+    /// A place alarm is approved only once the user sees where it goes off.
+    private var waitsForPlace: Bool { prompt.change.fields.placeAlarm != nil && place == nil }
 
     var body: some View {
         let change = prompt.change
@@ -1198,6 +1206,9 @@ struct PhoneChangeCard: View {
             if !detail.isEmpty {
                 Text(detail)
                     .scaledFont(.subheadline)
+            }
+            if let placeAlarm = change.fields.placeAlarm {
+                PhonePlaceMatchRow(name: placeAlarm.name, place: $place, lookUp: lookUpPlace)
             }
             if change.kind == .runShortcut, let input = PhoneChangeWording.longShortcutInput(change.fields) {
                 if showsFullInput {
@@ -1270,7 +1281,7 @@ struct PhoneChangeCard: View {
             HStack(spacing: 10) {
                 Button {
                     Haptics.selection()
-                    answer(false)
+                    answer(false, nil)
                 } label: {
                     Text("Not now")
                         .frame(maxWidth: .infinity)
@@ -1280,7 +1291,7 @@ struct PhoneChangeCard: View {
                 .accessibilityIdentifier("phone.change.dismiss")
                 Button(role: PhoneChangeWording.isRemoval(change.kind) ? .destructive : nil) {
                     Haptics.success()
-                    answer(true)
+                    answer(true, place)
                 } label: {
                     Text(PhoneChangeWording.approveTitle(change))
                         .frame(maxWidth: .infinity)
@@ -1288,7 +1299,9 @@ struct PhoneChangeCard: View {
                         .foregroundStyle(Color.white)
                 }
                 .conduitGlassControl(cornerRadius: 14, tint: PhoneChangeWording.isRemoval(change.kind) ? .red : .conduitAccent, prominent: true)
-                .disabled(waitsForPicture)
+                .disabled(waitsForPicture || waitsForPlace)
+                // The tinted glass looks the same disabled.
+                .opacity(waitsForPlace ? 0.5 : 1)
                 .accessibilityIdentifier("phone.change.approve")
             }
             if waiting > 1 {
@@ -1353,8 +1366,8 @@ struct PhoneChangeOverlay: View {
         VStack(spacing: 8) {
             if let prompt = engine.prompts.first {
                 PhoneChangeCard(prompt: prompt, waiting: engine.prompts.count,
-                                photo: { [engine] id in await engine.photoSource.thumbnail(photoID: id, side: 260) }) { approve in
-                    Task { await appState.answerPhoneChange(prompt, approve: approve) }
+                                photo: { [engine] id in await engine.photoSource.thumbnail(photoID: id, side: 260) }) { approve, place in
+                    Task { await appState.answerPhoneChange(prompt.choosing(place), approve: approve) }
                 }
                 // Each request its own card, so nothing (a photo) carries over.
                 .id(prompt.id)

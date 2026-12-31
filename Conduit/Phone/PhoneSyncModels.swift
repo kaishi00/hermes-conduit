@@ -518,6 +518,29 @@ struct PhonePlaceAlarm: Equatable {
     var name: String
     /// `"arrive"` or `"leave"`; default `"arrive"` on the phone side.
     var proximity: String
+    /// The place the user approved on the card. Nil when no card showed
+    /// one: the name is then looked up when the change is applied.
+    var chosen: PhoneResolvedPlace?
+}
+
+/// Where a place alarm goes off. Stays on this iPhone: the host only ever
+/// has the name it sent.
+struct PhoneResolvedPlace: Equatable {
+    var name: String?
+    var address: String?
+    /// WGS-84, like the fixes and saved places.
+    var latitude: Double
+    var longitude: Double
+    var radius: Double = LocationSavedPlace.defaultRadius
+
+    /// The place in a line: its name, then its address unless that
+    /// already starts with the name.
+    var summary: String {
+        let name = name ?? ""
+        let address = address ?? ""
+        if name.isEmpty || address.hasPrefix(name) { return address }
+        return address.isEmpty ? name : name + " · " + address
+    }
 }
 
 /// The fields of a change; only those present change anything.

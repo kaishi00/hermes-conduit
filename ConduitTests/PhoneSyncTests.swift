@@ -1873,26 +1873,25 @@ extension HermesVoiceGatewayTimeoutTests {
             LocationSavedPlace(id: "2", name: "Home",   kind: .home, latitude: 37.4, longitude: -122.1, radius: 100),
         ]
         // Exact match, different case.
-        let (loc1, r1) = try await EventKitPhoneSource.resolveCoordinate(name: "home", savedPlaces: places, geocode: { _ in nil })
-        XCTAssertEqual(loc1.coordinate.latitude,  places[1].latitude,  accuracy: 0.0001)
-        XCTAssertEqual(loc1.coordinate.longitude, places[1].longitude, accuracy: 0.0001)
-        XCTAssertEqual(r1, 100)
+        let home = try await EventKitPhoneSource.resolvePlace(name: "home", savedPlaces: places, geocode: { _ in nil })
+        XCTAssertEqual(home.latitude,  places[1].latitude,  accuracy: 0.0001)
+        XCTAssertEqual(home.longitude, places[1].longitude, accuracy: 0.0001)
+        XCTAssertEqual(home.radius, 100)
 
         // Mixed case finds the right entry and uses its radius.
-        let (loc2, r2) = try await EventKitPhoneSource.resolveCoordinate(name: "OFFICE", savedPlaces: places, geocode: { _ in nil })
-        XCTAssertEqual(loc2.coordinate.latitude, places[0].latitude, accuracy: 0.0001)
-        XCTAssertEqual(r2, 200)
+        let office = try await EventKitPhoneSource.resolvePlace(name: "OFFICE", savedPlaces: places, geocode: { _ in nil })
+        XCTAssertEqual(office.latitude, places[0].latitude, accuracy: 0.0001)
+        XCTAssertEqual(office.radius, 200)
     }
 
     func testPlaceAlarmGeocoderPathUsesDefaultRadius() async throws {
-        let geocodedLoc = CLLocation(latitude: 51.5, longitude: -0.1)
-        let (loc, radius) = try await EventKitPhoneSource.resolveCoordinate(
+        let place = try await EventKitPhoneSource.resolvePlace(
             name: "London",
             savedPlaces: [],
-            geocode: { _ in geocodedLoc }
+            geocode: { _ in PhoneResolvedPlace(name: "London", latitude: 51.5, longitude: -0.1) }
         )
-        XCTAssertEqual(loc.coordinate.latitude, 51.5, accuracy: 0.0001)
-        XCTAssertEqual(radius, LocationSavedPlace.defaultRadius)
+        XCTAssertEqual(place.latitude, 51.5, accuracy: 0.0001)
+        XCTAssertEqual(place.radius, LocationSavedPlace.defaultRadius)
     }
 
     func testPlaceAlarmProximityDefaultsToArrive() {
@@ -1922,7 +1921,7 @@ extension HermesVoiceGatewayTimeoutTests {
 
     func testPlaceAlarmNotFoundThrows() async {
         do {
-            _ = try await EventKitPhoneSource.resolveCoordinate(
+            _ = try await EventKitPhoneSource.resolvePlace(
                 name: "Nowhere",
                 savedPlaces: [],
                 geocode: { _ in nil }
@@ -1938,7 +1937,7 @@ extension HermesVoiceGatewayTimeoutTests {
     /// CLGeocoder reports a name it doesn't know as an error, not as no placemarks.
     func testPlaceAlarmGeocoderNoResultIsNotFound() async {
         do {
-            _ = try await EventKitPhoneSource.resolveCoordinate(
+            _ = try await EventKitPhoneSource.resolvePlace(
                 name: "Nowhere",
                 savedPlaces: [],
                 geocode: { _ in throw CLError(.geocodeFoundNoResult) }
@@ -1954,7 +1953,7 @@ extension HermesVoiceGatewayTimeoutTests {
     func testPlaceAlarmLookupFailedThrows() async {
         struct FakeNetworkError: Error {}
         do {
-            _ = try await EventKitPhoneSource.resolveCoordinate(
+            _ = try await EventKitPhoneSource.resolvePlace(
                 name: "Anywhere",
                 savedPlaces: [],
                 geocode: { _ in throw FakeNetworkError() }
@@ -1965,6 +1964,48 @@ extension HermesVoiceGatewayTimeoutTests {
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
+    }
+
+    /// The place the card showed is the one applied, not a new lookup.
+    func testPlaceAlarmUsesThePlaceChosenOnTheCard() async throws {
+        let chosen = PhoneResolvedPlace(name: "City Clinic", address: "1 High St", latitude: 51.5, longitude: -0.1, radius: 200)
+        let used = try await EventKitPhoneSource.place(for: PhonePlaceAlarm(name: "clinic", proximity: "arrive", chosen: chosen))
+        XCTAssertEqual(used, chosen)
+
+        let host = FakePhoneHost()
+        let source = FakePhoneCalendarSource()
+        let engine = makePhoneEngine(source: source)
+        engine.savePreferences(phonePreferences())
+        host.changes = [
+            ["id": "ch_place", "kind": "add_reminder",
+             "fields": ["title": "Call", "location_alarm": ["name": "clinic", "proximity": "leave"]]],
+            ["id": "ch_plain", "kind": "add_reminder", "fields": ["title": "Buy milk"]],
+        ]
+        _ = await engine.sync(deadline: .distantFuture, request: host.handle)
+        for prompt in engine.prompts { await engine.answer(prompt.choosing(chosen), approve: true) }
+        let placed = try XCTUnwrap(source.appliedChanges.first { $0.id == "ch_place" })
+        XCTAssertEqual(placed.fields.placeAlarm, PhonePlaceAlarm(name: "clinic", proximity: "leave", chosen: chosen))
+        let plain = try XCTUnwrap(source.appliedChanges.first { $0.id == "ch_plain" })
+        XCTAssertNil(plain.fields.placeAlarm, "A place never adds an alarm nobody asked for")
+    }
+
+    func testPlaceSummarySaysTheNameOnce() {
+        func summary(_ name: String?, _ address: String?) -> String {
+            PhoneResolvedPlace(name: name, address: address, latitude: 0, longitude: 0).summary
+        }
+        XCTAssertEqual(summary("City Clinic", "1 High St, London"), "City Clinic · 1 High St, London")
+        XCTAssertEqual(summary("1 High St", "1 High St, London"), "1 High St, London")
+        XCTAssertEqual(summary("Home", nil), "Home")
+        XCTAssertEqual(summary(nil, "London"), "London")
+    }
+
+    /// Apple Maps results are kept in WGS-84, as the saved places are.
+    func testPlaceAlarmMapResultIsKeptInWGS84() {
+        let beijing = CLLocationCoordinate2D(latitude: 39.9087, longitude: 116.3975)
+        let place = PhoneResolvedPlace(item: MapsKit.item(at: MapDatum.toMap(beijing), name: "Square"))
+        XCTAssertEqual(place.name, "Square")
+        XCTAssertEqual(place.latitude, beijing.latitude, accuracy: 0.00001)
+        XCTAssertEqual(place.longitude, beijing.longitude, accuracy: 0.00001)
     }
 
     func testReplacePlaceAlarmsAddWhenNoneExist() {

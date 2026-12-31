@@ -921,9 +921,6 @@ struct LocationPlaceEditor: View {
     let cancel: () -> Void
     let locate: () async -> CLLocation?
 
-    @State private var query = ""
-    @State private var results: [MKMapItem] = []
-    @State private var isSearching = false
     @State private var isLocating = false
     @State private var message: String?
     @State private var camera: MapCameraPosition = .automatic
@@ -986,26 +983,7 @@ struct LocationPlaceEditor: View {
                         .buttonStyle(.settings)
                         .disabled(isLocating)
                     }
-                    TextField("Search for an address", text: $query)
-                        .textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.words)
-                        .onSubmit(search)
-                    if isSearching { ProgressView() }
-                    ForEach(results, id: \.self) { item in
-                        Button {
-                            choose(item)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: item.name ?? "")
-                                Text(verbatim: item.placemark.title ?? "")
-                                    .scaledFont(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    PlaceSearchList(choose: choose)
                     if let message {
                         Text(message).scaledFont(.caption).foregroundStyle(.secondary)
                     }
@@ -1062,31 +1040,12 @@ struct LocationPlaceEditor: View {
         }
     }
 
-    private func search() {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        isSearching = true
-        message = nil
-        Task {
-            let request = MKLocalSearch.Request()
-            request.naturalLanguageQuery = text
-            do {
-                results = Array(try await MKLocalSearch(request: request).start().mapItems.prefix(8))
-                if results.isEmpty { message = AppLocalization.string("No matches.", table: .phone) }
-            } catch {
-                results = []
-                message = AppLocalization.string("Couldn't search Apple Maps. Try again.", table: .phone)
-            }
-            isSearching = false
-        }
-    }
-
     private func choose(_ item: MKMapItem) {
         // In mainland China Apple Maps answers in GCJ-02; the place is kept in WGS-84 like the fixes (#1122).
         setCoordinate(MapDatum.fromMap(item.placemark.coordinate))
         if draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let name = item.name {
             draft.name = String(name.prefix(LocationSavedPlace.maxNameLength))
         }
-        results = []
+        message = nil
     }
 }
