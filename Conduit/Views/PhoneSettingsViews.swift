@@ -1098,6 +1098,12 @@ enum PhoneChangeWording {
             parts.append(dueAllDay ? due.formatted(date: .abbreviated, time: .omitted) : due.formatted(date: .abbreviated, time: .shortened))
         }
         if let location = change.fields.location, !location.isEmpty { parts.append(location) }
+        if let pa = change.fields.placeAlarm {
+            let key = pa.proximity == "leave"
+                ? AppLocalization.string("leaving %@", table: .phone)
+                : AppLocalization.string("arriving at %@", table: .phone)
+            parts.append(String(format: key, pa.name))
+        }
         return parts.joined(separator: " · ")
     }
 

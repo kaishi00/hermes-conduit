@@ -1864,6 +1864,193 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(fresh.count, 2)
     }
 
+    // MARK: - Location alarm tests (D1–D5, D10)
+
+    func testPlaceAlarmResolvesSavedPlaceCaseInsensitive() async throws {
+        let places = [
+            LocationSavedPlace(id: "1", name: "Office", kind: .work, latitude: 37.3, longitude: -122.0, radius: 200),
+            LocationSavedPlace(id: "2", name: "Home",   kind: .home, latitude: 37.4, longitude: -122.1, radius: 100),
+        ]
+        // Exact match, different case.
+        let (loc1, r1) = try await EventKitPhoneSource.resolveCoordinate(name: "home", savedPlaces: places, geocode: { _ in nil })
+        XCTAssertEqual(loc1.coordinate.latitude,  places[1].latitude,  accuracy: 0.0001)
+        XCTAssertEqual(loc1.coordinate.longitude, places[1].longitude, accuracy: 0.0001)
+        XCTAssertEqual(r1, 100)
+
+        // Mixed case finds the right entry and uses its radius.
+        let (loc2, r2) = try await EventKitPhoneSource.resolveCoordinate(name: "OFFICE", savedPlaces: places, geocode: { _ in nil })
+        XCTAssertEqual(loc2.coordinate.latitude, places[0].latitude, accuracy: 0.0001)
+        XCTAssertEqual(r2, 200)
+    }
+
+    func testPlaceAlarmGeocoderPathUsesDefaultRadius() async throws {
+        let geocodedLoc = CLLocation(latitude: 51.5, longitude: -0.1)
+        let (loc, radius) = try await EventKitPhoneSource.resolveCoordinate(
+            name: "London",
+            savedPlaces: [],
+            geocode: { _ in geocodedLoc }
+        )
+        XCTAssertEqual(loc.coordinate.latitude, 51.5, accuracy: 0.0001)
+        XCTAssertEqual(radius, LocationSavedPlace.defaultRadius)
+    }
+
+    func testPlaceAlarmProximityDefaultsToArrive() {
+        let store = EKEventStore()
+        let alarm = EventKitPhoneSource.makeLocationAlarm(
+            location: CLLocation(latitude: 37.0, longitude: -122.0),
+            radius: 150,
+            title: "Home",
+            proximity: "arrive"
+        )
+        XCTAssertEqual(alarm.proximity, .enter)
+        let leaveAlarm = EventKitPhoneSource.makeLocationAlarm(
+            location: CLLocation(latitude: 37.0, longitude: -122.0),
+            radius: 150,
+            title: "Work",
+            proximity: "leave"
+        )
+        XCTAssertEqual(leaveAlarm.proximity, .leave)
+        // Unknown value → enter (treat as arrive).
+        let unknownAlarm = EventKitPhoneSource.makeLocationAlarm(
+            location: CLLocation(latitude: 37.0, longitude: -122.0),
+            radius: 150,
+            title: "X",
+            proximity: "unknown"
+        )
+        XCTAssertEqual(unknownAlarm.proximity, .enter)
+        _ = store  // Silence unused-variable warning; EKEventStore not needed here.
+    }
+
+    func testPlaceAlarmNotFoundThrows() async {
+        do {
+            _ = try await EventKitPhoneSource.resolveCoordinate(
+                name: "Nowhere",
+                savedPlaces: [],
+                geocode: { _ in nil }
+            )
+            XCTFail("Expected locationNotFound")
+        } catch PhoneCalendarSourceError.locationNotFound(let name) {
+            XCTAssertEqual(name, "Nowhere")
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testPlaceAlarmLookupFailedThrows() async {
+        struct FakeNetworkError: Error {}
+        do {
+            _ = try await EventKitPhoneSource.resolveCoordinate(
+                name: "Anywhere",
+                savedPlaces: [],
+                geocode: { _ in throw FakeNetworkError() }
+            )
+            XCTFail("Expected locationLookupFailed")
+        } catch PhoneCalendarSourceError.locationLookupFailed(let name) {
+            XCTAssertEqual(name, "Anywhere")
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testReplacePlaceAlarmsAddWhenNoneExist() {
+        let timeAlarm = EKAlarm(absoluteDate: Date())
+        let placeAlarm = EKAlarm()
+        placeAlarm.structuredLocation = EKStructuredLocation(title: "Office")
+        placeAlarm.proximity = .enter
+
+        let result = EventKitPhoneSource.replacePlaceAlarms(in: [timeAlarm], with: placeAlarm)
+        XCTAssertEqual(result.count, 2)
+        XCTAssertTrue(result.contains { $0 === timeAlarm })
+        XCTAssertTrue(result.contains { $0 === placeAlarm })
+    }
+
+    func testReplacePlaceAlarmsReplacesExistingKeepingTimeAlarm() {
+        let timeAlarm = EKAlarm(absoluteDate: Date())
+        let oldPlace = EKAlarm()
+        oldPlace.structuredLocation = EKStructuredLocation(title: "Home")
+        oldPlace.proximity = .enter
+        let newPlace = EKAlarm()
+        newPlace.structuredLocation = EKStructuredLocation(title: "Office")
+        newPlace.proximity = .leave
+
+        let result = EventKitPhoneSource.replacePlaceAlarms(in: [timeAlarm, oldPlace], with: newPlace)
+        XCTAssertEqual(result.count, 2)
+        XCTAssertTrue(result.contains { $0 === timeAlarm })
+        XCTAssertFalse(result.contains { $0 === oldPlace })
+        XCTAssertTrue(result.contains { $0 === newPlace })
+    }
+
+    func testReplacePlaceAlarmsClearRemovesOnlyPlaceAlarms() {
+        let timeAlarm = EKAlarm(absoluteDate: Date())
+        let offsetAlarm = EKAlarm(relativeOffset: -600)
+        let placeAlarm = EKAlarm()
+        placeAlarm.structuredLocation = EKStructuredLocation(title: "Home")
+        placeAlarm.proximity = .enter
+
+        let result = EventKitPhoneSource.replacePlaceAlarms(in: [timeAlarm, offsetAlarm, placeAlarm], with: nil)
+        XCTAssertEqual(result.count, 2)
+        XCTAssertTrue(result.contains { $0 === timeAlarm })
+        XCTAssertTrue(result.contains { $0 === offsetAlarm })
+        XCTAssertFalse(result.contains { $0 === placeAlarm })
+    }
+
+    func testPhoneChangeFieldsPlaceAlarmParsing() throws {
+        // Key absent → mentionsPlaceAlarm = false, placeAlarm = nil.
+        let absent = PhoneChangeFields(json: [:])
+        XCTAssertFalse(absent.mentionsPlaceAlarm)
+        XCTAssertNil(absent.placeAlarm)
+
+        // Key present as null (NSNull) → mentionsPlaceAlarm = true, placeAlarm = nil.
+        let nulled = PhoneChangeFields(json: ["location_alarm": NSNull()])
+        XCTAssertTrue(nulled.mentionsPlaceAlarm)
+        XCTAssertNil(nulled.placeAlarm)
+
+        // Key present with value → both set.
+        let present = PhoneChangeFields(json: ["location_alarm": ["name": "house", "proximity": "arrive"]])
+        XCTAssertTrue(present.mentionsPlaceAlarm)
+        XCTAssertEqual(present.placeAlarm?.name, "house")
+        XCTAssertEqual(present.placeAlarm?.proximity, "arrive")
+
+        // Missing proximity → defaults to "arrive".
+        let noProx = PhoneChangeFields(json: ["location_alarm": ["name": "office"]])
+        XCTAssertEqual(noProx.placeAlarm?.proximity, "arrive")
+
+        // "leave" proximity is kept.
+        let leaving = PhoneChangeFields(json: ["location_alarm": ["name": "gym", "proximity": "leave"]])
+        XCTAssertEqual(leaving.placeAlarm?.proximity, "leave")
+    }
+
+    func testPhoneChangeWordingDetailIncludesPlaceText() throws {
+        let addJSON: [String: Any] = [
+            "id": "c1", "kind": "add_reminder",
+            "fields": ["title": "Call dentist", "location_alarm": ["name": "clinic", "proximity": "arrive"]]
+        ]
+        let addChange = try XCTUnwrap(PhoneChange(json: addJSON))
+        let detail = PhoneChangeWording.detail(addChange)
+        XCTAssertTrue(detail.contains("Call dentist"), "Title should appear")
+        XCTAssertTrue(detail.contains("clinic"), "Place name should appear")
+        // "arriving at" or the locale's equivalent is in the detail.
+        XCTAssertTrue(detail.lowercased().contains("arriv"), "Arrive direction should appear")
+
+        let leaveJSON: [String: Any] = [
+            "id": "c2", "kind": "add_reminder",
+            "fields": ["title": "Pack bags", "location_alarm": ["name": "hotel", "proximity": "leave"]]
+        ]
+        let leaveChange = try XCTUnwrap(PhoneChange(json: leaveJSON))
+        let leaveDetail = PhoneChangeWording.detail(leaveChange)
+        XCTAssertTrue(leaveDetail.contains("hotel"), "Place name should appear")
+        XCTAssertTrue(leaveDetail.lowercased().contains("leav"), "Leave direction should appear")
+
+        // No place alarm → no place text in detail.
+        let noPlaceJSON: [String: Any] = [
+            "id": "c3", "kind": "add_reminder",
+            "fields": ["title": "Buy milk"]
+        ]
+        let noPlaceChange = try XCTUnwrap(PhoneChange(json: noPlaceJSON))
+        XCTAssertFalse(PhoneChangeWording.detail(noPlaceChange).lowercased().contains("arriv"))
+        XCTAssertFalse(PhoneChangeWording.detail(noPlaceChange).lowercased().contains("leav"))
+    }
+
     func testPhoneReminderTimedDueReadsOnlyATime() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))

@@ -9560,6 +9560,46 @@ it)
 
 **Checked:** 2026-11-18, #2727 (a job's run history and the projects list share the check; Text listed); 2026-11-18, #2720.
 
+## Reminders that go off at a place (location alarm)
+
+Hermes can add or update a reminder whose alarm fires when the user arrives
+at or leaves a named location. The host's `conduit_calendar` tool's
+`add_reminder` and `update_reminder` accept an optional `location_alarm` field
+(`{"name": "…", "proximity": "arrive"|"leave"}`); `null` clears an existing
+place alarm on an update.
+
+**Siblings:** `conduit_calendar` tool wording + the `using-calendar` skill
+in the notifier · `PhoneChangeWording` approval card detail line ·
+phone voice tools (gap: `PhoneVoiceTools` does not yet set place alarms) ·
+Pulse suggestions (gap: no Pulse suggestion triggers a place-alarm add) ·
+alarms and timers (not for this feature: a place alarm is part of a reminder,
+not a standalone alarm)
+
+**Desktop app:** not applicable: phone changes run on the phone, and
+Conduit for desktop has no reminders.
+
+**Code**
+- Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (resolveCoordinate, geocodeContactAddress, makeLocationAlarm, replacePlaceAlarms, locationNotFound, locationLookupFailed, locationAlarmNotVerified)
+- Change fields and model: `Conduit/Phone/PhoneSyncModels.swift` (PhonePlaceAlarm, PhoneChangeFields.placeAlarm, PhoneChangeFields.mentionsPlaceAlarm)
+- Approval card detail: `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeWording.detail)
+- Strings: `Conduit/Strings/Phone.xcstrings`
+- Notifier schema (reference only): `notifier/phone_tool.py`
+
+**Rulings**
+- Name resolution order: (1) Conduit saved places, case-insensitive; (2) user's me-card home/work from CNContacts, only when already authorized; (3) CLGeocoder on the name string. Coordinates never leave the phone (2026-12-30, 8d7c96c8e).
+- Failure is explicit: place not found and lookup failed (geocoder error) are distinct errors that reach the host as the change's failure note (2026-12-30, 8d7c96c8e).
+- Radius: saved place uses its own radius (100–500 m); geocoded result uses 150 m (LocationSavedPlace.defaultRadius) (2026-12-30, 8d7c96c8e).
+- Missing or unknown proximity on the phone side is treated as "arrive" (2026-12-30, 8d7c96c8e).
+- An update that does not mention `location_alarm` leaves the reminder's existing alarms alone; `null` removes all place alarms; a value replaces all place alarms and keeps time/offset alarms (2026-12-30, 8d7c96c8e).
+- After saving, the reminder is re-read and checked for the structured location; if absent, the change fails rather than reporting success (2026-12-30, 8d7c96c8e).
+- Calendar events (`EKEvent`) are out of scope; their structured locations are not touched (2026-12-30, 8d7c96c8e).
+
+**Open gaps**
+- Phone voice tools (`PhoneVoiceTools`) do not yet set or clear place alarms on reminders; a voice-driven add or update with a place alarm will fail.
+- Calendar events do not get structured locations; a request for a location-triggered event goes unset.
+
+**Checked:** 2026-12-30, 8d7c96c8e
+
 ## Phone change errors
 
 What Hermes and the user are told when a calendar, reminder or alarm change

@@ -15,8 +15,10 @@
 //  their EventKit ids, hashed. The host never sees EventKit's own ids.
 //
 
-import CryptoKit
+import Contacts
 import CoreGraphics
+import CoreLocation
+import CryptoKit
 import EventKit
 import Foundation
 
@@ -28,7 +30,13 @@ enum PhoneCalendarSourceError: LocalizedError {
     case noSuchCalendar
     case readOnly
     case writeOnly
-    case locationAlarm
+    /// The place name didn't resolve to any coordinate on this iPhone.
+    case locationNotFound(String)
+    /// Geocoding the place name threw an error (offline, server error, etc.).
+    case locationLookupFailed(String)
+    /// A place alarm was written and the save succeeded, but re-reading
+    /// the reminder showed no structured location (D9 verification).
+    case locationAlarmNotVerified
 
     var errorDescription: String? {
         switch self {
@@ -37,7 +45,12 @@ enum PhoneCalendarSourceError: LocalizedError {
         case .noSuchCalendar: return AppLocalization.string("The calendar or list to move it to isn't on this iPhone any more.", table: .phone)
         case .readOnly: return AppLocalization.string("That calendar can't be changed.", table: .phone)
         case .writeOnly: return AppLocalization.string("Conduit can only add events, so it can't find existing ones.", table: .phone)
-        case .locationAlarm: return AppLocalization.string("Reminders that go off at a place can't be set from Hermes yet.", table: .phone)
+        case .locationNotFound(let name):
+            return String(format: AppLocalization.string("There's no place called \"%@\" on this iPhone.", table: .phone), name)
+        case .locationLookupFailed(let name):
+            return String(format: AppLocalization.string("Conduit couldn't look up \"%@\" right now.", table: .phone), name)
+        case .locationAlarmNotVerified:
+            return AppLocalization.string("Conduit set the reminder but the place alarm wasn't confirmed as saved.", table: .phone)
         }
     }
 }
@@ -327,8 +340,6 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
     func apply(_ change: PhoneChange, window: (from: Date, to: Date)) async throws -> String? {
         let fields = change.fields
         let span: EKSpan = change.span == "future" ? .futureEvents : .thisEvent
-        // Saying "applied" without the place alert would be untrue.
-        if !change.kind.isEvent, fields.locationAlarmName != nil { throw PhoneCalendarSourceError.locationAlarm }
         switch change.kind {
         case .addEvent:
             guard eventAccess != .off else { throw PhoneCalendarSourceError.denied }
@@ -365,7 +376,23 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
             guard list.allowsContentModifications else { throw PhoneCalendarSourceError.readOnly }
             reminder.calendar = list
             fill(reminder, with: fields)
+            if let pa = fields.placeAlarm {
+                let (loc, radius) = try await Self.resolveCoordinate(name: pa.name,
+                                                                     savedPlaces: LocationSharingController.shared.places,
+                                                                     geocode: Self.defaultGeocode)
+                let alarm = Self.makeLocationAlarm(location: loc, radius: radius, title: pa.name, proximity: pa.proximity)
+                var alarms = reminder.alarms ?? []
+                alarms.append(alarm)
+                reminder.alarms = alarms
+            }
             try store.save(reminder, commit: true)
+            if fields.placeAlarm != nil {
+                // D9: verify the place alarm was actually saved.
+                let saved = try await findReminder(Self.reminderID(reminder))
+                guard saved.alarms?.contains(where: { $0.structuredLocation != nil && $0.proximity != .none }) == true else {
+                    throw PhoneCalendarSourceError.locationAlarmNotVerified
+                }
+            }
             return Self.reminderID(reminder)
         case .updateReminder, .completeReminder:
             let reminder = try await findReminder(change.reminderID ?? "")
@@ -377,8 +404,26 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
                     reminder.calendar = moved
                 }
                 fill(reminder, with: fields)
+                if fields.mentionsPlaceAlarm {
+                    var newPlaceAlarm: EKAlarm?
+                    if let pa = fields.placeAlarm {
+                        let (loc, radius) = try await Self.resolveCoordinate(name: pa.name,
+                                                                             savedPlaces: LocationSharingController.shared.places,
+                                                                             geocode: Self.defaultGeocode)
+                        newPlaceAlarm = Self.makeLocationAlarm(location: loc, radius: radius, title: pa.name, proximity: pa.proximity)
+                    }
+                    let merged = Self.replacePlaceAlarms(in: reminder.alarms ?? [], with: newPlaceAlarm)
+                    reminder.alarms = merged.isEmpty ? nil : merged
+                }
             }
             try store.save(reminder, commit: true)
+            if fields.mentionsPlaceAlarm, fields.placeAlarm != nil {
+                // D9: verify the place alarm was actually saved.
+                let saved = try await findReminder(Self.reminderID(reminder))
+                guard saved.alarms?.contains(where: { $0.structuredLocation != nil && $0.proximity != .none }) == true else {
+                    throw PhoneCalendarSourceError.locationAlarmNotVerified
+                }
+            }
             return Self.reminderID(reminder)
         case .deleteReminder:
             let reminder = try await findReminder(change.reminderID ?? "")
@@ -497,6 +542,97 @@ final class EventKitPhoneSource: PhoneCalendarSource, @unchecked Sendable {
             kept.append(EKAlarm(absoluteDate: newDue))
         }
         return kept
+    }
+
+    // MARK: Place alarm helpers (D1–D2, D9)
+
+    /// A geocode closure that uses `CLGeocoder` for the production path.
+    nonisolated static func defaultGeocode(_ name: String) async throws -> CLLocation? {
+        try await withCheckedThrowingContinuation { continuation in
+            CLGeocoder().geocodeAddressString(name) { placemarks, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: placemarks?.first?.location)
+                }
+            }
+        }
+    }
+
+    /// Resolves a place name to a coordinate and radius (D1–D2).
+    /// Tries saved places first, then the user's me-card for "home"/"work",
+    /// then the geocoder. Throws `locationNotFound` or `locationLookupFailed`.
+    static func resolveCoordinate(
+        name: String,
+        savedPlaces: [LocationSavedPlace],
+        geocode: (String) async throws -> CLLocation?
+    ) async throws -> (CLLocation, Double) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        // Step 1: Conduit saved places — case-insensitive match.
+        if let saved = savedPlaces.first(where: { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }) {
+            return (CLLocation(latitude: saved.latitude, longitude: saved.longitude), saved.radius)
+        }
+        // Step 2: User's own contact card for "home"/"work" — only when authorized.
+        let lowered = trimmed.lowercased()
+        if lowered == "home" || lowered == "work",
+           CNContactStore.authorizationStatus(for: .contacts) == .authorized,
+           let location = try? await geocodeContactAddress(label: lowered, geocode: geocode) {
+            return (location, LocationSavedPlace.defaultRadius)
+        }
+        // Step 3: CLGeocoder on the name string.
+        do {
+            if let location = try await geocode(trimmed) {
+                return (location, LocationSavedPlace.defaultRadius)
+            }
+            throw PhoneCalendarSourceError.locationNotFound(name)
+        } catch let error as PhoneCalendarSourceError {
+            throw error
+        } catch {
+            throw PhoneCalendarSourceError.locationLookupFailed(name)
+        }
+    }
+
+    /// Looks up the user's "home" or "work" postal address from the first
+    /// contact in the default Contacts container that carries that label,
+    /// then geocodes it. Best-effort: CNContacts has no public me-card API
+    /// on iOS; skip silently on any failure.
+    private static func geocodeContactAddress(label: String, geocode: (String) async throws -> CLLocation?) async -> CLLocation? {
+        let store = CNContactStore()
+        let postalKey = CNContactPostalAddressesKey as CNKeyDescriptor
+        let cnLabel = label == "home" ? CNLabelHome : CNLabelWork
+        var postalAddress: CNPostalAddress?
+        do {
+            let request = CNContactFetchRequest(keysToFetch: [postalKey])
+            try store.enumerateContacts(with: request) { contact, stop in
+                if let la = contact.postalAddresses.first(where: { $0.label == cnLabel }) {
+                    postalAddress = la.value
+                    stop.pointee = true
+                }
+            }
+        } catch { return nil }
+        guard let addr = postalAddress else { return nil }
+        let parts = [addr.street, addr.city, addr.state, addr.postalCode, addr.country].filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+        return try? await geocode(parts.joined(separator: ", "))
+    }
+
+    /// Builds a `EKAlarm` with a structured location for a place alarm.
+    static func makeLocationAlarm(location: CLLocation, radius: Double, title: String, proximity: String) -> EKAlarm {
+        let alarm = EKAlarm()
+        let structured = EKStructuredLocation(title: title)
+        structured.geoLocation = location
+        structured.radius = radius
+        alarm.structuredLocation = structured
+        alarm.proximity = proximity == "leave" ? .leave : .enter
+        return alarm
+    }
+
+    /// Replaces all place alarms (structuredLocation != nil && proximity != .none)
+    /// in `alarms` with `newPlaceAlarm`, or removes them when `newPlaceAlarm` is nil.
+    static func replacePlaceAlarms(in alarms: [EKAlarm], with newPlaceAlarm: EKAlarm?) -> [EKAlarm] {
+        var result = alarms.filter { !($0.structuredLocation != nil && $0.proximity != .none) }
+        if let alarm = newPlaceAlarm { result.append(alarm) }
+        return result
     }
 
     func removeAdded(itemID: String, isEvent: Bool, window: (from: Date, to: Date)) async throws {

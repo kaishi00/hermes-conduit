@@ -513,6 +513,13 @@ struct PhoneChange: Identifiable, Equatable {
     }
 }
 
+/// A place alarm a reminder change sets (D4).
+struct PhonePlaceAlarm: Equatable {
+    var name: String
+    /// `"arrive"` or `"leave"`; default `"arrive"` on the phone side.
+    var proximity: String
+}
+
 /// The fields of a change; only those present change anything.
 struct PhoneChangeFields: Equatable {
     var title: String?
@@ -531,7 +538,10 @@ struct PhoneChangeFields: Equatable {
     var priority: Int?
     var listID: String?
     var completed: Bool?
-    var locationAlarmName: String?
+    /// Set when `location_alarm` key was present and non-null.
+    var placeAlarm: PhonePlaceAlarm?
+    /// True when `location_alarm` key was present at all (includes null).
+    var mentionsPlaceAlarm: Bool
     /// An alarm's or timer's name.
     var label: String?
     /// A one-off alarm's time.
@@ -571,7 +581,15 @@ struct PhoneChangeFields: Equatable {
         priority = (json["priority"] as? NSNumber)?.intValue
         listID = json["list_id"] as? String
         completed = json["completed"] as? Bool
-        locationAlarmName = (json["location_alarm"] as? [String: Any])?["name"] as? String
+        let locationAlarmRaw = json["location_alarm"]
+        mentionsPlaceAlarm = locationAlarmRaw != nil
+        if let alarmDict = locationAlarmRaw as? [String: Any],
+           let name = alarmDict["name"] as? String, !name.isEmpty {
+            let proximity = (alarmDict["proximity"] as? String) ?? "arrive"
+            placeAlarm = PhonePlaceAlarm(name: String(name.prefix(40)), proximity: proximity)
+        } else {
+            placeAlarm = nil
+        }
         label = (json["label"] as? String).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)) }
             .flatMap { $0.isEmpty ? nil : $0 }
         at = (json["at"] as? String).flatMap(PhoneDates.parse)
