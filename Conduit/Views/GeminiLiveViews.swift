@@ -368,11 +368,6 @@ struct GeminiLiveVoiceSheet: View {
             }
         )
         // The status and new turns change without focus moving.
-        .onChange(of: controller.takesPhotos) { _, takesPhotos in
-            if engine == .local, !takesPhotos, appState.localLiveVideoControllerCreated {
-                appState.localLiveVideoController.stop()
-            }
-        }
         .onChange(of: controller.phase) { _, _ in
             // A consent stop shows the question, not the Watch's wording.
             let consentQuestion = controller.awaitingConsent.map { AppLocalization.string("Send your voice to \($0.company)?", table: .voice) }

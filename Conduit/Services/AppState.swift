@@ -3424,6 +3424,11 @@ final class AppState: ObservableObject {
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
         // Reconcile committed session mode at readiness before pending notices
         // drain, in case the agent setting was toggled mid-handshake (#5189).
+        // Also while the call is minimised, when no sheet is there to stop it.
+        controller.onPicturesStopped = { [weak self] in
+            guard let self, self.localLiveVideoControllerCreated else { return }
+            self.localLiveVideoController.stop()
+        }
         controller.onSessionReady = { [weak self] in
             guard let self else { return }
             self.syncLiveCallReadsReplies()
