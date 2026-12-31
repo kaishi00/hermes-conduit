@@ -3178,6 +3178,8 @@ final class AppState: ObservableObject {
     /// pins it on the fast model with a quiet environment note.
     func freezeLocalLiveVideoSnapshot(_ image: UIImage) async -> String? {
         let target = voicePhotoTarget
+        let originatingSession = activeLocalLiveSession
+        let originatingCallLookup = localLivePersonaLookup
         guard let thread = target.callThread else {
             return AppLocalization.string("The photo goes to the call's chat. Ask for something first, so the call has a chat, then add it.", table: .voice)
         }
@@ -3196,7 +3198,12 @@ final class AppState: ObservableObject {
         case .failed:
             return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
         }
-        guard activeDashboardID == target.dashboard,
+        let isSameOriginatingCall: () -> Bool = {
+            self.localLivePersonaLookup == originatingCallLookup
+                && self.activeLocalLiveSession === originatingSession
+        }
+        guard isSameOriginatingCall(),
+              activeDashboardID == target.dashboard,
               let current = voiceBackgroundJobSupervisor.liveThread,
               current.isSameConversation(as: thread) else {
             Self.deleteStagedScreenshot(photo)
@@ -3205,7 +3212,8 @@ final class AppState: ObservableObject {
         if current.profile == nil, !isOpenChat(current) {
             _ = await openSession(current.storedSessionID ?? current.runtimeSessionID)
         }
-        guard liveVoiceCallActiveForTesting ?? isLiveVoiceCallActive,
+        guard isSameOriginatingCall(),
+              liveVoiceCallActiveForTesting ?? isLiveVoiceCallActive,
               activeDashboardID == target.dashboard,
               let now = voiceBackgroundJobSupervisor.liveThread,
               now.isSameConversation(as: thread) else {
@@ -3225,10 +3233,11 @@ final class AppState: ObservableObject {
             Self.deleteStagedScreenshot(photo)
             return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
         }
+        guard isSameOriginatingCall() else { return nil }
         if let frame {
-            activeLocalLiveSession?.sendPinnedVideoFrame(frame, source: "camera")
+            originatingSession?.sendPinnedVideoFrame(frame, source: "camera")
         }
-        activeLocalLiveSession?.sendAgentNote("[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]")
+        originatingSession?.sendAgentNote("[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]")
         return nil
     }
 
