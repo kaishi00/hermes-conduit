@@ -620,7 +620,7 @@ final class WatchDirectCallModel: ObservableObject {
             return
         }
         WatchCallLog.shared.note("directCallStart", [
-            "callID": Int(callID),
+            "callID": Int64(callID),
             "audioSessionActivated": audioSessionActivated as Any,
             "audioMs": Int((now - callStartedAt) * 1000),
             "reachable": link.isReachable,
@@ -694,7 +694,7 @@ final class WatchDirectCallModel: ObservableObject {
         openAssistantLine = nil
         awaitingFirstAudio = false
         if phase == .speaking { phase = .listening }
-        WatchCallLog.shared.note("directInterrupt", ["callID": Int(callID), "screen": "\(scenePhase)"])
+        WatchCallLog.shared.note("directInterrupt", ["callID": Int64(callID), "screen": "\(scenePhase)"])
     }
 
     func toggleMute() {
@@ -3585,7 +3585,7 @@ final class WatchDirectCallModel: ObservableObject {
             "connectionAgeS": connectionReadyAt.map { Int(at - $0) } as Any,
             "monitorPath": monitorStatus as Any,
             "monitorUses": monitorUses,
-            "capturedMs": (samplesCaptured - mark.captured) * 1000 / Int(WatchAudio.captureRate),
+            "capturedMs": Int(Double(samplesCaptured - mark.captured) / WatchAudio.captureRate * 1000),
             "maxCaptureGapMs": Int(gap * 1000),
             "chunksSent": chunksSent - mark.chunksSent,
             "sendFailures": sendFailures - mark.sendFailures,
@@ -3934,7 +3934,7 @@ final class WatchDirectCallModel: ObservableObject {
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = false
         let liveForRate = max(1, liveSeconds)
         WatchCallLog.shared.report("directCallSummary", [
-            "callID": Int(callID),
+            "callID": Int64(callID),
             "reason": reason as Any,
             "durationS": Int(now - callStartedAt),
             "liveS": Int(liveSeconds),
