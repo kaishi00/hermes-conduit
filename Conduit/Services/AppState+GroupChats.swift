@@ -2001,10 +2001,10 @@ extension AppState {
         guard let refusal = error as? RpcError, refusal.reason == "peer_unreachable" else {
             return UserFacingError.message(for: error)
         }
-        let unreachable = AppLocalization.string(
-            "A member's Hermes didn't answer. Try again once it's online.", table: .rooms
+        let unconfirmed = AppLocalization.string(
+            "A member's Hermes didn't confirm it. Try again once it's online.", table: .rooms
         )
-        return [unreachable, refusal.detail].compactMap { $0 }.joined(separator: " ")
+        return [unconfirmed, refusal.detail].compactMap { $0 }.joined(separator: " ")
     }
 
     /// Leave the room view WITHOUT touching session state — the next session

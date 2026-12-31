@@ -14574,13 +14574,13 @@ failure pushes your agents' turns in rooms hosted elsewhere don't send · a
 profile the dashboard didn't start with (new drafts and the setup take
 `?conduit_profile=`, as in "Voice on a profile the dashboard didn't start
 with") · text that describes it: the notifier README's "Rooms with other
-people's agents", "A member cut off from a room", "Disbanding a room ends its
-hidden chats", "Linking with someone", "Setting this Hermes up for rooms",
+people's agents", "A member cut off from a room", "A member's machine that doesn't open its
+connection", "Disbanding a room ends its hidden chats", "Linking with someone", "Setting this Hermes up for rooms",
 "Rooms with people you've linked", "Group rooms between turns", "Your agent
 works on a room for you", "Ask me first", "Use my data: free/busy" and "Asks
 between linked agents", the conduit_room, conduit_ask_owner, conduit_free_busy
 and conduit_ask_linked tools' descriptions and results, the framing and block
-messages models read, Disband's warning, Group Info and the choices page's
+messages models read, Disband's warning and its refusal over a member's machine, Group Info and the choices page's
 captions, the join card's captions, Settings captions, the invite's share
 message
 
@@ -14735,7 +14735,7 @@ message
 - An approval in any room, one you host or one hosted elsewhere, reaches the Watch and CarPlay as any chat's does: with alert calls on, a call from Hermes rings about it there and takes Approve once or Deny (its answer goes through `calls.follow_approval` by the session's key, which reaches a room hosted elsewhere too). Neither lists approvals for any chat, rooms included (Eric 2026-11-12 chose rooms on the Watch and CarPlay for every room; checked to be so already).
 - Block, in Group Info, lists the people in the room you're linked with (a copy's host; the people a room you host invited) and unlinks one after asking. There's no Report: a Link is made on purpose between people who know each other, and what they share never passes through the developer, so a report would reach someone who can't see or act on it; the App Review notes say so, and a Report comes only if App Review asks for one (Eric 2026-11-12, App Store polish). A host's draft shows a Just me person as joined without their bots, and one who left as Left. A Block reads the rooms, copies, drafts, approvals and invites again at once, and a copies, approvals, drafts or invites read made before a Block, a leave or a take out that answers after it is dropped, so it can't bring back the person, their rooms' grants or the invite row it changed; a tapped invite's own read is read again rather than open the card it took away (2026-11-13, #2351, issue 2347). Settings > Multiplayer's Unlink goes the same way as Block (unlinkLinkedPerson), so a roster read from before it can't bring the person back (2026-11-13, #2384, issue 2374).
 - An envelope whose time is more than the mailbox's 7-day hold plus an hour old, or more than an hour ahead, is dropped (logged as a warning). Seen ids are kept by the sender's time within that window, with a floor that rises by whole seconds when the 512 kept overflow (a second's ids all stay, so a new envelope from it is still told from a replay), and confirms, removes, hellos and own marks are checked against them too; a hello older than the last one taken is dropped, so each hello carries a sequence in its id (2026-12-11, notifier #1479).
-- A member on a saved machine whose live connection (`/api/ws`) stalls is tried once more: 8 s for the first try, then the full time Hermes allows, since nothing has been sent yet. A failure names its step (lookup, address, socket, call or request) and the time it took: Hermes' `groups.peer.seat` gives the sentence as its reason, which Hermes Desktop shows as is, and `groups.disband` keeps `peer_unreachable` with the sentence as `detail`, which the phone and Conduit for desktop show after their own words. Hermes' other reasons are left alone (issue 5675).
+- A member on a saved machine whose live connection (`/api/ws`) stalls is tried once more: 8 s for the first try, then the full time Hermes allows, since nothing has been sent yet. A failure names its step (lookup, address, ticket, socket, call or request) and the time it took: Hermes' `groups.peer.seat` gives the sentence as its reason, which Hermes Desktop shows as is, and `groups.disband` keeps `peer_unreachable` with the sentence as `detail`, which the phone and Conduit for desktop show after their own words. Hermes' other reasons are left alone (issue 5675).
 
 **Open gaps**
 - Where reaching a member's machine stopped is said in English only, and why a machine's live connection stalls while its web address answers isn't known (issue 5675).
