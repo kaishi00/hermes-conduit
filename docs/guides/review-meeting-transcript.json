@@ -1,0 +1,16 @@
+{
+  "title": "Review a local meeting transcript",
+  "level": "hint",
+  "feature": "Artifacts",
+  "benefit": "Pick decisions and actions from exact quotes and jump back to their speakers and times.",
+  "discover": "The desktop Artifacts page has Review meeting transcript. It opens a local review, not a bot conversation.",
+  "needs": [
+    "Permission to use the transcript",
+    "A supported UTF-8 WebVTT file from a meeting, smaller than 1 MB"
+  ],
+  "success": "The selected quotes appear in Review with source locations, and Copy reviewed notes copies only those quotes. Closing or withdrawing permission discards the draft, not the source file or earlier clipboard copies.",
+  "apps": {
+    "ios": { "status": "planned", "note": "The phone does not yet have the local review." },
+    "desktop": { "status": "planned", "note": "Local desktop candidate. Not in main or a public release." }
+  }
+}
