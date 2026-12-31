@@ -192,7 +192,10 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
         let answer = try await h.bridge.requestJSON(path: "/api/test/read")
         XCTAssertEqual(answer["ok"] as? Bool, true)
         XCTAssertEqual(h.paths, ["/api/test/read", "/api/test/read"])
-        XCTAssertEqual(h.events, ["Dashboard read answered when asked again, after network error -1200 (TLS failed)"])
+        XCTAssertEqual(h.events, ["Dashboard read answered when asked again, after network error -1200 (TLS error)"])
+        // The connection's summary counts a step by this word: a read that
+        // landed is no failed step.
+        XCTAssertFalse(h.events.contains { $0.contains(" failed") })
     }
 
     // MARK: - What the Connection timeline says
@@ -231,7 +234,7 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
         XCTAssertEqual(DashboardTicketBridge.pageFailureCause("AbortError: Fetch is aborted"),
                        "the page's request timed out or was aborted")
         XCTAssertEqual(DashboardTicketBridge.pageFailureCause("Error at host.example.test"),
-                       "the page's request failed for another reason")
+                       "the page's request ended for another reason")
     }
 
     // MARK: - The seam

@@ -1370,6 +1370,9 @@ final class DashboardTicketBridge: NSObject {
         } catch DashboardTicketBridgeError.http(let status, let detail) where status == 0 {
             onPageEvent?("Dashboard read got no answer, asked twice: \(firstCause), then \(Self.pageFailureCause(detail))")
             throw DashboardTicketBridgeError.http(status: status, detail: detail)
+        } catch where !(error is CancellationError) {
+            onPageEvent?("Dashboard read refused when asked again, after \(firstCause): \(ConnectionTimeline.summary(of: error))")
+            throw error
         }
     }
 
@@ -1404,7 +1407,7 @@ final class DashboardTicketBridge: NSObject {
         if DashboardTicketBridgeError.slowAnswerWords.contains(where: lowered.contains) {
             return "the page's request timed out or was aborted"
         }
-        return "the page's request failed for another reason"
+        return "the page's request ended for another reason"
     }
 
     /// How long the ticket mint's recoveries and a dropped read's retry wait
