@@ -605,7 +605,8 @@ extension AppState {
                     submissionContext: submissionContext,
                     optimisticRowID: userMessage.id,
                     submissionID: receipt.submissionID,
-                    requiresPromptProof: requiresPromptProof
+                    requiresPromptProof: requiresPromptProof,
+                    checksConcurrentSend: !requiresPromptProof && attachments.isEmpty && !voiceTurn
                 )
                 // Ordering guard for the recovery STATE stamps: the recovery
                 // captured the lifecycle revision at its registry
@@ -716,6 +717,15 @@ extension AppState {
                     )
                     if isCurrentComposerSubmission(submissionContext), recoveryMayStampLifecycle {
                         turnState = .idle
+                    }
+                    return true
+                case .acceptedWhileAnotherRuns:
+                    // This send persisted, but the busy turn isn't ours to claim.
+                    if isCurrentComposerSubmission(submissionContext) {
+                        if recoveryMayStampLifecycle { turnState = .running }
+                        recordLocalOrderingDebt(
+                            sessionIDs: submissionSessionIDs, baseline: preSubmitOrderingBaseline
+                        )
                     }
                     return true
                 case .acceptedSettled:
@@ -943,6 +953,8 @@ extension AppState {
         /// queue): its bubble is in the dock, and nothing runs until the
         /// cut-off turn is discarded.
         case acceptedHeld
+        /// Our words persisted but the authority named a different running input.
+        case acceptedWhileAnotherRuns
         /// Accepted and proven settled by the durable transcript: the turn ran
         /// to completion before recovery looked (the registry had already gone
         /// idle/absent, which alone cannot prove non-acceptance).
@@ -1032,7 +1044,8 @@ extension AppState {
         submissionContext: ComposerSubmissionContext,
         optimisticRowID: String? = nil,
         submissionID: String?,
-        requiresPromptProof: Bool
+        requiresPromptProof: Bool,
+        checksConcurrentSend: Bool
     ) async -> (resolution: AmbiguousPromptResolution, reconnected: Bool, lifecycleEvidence: TurnLifecycleEvidence) {
         var reconnected = false
         var probeClient = client
@@ -1061,13 +1074,15 @@ extension AppState {
         // The session authority names every message it holds by the id it
         // was sent with: one its queue lists was taken, whatever the
         // registry or the transcript can show yet.
+        var otherStarted: [QueuedPrompt] = []
         if let submissionID, let held = await heldInAuthorityQueue(
             submissionID: submissionID, context: submissionContext,
             requestedSessionID: requestedSessionID,
             // The chat's own profile: a Bot Chat's queue is under its bot's.
             profile: presentationProfile(for: requestedSessionID),
             client: probeClient,
-            optimisticRowID: optimisticRowID
+            optimisticRowID: optimisticRowID,
+            otherStarted: &otherStarted
         ) {
             return (held, reconnected, lifecycleEvidence)
         }
@@ -1121,7 +1136,10 @@ extension AppState {
         // earlier turn was already running when this submission went out
         // (`joinsRunningTurn`), in which case the live row may still be that
         // earlier turn and requires submission-specific evidence.
-        let needsTranscriptVerification = registryLiveness != .committedBusy || requiresPromptProof
+        // An idle chat can start another sender's turn while our reply is
+        // outstanding. A busy registry entry then proves nothing about us.
+        let competingTurn = checksConcurrentSend && registryLiveness == .committedBusy && !otherStarted.isEmpty
+        let needsTranscriptVerification = registryLiveness != .committedBusy || requiresPromptProof || competingTurn
         let transcript: SubmittedTurnEvidence = needsTranscriptVerification
             ? await verifySubmittedTurnInTranscript(
                 requestedSessionID: requestedSessionID,
@@ -1130,6 +1148,19 @@ extension AppState {
                 submittedText: submittedText
             )
             : .indeterminate
+        if competingTurn {
+            // A matching transcript line could itself be the other input.
+            // Keep the retry id in that case, just as for a missing receipt.
+            func visible(_ text: String) -> String {
+                MessageNormalizer.visibleUserText(text).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let words = visible(submittedText)
+            guard case .present = transcript,
+                  !otherStarted.contains(where: { $0.text.isEmpty || visible($0.text) == words })
+            else { return (.unresolved, reconnected, lifecycleEvidence) }
+            if let submissionID { HermesClient.forgetUnansweredSubmission(submissionID, for: requestedSessionID) }
+            return (.acceptedWhileAnotherRuns, reconnected, lifecycleEvidence)
+        }
         if case .present = transcript, let submissionID {
             HermesClient.forgetUnansweredSubmission(submissionID, for: requestedSessionID)
         }
@@ -1155,12 +1186,16 @@ extension AppState {
         requestedSessionID: String,
         profile: String,
         client: HermesClient,
-        optimisticRowID: String?
+        optimisticRowID: String?,
+        otherStarted: inout [QueuedPrompt]
     ) async -> AmbiguousPromptResolution? {
         guard client.speaksSessionAuthority,
               let rows = try? await client.queuedPrompts(requestedSessionID, profile: profile),
-              self.client === client, isCurrentOrAliasedComposerSubmission(context),
-              let row = rows.first(where: { $0.inputID == submissionID }) else { return nil }
+              self.client === client, isCurrentOrAliasedComposerSubmission(context) else { return nil }
+        guard let row = rows.first(where: { $0.inputID == submissionID }) else {
+            otherStarted = rows.filter { $0.status == .started && !$0.inputID.isEmpty }
+            return nil
+        }
         HermesClient.forgetUnansweredSubmission(submissionID, for: requestedSessionID)
         switch row.status {
         case .queued, .unknown:
