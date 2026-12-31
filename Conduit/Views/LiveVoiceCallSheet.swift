@@ -59,6 +59,8 @@ struct LiveVoiceCallSheet: View {
     var showsCamera = false
     /// 1 fps live camera video controller for vision-capable Local Live calls.
     var liveVideo: LocalLiveVideoController? = nil
+    /// A Local Live call's requests for a picture; nil in the other modes.
+    var photoRequests: LocalLivePhotoRequests? = nil
     let onEnd: () -> Void
     let onRetry: () -> Void
     /// The voice mode menu under the title, and Switch voice on a failed
@@ -349,6 +351,10 @@ struct LiveVoiceCallSheet: View {
                 LocalLiveVideoPreviewCard(controller: liveVideo)
                     .padding(.horizontal, 24)
             }
+            if let photoRequests {
+                LocalLivePhotoRequestPanel(requests: photoRequests, liveVideo: liveVideo, appState: appState)
+                    .padding(.horizontal, 24)
+            }
             Spacer(minLength: 12)
             LiveVoiceQuickHint(jobs: jobs)
                 .padding(.horizontal, 24)
@@ -415,6 +421,11 @@ struct LiveVoiceCallSheet: View {
             .layoutPriority(1)
             if let liveVideo {
                 LocalLiveVideoPreviewCard(controller: liveVideo)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 10)
+            }
+            if let photoRequests {
+                LocalLivePhotoRequestPanel(requests: photoRequests, liveVideo: liveVideo, appState: appState)
                     .padding(.horizontal, 24)
                     .padding(.top, 10)
             }

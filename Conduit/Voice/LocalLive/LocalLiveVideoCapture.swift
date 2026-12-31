@@ -21,6 +21,8 @@ final class LocalLiveVideoController: ObservableObject {
     @Published private(set) var latestFrameJPEG: Data?
     @Published private(set) var errorMessage: String?
     @Published private(set) var isFreezingSnapshot = false
+    /// The camera takes a moment to turn around: a second tap waits for it.
+    @Published private(set) var isSwitchingCamera = false
 
     var onStateChanged: (@MainActor (_ active: Bool, _ source: String, _ label: String?) -> Void)?
     var onFrame: (@MainActor (_ jpeg: Data, _ source: String) -> Void)?
@@ -117,6 +119,7 @@ final class LocalLiveVideoController: ObservableObject {
         worker = nil
         let wasStreaming = isStreaming
         isStreaming = false
+        isSwitchingCamera = false
         previewImage = nil
         latestHighResImage = nil
         latestFrameJPEG = nil
@@ -157,6 +160,7 @@ final class LocalLiveVideoController: ObservableObject {
     }
 
     func flipCamera() {
+        guard !isSwitchingCamera else { return }
         let targetPosition: AVCaptureDevice.Position = (cameraPosition == .back) ? .front : .back
         guard isStreaming else {
             cameraPosition = targetPosition
@@ -175,9 +179,18 @@ final class LocalLiveVideoController: ObservableObject {
         emitSyntheticFrame(generation: generation)
         #else
         if let worker {
+            errorMessage = nil
+            isSwitchingCamera = true
             worker.switchCamera(to: targetPosition) { [weak self] succeeded in
                 Task { @MainActor [weak self] in
-                    guard let self, self.isStreaming, self.captureGeneration == generation, succeeded else { return }
+                    guard let self, self.isStreaming, self.captureGeneration == generation else { return }
+                    self.isSwitchingCamera = false
+                    guard succeeded else {
+                        let failure = AppLocalization.string("Couldn't switch the camera.", table: .voice)
+                        self.errorMessage = failure
+                        UIAccessibility.post(notification: .announcement, argument: failure)
+                        return
+                    }
                     self.cameraPosition = targetPosition
                     self.onStateChanged?(true, "camera", self.cameraLabel)
                 }
@@ -505,6 +518,7 @@ struct LocalLiveVideoPreviewCard: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .disabled(controller.isSwitchingCamera)
                 .conduitGlassControl(cornerRadius: 22)
                 .accessibilityLabel(Text(AppLocalization.string("Switch camera", table: .voice)))
 

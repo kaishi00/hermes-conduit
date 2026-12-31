@@ -744,6 +744,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// A call only CarPlay shows, a minimised one, or a backgrounded app
     /// has nowhere to show it. Nil counts as up.
     var liveCallScreenIsVisible: (@MainActor () -> Bool)?
+    var callScreenIsVisible: Bool { liveCallScreenIsVisible?() ?? true }
     /// A card the live model just put on screen, for the saved call.
     var onScreenCardShown: (@MainActor (VoiceScreenCard) -> Void)?
     /// Opens a chat a call's search found, the call going on minimised.
@@ -1688,7 +1689,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                       evenIfHidden: Bool) -> VoiceScreenCard? {
         let body = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
         let rich = RichCard.cards(cards)
-        guard !body.isEmpty || !rich.isEmpty, evenIfHidden || liveCallScreenIsVisible?() ?? true,
+        guard !body.isEmpty || !rich.isEmpty, evenIfHidden || callScreenIsVisible,
               let anchor = currentCallAnchor else { return nil }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let card = VoiceScreenCard(
