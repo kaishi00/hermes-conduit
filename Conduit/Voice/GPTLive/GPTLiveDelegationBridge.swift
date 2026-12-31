@@ -61,9 +61,6 @@ protocol GPTLiveSpokenWords: AnyObject {
     /// only on their own yes (#449 step 4).
     func lastUserLine() -> String
     func settleWords(_ words: GPTLiveDelegationBridge.SettledWords)
-    /// Whether this delegation's request brings words Hermes never got
-    /// before it, in its context.
-    func bringsKeptWords(_ id: String) -> Bool
 }
 
 @MainActor
@@ -159,6 +156,9 @@ final class GPTLiveDelegationBridge {
         /// Only the delegation's own words went: what Hermes never got
         /// before it waits for the next request.
         case leftBehind(String)
+        /// The request went without these lines of its context: they wait
+        /// for the next one.
+        case leftOut(String, lines: [String])
         /// Everything said so far: a held request goes for this delegation,
         /// as all of the user's words, or as `held` for another one made.
         case released(String, held: String?)
@@ -535,10 +535,9 @@ final class GPTLiveDelegationBridge {
         if supervisor.liveThread != nil, !VoiceThreadRouting.wantsBackgroundJob(routingWords) {
             // A workstream's chat: its session takes the request, never a
             // chat turn queued behind the question it waits on.
-            // Only the request, unless it brings words Hermes never got: an
-            // answer to its question is taken as written, without them.
-            let brings = spokenWords?.bringsKeptWords(id) == true
-            let said = await supervisor.sendToWorkstream(brings ? instructions : routingWords.trimmingCharacters(in: .whitespacesAndNewlines))
+            // One that waits on the user takes their words alone, as the
+            // answer (sendCallRequestToWorkstream).
+            let said = await supervisor.sendToWorkstream(instructions)
             guard callGeneration == call, !isEnding else { return [] }
             if let said {
                 // Not passed on (busy, unreachable): the user's retry isn't
@@ -546,8 +545,9 @@ final class GPTLiveDelegationBridge {
                 if !said.passedOn {
                     if confirmed { lastSentAt = nil }
                     noteUntaken(id)
-                } else if brings, !said.leftContext {
+                } else {
                     spokenWords?.settleWords(.taken(id))
+                    noteLeft(said, by: id)
                 }
                 return [.delegationReply(delegationID: id, text: Self.relay(said.message), channel: .speakable)]
             }
@@ -580,8 +580,8 @@ final class GPTLiveDelegationBridge {
             if !said.passedOn {
                 if confirmed { lastSentAt = nil }
                 noteUntaken(id)
-            } else if said.leftContext {
-                spokenWords?.settleWords(.leftBehind(id))
+            } else {
+                noteLeft(said, by: id)
             }
             return [.delegationReply(delegationID: id, text: Self.relay(said.message), channel: .speakable)]
         }
@@ -1626,6 +1626,15 @@ final class GPTLiveDelegationBridge {
     private static func neverRan(_ job: VoiceBackgroundJob) -> Bool {
         if case .failed = job.status { return !job.requestWordsSpent && !job.failedInTurn }
         return false
+    }
+
+    /// What of a delegation's context a workstream's send went without.
+    private func noteLeft(_ said: VoiceWorkstreamSend, by id: String) {
+        if said.leftContext {
+            spokenWords?.settleWords(.leftBehind(id))
+        } else if !said.leftLines.isEmpty {
+            spokenWords?.settleWords(.leftOut(id, lines: said.leftLines))
+        }
     }
 
     /// A running job took a delegation's words as a change.

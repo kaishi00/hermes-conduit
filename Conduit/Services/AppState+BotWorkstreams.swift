@@ -527,11 +527,7 @@ extension AppState {
             }
             return nil
         }
-        // Waiting on the user, it takes their words as the answer, as they
-        // said it: no context with them.
-        let parts = request.components(separatedBy: WatchBridgeDelegation.contextMarker)
-        let leftContext = parts.count > 1 && item.status == "needs_you"
-        let words = (leftContext ? parts[0] : request).trimmingCharacters(in: .whitespacesAndNewlines)
+        let (words, leftContext, leftLines) = Self.workstreamWords(request, status: item.status)
         guard !words.isEmpty else { return VoiceWorkstreamSend(message: "There were no words to pass on.", passedOn: false) }
         // Another action on it is on its way (a Stop or Reply from the Work
         // panel): nothing was sent, so a retry can't send it twice.
@@ -549,14 +545,63 @@ extension AppState {
         case .unknown:
             // It may have gone: counted as passed on, so a retry doesn't
             // send the same words twice.
-            return VoiceWorkstreamSend(message: Self.workstreamCallUnknown, passedOn: true, leftContext: leftContext)
+            return VoiceWorkstreamSend(message: Self.workstreamCallUnknown, passedOn: true, leftContext: leftContext, leftLines: leftLines)
         }
         // A screenshot or photo waiting on the chat goes with the chat's
         // next turn, never into a workstream's session.
         if leftPicture {
-            return VoiceWorkstreamSend(message: Self.workstreamCallSent + " " + Self.workstreamCallLeftPicture, passedOn: true, leftContext: leftContext)
+            return VoiceWorkstreamSend(message: Self.workstreamCallSent + " " + Self.workstreamCallLeftPicture, passedOn: true, leftContext: leftContext, leftLines: leftLines)
         }
-        return VoiceWorkstreamSend(message: Self.workstreamCallSent, passedOn: true, leftContext: leftContext)
+        return VoiceWorkstreamSend(message: Self.workstreamCallSent, passedOn: true, leftContext: leftContext, leftLines: leftLines)
+    }
+
+    /// What a workstream gets of `request`. Waiting on the user, it takes
+    /// their words as the answer, as they said it: no context with them.
+    static func workstreamWords(_ request: String, status: String) -> (words: String, leftContext: Bool, leftLines: [String]) {
+        let parts = request.components(separatedBy: WatchBridgeDelegation.contextMarker)
+        let leftContext = parts.count > 1 && status == "needs_you"
+        let (words, leftLines) = leftContext ? (words: parts[0], left: []) : fittedToWorkstream(request)
+        return (words.trimmingCharacters(in: .whitespacesAndNewlines), leftContext, leftLines)
+    }
+
+    /// The most a workstream's send takes, as JSON: its plugin reads 16 KB.
+    static let workstreamSendBytes = 15_000
+
+    /// `request` with the newest context lines a workstream's send has room
+    /// for, and the ones left out, which wait for the next request. Never the
+    /// request's own words; what the user said that Hermes may never have got
+    /// ("handled separately") goes in first.
+    static func fittedToWorkstream(_ request: String) -> (words: String, left: [String]) {
+        func size(_ text: String) -> Int {
+            (try? JSONSerialization.data(withJSONObject: [text]).count) ?? text.utf8.count
+        }
+        guard size(request) > workstreamSendBytes,
+              let cut = request.range(of: WatchBridgeDelegation.contextMarker) else { return (request, []) }
+        let own = String(request[..<cut.lowerBound])
+        var room = workstreamSendBytes - size(own + WatchBridgeDelegation.contextMarker)
+        // A speaker's words can run over several lines: they go or stay whole.
+        var turns: [String] = []
+        for line in request[cut.upperBound...].split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+            if turns.isEmpty || VoicePromptText.speakers.contains(where: { line.hasPrefix($0) }) {
+                turns.append(line)
+            } else {
+                turns[turns.count - 1] += "\n" + line
+            }
+        }
+        var kept: Set<Int> = []
+        for handled in [true, false] {
+            for index in turns.indices.reversed() where turns[index].hasPrefix("User (handled separately): ") == handled {
+                let cost = size(turns[index])
+                guard cost <= room else { continue }
+                room -= cost
+                kept.insert(index)
+            }
+        }
+        let left = turns.indices.filter { !kept.contains($0) }
+            .map { turns[$0].trimmingCharacters(in: .newlines) }
+            .filter { !$0.isEmpty }
+        guard !kept.isEmpty else { return (own, left) }
+        return (own + WatchBridgeDelegation.contextMarker + kept.sorted().map { turns[$0] }.joined(separator: "\n"), left)
     }
 
     /// What a workstream's call is told when its request went with no

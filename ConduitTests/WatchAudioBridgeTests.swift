@@ -266,6 +266,26 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(WatchBridgeDelegation.requestWithKept(itemText: "", lines: [kept] + talk + [ask]).kept, [0], "its start went: it isn't sent again")
     }
 
+    /// A talked-through idea goes whole with the next request, while it
+    /// fits: every line no request brought before, past the newest eight.
+    @MainActor
+    func testWatchBridgeRequestBringsTheTalkSinceTheLastOne() {
+        let heard = WatchBridgeDelegation.Line(role: .assistant, text: "Old news.", handled: true, heard: true)
+        let talk = (1...12).map { WatchBridgeDelegation.Line(role: .assistant, text: "Mm \($0).", handled: true, heard: false) }
+        let ask = WatchBridgeDelegation.Line(role: .user, text: "Save a brief.", handled: false, heard: false)
+        let made = WatchBridgeDelegation.requestWithKept(itemText: "", lines: [heard] + talk + [ask])
+        XCTAssertTrue(made.request.hasPrefix("Save a brief." + WatchBridgeDelegation.contextMarker + "Assistant: Mm 1.\n"), made.request)
+        XCTAssertFalse(made.request.contains("Old news."), made.request)
+        XCTAssertEqual(Set(made.fresh), Set(1...13))
+        XCTAssertEqual(made.kept, [])
+
+        let long = (1...40).map { WatchBridgeDelegation.Line(role: .assistant, text: "\($0) " + String(repeating: "word ", count: 30), handled: true, heard: false) }
+        let cut = WatchBridgeDelegation.requestWithKept(itemText: "", lines: long + [ask])
+        XCTAssertLessThanOrEqual(cut.request.utf8.count, WatchBridgeDelegation.maxRequestBytes)
+        XCTAssertTrue(cut.fresh.contains(39), "the newest go first")
+        XCTAssertFalse(cut.fresh.contains(0))
+    }
+
     /// The Watch asks Hermes for a delegation's work as the phone does.
     @MainActor
     func testWatchBridgeDelegationAsksForTheWorkAsThePhoneDoes() {

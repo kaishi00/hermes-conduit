@@ -273,6 +273,8 @@ enum WatchBridgeDelegation {
         /// The user's, and Hermes never got it: Conduit answered that
         /// delegation itself, or its request was refused.
         var kept = false
+        /// A request Hermes took brought it already.
+        var heard = true
 
         var spoken: String {
             let speaker = role == .user ? (handled ? "User (handled separately): " : "User: ") : "Assistant: "
@@ -355,14 +357,16 @@ enum WatchBridgeDelegation {
         requestWithKept(itemText: itemText, lines: lines).request
     }
 
-    /// The request, and which of the kept `lines` it carries.
-    static func requestWithKept(itemText: String, lines: [Line]) -> (request: String, kept: [Int]) {
+    /// The request, and which of the kept `lines` and of those no request
+    /// brought before it carries.
+    static func requestWithKept(itemText: String, lines: [Line]) -> (request: String, kept: [Int], fresh: [Int]) {
         let userWords = lines.filter { $0.role == .user && !$0.handled }.map(\.text).joined(separator: " ")
         let request = clipped(requestWords(itemText: itemText, userWords: userWords), bytes: maxRequestBytes)
-        guard !request.isEmpty else { return ("", []) }
+        guard !request.isEmpty else { return ("", [], []) }
         var room = maxRequestBytes - request.utf8.count - contextMarker.utf8.count
         // The lines Hermes never got come first, however far back: they are
-        // what a retry is about. Then the newest ones, while they fit.
+        // what a retry is about. Then, while they fit, the newest ones and
+        // the rest since the last request Hermes took (Eric, 2026-12-30).
         var context: [Int: String] = [:]
         for index in lines.indices.reversed() where lines[index].kept {
             let text = lines[index].spoken
@@ -375,15 +379,16 @@ enum WatchBridgeDelegation {
                 room = 0
             }
         }
-        for index in lines.indices.suffix(contextLines).reversed() where !lines[index].kept {
+        let newest = lines.count - contextLines
+        for index in lines.indices.reversed() where !lines[index].kept && (index >= newest || !lines[index].heard) {
             let text = lines[index].spoken
             guard text.utf8.count <= room else { break }
             context[index] = text
             room -= text.utf8.count
         }
-        guard !context.isEmpty else { return (request, []) }
+        guard !context.isEmpty else { return (request, [], []) }
         return (request + contextMarker + context.sorted { $0.key < $1.key }.map(\.value).joined(),
-                context.keys.filter { lines[$0].kept })
+                context.keys.filter { lines[$0].kept }, context.keys.filter { !lines[$0].heard })
     }
 
     /// `text` cut to `bytes` UTF-8 bytes, never inside a character.

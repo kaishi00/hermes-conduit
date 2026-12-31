@@ -293,6 +293,9 @@ final class GPTLiveConversationController: ObservableObject {
     static let openingRecoveryDelay: TimeInterval = 4
     /// Transcript text a delegation hands Hermes as context.
     static let delegationContextCharacters = 4_000
+    /// The most of the conversation since the last request Hermes took that
+    /// the next one brings, newest first: about half an hour of talk.
+    static let unheardContextCharacters = 24_000
 
     @Published private(set) var phase: Phase = .idle {
         didSet {
@@ -629,6 +632,18 @@ final class GPTLiveConversationController: ObservableObject {
     /// The lines each delegation's request took along: its own and those
     /// kept from before it.
     private var delegationCarried: [String: Set<UUID>] = [:]
+    /// The lines of the call, both sides', a request Hermes took brought
+    /// already. The next one brings all the others (Eric, 2026-12-30), so a
+    /// talked-through idea is whole in "save a brief".
+    private var heardEntries: Set<UUID> = []
+    /// The lines each delegation's request brought first, and those of the
+    /// last context made.
+    private var delegationContext: [String: Set<UUID>] = [:]
+    private var lastContextEntries: Set<UUID> = []
+    /// Every line of each delegation's context, and of the last one made, as
+    /// it was written there.
+    private var delegationLines: [String: [UUID: String]] = [:]
+    private var lastContextLines: [UUID: String] = [:]
     /// The user's entries numbered in the order they began, so a held
     /// request can mark how far their words had got.
     private var userEntryNumbers: [UUID: Int] = [:]
@@ -772,6 +787,11 @@ final class GPTLiveConversationController: ObservableObject {
         delegationWords = [:]
         keptEntries = []
         delegationCarried = [:]
+        heardEntries = []
+        delegationContext = [:]
+        lastContextEntries = []
+        delegationLines = [:]
+        lastContextLines = [:]
         userEntryNumbers = [:]
         userEntriesBegun = 0
         handledHere = []
@@ -2096,7 +2116,11 @@ final class GPTLiveConversationController: ObservableObject {
             delegationWords[id] = Set(transcript.filter { $0.speaker == .user && !delegatedEntries.contains($0.id) }.map(\.id))
         }
         delegationCarried[id] = keptEntries
+        lastContextEntries = []
+        lastContextLines = [:]
         let parts = delegationRequest(itemText: text)
+        delegationContext[id] = lastContextEntries
+        delegationLines[id] = lastContextLines
         if session?.dialect == .ga, !parts.userWords.isEmpty {
             handedOver.took(parts.userWords, at: now().timeIntervalSinceReferenceDate)
         }
@@ -2691,12 +2715,14 @@ final class GPTLiveConversationController: ObservableObject {
         return (request + Self.delegationContextMarker + context, userWords)
     }
 
-    /// The last few lines of the call, for context: the user's words
-    /// marked when they were `handled` already. On a silent-start call (no
+    /// The call since the last request Hermes took, for context, and its
+    /// last few lines whatever took them (a background job has no other
+    /// record of them): the user's words marked when they were `handled`
+    /// already. The newest that fit `unheardContextCharacters`. On a silent-start call (no
     /// greeting or call-from-Hermes opening), any unprompted assistant lines
-    /// spoken before the user's first words are left out (#4091). The lines
-    /// Hermes never got (`keptEntries`) are all in it, past both limits:
-    /// they are what a retry is about.
+    /// spoken before the user's first words are left out (#4091). The words
+    /// Hermes should have got and didn't (`keptEntries`) are all in it, past
+    /// the limit: they are what a retry is about.
     private func recentConversation(handled: Set<UUID>) -> String {
         let firstUserIndex = transcript.firstIndex { $0.speaker == .user }
         let eligible: ArraySlice<VoiceConversationTranscriptEntry>
@@ -2708,11 +2734,17 @@ final class GPTLiveConversationController: ObservableObject {
             eligible = []
         }
         let newest = Set(eligible.suffix(8).map(\.id))
-        var room = Self.delegationContextCharacters
+        // What the model is still saying goes as far as it got, and whole
+        // with the next request.
+        let unfinished = unsettledTranscriptEntryIDs
+        var room = Self.unheardContextCharacters
         var context = ""
+        lastContextEntries = []
+        lastContextLines = [:]
         for entry in eligible.reversed() {
             let kept = keptEntries.contains(entry.id) && !handledHere.contains(entry.id)
-            guard kept || (room > 0 && newest.contains(entry.id)) else { continue }
+            let unheard = !heardEntries.contains(entry.id) && !handledHere.contains(entry.id)
+            guard kept || (room > 0 && (unheard || newest.contains(entry.id))) else { continue }
             let speaker = entry.speaker == .user
                 ? (handled.contains(entry.id) ? "User (handled separately): " : "User: ")
                 : "Assistant: "
@@ -2726,6 +2758,8 @@ final class GPTLiveConversationController: ObservableObject {
                 room -= line.count
             }
             context = line + context
+            lastContextLines[entry.id] = line.trimmingCharacters(in: .newlines)
+            if unheard, entry.speaker == .user || !unfinished.contains(entry.id) { lastContextEntries.insert(entry.id) }
         }
         return context
     }
@@ -3150,6 +3184,7 @@ final class GPTLiveConversationController: ObservableObject {
             // An interleaved assistant can split one spent turn into rows.
             delegatedEntries.insert(id)
             settledEntries.insert(id)
+            heardEntries.insert(id)
         }
         userEntriesBegun += 1
         userEntryNumbers[id] = userEntriesBegun
@@ -3220,26 +3255,41 @@ extension GPTLiveConversationController: GPTLiveSpokenWords {
         case .kept(let id):
             settledEntries.formUnion(delegationWords[id] ?? [])
             keep(carried(by: id))
+            heardEntries.subtract(delegationContext[id] ?? [])
+            heardEntries.subtract(delegationWords[id] ?? [])
         case .taken(let id):
             keptEntries.subtract(carried(by: id))
+            heardEntries.formUnion(delegationContext[id] ?? [])
+            heardEntries.formUnion(delegationWords[id] ?? [])
         case .leftBehind(let id):
             keep((delegationCarried[id] ?? []).subtracting(delegationWords[id] ?? []))
+            heardEntries.subtract((delegationContext[id] ?? []).subtracting(delegationWords[id] ?? []))
+        case .leftOut(let id, let lines):
+            // A line of the assistant's own that starts "User: " splits its
+            // entry when it's fitted: any part left out brings it all back.
+            let entries = Set((delegationLines[id] ?? [:]).filter { _, whole in
+                lines.contains { "\n\(whole)\n".contains("\n\($0)\n") }
+            }.keys)
+                .subtracting(delegationWords[id] ?? [])
+            keep(entries.intersection(delegationCarried[id] ?? []))
+            heardEntries.subtract(entries.intersection(delegationContext[id] ?? []))
         case .released(let id, let held):
             let users = Set(transcript.filter { $0.speaker == .user }.map(\.id))
             let unsent = users.subtracting(settledEntries)
             if let held {
                 // Sent as it was held: what was said since isn't in it.
                 delegationCarried[id] = carried(by: held)
+                delegationContext[id] = delegationContext[held]
+                delegationLines[id] = delegationLines[held]
                 keep(unsent.subtracting(carried(by: held)))
             } else {
                 delegationCarried[id] = keptEntries.union(unsent)
+                // `unsentWords` made it, just before.
+                delegationContext[id] = lastContextEntries
+                delegationLines[id] = lastContextLines
             }
             settledEntries.formUnion(users)
         }
-    }
-
-    func bringsKeptWords(_ id: String) -> Bool {
-        !(delegationCarried[id] ?? []).subtracting(delegationWords[id] ?? []).isEmpty
     }
 
     /// The lines `id`'s request took along: its own and those kept before it.
