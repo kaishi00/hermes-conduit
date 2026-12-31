@@ -37,6 +37,8 @@ final class LocalLivePhotoRequests: ObservableObject {
     @Published private(set) var isSending = false
     /// The Camera is open for it.
     private(set) var isTaking = false
+    /// Nobody would see the card for another try.
+    private var hidWhileSending = false
     /// Why the last try didn't go; the card stays for another.
     @Published private(set) var failure: String?
 
@@ -61,10 +63,10 @@ final class LocalLivePhotoRequests: ObservableObject {
     }
 
     /// The call was minimised or the phone locked, so nobody sees the card. A
-    /// picture already on its way goes on.
+    /// picture already on its way goes on, and says itself how it went.
     func hide() {
-        guard request != nil, !isSending else { return }
-        settle(.notOnScreen)
+        guard request != nil else { return }
+        if isSending { hidWhileSending = true } else { settle(.notOnScreen) }
     }
 
     /// Whether `asked` is still the one on the card and not being sent yet;
@@ -81,6 +83,7 @@ final class LocalLivePhotoRequests: ObservableObject {
     func finishSending(_ asked: Request, failure: String?, seen: Bool) {
         guard request == asked, isSending else { return }
         if let failure {
+            if hidWhileSending { return settle(.failed(failure)) }
             isSending = false
             self.failure = failure
         } else {
@@ -109,6 +112,7 @@ final class LocalLivePhotoRequests: ObservableObject {
         request = nil
         isSending = false
         isTaking = false
+        hidWhileSending = false
         failure = nil
         asked?.resume(returning: answer)
     }
