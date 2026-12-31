@@ -33,6 +33,9 @@ final class LocalLivePhotoRequests: ObservableObject {
         case withdrawn
     }
 
+    /// The card's title.
+    static var title: String { AppLocalization.string("Hermes wants a closer look", table: .voice) }
+
     @Published private(set) var request: Request?
     @Published private(set) var isSending = false
     /// The Camera is open for it.
@@ -52,6 +55,8 @@ final class LocalLivePhotoRequests: ObservableObject {
         return await withCheckedContinuation { continuation in
             waiting = continuation
             request = Request(id: id, reason: reason)
+            // Once a request, however often the card is drawn again.
+            UIAccessibility.post(notification: .announcement, argument: "\(Self.title): \(reason)")
         }
     }
 
@@ -227,16 +232,16 @@ private struct LocalLivePhotoRequestCard: View {
     /// The conversation the Camera was opened for.
     @State private var target: VoicePhotoTarget?
 
-    private static var title: String { AppLocalization.string("Hermes wants a closer look", table: .voice) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(Self.title)
+            Text(LocalLivePhotoRequests.title)
                 .scaledFont(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             Text(verbatim: request.reason)
                 .scaledFont(.callout)
                 .foregroundStyle(.secondary)
+                // The buttons stay on a small screen.
+                .lineLimit(5)
                 .fixedSize(horizontal: false, vertical: true)
             if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
@@ -263,9 +268,6 @@ private struct LocalLivePhotoRequestCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .conduitGlassControl(cornerRadius: 18, interactive: false)
         .accessibilityIdentifier("voice.localLive.photoRequest")
-        .onAppear {
-            UIAccessibility.post(notification: .announcement, argument: "\(Self.title): \(request.reason)")
-        }
         .fullScreenCover(isPresented: $showsCamera, onDismiss: { onCamera(false) }) {
             CameraCapture { image in
                 guard let target else { return }
@@ -277,9 +279,9 @@ private struct LocalLivePhotoRequestCard: View {
 
     private func take() {
         let target = appState.voicePhotoTarget
-        // Two cameras can't run at once: live video's own frame is the picture.
-        if isStreaming {
-            guard let image = snap() else { return }
+        // Two cameras can't run at once: live video's own frame is the picture,
+        // unless it stopped as they tapped.
+        if isStreaming, let image = snap() {
             Task { await appState.answerLocalLivePhotoRequest(request, with: image, for: target) }
         } else {
             self.target = target
