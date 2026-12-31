@@ -57706,6 +57706,88 @@
           }
         }
       }
+    },
+    "A member's Hermes didn't confirm it. Try again once it's online." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Hermes eines Mitglieds hat es nicht bestätigt. Versuche es erneut, sobald es online ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Hermes de un miembro no lo confirmó. Vuelve a intentarlo cuando esté en línea."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le Hermes d'un membre ne l'a pas confirmé. Réessayez une fois qu'il est en ligne."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes milik salah satu anggota tidak mengonfirmasinya. Coba lagi setelah online."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'Hermes di un membro non ha confermato. Riprova quando sarà online."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバーのHermesから確認が取れませんでした。オンラインになってから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "멤버의 Hermes가 확인하지 않았어요. 온라인 상태가 되면 다시 시도하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes jednego z uczestników tego nie potwierdził. Spróbuj ponownie, gdy będzie online."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Hermes de um membro não confirmou. Tente novamente quando ele estiver online."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hermes одного из участников не подтвердил это. Повторите попытку, когда он будет в сети."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir üyenin Hermes'i bunu onaylamadı. Çevrimiçi olduğunda tekrar dene."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "某位成员的 Hermes 没有确认。请等它上线后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "某位成員的 Hermes 沒有確認。請等它上線後再試。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
