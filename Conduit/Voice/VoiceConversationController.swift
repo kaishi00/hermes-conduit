@@ -23,6 +23,12 @@ final class VoiceConversationController: ObservableObject {
         /// A press shorter than this is a tap, not a turn: nothing is sent.
         var pushToTalkMinimumHold: TimeInterval = 0.3
         var bargeInDuration: TimeInterval = 0.3
+        /// Speech over a reply may fall under the threshold this long, a
+        /// consonant or the gap between two words, without starting
+        /// `bargeInDuration` over. About one microphone level (one comes
+        /// every 20 ms or so): much longer, and coughs, knocks and typing
+        /// would stop replies too.
+        var bargeInDipTolerance: TimeInterval = 0.04
         var speechDetector = VoiceSpeechDetectorConstants()
     }
 
@@ -169,6 +175,9 @@ final class VoiceConversationController: ObservableObject {
     private var utteranceStartedAt: Date?
     private var lastSpeechAt: Date?
     private var bargeInStartedAt: Date?
+    /// The last level over the barge-in threshold. Only read while
+    /// `bargeInStartedAt` is set.
+    private var bargeInLastLoudAt: Date?
     /// System uptime at the press: a clock change can't turn a hold into a tap.
     private var pushToTalkPressedAt: TimeInterval?
     /// Whether a surface that can hold the push-to-talk button presents
@@ -1176,6 +1185,7 @@ final class VoiceConversationController: ObservableObject {
             }
             if level >= configuration.bargeInActivityThreshold {
                 if bargeInStartedAt == nil { bargeInStartedAt = date }
+                bargeInLastLoudAt = date
                 if let started = bargeInStartedAt,
                    date.timeIntervalSince(started) >= configuration.bargeInDuration {
                     if overAcknowledgement {
@@ -1187,6 +1197,10 @@ final class VoiceConversationController: ObservableObject {
                         scheduleSteer()
                     }
                 }
+            } else if let loud = bargeInLastLoudAt,
+                      date.timeIntervalSince(loud) <= configuration.bargeInDipTolerance {
+                // A dip inside a word: the user is still speaking.
+                break
             } else {
                 bargeInStartedAt = nil
             }
