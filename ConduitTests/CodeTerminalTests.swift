@@ -1055,6 +1055,43 @@ final class CodeTerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testKeyboardReturnRemembersOnlyTheFocusedTerminalOnce() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let host = ScratchHost()
+        let session = CodeSession(host: host)
+        let display = CodeDisplay()
+        display.bind(session)
+        session.activate(true)
+        await settle { session.phase == .choosing }
+        session.choose(row)
+        await settle { session.phase == .live }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        let terminal = display.view
+        window.rootViewController?.view.addSubview(terminal)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; session.activate(false) }
+        terminal.acceptsInput = true
+
+        XCTAssertTrue(terminal.becomeFirstResponder())
+        display.rememberFocus(in: scene, typing: true)
+        terminal.acceptsInput = false
+        XCTAssertFalse(terminal.isFirstResponder)
+        XCTAssertTrue(display.takePausedFocus())
+        XCTAssertFalse(display.takePausedFocus())
+
+        terminal.acceptsInput = true
+        display.rememberFocus(in: scene, typing: true)
+        XCTAssertFalse(display.takePausedFocus(), "A deliberate hide must stick")
+        XCTAssertTrue(terminal.becomeFirstResponder())
+        display.rememberFocus(in: scene, typing: false)
+        XCTAssertFalse(display.takePausedFocus())
+        display.rememberFocus(in: scene, typing: true)
+        session.showPicker()
+        XCTAssertFalse(display.takePausedFocus(), "Leaving the selected shell discards its focus")
+    }
+
+    @MainActor
     func testSwitchRestoresBufferAndOffsetWithoutAnotherShell() async throws {
         let host = ScratchHost()
         let other = CodeShell(id: "t2", root: folder.folder, title: "Other", exited: false)

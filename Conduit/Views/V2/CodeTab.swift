@@ -389,9 +389,16 @@ struct CodeTerminalPage: View {
         .onChange(of: watch) { previous, current in
             current.transition(from: previous, update: updateWatching)
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.willDeactivateNotification)) { note in
+            // UIKit can resign the terminal before the scene-phase change parks it.
+            guard let owner = note.object as? UIWindowScene else { return }
+            display.rememberFocus(in: owner, typing: typing)
+        }
         .onChange(of: typing) { _, value in
-            if value && restoreKeyboard { display.focus() }
-            if !value {
+            if value {
+                if display.takePausedFocus() || restoreKeyboard { display.focus() }
+            } else {
+                if scene == .active { display.focusedOnPause = nil }
                 display.cancelPaste()
                 _ = display.view.resignFirstResponder()
             }
@@ -439,6 +446,7 @@ struct CodeTerminalPage: View {
         .onDisappear {
             onBusy(false)
             onSelected(nil)
+            display.focusedOnPause = nil
             resign()
             session.activate(false)
         }
@@ -454,6 +462,7 @@ struct CodeTerminalPage: View {
             display.view.setNeedsLayout()
             display.view.setNeedsDisplay()
         } else {
+            if scene == .active || !hostWatch.watching { display.focusedOnPause = nil }
             resign()
             showCommands = false
             search = nil
@@ -793,6 +802,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
     private weak var session: CodeSession?
     private var buffers: [String: CodeTerminalView] = [:]
     private var displayedID: String?
+    fileprivate weak var focusedOnPause: CodeTerminalView?
     @Published var confirmPaste = false
     @Published var tooLarge = false
     private var pendingPaste: String?
@@ -839,6 +849,7 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
 
     private func show(_ id: String?, session: CodeSession) {
         guard displayedID != id else { return }
+        focusedOnPause = nil
         cancelPaste()
         if displayedID == nil, let id, buffers[id] == nil {
             displayedID = id
@@ -891,9 +902,19 @@ final class CodeDisplay: ObservableObject, @preconcurrency TerminalViewDelegate 
         bind(session)
     }
 
+    func rememberFocus(in scene: UIWindowScene, typing: Bool) {
+        guard scene === view.window?.windowScene else { return }
+        focusedOnPause = typing && view.isFirstResponder ? view : nil
+    }
+
+    func takePausedFocus() -> Bool {
+        defer { focusedOnPause = nil }
+        return focusedOnPause === view
+    }
+
     func focus() {
-        Task { @MainActor [weak self] in
-            guard let self, self.session?.phase == .live, self.view.window != nil,
+        Task { @MainActor [weak self, weak target = view] in
+            guard let self, self.view === target, self.session?.phase == .live, self.view.window != nil,
                   self.view.acceptsInput else { return }
             _ = self.view.becomeFirstResponder()
         }
