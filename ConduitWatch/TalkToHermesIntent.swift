@@ -4,7 +4,7 @@
 //
 //  One press to a call: the Action button on Apple Watch Ultra, Control
 //  Center and the Smart Stack (as a control, watchOS 26), Siri and the
-//  Shortcuts app run these intents; the watch face complication opens
+//  Shortcuts app run these intents; the Talk to Hermes complication opens
 //  WatchCallURL.talk. Built into the Watch app and its widget extension,
 //  as a control that opens its app needs (WidgetKit, "Creating controls
 //  to perform actions across the system"); the call starts in the app.
@@ -72,11 +72,16 @@ enum WatchCallRequests {
     @MainActor static var handler: (@MainActor (String) -> Void)?
 }
 
-/// The URL the watch face complication opens the app with.
+/// The URLs the watch face complications open the app with: into a call, or
+/// to the home screen with none.
 enum WatchCallURL {
     static let talk = URL(string: "conduitwatch://talk")!
+    static let home = URL(string: "conduitwatch://home")!
 
-    static func isTalk(_ url: URL) -> Bool {
-        url.scheme == talk.scheme && url.host == talk.host
+    static func isTalk(_ url: URL) -> Bool { matches(url, talk) }
+    static func isHome(_ url: URL) -> Bool { matches(url, home) }
+
+    private static func matches(_ url: URL, _ known: URL) -> Bool {
+        url.scheme == known.scheme && url.host == known.host
     }
 }

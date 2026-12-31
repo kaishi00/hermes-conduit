@@ -226,8 +226,9 @@ targets:
     dependencies:
       # Embedded as ConduitWatch.app/PlugIns/ConduitWatchWidgets.appex.
       - target: ConduitWatchWidgets
-  # The Watch's complication and its control for the Action button,
-  # Control Center and the Smart Stack: both start a call
+  # The Watch's complications (Talk to Hermes starts a call, Open Conduit
+  # opens the home screen) and its control for the Action button, Control
+  # Center and the Smart Stack, which starts a call
   # (ConduitWatch/TalkToHermesIntent.swift). watchOS 26, where Watch apps
   # first get controls. Signed automatically, as the Watch app.
   ConduitWatchWidgets:
