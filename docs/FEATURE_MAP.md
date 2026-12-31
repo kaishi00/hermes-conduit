@@ -9570,6 +9570,11 @@ place alarm on an update.
 
 **Siblings:** `conduit_calendar` tool wording + the `using-calendar` skill
 in the notifier · `PhoneChangeWording` approval card detail line ·
+what a call's model hears of a waiting change (`PhoneVoiceTools.describe`: the
+place, arriving or leaving, or that the place alarm is removed) ·
+the failure messages the host gets in the change's result note, which models
+read (`PhoneCalendarSourceError` locationNotFound, locationLookupFailed and
+locationAlarmNotVerified, sent by `PhoneSyncEngine`) ·
 phone voice tools (gap: `PhoneVoiceTools` does not yet set place alarms) ·
 Pulse suggestions (gap: a suggested reminder can carry a place alarm, but its
 card doesn't name the place) ·
@@ -9583,6 +9588,8 @@ Conduit for desktop has no reminders.
 - Place alarm writing and name resolution: `Conduit/Phone/EventKitPhoneSource.swift` (resolveCoordinate, defaultGeocode, makeLocationAlarm, replacePlaceAlarms, locationNotFound, locationLookupFailed, locationAlarmNotVerified)
 - Change fields and model: `Conduit/Phone/PhoneSyncModels.swift` (PhonePlaceAlarm, PhoneChangeFields.placeAlarm, PhoneChangeFields.mentionsPlaceAlarm)
 - Approval card detail: `Conduit/Views/PhoneSettingsViews.swift` (PhoneChangeWording.detail)
+- A waiting change in a voice call: `Conduit/Phone/PhoneVoiceTools.swift` (describe)
+- Failure note: `Conduit/Phone/PhoneSyncEngine.swift` (applyNow, describe)
 - Strings: `Conduit/Strings/Phone.xcstrings`
 - Notifier schema (reference only): `notifier/phone_tool.py`
 

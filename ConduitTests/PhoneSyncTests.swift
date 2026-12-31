@@ -2097,6 +2097,26 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(PhoneChangeWording.detail(untouched), "Buy oat milk")
     }
 
+    /// A call's model hears the place alarm before it asks for a yes.
+    func testPhoneVoiceDescribesPlaceAlarms() throws {
+        func described(_ kind: String, _ fields: [String: Any]) throws -> [String: Any] {
+            let change = try XCTUnwrap(PhoneChange(json: [
+                "id": "c1", "kind": kind, "target": ["reminder_id": "r_1"], "fields": fields
+            ]))
+            return PhoneVoiceTools.describe(PhoneChangePrompt(change: change))
+        }
+        let arriving = try described("update_reminder", ["location_alarm": ["name": "clinic", "proximity": "arrive"]])
+        XCTAssertEqual(arriving["place_alarm"] as? [String: String], ["name": "clinic", "when": "arriving"])
+        let leaving = try described("add_reminder", ["title": "Pack", "location_alarm": ["name": "hotel", "proximity": "leave"]])
+        XCTAssertEqual(leaving["place_alarm"] as? [String: String], ["name": "hotel", "when": "leaving"])
+
+        // Null on an update removes it; on an add, or left out, it says nothing.
+        let cleared = try described("update_reminder", ["location_alarm": NSNull()])
+        XCTAssertEqual(cleared["place_alarm"] as? String, "removed")
+        XCTAssertNil(try described("add_reminder", ["title": "Buy milk", "location_alarm": NSNull()])["place_alarm"])
+        XCTAssertNil(try described("update_reminder", ["title": "Buy oat milk"])["place_alarm"])
+    }
+
     func testPhoneReminderTimedDueReadsOnlyATime() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))

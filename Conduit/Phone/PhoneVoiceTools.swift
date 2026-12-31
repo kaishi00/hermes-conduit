@@ -689,6 +689,14 @@ enum PhoneVoiceTools {
         if let input = change.fields.input { entry["input"] = String(input.prefix(300)) }
         if let taken = change.fields.taken { entry["taken"] = PhoneDates.format(taken) }
         if let place = change.fields.place { entry["place"] = place }
+        if let placeAlarm = change.fields.placeAlarm {
+            entry["place_alarm"] = ["name": placeAlarm.name,
+                                    "when": placeAlarm.proximity == "leave" ? "leaving" : "arriving"]
+        } else if change.kind == .updateReminder, change.fields.mentionsPlaceAlarm {
+            // Updates only, as on the card: the host sends every new
+            // reminder without a place alarm as null.
+            entry["place_alarm"] = "removed"
+        }
         if let alarm = prompt.alarmTitle { entry["alarm"] = alarm }
         if let reason = change.reason { entry["reason"] = reason }
         return entry
