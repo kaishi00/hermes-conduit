@@ -16474,4 +16474,4 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 **Open gaps**
 - No native desktop or iPhone controls, Zoom/Meet support, or automatic transcript. Verify admission, lobby rejection, and departure timing in an authorized tenant before describing the candidate as live-tested.
 
-**Checked:** 2026-12-31, notifier base 615ed53 and iOS main 36e09dd; paired notifier implementation under review.
+**Checked:** 2026-12-31, #5706 and notifier#2184 (presence-only owner dashboard candidate).
