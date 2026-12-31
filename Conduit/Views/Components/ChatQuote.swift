@@ -685,23 +685,43 @@ struct QuoteNumberBadge: View {
 }
 
 /// A quote's comment (desktop issue 1672): the whole quote to read, a field
-/// for what the user says about it, and Remove. Done keeps the comment;
+/// for what the user says about it, and Remove. Done keeps the comment in the
+/// composer; Send (or ⌘↩ on an iPad keyboard) saves it and sends right away;
 /// Cancel leaves it as it was.
 struct ComposerQuoteCommentSheet: View {
     let number: Int
     let quote: ComposerQuote
     let onSave: (String) -> Void
     let onRemove: () -> Void
+    var canSendWithoutComment = false
+    var onSend: ((String) -> Void)?
     @State private var comment: String
     @FocusState private var commentFocused: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(number: Int, quote: ComposerQuote, onSave: @escaping (String) -> Void, onRemove: @escaping () -> Void) {
+    init(
+        number: Int,
+        quote: ComposerQuote,
+        onSave: @escaping (String) -> Void,
+        onRemove: @escaping () -> Void,
+        canSendWithoutComment: Bool = false,
+        onSend: ((String) -> Void)? = nil
+    ) {
         self.number = number
         self.quote = quote
         self.onSave = onSave
         self.onRemove = onRemove
+        self.canSendWithoutComment = canSendWithoutComment
+        self.onSend = onSend
         _comment = State(initialValue: quote.comment)
+    }
+
+    static func canSubmitSend(comment: String, canSendWithoutComment: Bool) -> Bool {
+        canSendWithoutComment || !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canSubmitSend: Bool {
+        Self.canSubmitSend(comment: comment, canSendWithoutComment: canSendWithoutComment)
     }
 
     var body: some View {
@@ -720,6 +740,19 @@ struct ComposerQuoteCommentSheet: View {
                         .typedTextFont()
                         .lineLimit(2...6)
                         .focused($commentFocused)
+                }
+                if let onSend {
+                    Section {
+                        Button {
+                            let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+                            dismiss()
+                            onSend(trimmed)
+                        } label: {
+                            Label(AppLocalization.string("Send"), systemImage: "arrow.up.circle.fill")
+                        }
+                        .disabled(!canSubmitSend)
+                        .keyboardShortcut(.return, modifiers: .command)
+                    }
                 }
                 Section {
                     Button(role: .destructive) {
