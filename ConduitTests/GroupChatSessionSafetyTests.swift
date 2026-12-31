@@ -1723,6 +1723,19 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         appState.closeGroupRoom()
     }
 
+    func testAGroupChatAMembersMachineKeepsSaysWhereItStopped() {
+        let words = AppLocalization.string(
+            "A member's Hermes didn't answer. Try again once it's online.", table: .rooms)
+        var refusal = RpcError(code: 4001, message: "peer_unreachable", reason: "peer_unreachable")
+        XCTAssertEqual(AppState.disbandRefusal(refusal), words, "a plugin that sends no detail")
+        refusal.detail = "The saved address didn't answer a group chat request, after 5.0 s."
+        XCTAssertEqual(AppState.disbandRefusal(refusal),
+                       words + " The saved address didn't answer a group chat request, after 5.0 s.")
+        // Any other refusal is worded as before.
+        let other = RpcError(code: 4001, message: "room not found", reason: "room_not_found")
+        XCTAssertEqual(AppState.disbandRefusal(other), UserFacingError.message(for: other))
+    }
+
     func testABotRenamedSinceItJoinedIsntOfferedAgain() async {
         let base = self.room()
         let operations = GroupChatLifecycleOperations(

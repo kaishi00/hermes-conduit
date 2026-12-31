@@ -1976,7 +1976,7 @@ extension AppState {
             try await groupsDisband(client, roomID: roomID)
         } catch {
             guard self.client === client, !opened || groupRoomEpoch == epoch else { return nil }
-            let message = AppLocalization.string("Could not delete this group chat: \(UserFacingError.message(for: error))")
+            let message = AppLocalization.string("Could not delete this group chat: \(Self.disbandRefusal(error))")
             errorMessage = message
             return message
         }
@@ -1992,6 +1992,19 @@ extension AppState {
         }
         await refreshGroupRooms()
         return nil
+    }
+
+    /// Why a group chat wasn't deleted: Hermes ends a member's access on
+    /// its own machine first, and `detail` is the plugin's word on where
+    /// reaching that machine stopped.
+    static func disbandRefusal(_ error: Error) -> String {
+        guard let refusal = error as? RpcError, refusal.reason == "peer_unreachable" else {
+            return UserFacingError.message(for: error)
+        }
+        let unreachable = AppLocalization.string(
+            "A member's Hermes didn't answer. Try again once it's online.", table: .rooms
+        )
+        return [unreachable, refusal.detail].compactMap { $0 }.joined(separator: " ")
     }
 
     /// Leave the room view WITHOUT touching session state — the next session
