@@ -193,9 +193,21 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
         XCTAssertEqual(answer["ok"] as? Bool, true)
         XCTAssertEqual(h.paths, ["/api/test/read", "/api/test/read"])
         XCTAssertEqual(h.events, ["Dashboard read answered when asked again, after network error -1200 (TLS error)"])
-        // The connection's summary counts a step by this word: a read that
-        // landed is no failed step.
-        XCTAssertFalse(h.events.contains { $0.contains(" failed") })
+    }
+
+    /// A read that landed is no failed step in the connection's summary,
+    /// which knows one by its words, whatever the first try died of.
+    func testARecoveredReadIsNoFailedStep() async throws {
+        for code in [URLError.Code.secureConnectionFailed, .dnsLookupFailed, .networkConnectionLost, .cannotParseResponse] {
+            let h = try Harness()
+            h.failFirstAttempt(with: URLError(code))
+            h.thenAnswer(["ok": true])
+            _ = try await h.bridge.requestJSON(path: "/api/test/read")
+            var timeline = ConnectionTimeline(trigger: "Test")
+            h.events.forEach { timeline.record($0) }
+            XCTAssertEqual(timeline.events.count, 1, "\(code)")
+            XCTAssertEqual(timeline.failedSteps, [], "\(code)")
+        }
     }
 
     // MARK: - What the Connection timeline says
@@ -255,7 +267,10 @@ final class DashboardDroppedReadRetryTests: XCTestCase {
             let baseURL = "https://dashboard.example.test"
             bridge = DashboardTicketBridge(baseURL: baseURL, dashboardID: nil)
             bridge.webViewCanRun = { false }
-            bridge.onPageEvent = { [weak self] in self?.events.append($0) }
+            // The page's own load says its steps here too, whenever it starts.
+            bridge.onPageEvent = { [weak self] event in
+                if event.hasPrefix("Dashboard read ") { self?.events.append(event) }
+            }
             let host = try XCTUnwrap(URL(string: baseURL)?.host)
             let cookie = try XCTUnwrap(HTTPCookie(properties: [
                 .name: "session", .value: "test", .domain: host, .path: "/"

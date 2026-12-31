@@ -265,7 +265,7 @@ struct ConnectionTimeline: Equatable, Codable {
         URLError.Code.networkConnectionLost.rawValue: "connection lost",
         URLError.Code.notConnectedToInternet.rawValue: "offline",
         URLError.Code.cannotConnectToHost.rawValue: "can't connect",
-        URLError.Code.dnsLookupFailed.rawValue: "name lookup failed",
+        URLError.Code.dnsLookupFailed.rawValue: "name lookup error",
         URLError.Code.secureConnectionFailed.rawValue: "TLS error",
         URLError.Code.cannotFindHost.rawValue: "host not found",
         URLError.Code.cannotParseResponse.rawValue: "unreadable answer",
