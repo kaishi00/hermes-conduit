@@ -408,7 +408,7 @@ final class WatchBridgeCallModel: ObservableObject {
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
         batteryAtStart = WKInterfaceDevice.current().batteryLevel
         note("bridgeCallStart", [
-            "callID": Int(callID),
+            "callID": Int64(callID),
             "engine": Self.engine,
             "keepAliveMs": Int((now - callStartedAt) * 1000),
             "reachable": link.isReachable,
@@ -2560,7 +2560,7 @@ final class WatchBridgeCallModel: ObservableObject {
         let battery = WKInterfaceDevice.current().batteryLevel
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = false
         WatchCallLog.shared.report("bridgeCallSummary", [
-            "callID": Int(callID),
+            "callID": Int64(callID),
             "engine": Self.engine,
             "reason": reason as Any,
             "durationS": Int(now - callStartedAt),

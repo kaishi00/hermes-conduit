@@ -43,6 +43,11 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(line, #"{"at":"t","event":"x","missing":null,"rtt":42}"#)
     }
 
+    /// Call ids fill 32 bits, and are logged as Int64: `Int` has 32 on an Apple Watch Series 8.
+    func testTheWatchLogKeepsTheLargestCallID() {
+        XCTAssertEqual(WatchVoiceStats.jsonLine(["at": "t", "callID": Int64(UInt32.max)]), #"{"at":"t","callID":4294967295}"#)
+    }
+
     func testWatchVoiceActivityFindsTheEndOfSpeech() throws {
         let rate = 16_000.0
         var samples = [Int16](repeating: 0, count: Int(rate))
