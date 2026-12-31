@@ -162,12 +162,17 @@ struct TalkOverLevels {
         detectors = Self.steps.map { TalkOverDetector(threshold: $0, duration: duration, dipTolerance: dipTolerance) }
     }
 
+    /// The trigger starts counting over: so do these. What was heard stays.
+    mutating func startOver() {
+        for index in detectors.indices { detectors[index].reset() }
+    }
+
     /// `counts`: talking over was possible as this level came.
     mutating func observe(_ level: Float, at date: Date, counts: Bool) {
         count += 1
         guard counts else {
             loudestIgnored = max(loudestIgnored, level)
-            for index in detectors.indices { detectors[index].reset() }
+            startOver()
             return
         }
         loudest = max(loudest, level)
@@ -182,7 +187,7 @@ struct TalkOverLevels {
             String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), level)
         }
         let kept = held.map { "kept up long enough at \(text($0))" } ?? "nothing kept up long enough"
-        let gaps = loudestIgnored > 0 ? ", loudest in its silent gaps \(text(loudestIgnored))" : ""
+        let gaps = loudestIgnored > 0 ? ", loudest while talking over was off \(text(loudestIgnored))" : ""
         return "Reply over: microphone's loudest \(text(loudest)), \(kept) (\(text(needed)) talks over it)\(gaps)"
     }
 }

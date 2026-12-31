@@ -3059,15 +3059,19 @@ final class VoiceSpeakerSafeBargeInTests: XCTestCase {
         )
         controller.traceName = "Classic voice"
         await Self.driveToSpeaking(controller, gateway: gateway)
+        // Loud before the pause and after it: the time paused doesn't count.
+        let start = Date()
+        controller.ingestAudioLevel(0.2, at: start)
         controller.pauseMicrophone()
         await controller.resumeMicrophone()
+        controller.ingestAudioLevel(0.2, at: start.addingTimeInterval(0.5))
         XCTAssertEqual(controller.state, .speaking)
         controller.stop()
         XCTAssertEqual(Array(traceSteps().suffix(5)), [
             "Speaking: microphone open",
             "Speaking: microphone paused",
             "Speaking: microphone open",
-            "Reply over: the open microphone sent nothing",
+            "Reply over: microphone's loudest 0.200, nothing kept up long enough (0.075 talks over it)",
             "Ended"
         ])
     }

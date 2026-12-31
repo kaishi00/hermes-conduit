@@ -681,7 +681,7 @@ final class VoiceConversationController: ObservableObject {
             resetMicrophoneMeter()
             utteranceStartedAt = Date()
             lastSpeechAt = nil
-            talkOverSpeech.reset()
+            restartTalkOverSpeech()
             state = .listening
             scheduleBackgroundJobNoticeDelivery()
         } catch {
@@ -784,7 +784,7 @@ final class VoiceConversationController: ObservableObject {
             speechDetector.reset()
             utteranceStartedAt = Date()
             lastSpeechAt = nil
-            talkOverSpeech.reset()
+            restartTalkOverSpeech()
             // Listen from a settled continuous-OFF session: capture is live
             // again, so the state must not remain .idle.
             if state == .idle { state = .listening }
@@ -1194,7 +1194,7 @@ final class VoiceConversationController: ObservableObject {
             // Push to talk: the press talks over or steers, never the
             // microphone level.
             guard !isPushToTalkActive else {
-                talkOverSpeech.reset()
+                restartTalkOverSpeech()
                 break
             }
             // Speech over an audible reply talks over it (a new turn).
@@ -1206,7 +1206,7 @@ final class VoiceConversationController: ObservableObject {
             if state == .thinking { thinkingRoom.observe(level, at: date) }
             if state == .speaking { talkOverLevels?.observe(level, at: date, counts: talkOver || overAcknowledgement) }
             guard talkOver || overAcknowledgement || isSteerAvailable else {
-                talkOverSpeech.reset()
+                restartTalkOverSpeech()
                 break
             }
             if talkOverSpeech.observe(level, at: date) {
@@ -1447,7 +1447,7 @@ final class VoiceConversationController: ObservableObject {
             // AVAudioEngine's tap remains valid across normal Bluetooth/wired
             // route changes. The next capture event re-establishes timing,
             // and a different microphone means a different noise floor.
-            talkOverSpeech.reset()
+            restartTalkOverSpeech()
             cachedRoutePolicy = nil
             thinkingRoom.reset()
             if state == .listening { speechDetector.reset() }
@@ -1486,7 +1486,7 @@ final class VoiceConversationController: ObservableObject {
             // carries over from the silence.
             speechDetector.reset()
             resetMicrophoneMeter()
-            talkOverSpeech.reset()
+            restartTalkOverSpeech()
             lastSpeechAt = nil
             utteranceStartedAt = date
         } catch {
@@ -1951,7 +1951,7 @@ final class VoiceConversationController: ObservableObject {
         bargeInTask = nil
         guard !isPlaybackCaptureSuspended else { return }
         isPlaybackCaptureSuspended = true
-        talkOverSpeech.reset()
+        restartTalkOverSpeech()
         // Capture is torn down for the duration of playback: the meter must
         // read zero (not frozen) and the detector must not carry state into
         // the next listening window.
@@ -2073,10 +2073,16 @@ final class VoiceConversationController: ObservableObject {
         return speechDeltas.last.map { $0 == .boundary } ?? true
     }
 
+    /// Speech over a reply counts from nothing again, in the trace too.
+    private func restartTalkOverSpeech() {
+        talkOverSpeech.reset()
+        talkOverLevels?.startOver()
+    }
+
     /// Stops the acknowledgement's speech and goes back to waiting on the
     /// turn; the caller opens the steer window.
     private func stopAcknowledgement() {
-        talkOverSpeech.reset()
+        restartTalkOverSpeech()
         playback.stop()
         cancelSpeechDrainAndStream()
         clearSpeechQueue()
