@@ -241,7 +241,7 @@ extension AppState {
             handBackEndedCallJobsNow()
             // A new call is attached to the chat it was started from; a
             // running one keeps what it had.
-            voiceBackgroundJobSupervisor.attachLiveThread(thread)
+            voiceBackgroundJobSupervisor.attachLiveThread(thread, receivesProgressNotes: true)
             localLiveTurns.reset()
             localLiveOwnChat = nil
             beginVoiceCallRecording(engine: .localLive)
@@ -273,7 +273,7 @@ extension AppState {
         // A call started from CarPlay's chat list is attached to that chat,
         // as one started from a chat on the phone is.
         // With no chat, a long chat's call takes its home here (notifier issue 1247).
-        voiceBackgroundJobSupervisor.attachLiveThread(thread)
+        voiceBackgroundJobSupervisor.attachLiveThread(thread, receivesProgressNotes: true)
         localLiveTurns.reset()
         localLiveOwnChat = nil
         beginVoiceCallRecording(engine: .localLive)

@@ -1605,7 +1605,8 @@ extension HermesVoiceGatewayTimeoutTests {
         supervisor.now = { clock }
         supervisor.beginLiveCall()
         supervisor.attachLiveThread(
-            VoiceThreadTarget(runtimeSessionID: "rt-call", storedSessionID: "st-call", title: "Call")
+            VoiceThreadTarget(runtimeSessionID: "rt-call", storedSessionID: "st-call", title: "Call"),
+            receivesProgressNotes: true
         )
 
         _ = await supervisor.startJob(instructions: "Inspect build logs", profile: nil, joinsCall: false, onJobCreated: nil)
@@ -1615,7 +1616,7 @@ extension HermesVoiceGatewayTimeoutTests {
         // Queue a waiting photo note before any tool progress notes arrive.
         supervisor.notePhotoShared(attachmentURI: "file:///tmp/photo.jpg", seenByModel: true)
 
-        // Advance past the 12 s gate and emit a toolStart where toolName ("terminal")
+        // Advance past the 12 s initial delay and emit a toolStart where toolName ("terminal")
         // differs from toolInput ("pwd --secret-token=xyz").
         clock = clock.addingTimeInterval(13)
         supervisor.observe(.toolStart(
@@ -1634,6 +1635,29 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertFalse(pending.joined(separator: "\n").contains("pwd"))
         XCTAssertFalse(pending.joined(separator: "\n").contains("secret-token"))
 
+        // A second step change after 15 s (< 20 s post-first-note cooldown) updates currentStep
+        // for list_jobs without queuing a second progress note.
+        clock = clock.addingTimeInterval(15)
+        supervisor.observe(.toolStart(
+            sessionId: sessionID,
+            toolName: "web_search",
+            toolInput: "latest docs",
+            toolID: "t-1b"
+        ))
+        XCTAssertEqual(supervisor.jobs.first?.currentStep, "searching and browsing")
+        XCTAssertTrue(supervisor.pendingChatContext.last?.contains("running terminal commands") == true)
+
+        // Once 20 s have elapsed since the first note, the next step change replaces it.
+        clock = clock.addingTimeInterval(6)
+        supervisor.observe(.toolStart(
+            sessionId: sessionID,
+            toolName: "read_file",
+            toolInput: "README.md",
+            toolID: "t-1c"
+        ))
+        XCTAssertEqual(supervisor.jobs.first?.currentStep, "inspecting files")
+        XCTAssertTrue(supervisor.pendingChatContext.last?.contains("inspecting files") == true)
+
         // Settling the job clears currentStep and invalidates the queued progress note,
         // while keeping the waiting photo note intact!
         supervisor.observe(.messageComplete(
@@ -1646,19 +1670,34 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(supervisor.takePendingChatContext(), VoiceBackgroundJobSupervisor.photoSeenPrompt)
         XCTAssertNil(supervisor.takePendingChatContext())
 
-        // After hang-up (detachLiveThread), late toolStart events on another running job
-        // must never queue stale progress notes for a future call.
-        _ = await supervisor.startJob(instructions: "Long audit", profile: nil, joinsCall: false, onJobCreated: nil)
-        let secondSession = try XCTUnwrap(supervisor.jobs.last?.runtimeSessionID)
-        supervisor.detachLiveThread()
+        // Non-Local-Live calls (Gemini/Qwen/Grok/GPT-Live use default receivesProgressNotes: false)
+        // still update currentStep for list_jobs but must never queue quiet progress notes.
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-paid", storedSessionID: "st-paid", title: "Paid Call")
+        )
+        _ = await supervisor.startJob(instructions: "Paid call audit", profile: nil, joinsCall: false, onJobCreated: nil)
+        let paidSession = try XCTUnwrap(supervisor.jobs.last?.runtimeSessionID)
         clock = clock.addingTimeInterval(15)
         supervisor.observe(.toolStart(
-            sessionId: secondSession,
+            sessionId: paidSession,
             toolName: "read_file",
             toolInput: "/etc/hosts",
             toolID: "t-2"
         ))
         XCTAssertEqual(supervisor.jobs.last?.currentStep, "inspecting files")
+        XCTAssertNil(supervisor.takePendingChatContext())
+
+        // After hang-up (detachLiveThread), late toolStart events on another running job
+        // must never queue stale progress notes for a future call.
+        supervisor.detachLiveThread()
+        clock = clock.addingTimeInterval(25)
+        supervisor.observe(.toolStart(
+            sessionId: paidSession,
+            toolName: "terminal",
+            toolInput: "ls",
+            toolID: "t-3"
+        ))
+        XCTAssertEqual(supervisor.jobs.last?.currentStep, "running terminal commands")
         XCTAssertNil(supervisor.takePendingChatContext())
     }
 }

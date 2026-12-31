@@ -659,7 +659,13 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         let jobID: UUID
         let text: String
     }
+    static let progressNoteInitialDelaySeconds: TimeInterval = 12
+    static let progressNoteCooldownSeconds: TimeInterval = 20
     private var progressNotes: [ProgressNote] = []
+    /// Quiet background-job progress notes are Local Live only: paid live
+    /// voices (Gemini, Qwen, Grok, GPT-Live) still see `step` and `elapsed`
+    /// when they ask `list_jobs`, without extra unsolicited context.
+    private var liveCallReceivesProgressNotes = false
     /// Exchanges in the attached chat the call didn't start (#363),
     /// screenshot notes, and active-job progress notes, oldest first,
     /// waiting to go to the live model as quiet context.
@@ -2700,7 +2706,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// Attaches a new call to `thread`. Whatever an earlier call left
     /// attached (one that failed rather than hung up) lets go first, so its
     /// turns are never announced to this call.
-    func attachLiveThread(_ thread: VoiceThreadTarget?) {
+    func attachLiveThread(_ thread: VoiceThreadTarget?, receivesProgressNotes: Bool = false) {
         let side = thread == nil ? pendingSideChat : nil
         let takesNoTurns = side != nil && pendingSideChatTakesNoTurns
         let carried = side != nil ? pendingSideChatContext : nil
@@ -2712,6 +2718,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         // call's chat from the start, as after a new side chat's first
         // request, and has the home's turns already.
         liveThread = continuing ?? thread
+        liveCallReceivesProgressNotes = receivesProgressNotes
         sideChatHome = side
         sideChatHomeTakesNoTurns = takesNoTurns
         sideChatContext = continuing == nil ? carried : nil
@@ -3016,6 +3023,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         callChatJobID = nil
         callChatClaim = nil
         callChatClosedCallID = liveCallID
+        liveCallReceivesProgressNotes = false
         chatNotes.removeAll()
         progressNotes.removeAll()
         workUpdates.removeAll()
@@ -3928,10 +3936,16 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             if case .toolStart(_, let toolName, _, _, _) = event {
                 let step = Self.progressStepLabel(forTool: toolName)
                 jobs[index].currentStep = step
-                let baseline = before.lastProgressNoteAt ?? before.startedAt
-                if hasAttachedLiveCall,
-                   step != before.currentStep, now().timeIntervalSince(baseline) >= 12 {
-                    jobs[index].lastProgressNoteAt = now()
+                let currentTime = now()
+                let cooldownElapsed: Bool
+                if let lastAt = before.lastProgressNoteAt {
+                    cooldownElapsed = currentTime.timeIntervalSince(lastAt) >= Self.progressNoteCooldownSeconds
+                } else {
+                    cooldownElapsed = currentTime.timeIntervalSince(before.startedAt) >= Self.progressNoteInitialDelaySeconds
+                }
+                if liveCallReceivesProgressNotes,
+                   step != before.currentStep, cooldownElapsed {
+                    jobs[index].lastProgressNoteAt = currentTime
                     pendingProgressNote = ProgressNote(
                         jobID: jobs[index].id,
                         text: Self.backgroundProgressPrompt(title: jobs[index].title, step: step)
@@ -4029,7 +4043,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             noticeMayBePending()
             if settledThreadTurn { pumpThreadTurns() }
         }
-        if let pendingProgressNote, isJobActive(pendingProgressNote.jobID), hasAttachedLiveCall {
+        if let pendingProgressNote, isJobActive(pendingProgressNote.jobID), liveCallReceivesProgressNotes {
             queueProgressNote(pendingProgressNote)
         }
     }
