@@ -1572,7 +1572,7 @@ extension HermesVoiceGatewayTimeoutTests {
         let video = LocalLiveVideoController(forceSyntheticCapture: true)
         var states: [(Bool, String)] = []
         var frames: [Data] = []
-        video.onStateChanged = { active, source in states.append((active, source)) }
+        video.onStateChanged = { active, source, _ in states.append((active, source)) }
         video.onFrame = { jpeg, _ in frames.append(jpeg) }
 
         video.start()
@@ -1587,7 +1587,7 @@ extension HermesVoiceGatewayTimeoutTests {
         video.stop()
         XCTAssertFalse(video.isStreaming)
         XCTAssertNil(video.previewImage)
-        XCTAssertEqual(states.map(\.0), [true, false])
+        XCTAssertEqual(states.map(\.0), [true, true, false])
     }
 
     func testBackgroundProgressStepLabelsCategorizeHermesTools() {
@@ -1790,5 +1790,61 @@ extension HermesVoiceGatewayTimeoutTests {
         ))
         XCTAssertEqual(supervisor.jobs.last?.currentStep, "running terminal commands")
         XCTAssertNil(supervisor.takePendingChatContext())
+    }
+
+    @MainActor
+    func testFreezeSnapshotVideoLabelAndAudioStateFrames() async throws {
+        let stateFrame = LocalLiveProtocol.videoState(active: true, source: "camera", label: "Back Camera")
+        XCTAssertEqual(stateFrame["type"] as? String, "conduit.video.state")
+        XCTAssertEqual(stateFrame["active"] as? Bool, true)
+        XCTAssertEqual(stateFrame["label"] as? String, "Back Camera")
+
+        let audioFrame = LocalLiveProtocol.audioState(muted: true)
+        XCTAssertEqual(audioFrame["type"] as? String, "conduit.audio.state")
+        XCTAssertEqual(audioFrame["muted"] as? Bool, true)
+
+        XCTAssertTrue(LocalLiveProtocol.freezeSnapshotPrompt.contains("[SILENT]"))
+
+        let video = LocalLiveVideoController(forceSyntheticCapture: true)
+        var events: [(Bool, String, String?)] = []
+        video.onStateChanged = { active, source, label in
+            events.append((active, source, label))
+        }
+        video.start()
+        await localLiveSettle(until: { video.captureHighResImage() != nil })
+        XCTAssertNotNil(video.captureHighResImage())
+
+        // Hardware path preserves full-resolution image separately from the 320 px preview.
+        let fullSize = UIGraphicsImageRenderer(size: CGSize(width: 1280, height: 720)).image { ctx in
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 1280, height: 720))
+        }
+        let previewSize = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180)).image { ctx in
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 180))
+        }
+        video.receiveHardwareFrame(fullImage: fullSize, previewImage: previewSize, jpeg: Data([0xFF, 0xD8, 0xFF]))
+        XCTAssertEqual(video.previewImage?.size, CGSize(width: 320, height: 180))
+        XCTAssertEqual(video.captureHighResImage()?.size, CGSize(width: 1280, height: 720))
+
+        video.flipCamera()
+        video.stop()
+        XCTAssertNil(video.captureHighResImage())
+        XCTAssertEqual(events.map(\.2), ["Back Camera", "Front Camera", "Front Camera"])
+
+        // Freeze on a call with no attached chat returns the localized alert message instead of silently dropping.
+        let appState = AppState()
+        let noChatError = await appState.freezeLocalLiveVideoSnapshot(fullSize)
+        XCTAssertNotNil(noChatError)
+        XCTAssertTrue(noChatError?.contains("Ask for something first") == true)
+
+        // Mute hook fires on setMicrophoneMuted toggles (wired to LocalLiveSession.sendLiveAudioState).
+        let controller = appState.localLiveController
+        var muteEvents: [Bool] = []
+        controller.onMicrophoneMuteChanged = { muteEvents.append($0) }
+        controller.setMicrophoneMuted(true)
+        controller.setMicrophoneMuted(true) // duplicate no-op
+        controller.setMicrophoneMuted(false)
+        XCTAssertEqual(muteEvents, [true, false])
     }
 }

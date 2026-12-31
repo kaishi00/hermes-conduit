@@ -3163,15 +3163,87 @@ final class AppState: ObservableObject {
     lazy var localLiveVideoController: LocalLiveVideoController = {
         localLiveVideoControllerCreated = true
         let video = LocalLiveVideoController()
-        video.onStateChanged = { [weak self] active, source in
+        video.onStateChanged = { [weak self] active, source, label in
             self?.isLocalLiveVideoStreaming = active
-            self?.activeLocalLiveSession?.sendLiveVideoState(active: active, source: source)
+            self?.activeLocalLiveSession?.sendLiveVideoState(active: active, source: source, label: label)
         }
         video.onFrame = { [weak self] jpeg, source in
             self?.activeLocalLiveSession?.sendLiveVideoFrame(jpeg, source: source)
         }
+        video.onFreezeSnapshot = { [weak self] image in
+            await self?.freezeLocalLiveVideoSnapshot(image)
+        }
         return video
     }()
+
+    /// Captures a frozen high-resolution frame from live video, sends it immediately
+    /// to the call's Hermes chat with a silent reference prompt, and—only once sent—
+    /// pins it on the fast model with a quiet environment note.
+    func freezeLocalLiveVideoSnapshot(_ image: UIImage) async -> String? {
+        let target = voicePhotoTarget
+        let originatingSession = activeLocalLiveSession
+        let originatingCallLookup = localLivePersonaLookup
+        guard let thread = target.callThread else {
+            return AppLocalization.string("The photo goes to the call's chat. Ask for something first, so the call has a chat, then add it.", table: .voice)
+        }
+        let limit = AttachmentSizeLimit.clampedMegabytes(
+            UserDefaults.standard.integer(forKey: AttachmentSizeLimit.preferenceKey)
+        )
+        let (outcome, frame) = await Task.detached(priority: .userInitiated) {
+            (ComposerBar.stageCapturedPhoto(image, limitMegabytes: limit), LiveVoicePhotoFrame.jpeg(from: image))
+        }.value
+        let photo: Attachment
+        switch outcome {
+        case .staged(let staged):
+            photo = staged
+        case .tooLarge(let name):
+            return AttachmentSizeLimit.tooLargeMessage(names: [name], megabytes: limit)
+        case .failed:
+            return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
+        }
+        let isSameOriginatingCall: () -> Bool = {
+            self.localLivePersonaLookup == originatingCallLookup
+                && self.activeLocalLiveSession === originatingSession
+        }
+        guard isSameOriginatingCall(),
+              activeDashboardID == target.dashboard,
+              let current = voiceBackgroundJobSupervisor.liveThread,
+              current.isSameConversation(as: thread) else {
+            Self.deleteStagedScreenshot(photo)
+            return AppLocalization.string("The conversation changed while the photo saved, so it wasn't added. Try again.", table: .voice)
+        }
+        if current.profile == nil, !isOpenChat(current) {
+            _ = await openSession(current.storedSessionID ?? current.runtimeSessionID)
+        }
+        guard isSameOriginatingCall(),
+              liveVoiceCallActiveForTesting ?? isLiveVoiceCallActive,
+              activeDashboardID == target.dashboard,
+              let now = voiceBackgroundJobSupervisor.liveThread,
+              now.isSameConversation(as: thread) else {
+            Self.deleteStagedScreenshot(photo)
+            return AppLocalization.string("The conversation changed while the photo saved, so it wasn't added. Try again.", table: .voice)
+        }
+        guard isOpenChat(now), activeSessionId != nil else {
+            Self.deleteStagedScreenshot(photo)
+            return AppLocalization.string("The photo goes to the chat this conversation is in, and Conduit couldn't open it. Open the chat and try again.", table: .voice)
+        }
+        let sent = await sendMessage(
+            LocalLiveProtocol.freezeSnapshotPrompt,
+            attachments: [photo],
+            queued: turnState.isRunning,
+            preservesRunningTurn: true
+        )
+        guard sent else {
+            Self.deleteStagedScreenshot(photo)
+            return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
+        }
+        guard isSameOriginatingCall() else { return nil }
+        if let frame {
+            originatingSession?.sendPinnedVideoFrame(frame, source: "camera")
+        }
+        originatingSession?.sendAgentNote("[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]")
+        return nil
+    }
 
     /// Local Live's relay socket and status on the Hermes host (the
     /// conduit_push plugin), through whichever dashboard bridge is current
@@ -3422,6 +3494,9 @@ final class AppState: ObservableObject {
         )
         // A hands-free goodbye closes the sheet like the Close button.
         controller.onEndConversation = { [weak self] in self?.closeLocalLiveConversation() }
+        controller.onMicrophoneMuteChanged = { [weak self] muted in
+            self?.activeLocalLiveSession?.sendLiveAudioState(muted: muted)
+        }
         // Reconcile committed session mode at readiness before pending notices
         // drain, in case the agent setting was toggled mid-handshake (#5189).
         // Also while the call is minimised, when no sheet is there to stop it.
@@ -3435,8 +3510,15 @@ final class AppState: ObservableObject {
             if !self.localLiveController.sessionRunsAgentTurns {
                 self.voiceBackgroundJobSupervisor.dropPendingNotices()
             }
+            if self.localLiveController.isMicrophoneMuted {
+                self.activeLocalLiveSession?.sendLiveAudioState(muted: true)
+            }
             if self.localLiveVideoControllerCreated, self.localLiveVideoController.isStreaming {
-                self.activeLocalLiveSession?.sendLiveVideoState(active: true, source: "camera")
+                self.activeLocalLiveSession?.sendLiveVideoState(
+                    active: true,
+                    source: "camera",
+                    label: self.localLiveVideoController.cameraLabel
+                )
                 if let jpeg = self.localLiveVideoController.latestFrameJPEG {
                     self.activeLocalLiveSession?.sendLiveVideoFrame(jpeg, source: "camera")
                 }

@@ -830,9 +830,13 @@ final class GeminiLiveConversationController: ObservableObject {
         phase = .idle
     }
 
+    /// Called when the user toggles microphone mute on this call (used by Local Live to emit `conduit.audio.state`).
+    var onMicrophoneMuteChanged: ((Bool) -> Void)?
+
     func setMicrophoneMuted(_ muted: Bool) {
         guard muted != isMicrophoneMuted else { return }
         isMicrophoneMuted = muted
+        onMicrophoneMuteChanged?(muted)
         // Ending: capture is already closed for good, and the user's turn
         // already ended.
         guard endRequestedAt == nil else { return }
