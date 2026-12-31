@@ -59,6 +59,7 @@ struct CommandPaletteView: View {
                 Button(AppLocalization.string("Cancel")) { close() }
                     .scaledFont(.body.weight(.semibold))
                     .foregroundStyle(Color.conduitAccent)
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
