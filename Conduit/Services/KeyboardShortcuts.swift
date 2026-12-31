@@ -25,6 +25,7 @@ enum ConduitKeyboardShortcut: String, CaseIterable, Identifiable {
     case biggerText
     case smallerText
     case normalText
+    case palette
     case shortcutList
 
     var id: String { rawValue }
@@ -41,6 +42,7 @@ enum ConduitKeyboardShortcut: String, CaseIterable, Identifiable {
         case .biggerText: return "+"
         case .smallerText: return "-"
         case .normalText: return "0"
+        case .palette: return "k"
         case .shortcutList: return "/"
         }
     }
@@ -68,6 +70,7 @@ enum ConduitKeyboardShortcut: String, CaseIterable, Identifiable {
         case .biggerText: return AppLocalization.string("Make Text Bigger", table: .settings)
         case .smallerText: return AppLocalization.string("Make Text Smaller", table: .settings)
         case .normalText: return AppLocalization.string("Make Text Normal Size", table: .settings)
+        case .palette: return AppLocalization.string("Command Palette")
         case .shortcutList: return AppLocalization.string("Keyboard Shortcuts", table: .settings)
         }
     }
@@ -111,6 +114,8 @@ enum KeyboardCommands {
     static let tabRequests = PassthroughSubject<V2Tab, Never>()
     /// ⌘/: MainView opens the Keyboard Shortcuts sheet, or closes it.
     static let shortcutListRequests = PassthroughSubject<Void, Never>()
+    /// ⌘K: MainView opens the command palette, or closes it while it is up.
+    static let paletteRequests = PassthroughSubject<Void, Never>()
 
     /// A menu shortcut works whatever is on screen, and so does a key a
     /// screen behind a sheet keeps: nothing should change behind a sheet,
@@ -137,6 +142,10 @@ enum KeyboardCommands {
 
     static func toggleShortcutList() {
         shortcutListRequests.send(())
+    }
+
+    static func togglePalette() {
+        paletteRequests.send(())
     }
 
     /// ⌘+, ⌘− and ⌘0, with nothing in front.
@@ -214,6 +223,8 @@ struct ConduitKeyboardCommands: Commands {
             Divider()
         }
         CommandGroup(replacing: .help) {
+            Button(ConduitKeyboardShortcut.palette.title) { KeyboardCommands.togglePalette() }
+                .keyboardShortcut(ConduitKeyboardShortcut.palette.shortcut)
             Button(ConduitKeyboardShortcut.shortcutList.title) { KeyboardCommands.toggleShortcutList() }
                 .keyboardShortcut(ConduitKeyboardShortcut.shortcutList.shortcut)
         }
@@ -270,6 +281,7 @@ struct KeyboardShortcutsSheet: View {
                     row(.normalText)
                 }
                 Section {
+                    row(.palette)
                     row(.shortcutList)
                 } footer: {
                     if !ProcessInfo.processInfo.isiOSAppOnMac {

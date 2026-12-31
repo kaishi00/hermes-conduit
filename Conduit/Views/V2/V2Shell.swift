@@ -1450,6 +1450,26 @@ struct V2Shell: View {
         }
     }
 
+    /// The round search button beside the tab capsule (the iOS 26 search-tab
+    /// pattern): one tap from any root tab opens the command palette.
+    @ViewBuilder private func commandPaletteButton() -> some View {
+        Button {
+            Haptics.selection()
+            KeyboardCommands.togglePalette()
+        } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 20, weight: .semibold))
+                .conduitFixedGlyph()
+                .foregroundStyle(Color.primary)
+                .frame(width: V2VoiceButton.diameter, height: V2VoiceButton.diameter)
+                .conduitGlassControl(cornerRadius: V2VoiceButton.diameter / 2)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(AppLocalization.string("Command Palette"))
+        .macTooltip(AppLocalization.string("Command Palette"))
+    }
+
     /// Pulse's and Inbox's tabs wear a dot for what's new; while one isn't
     /// in the bar, Places, where it opens from, wears it instead.
     private func dottedTabs(bar: [V2Tab]) -> Set<V2Tab> {
@@ -1543,6 +1563,7 @@ struct V2Shell: View {
                 if strip == nil, (split && !list.isSetAside) || (!conversationVisible && !pulseVisible) {
                     HStack(spacing: 10) {
                         V2CapsuleTabBar(selection: $selectedTab, tabs: barTabs, dotted: dotted, marks: appState.tabMarks)
+                        commandPaletteButton()
                         voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
                     }
                     .padding(.horizontal, 16)

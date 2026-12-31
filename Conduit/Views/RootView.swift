@@ -508,6 +508,8 @@ struct MainView: View {
     @State private var chatTitlePendingRename: SessionSummary?
     /// The Keyboard Shortcuts sheet, from ⌘/ (KeyboardShortcuts.swift).
     @State private var showsKeyboardShortcuts = false
+    /// The command palette overlay, from the round button or ⌘K (CommandPaletteView).
+    @State private var showsCommandPalette = false
     @State private var chatTitlePendingDeletion: SessionSummary?
 
     private var sidebarPresentation: SidebarPresentation {
@@ -880,6 +882,18 @@ struct MainView: View {
         }
         .sheet(isPresented: $showsKeyboardShortcuts) {
             KeyboardShortcutsSheet()
+        }
+        // ⌘K: the command palette, with nothing else in front. With the
+        // palette up, it closes itself (CommandPaletteView).
+        .onReceive(KeyboardCommands.paletteRequests) { _ in
+            guard !showsCommandPalette, KeyboardCommands.nothingInFront else { return }
+            showsCommandPalette = true
+        }
+        .overlay {
+            if showsCommandPalette {
+                CommandPaletteView(isShown: $showsCommandPalette)
+                    .transition(.opacity)
+            }
         }
         .onChange(of: appState.settingsLinkRequest) { _, page in
             // V2 opens the page in its Settings tab (V2Shell).
