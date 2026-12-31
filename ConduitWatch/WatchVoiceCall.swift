@@ -587,8 +587,9 @@ final class WatchVoiceCall: ObservableObject {
     func openedForHome() {
         WatchCallLog.shared.note("openedForHome", ["screen": scenePhase.map { "\($0)" } ?? "launching"])
         deferred.notificationTapped()
-        // A call the user is in goes on.
+        // A call the user is in goes on; the summary of one that ended goes, for Home.
         if callOnOpen.notificationTapped(), isActive { takeBackCall() }
+        dismissEnded()
     }
 
     func dismissTappedNotification() { tappedNotification = nil }

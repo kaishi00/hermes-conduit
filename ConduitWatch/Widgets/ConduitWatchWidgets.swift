@@ -60,6 +60,7 @@ struct OpenConduitComplicationView: View {
             Image(systemName: "person.wave.2")
                 .font(.title2.weight(.semibold))
                 .widgetLabel { Text("Open Conduit") }
+                .accessibilityLabel(Text("Open Conduit"))
         case .accessoryRectangular:
             HStack(spacing: 6) {
                 Image(systemName: "person.wave.2")
@@ -107,6 +108,7 @@ struct TalkToHermesComplicationView: View {
             Image(systemName: "waveform")
                 .font(.title2.weight(.semibold))
                 .widgetLabel { Text("Talk to Hermes") }
+                .accessibilityLabel(Text("Talk to Hermes"))
         case .accessoryRectangular:
             HStack(spacing: 6) {
                 Image(systemName: "waveform")
