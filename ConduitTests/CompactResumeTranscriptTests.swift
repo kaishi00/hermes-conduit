@@ -3274,14 +3274,47 @@ final class CompactResumeTranscriptTests: XCTestCase {
         XCTAssertFalse(app.chatOnScreen.chatUpdateFailed)
     }
 
+    /// A message from another device before one sent here, whose words run
+    /// together alike: neither is taken for the other.
+    func testAnotherDevicesMessageIsNotTakenForTheOneSentHere() async throws {
+        var tail = [transcriptRow(1, role: "user", content: "Start the example job")]
+        let app = try await openBotChat { sessionID in
+            self.tailPagePayload(sessionId: sessionID, rows: tail, offset: 0)
+        }
+        app.messages.append(ChatMessage(id: "local-2", role: .user, content: "go", timestamp: "2026-09-01T10:00:05Z"))
+        app.messages.append(ChatMessage(id: "live-3", role: .assistant, content: "now done", timestamp: "2026-09-01T10:00:06Z"))
+        tail.append(transcriptRow(2, role: "user", content: "go now"))
+        tail.append(transcriptRow(3, role: "assistant", content: "done"))
+        tail.append(transcriptRow(4, role: "user", content: "go"))
+        tail.append(transcriptRow(5, role: "assistant", content: "now done"))
+        app.handleStreamEvent(.sessionsChanged)
+        try await XCTUnwrap(app.openChatSyncRead).value
+        XCTAssertEqual(app.messages.map(\.content), ["Start the example job", "go", "now done"], "Nothing is added twice")
+    }
+
     /// A page that never holds what's shown is no failed read: the tries
-    /// used up, the chat is read again and nothing warns.
+    /// used up, the chat is read again and nothing warns, unless Hermes
+    /// can't say whether a turn runs there, which leaves it unread.
     func testABotChatWhoseReadsWorkButProveNothingShowsNoWarning() async throws {
+        try await readUnprovenTailToTheEnd(registryAnswers: true)
+    }
+
+    func testABotChatLeftUnreadByAFailedRegistryReadSaysSo() async throws {
+        try await readUnprovenTailToTheEnd(registryAnswers: false)
+    }
+
+    private func readUnprovenTailToTheEnd(registryAnswers: Bool) async throws {
         let reads = Counter()
         let clock = TestClock()
         let tail = [transcriptRow(1, role: "user", content: "Start the example job"),
                     transcriptRow(2, role: "assistant", content: "Something else entirely.")]
-        let app = try await openBotChat(expecting: ["Start the example job", "Something else entirely."]) { sessionID in
+        let app = try await openBotChat(
+            expecting: ["Start the example job", "Something else entirely."],
+            registry: { _ in
+                guard registryAnswers else { throw URLError(.timedOut) }
+                return []
+            }
+        ) { sessionID in
             reads.value += 1
             return self.tailPagePayload(sessionId: sessionID, rows: tail, offset: 0)
         }
@@ -3297,7 +3330,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
             try await XCTUnwrap(app.openChatSyncRead).value
         }
         XCTAssertGreaterThan(reads.value, before + BotChatTailRead.maximumFailures, "Read again as Retry reads it")
-        XCTAssertFalse(app.chatOnScreen.chatUpdateFailed)
+        XCTAssertEqual(app.chatOnScreen.chatUpdateFailed, !registryAnswers)
     }
 
     func testAnEmptyBotChatWithAnUnconfirmedSendSettlesOnAnEmptyPage() async throws {
@@ -3567,6 +3600,7 @@ final class CompactResumeTranscriptTests: XCTestCase {
     /// "runtime-a") whose stored tail each read takes from `tail`.
     private func openBotChat(
         expecting opening: [String] = ["Start the example job"],
+        registry: (@MainActor (HermesClient) async throws -> [LiveSessionStatus])? = nil,
         tail: @escaping @MainActor (String) async -> PersistedTranscriptFetchOutcome
     ) async throws -> AppState {
         let harness = try makeHarness(
@@ -3582,7 +3616,8 @@ final class CompactResumeTranscriptTests: XCTestCase {
                 XCTAssertEqual(profile, "default")
                 XCTAssertEqual(query, PersistedTranscriptPagination.tailQuery(offset: 0))
                 return await tail(sessionID)
-            }
+            },
+            additionalOperations: { $0.probeActiveSessions = registry }
         )
         let app = harness.appState
         app.isConnected = true
