@@ -1725,10 +1725,14 @@ struct MessageBubble: View, Equatable {
     /// A review's place in its run of reviews, which folds into one line.
     /// Nil outside the chat transcript.
     var reviewRun: ChatReviewPlacement? = nil
+    /// A tool row outside a run that opens before the reader picks (the
+    /// kept chat pane's step, with While running's One step at a time).
+    var opensToolByDefault: Bool? = nil
 
     nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message && lhs.gatewayResolver === rhs.gatewayResolver && lhs.step == rhs.step
             && lhs.stepsAbove == rhs.stepsAbove && lhs.reviewRun == rhs.reviewRun
+            && lhs.opensToolByDefault == rhs.opensToolByDefault
     }
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
@@ -1973,7 +1977,7 @@ struct MessageBubble: View, Equatable {
             } else if let step {
                 ChatStepRow(message: message, placement: step, gatewayResolver: gatewayResolver)
             } else {
-                ToolCard(message: message)
+                ToolCard(message: message, opensByDefault: opensToolByDefault)
             }
         case .clarify, .approval, .inputPrompt, .connection:
             if rowState.cardInDeck == message.id {
@@ -4562,6 +4566,9 @@ struct ThinkingCard: View {
     var shownAnyway = false
     /// Its turn is still going: Open thinking's While running opens it.
     var live = false
+    /// With While running's One step at a time, this thought is the step
+    /// Hermes is on.
+    var active = true
     /// The running turn's open card (ChatLiveThinkingRow).
     var streaming = false
     @Environment(\.chatRowState) private var rowState
@@ -4578,7 +4585,7 @@ struct ThinkingCard: View {
                 sizeCategory: sizeCategory,
                 chatTextSize: chatTextSize,
                 grouped: grouped,
-                opensByDefault: rowState.displayPreferences.opensThought(live: live),
+                opensByDefault: rowState.displayPreferences.opensThoughtCard(live: live, active: active),
                 streaming: streaming
             )
             .equatable()
@@ -5038,6 +5045,9 @@ struct ToolCard: View {
     @ObservedObject var appLanguage = AppLanguageStore.shared
     let message: ChatMessage
     var grouped = false
+    /// Whether the card opens before the reader picks: nil reads Open tool
+    /// cards' Always (the profile's own default).
+    var opensByDefault: Bool? = nil
     @Environment(\.chatRowState) private var rowState
     @Environment(\.chatRowActions) private var rowActions
     @Environment(\.gatewayMediaFiles) private var gatewayMediaFiles
@@ -5054,7 +5064,7 @@ struct ToolCard: View {
                     input: message.tool?.input,
                     catalog: rowState.toolCatalog
                 ),
-                expandToolsByDefault: rowState.displayPreferences.expandToolsByDefault,
+                expandToolsByDefault: opensByDefault ?? rowState.displayPreferences.expandToolsByDefault,
                 sizeCategory: sizeCategory,
                 grouped: grouped,
                 // Its own chat's reader: a pane or a window draws another chat than the screen's.

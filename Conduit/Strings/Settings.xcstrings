@@ -46265,88 +46265,6 @@
         }
       }
     },
-    "Always keeps steps and tool details open. While running opens the steps Hermes is working on, then folds them when the reply is done. When I open them keeps steps folded until you open them." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Immer lässt Schritte und Tool-Details geöffnet. Während der Ausführung öffnet die Schritte, an denen Hermes gerade arbeitet, und klappt sie zu, wenn die Antwort fertig ist. Wenn ich sie öffne lässt Schritte zugeklappt, bis du sie öffnest."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Siempre mantiene abiertos los pasos y los detalles de las herramientas. Mientras se ejecuta abre los pasos en los que trabaja Hermes y los pliega cuando termina la respuesta. Cuando las abra mantiene los pasos plegados hasta que los abras."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toujours garde les étapes et les détails des outils ouverts. Pendant l'exécution ouvre les étapes sur lesquelles Hermes travaille, puis les replie à la fin de la réponse. Quand je les ouvre garde les étapes repliées jusqu'à ce que vous les ouvriez."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selalu membiarkan langkah dan detail alat terbuka. Saat berjalan membuka langkah yang sedang dikerjakan Hermes, lalu melipatnya saat balasan selesai. Saat saya membukanya membiarkan langkah terlipat sampai Anda membukanya."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sempre tiene aperti i passaggi e i dettagli degli strumenti. Durante l'esecuzione apre i passaggi su cui Hermes sta lavorando e li chiude al termine della risposta. Quando le apro tiene chiusi i passaggi finché non li apri."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「常に」はステップとツールの詳細を開いたままにします。「実行中のみ」はHermesが作業中のステップを開き、応答が終わると折りたたみます。「自分で開いたときだけ」は開くまでステップを折りたたんだままにします。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "항상: 단계와 도구 세부 정보를 펼쳐 둡니다. 실행 중에만: Hermes가 작업 중인 단계를 펼치고 응답이 끝나면 접습니다. 직접 펼칠 때만: 펼치기 전까지 단계를 접어 둡니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zawsze zostawia kroki i szczegóły narzędzi rozwinięte. Podczas działania rozwija kroki, nad którymi pracuje Hermes, i zwija je po zakończeniu odpowiedzi. Gdy je rozwinę zostawia kroki zwinięte, dopóki ich nie rozwiniesz."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sempre mantém as etapas e os detalhes das ferramentas abertos. Durante a execução abre as etapas em que o Hermes está trabalhando e as recolhe quando a resposta termina. Quando eu abrir mantém as etapas recolhidas até você abri-las."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«Всегда» держит шаги и подробности инструментов раскрытыми. «Во время работы» раскрывает шаги, над которыми работает Hermes, и сворачивает их, когда ответ готов. «Когда я их раскрою» держит шаги свёрнутыми, пока вы их не раскроете."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Her zaman, adımları ve araç ayrıntılarını açık tutar. Çalışırken, Hermes'in üzerinde çalıştığı adımları açar ve yanıt bitince katlar. Ben açtığımda, siz açana kadar adımları katlı tutar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“始终”让步骤和工具详情保持展开。“运行时”展开 Hermes 正在处理的步骤，回复结束后收起。“仅在我展开时”让步骤保持收起，直到你展开。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「一律」讓步驟和工具詳細資料保持展開。「執行時」展開 Hermes 正在處理的步驟，回覆結束後收合。「僅在我展開時」讓步驟保持收合，直到你展開。"
-          }
-        }
-      }
-    },
     "Asks before every action that needs approval. Applies to every chat in this profile." : {
       "localizations" : {
         "de" : {
@@ -49101,88 +49019,6 @@
         }
       }
     },
-    "Always keeps Hermes' thinking open. While running opens it as Hermes thinks, then folds it when the reply is done. When I open them keeps it folded until you open it. Tool cards follow Open tool cards." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Immer hält Hermes' Denken geöffnet. Während der Ausführung öffnet es, während Hermes denkt, und klappt es zu, wenn die Antwort fertig ist. Wenn ich sie öffne hält es zugeklappt, bis du es öffnest. Tool-Karten folgen „Tool-Karten öffnen“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Siempre mantiene abierto el razonamiento de Hermes. Mientras se ejecuta lo abre mientras Hermes piensa y lo pliega cuando la respuesta termina. Cuando las abra lo mantiene plegado hasta que lo abras. Las tarjetas de herramientas siguen «Abrir tarjetas de herramientas»."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toujours garde la réflexion d'Hermes ouverte. Pendant l'exécution l'ouvre pendant qu'Hermes réfléchit, puis la replie quand la réponse est terminée. Quand je les ouvre la garde repliée jusqu'à ce que vous l'ouvriez. Les cartes d'outils suivent « Ouvrir les cartes d'outils »."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selalu membuat pemikiran Hermes tetap terbuka. Saat berjalan membukanya selagi Hermes berpikir, lalu melipatnya saat balasan selesai. Saat saya membukanya membuatnya tetap terlipat sampai Anda membukanya. Kartu alat mengikuti Buka kartu alat."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sempre tiene aperto il ragionamento di Hermes. Durante l'esecuzione lo apre mentre Hermes pensa e lo chiude quando la risposta è pronta. Quando le apro lo tiene chiuso finché non lo apri. Le schede degli strumenti seguono Apri le schede degli strumenti."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「常に」は Hermes の思考を開いたままにします。「実行中のみ」は Hermes が考えている間は開き、返信が終わると折りたたみます。「自分で開いたときだけ」は開くまで折りたたんだままにします。ツールカードは「ツールカードを開く」に従います。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "'항상'은 Hermes의 생각을 펼쳐 둡니다. '실행 중에만'은 Hermes가 생각하는 동안 펼치고 답장이 끝나면 접습니다. '직접 펼칠 때만'은 직접 펼칠 때까지 접어 둡니다. 도구 카드는 도구 카드 펼치기를 따릅니다."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zawsze utrzymuje myślenie Hermesa rozwinięte. Podczas działania rozwija je, gdy Hermes myśli, i zwija po zakończeniu odpowiedzi. Gdy je rozwinę utrzymuje je zwinięte, dopóki go nie rozwiniesz. Karty narzędzi działają według opcji Rozwijaj karty narzędzi."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sempre mantém o raciocínio do Hermes aberto. Durante a execução o abre enquanto o Hermes pensa e o recolhe quando a resposta termina. Quando eu abrir mantém recolhido até você abrir. Os cartões de ferramentas seguem Abrir cartões de ferramentas."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«Всегда» держит размышления Hermes раскрытыми. «Во время работы» раскрывает их, пока Hermes думает, и сворачивает, когда ответ готов. «Когда я их раскрою» держит их свёрнутыми, пока вы их не раскроете. Карточки инструментов следуют настройке «Раскрывать карточки инструментов»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Her zaman, Hermes'in düşünmesini açık tutar. Çalışırken, Hermes düşünürken açar ve yanıt bitince katlar. Ben açtığımda, siz açana kadar katlı tutar. Araç kartları Araç kartlarını aç ayarını izler."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“始终”让 Hermes 的思考保持展开。“运行时”在 Hermes 思考时展开，回复完成后折叠。“仅在我展开时”保持折叠，直到你展开。工具卡片遵循“展开工具卡片”。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「一律」讓 Hermes 的思考保持展開。「執行時」在 Hermes 思考時展開，回覆完成後摺疊。「僅在我展開時」保持摺疊，直到你展開。工具卡片遵循「展開工具卡片」。"
-          }
-        }
-      }
-    },
     "Messages from your computer" : {
       "comment" : "Settings > Notifications > Lock Screen: a switch for showing turns sent from Conduit for desktop as a Live Activity (issue 3605).",
       "localizations" : {
@@ -51823,6 +51659,416 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點一下指向 Gmail 對話的連結時，會在 Gmail App 中打開，而不是在瀏覽器中打開。需要已安裝該 App，且連結中註明了帳號。有些從 Gmail 網站拷貝的網址仍會在瀏覽器中打開，因為 App 無法據此找到對話。其他連結照常打開，拷貝連結時得到的仍是網頁位址。"
+          }
+        }
+      }
+    },
+    "One step at a time" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Schritt nach dem anderen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un paso a la vez"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une étape à la fois"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Satu langkah demi satu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un passo alla volta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1ステップずつ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 단계씩"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krok po kroku"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um passo de cada vez"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "По одному шагу"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her seferinde bir adım"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次一步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次一步"
+          }
+        }
+      }
+    },
+    "Whole turn" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganzer Zug"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo el turno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout le tour"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Satu giliran penuh"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutto il turno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "応答全体"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답 전체"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cała tura"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo o turno"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Весь ход"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm tur"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整个回合"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整個回合"
+          }
+        }
+      }
+    },
+    "Always keeps Hermes' thinking open. While running opens the thinking of the turn Hermes is on; with One step at a time it opens only the thought Hermes is thinking now. When I open them keeps it folded until you open it. Tool cards follow Open tool cards." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immer hält Hermes' Denken geöffnet. Während der Ausführung öffnet es das Denken des Zugs, an dem Hermes gerade ist; mit „Ein Schritt nach dem anderen“ nur den Gedanken, den Hermes gerade denkt. Wenn ich sie öffne hält es zugeklappt, bis du es öffnest. Tool-Karten folgen „Tool-Karten öffnen“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre mantiene abierto el razonamiento de Hermes. Mientras se ejecuta abre el razonamiento del turno en el que está Hermes; con «Un paso a la vez» solo el pensamiento que Hermes está pensando ahora. Cuando las abra lo mantiene plegado hasta que lo abras. Las tarjetas de herramientas siguen «Abrir tarjetas de herramientas»."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours garde la réflexion d'Hermes ouverte. Pendant l'exécution ouvre la réflexion du tour où en est Hermes ; avec « Une étape à la fois », seulement la pensée qu'Hermes est en train de penser. Quand je les ouvre la garde repliée jusqu'à ce que vous l'ouvriez. Les cartes d'outils suivent « Ouvrir les cartes d'outils »."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu membuat pemikiran Hermes tetap terbuka. Saat berjalan membuka pemikiran giliran tempat Hermes berada; dengan Satu langkah demi satu hanya pikiran yang sedang dipikirkan Hermes saat ini. Saat saya membukanya membuatnya tetap terlipat sampai Anda membukanya. Kartu alat mengikuti Buka kartu alat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre tiene aperto il ragionamento di Hermes. Durante l'esecuzione apre il ragionamento del turno in cui si trova Hermes; con Un passo alla volta solo il pensiero che Hermes sta pensando ora. Quando le apro lo tiene chiuso finché non lo apri. Le schede degli strumenti seguono Apri le schede degli strumenti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「常に」は Hermes の思考を開いたままにします。「実行中のみ」は Hermes がいる応答の思考を開き、「1ステップずつ」では今考えている思考だけを開きます。「自分で開いたときだけ」は開くまで折りたたんだままにします。ツールカードは「ツールカードを開く」に従います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'항상'은 Hermes의 생각을 펼쳐 둡니다. '실행 중에만'은 Hermes가 있는 응답의 생각을 펼치고, '한 단계씩'은 지금 Hermes가 생각하는 생각만 펼칩니다. '직접 펼칠 때만'은 직접 펼칠 때까지 접어 둡니다. 도구 카드는 도구 카드 펼치기를 따릅니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze utrzymuje myślenie Hermesa rozwinięte. Podczas działania rozwija myślenie tury, w której jest Hermes; z opcją Krok po kroku tylko myśl, którą Hermes teraz myśli. Gdy je rozwinę utrzymuje je zwinięte, dopóki go nie rozwiniesz. Karty narzędzi działają według opcji Rozwijaj karty narzędzi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre mantém o raciocínio do Hermes aberto. Durante a execução abre o raciocínio do turno em que o Hermes está; com Um passo de cada vez, só o pensamento que o Hermes está pensando agora. Quando eu abrir mantém recolhido até você abrir. Os cartões de ferramentas seguem Abrir cartões de ferramentas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Всегда» держит размышления Hermes раскрытыми. «Во время работы» раскрывает размышления хода, над которым работает Hermes; с «По одному шагу» — только мысль, которую Hermes думает сейчас. «Когда я их раскрою» держит их свёрнутыми, пока вы их не раскроете. Карточки инструментов следуют настройке «Раскрывать карточки инструментов»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her zaman, Hermes'in düşünmesini açık tutar. Çalışırken, Hermes'in içinde bulunduğu turun düşünmesini açar; Her seferinde bir adım ile yalnızca Hermes'in şu an düşündüğü düşünceyi açar. Ben açtığımda, siz açana kadar katlı tutar. Araç kartları Araç kartlarını aç ayarını izler."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“始终”让 Hermes 的思考保持展开。“运行时”展开 Hermes 所在回合的思考；“一次一步”只展开 Hermes 此刻正在想的思考。“仅在我展开时”保持折叠，直到你展开。工具卡片遵循“展开工具卡片”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「一律」讓 Hermes 的思考保持展開。「執行時」展開 Hermes 所在回合的思考；「一次一步」只展開 Hermes 此刻正在想的思考。「僅在我展開時」保持摺疊，直到你展開。工具卡片遵循「展開工具卡片」。"
+          }
+        }
+      }
+    },
+    "Always keeps steps and tool details open. While running opens the run Hermes is working on; with One step at a time it opens only the tool card Hermes is on now. When I open them keeps steps folded until you open them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immer lässt Schritte und Tool-Details geöffnet. Während der Ausführung öffnet den Lauf, an dem Hermes gerade arbeitet; mit „Ein Schritt nach dem anderen“ nur die Tool-Karte, bei der Hermes gerade ist. Wenn ich sie öffne lässt Schritte zugeklappt, bis du sie öffnest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siempre mantiene abiertos los pasos y los detalles de las herramientas. Mientras se ejecuta abre la ejecución en la que trabaja Hermes; con «Un paso a la vez» solo la tarjeta de la herramienta en la que está Hermes ahora. Cuando las abra mantiene los pasos plegados hasta que los abras."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toujours garde les étapes et les détails des outils ouverts. Pendant l'exécution ouvre le déroulé sur lequel travaille Hermes ; avec « Une étape à la fois », seulement la carte de l'outil qu'Hermes utilise en ce moment. Quand je les ouvre garde les étapes repliées jusqu'à ce que vous les ouvriez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selalu membiarkan langkah dan detail alat terbuka. Saat berjalan membuka rangkaian tempat Hermes bekerja; dengan Satu langkah demi satu hanya kartu alat yang sedang digunakan Hermes saat ini. Saat saya membukanya membiarkan langkah terlipat sampai Anda membukanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre tiene aperti i passaggi e i dettagli degli strumenti. Durante l'esecuzione apre la sequenza su cui sta lavorando Hermes; con Un passo alla volta solo la scheda dello strumento che Hermes sta usando ora. Quando le apro tiene chiusi i passaggi finché non li apri."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「常に」はステップとツールの詳細を開いたままにします。「実行中のみ」は Hermes が作業中の実行を開き、「1ステップずつ」では今使っているツールのカードだけを開きます。「自分で開いたときだけ」は開くまでステップを折りたたんだままにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항상: 단계와 도구 세부 정보를 펼쳐 둡니다. 실행 중에만: Hermes가 작업 중인 실행을 펼치고, 한 단계씩: 지금 Hermes가 쓰는 도구 카드만 펼칩니다. 직접 펼칠 때만: 펼치기 전까지 단계를 접어 둡니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze zostawia kroki i szczegóły narzędzi rozwinięte. Podczas działania rozwija przebieg, nad którym pracuje Hermes; z opcją Krok po kroku tylko kartę narzędzia, którego Hermes używa teraz. Gdy je rozwinę zostawia kroki zwinięte, dopóki ich nie rozwiniesz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sempre mantém as etapas e os detalhes das ferramentas abertos. Durante a execução abre a execução em que o Hermes está trabalhando; com Um passo de cada vez, só o cartão da ferramenta que o Hermes está usando agora. Quando eu abrir mantém as etapas recolhidas até você abri-las."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Всегда» держит шаги и подробности инструментов раскрытыми. «Во время работы» раскрывает ход, над которым работает Hermes; с «По одному шагу» — только карточку инструмента, который Hermes использует сейчас. «Когда я их раскрою» держит шаги свёрнутыми, пока вы их не раскроете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her zaman, adımları ve araç ayrıntılarını açık tutar. Çalışırken, Hermes'in üzerinde çalıştığı akışı açar; Her seferinde bir adım ile yalnızca Hermes'in şu an kullandığı araç kartını açar. Ben açtığımda, siz açana kadar adımları katlı tutar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“始终”让步骤和工具详情保持展开。“运行时”展开 Hermes 正在处理的运行；“一次一步”只展开 Hermes 此刻正在使用的工具卡片。“仅在我展开时”让步骤保持收起，直到你展开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「一律」讓步驟和工具詳細資料保持展開。「執行時」展開 Hermes 正在處理的執行；「一次一步」只展開 Hermes 此刻正在使用的工具卡片。「僅在我展開時」讓步驟保持收合，直到你展開。"
+          }
+        }
+      }
+    },
+    "One step at a time opens only the step Hermes is on — its thinking or the tool it's running — and folds it as the next step starts. Whole turn keeps what While running opened open until the reply is done. Applies when Open thinking or Open tool cards is While running." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Ein Schritt nach dem anderen“ öffnet nur den Schritt, an dem Hermes gerade ist — sein Denken oder das Tool, das es ausführt — und klappt ihn zu, sobald der nächste Schritt beginnt. „Ganzer Zug“ lässt das, was „Während der Ausführung“ geöffnet hat, bis zur fertigen Antwort geöffnet. Gilt, wenn „Denken öffnen“ oder „Tool-Karten öffnen“ auf „Während der Ausführung“ steht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Un paso a la vez» abre solo el paso en el que está Hermes —su razonamiento o la herramienta que ejecuta— y lo pliega cuando empieza el siguiente paso. «Todo el turno» mantiene abierto lo que Mientras se ejecuta abrió hasta que termina la respuesta. Se aplica cuando Abrir razonamiento o Abrir tarjetas de herramientas está en Mientras se ejecuta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Une étape à la fois » ouvre uniquement l'étape où en est Hermes — sa réflexion ou l'outil qu'il exécute — et la replie dès que l'étape suivante commence. « Tout le tour » garde ouvert ce que Pendant l'exécution a ouvert jusqu'à la fin de la réponse. S'applique quand Ouvrir la réflexion ou Ouvrir les cartes d'outils est sur Pendant l'exécution."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Satu langkah demi satu hanya membuka langkah tempat Hermes berada — pemikirannya atau alat yang sedang dijalankannya — lalu melipatnya saat langkah berikutnya dimulai. Satu giliran penuh membiarkan apa yang dibuka Saat berjalan tetap terbuka sampai balasan selesai. Berlaku saat Buka pemikiran atau Buka kartu alat disetel ke Saat berjalan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un passo alla volta apre solo il passaggio su cui si trova Hermes — il suo ragionamento o lo strumento che sta eseguendo — e lo chiude appena inizia il passaggio successivo. Tutto il turno tiene aperto ciò che Durante l'esecuzione ha aperto fino al termine della risposta. Si applica quando Apri il ragionamento o Apri le schede degli strumenti è su Durante l'esecuzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「1ステップずつ」は Hermes がいるステップ（その思考、または実行中のツール）だけを開き、次のステップが始まると折りたたみます。「応答全体」は「実行中のみ」で開いたものを応答が終わるまで開いたままにします。「思考を開く」または「ツールカードを開く」が「実行中のみ」のときに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'한 단계씩'은 Hermes가 있는 단계(그 생각 또는 실행 중인 도구)만 펼치고, 다음 단계가 시작되면 접습니다. '응답 전체'는 '실행 중에만'이 펼친 것을 응답이 끝날 때까지 열어 둡니다. '생각 펼치기' 또는 '도구 카드 펼치기'가 '실행 중에만'일 때 적용됩니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krok po kroku otwiera tylko krok, w którym jest Hermes — jego myślenie lub narzędzie, które uruchamia — i zwija go, gdy zaczyna się następny krok. Cała tura trzyma to, co otworzyło Podczas działania, otwarte do końca odpowiedzi. Działa, gdy Rozwijaj myślenie lub Rozwijaj karty narzędzi jest ustawione na Podczas działania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um passo de cada vez abre só o passo em que o Hermes está — o raciocínio dele ou a ferramenta que está executando — e o recolhe assim que o próximo passo começa. Todo o turno mantém aberto o que Durante a execução abriu até a resposta terminar. Vale quando Abrir raciocínio ou Abrir cartões de ferramentas está em Durante a execução."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«По одному шагу» раскрывает только шаг, на котором Hermes находится — его размышления или выполняемый инструмент — и сворачивает его, как только начинается следующий шаг. «Весь ход» держит открытым то, что открыла «Во время работы», до готового ответа. Действует, когда «Раскрывать размышления» или «Раскрывать карточки инструментов» стоит на «Во время работы»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her seferinde bir adım, yalnızca Hermes'in bulunduğu adımı — düşünmesini ya da çalıştırdığı aracı — açar ve sonraki adım başlar başlamaz katlar. Tüm tur, Çalışırken ayarının açtıklarını yanıt bitene kadar açık tutar. Düşünmeyi aç veya Araç kartlarını aç, Çalışırken olduğunda geçerlidir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“一次一步”只展开 Hermes 当前所在的步骤——它的思考或正在运行的工具——并在下一步开始时收起。“整个回合”让“运行时”展开的内容保持打开，直到回复完成。当“展开思考”或“展开工具卡片”设为“运行时”时生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「一次一步」只展開 Hermes 目前所在的步驟——它的思考或正在執行的工具——並在下一步開始時收合。「整個回合」讓「執行時」展開的內容保持開啟，直到回覆完成。當「展開思考」或「展開工具卡片」設為「執行時」時生效。"
           }
         }
       }

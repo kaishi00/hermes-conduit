@@ -870,6 +870,31 @@ struct ChatStepPlacement: Equatable {
         let showsThoughts = preferences.showReasoning && group.hasThinking
         return disclosure.isGroupExpanded(group, default: preferences.opensStepRun(live: live, showsThoughts: showsThoughts))
     }
+
+    /// The step While running keeps open with One step at a time: the newest
+    /// visible step of a kind set to While running, in this live run. Nil for
+    /// Whole turn, or once the run is no longer live.
+    @MainActor
+    func activeStepID(
+        preferences: ProfileDisplayPreferences,
+        isBusy: Bool,
+        disclosure: ChatRowDisclosure
+    ) -> String? {
+        guard preferences.runningScope == .step, group.isTrailing, isBusy else { return nil }
+        let thinking = preferences.openThinking == .running
+        let tools = preferences.openRunningSteps && !preferences.expandToolsByDefault
+        guard thinking || tools else { return nil }
+        let showReasoning = preferences.showReasoning
+            || (preferences.offersShowThinking && disclosure.showsThinking(in: group))
+        return group.visibleMembers(showReasoning: showReasoning, showTools: preferences.showToolProgress)
+            .last(where: { member in
+                switch member.kind {
+                case .thinking: return thinking
+                case .tool: return tools
+                case .note: return false
+                }
+            })?.messageID
+    }
 }
 
 extension ChatMessageScrollTarget {
@@ -1091,14 +1116,16 @@ private struct ChatStepRowBody: View {
         grouped: Bool = false,
         thinkingShown: Bool = false,
         live: Bool = false,
+        active: Bool = false,
+        opensTool: Bool? = nil,
         gatewayResolver: GatewayMediaDataURLResolver? = nil
     ) -> some View {
         if message.role == .assistant {
             ChatProgressNoteRow(message: message, gatewayResolver: gatewayResolver)
         } else if message.role == .reasoning {
-            ThinkingCard(message: message, grouped: grouped, shownAnyway: thinkingShown, live: live)
+            ThinkingCard(message: message, grouped: grouped, shownAnyway: thinkingShown, live: live, active: active)
         } else {
-            ToolCard(message: message, grouped: grouped)
+            ToolCard(message: message, grouped: grouped, opensByDefault: opensTool)
         }
     }
 
@@ -1120,6 +1147,11 @@ private struct ChatStepRowBody: View {
         let thinkingShown = self.thinkingShown
         let visible = group.visibleMembers(showReasoning: profileShowsReasoning || thinkingShown, showTools: showTools)
         let counted = group.countedMembers(showReasoning: profileShowsReasoning, thinkingShown: thinkingShown, showTools: showTools)
+        let live = group.isTrailing && isBusy
+        // While running's One step at a time opens only the step Hermes is on.
+        let activeID = placement.activeStepID(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
+        let isActive = activeID == message.id
+        let opensTool = preferences.opensToolCard(live: live, active: isActive)
         if let position = visible.firstIndex(where: { $0.messageID == message.id }) {
             if visible.count < 2, group.worked == nil {
                 // Whichever step is left showing carries the run's summary
@@ -1128,13 +1160,12 @@ private struct ChatStepRowBody: View {
                 if summary != nil || lookingBack || explain != nil || thinkingReveal != nil {
                     singleExplained(thinkingShown: thinkingShown)
                 } else {
-                    Self.single(message, thinkingShown: thinkingShown, live: group.isTrailing && isBusy)
+                    Self.single(message, thinkingShown: thinkingShown, live: live, active: isActive, opensTool: opensTool)
                 }
             } else {
                 // Open while the turn is still adding steps, so each one shows
                 // as it happens (unless Open tool cards is When I open them:
                 // the count grows on one line); one line once it is done.
-                let live = group.isTrailing && isBusy
                 // Not over a step still marked running, hidden ones included.
                 let offersExplain = !live && !group.members.contains(where: \.running)
                 let expanded = placement.runIsOpen(preferences: preferences, isBusy: isBusy, disclosure: disclosure)
@@ -1156,7 +1187,7 @@ private struct ChatStepRowBody: View {
                                 toggle: { toggle(group, to: false) }
                             )
                         }
-                        Self.single(message, grouped: true, thinkingShown: thinkingShown, live: live, gatewayResolver: gatewayResolver)
+                        Self.single(message, grouped: true, thinkingShown: thinkingShown, live: live, active: isActive, opensTool: opensTool, gatewayResolver: gatewayResolver)
                     }
                     .background {
                         ChatStepSegmentShape(roundsTop: isFirst, roundsBottom: isLast)
@@ -1191,8 +1222,16 @@ private struct ChatStepRowBody: View {
     /// A lone step: its card, then what Hermes said about its run, if it
     /// was asked (its menu).
     private func singleExplained(thinkingShown: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Self.single(message, thinkingShown: thinkingShown, live: placement.group.isTrailing && isBusy)
+        let live = placement.group.isTrailing && isBusy
+        let isActive = placement.activeStepID(preferences: preferences, isBusy: isBusy, disclosure: disclosure) == message.id
+        return VStack(alignment: .leading, spacing: 6) {
+            Self.single(
+                message,
+                thinkingShown: thinkingShown,
+                live: live,
+                active: isActive,
+                opensTool: preferences.opensToolCard(live: live, active: isActive)
+            )
             if let summary {
                 Text(summary)
                     .scaledFont(.subheadline)

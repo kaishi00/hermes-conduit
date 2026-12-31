@@ -1963,6 +1963,10 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     /// `display.conduit_open_thinking`: whether a thought's text opens
     /// before the reader picks (ThinkingOpenMode).
     var openThinking = ThinkingOpenMode.never
+    /// `display.conduit_running_scope`: what While running opened folds when
+    /// the next step starts (One step at a time) or when the reply is done
+    /// (Whole turn). Conduit's own key; unset is whole turn.
+    var runningScope = RunningScope.turn
     /// `display.conduit_fold_progress_notes`: a turn's progress notes fold
     /// with its steps behind one worked row. Conduit's own key; unset is off.
     var foldsProgressNotes = false
@@ -2015,9 +2019,24 @@ struct ProfileDisplayPreferences: Equatable, Codable {
     }
 
     /// Whether a thought's text opens before the reader picks: Always, or
-    /// While running while its turn is still going.
+    /// While running while its turn is still going. The run itself stays
+    /// open for the turn; the cards follow While running's scope.
     func opensThought(live: Bool) -> Bool {
         openThinking == .always || (live && openThinking == .running)
+    }
+
+    /// Whether a thought's card opens before the reader picks while its turn
+    /// runs: with While running's One step at a time, only while it is the
+    /// step Hermes is on.
+    func opensThoughtCard(live: Bool, active: Bool) -> Bool {
+        openThinking == .always || (live && openThinking == .running && (runningScope == .turn || active))
+    }
+
+    /// Whether a tool card's details open before the reader picks: Always, or
+    /// with While running's One step at a time while it is the step Hermes is
+    /// on.
+    func opensToolCard(live: Bool, active: Bool) -> Bool {
+        expandToolsByDefault || (live && openRunningSteps && runningScope == .step && active)
     }
 }
 
@@ -2034,6 +2053,7 @@ extension ProfileDisplayPreferences {
             showReviews: Self.showsReviews(display["memory_notifications"]),
             openRunningSteps: display[ToolCardsOpenMode.openRunningConfigKey] as? Bool ?? true,
             openThinking: ThinkingOpenMode(configValue: display[ThinkingOpenMode.configName]),
+            runningScope: RunningScope(configValue: display[RunningScope.configName]),
             foldsProgressNotes: display[Self.foldNotesConfigName] as? Bool ?? false,
             proactiveBoards: display[Self.proactiveBoardsConfigName] as? Bool ?? false,
             readsWholeReplies: display[Self.wholeRepliesConfigName] as? Bool ?? true
@@ -2041,7 +2061,7 @@ extension ProfileDisplayPreferences {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking, foldsProgressNotes, proactiveBoards, readsWholeReplies
+        case showReasoning, thinkingOnRequest, showToolProgress, expandToolsByDefault, showReviews, openRunningSteps, openThinking, runningScope, foldsProgressNotes, proactiveBoards, readsWholeReplies
     }
 
     /// Kept on the device: a field an older Conduit didn't keep takes its
@@ -2057,6 +2077,7 @@ extension ProfileDisplayPreferences {
             showReviews: try container.decodeIfPresent(Bool.self, forKey: .showReviews) ?? defaults.showReviews,
             openRunningSteps: try container.decodeIfPresent(Bool.self, forKey: .openRunningSteps) ?? defaults.openRunningSteps,
             openThinking: ThinkingOpenMode(configValue: try container.decodeIfPresent(String.self, forKey: .openThinking)),
+            runningScope: RunningScope(configValue: try container.decodeIfPresent(String.self, forKey: .runningScope)),
             foldsProgressNotes: try container.decodeIfPresent(Bool.self, forKey: .foldsProgressNotes) ?? defaults.foldsProgressNotes,
             proactiveBoards: try container.decodeIfPresent(Bool.self, forKey: .proactiveBoards) ?? defaults.proactiveBoards,
             readsWholeReplies: try container.decodeIfPresent(Bool.self, forKey: .readsWholeReplies) ?? defaults.readsWholeReplies
@@ -2080,6 +2101,24 @@ enum ThinkingOpenMode: String, CaseIterable, Codable {
     init(configValue: Any?) {
         let text = (configValue as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         self = text.flatMap(Self.init(rawValue:)) ?? .never
+    }
+}
+
+/// Settings > Chat's While running: whether what While running opened
+/// folds when the next step starts (One step at a time) or when the reply
+/// is done (Whole turn). Conduit's own `display.conduit_running_scope`;
+/// unset or unknown is Whole turn, as before the choice.
+enum RunningScope: String, CaseIterable, Codable {
+    case step
+    case turn
+
+    static let configName = "conduit_running_scope"
+    /// The settings row's key, the config value itself.
+    static let configKey = "display.\(configName)"
+
+    init(configValue: Any?) {
+        let text = (configValue as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self = text.flatMap(Self.init(rawValue:)) ?? .turn
     }
 }
 

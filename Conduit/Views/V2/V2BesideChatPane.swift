@@ -80,6 +80,9 @@ struct V2BesideChatPaneInputs: Equatable {
     /// changes (a connection lost or back); the composer reads the turn
     /// from the chat itself (`KeptComposerChat`).
     var takesMessages: Bool
+    /// The profile's display settings, for While running's scope (the pane
+    /// keeps this dashboard's settings, as its rows do).
+    var displayPreferences: ProfileDisplayPreferences
 
     @MainActor
     init(appState: AppState, chat: BackgroundChat) {
@@ -94,6 +97,7 @@ struct V2BesideChatPaneInputs: Equatable {
         gatewayResolver = appState.keptChatMediaResolver(chat)
         canMoveToWindow = appState.canMoveBesideChatToWindow
         takesMessages = appState.keptChatTakesMessages(chat)
+        displayPreferences = appState.displayPreferences
     }
 }
 
@@ -125,7 +129,8 @@ private struct V2BesideChatPaneContent: View, Equatable {
                     appState: appState
                 )
                 V2BesideChatRows(live: inputs.live, chat: chat, gatewayResolver: inputs.gatewayResolver,
-                                 workRows: inputs.workRows, takesTaps: !standsInWhileOpening)
+                                 workRows: inputs.workRows, takesTaps: !standsInWhileOpening,
+                                 displayPreferences: inputs.displayPreferences)
                 if !standsInWhileOpening {
                     // Its draft is this chat's: Swap empties the box, including
                     // when another dashboard or profile owns the same session ids.
@@ -429,6 +434,8 @@ private struct V2BesideChatRows: View {
     /// False while a saved copy stands in for the chat: it scrolls, and its
     /// cards wait for the chat it follows.
     var takesTaps = true
+    /// The profile's display settings, for While running's scope.
+    var displayPreferences = ProfileDisplayPreferences()
     @Environment(\.v2Shell) private var shell
 
     /// The newest rows it draws: Swap shows the whole chat.
@@ -458,14 +465,20 @@ private struct V2BesideChatRows: View {
         let settled = chat.newestSettledRows(Self.rowLimit)
         let boards = placement.placement(in: settled)
         let hidden = boards.hiddenRows
-        let liveThoughts = BesideChatTurn.runningThoughts(in: settled, isRunning: isRunning)
+        let shown = hidden.isEmpty ? settled : settled.filter { !hidden.contains($0.id) }
+        // While running's One step at a time keeps only the step Hermes is on
+        // open: the newest step of the rows drawn, across thinking and tools.
+        let active = BesideChatTurn.activeSteps(
+            in: shown, isRunning: isRunning, preferences: displayPreferences,
+            liveThinking: chat.liveThinkingRow != nil
+        )
         imageGallery.update { [gatewayResolver, chat] in
             ChatImageGallery.items(in: state.messages, resolver: gatewayResolver, keptChat: chat)
         }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                ForEach(hidden.isEmpty ? settled : settled.filter { !hidden.contains($0.id) }) { row in
-                    if liveThoughts.contains(row.id) {
+                ForEach(shown) { row in
+                    if active.thoughts.contains(row.id) {
                         // A thought its turn committed when a tool started: the
                         // turn still runs, so Open thinking's While running
                         // keeps it open, as the chat on screen does.
@@ -474,7 +487,11 @@ private struct V2BesideChatRows: View {
                     } else {
                         // Only a row with cards or files takes taps, and in it
                         // only those (MessageBubble reads chatRowsKeptChat).
-                        MessageBubble(message: row, gatewayResolver: gatewayResolver)
+                        MessageBubble(
+                            message: row,
+                            gatewayResolver: gatewayResolver,
+                            opensToolByDefault: row.id == active.toolID ? true : nil
+                        )
                             .equatable()
                             .allowsHitTesting(takesTaps && BesideChatCards.takesTaps(row, boards: boards, workRows: workRows))
                     }
@@ -564,5 +581,45 @@ enum BesideChatTurn {
     static func runningThoughts(in rows: [ChatMessage], isRunning: Bool) -> Set<String> {
         guard isRunning else { return [] }
         return Set(rows[ChatMessage.lastTurnStart(in: rows)...].filter { $0.role == .reasoning }.map(\.id))
+    }
+
+    /// What While running keeps open in the rows drawn: the turn's thoughts
+    /// with Whole turn; with One step at a time, the newest visible step of a
+    /// kind While running opens — a thought, or the one tool card to open.
+    struct ActiveSteps: Equatable {
+        var thoughts: Set<String> = []
+        var toolID: String?
+    }
+
+    static func activeSteps(
+        in rows: [ChatMessage],
+        isRunning: Bool,
+        preferences: ProfileDisplayPreferences,
+        liveThinking: Bool
+    ) -> ActiveSteps {
+        guard isRunning else { return ActiveSteps() }
+        if preferences.runningScope == .turn {
+            return ActiveSteps(thoughts: runningThoughts(in: rows, isRunning: isRunning))
+        }
+        // A streaming thought, when Thinking shows it, is the newest step.
+        if liveThinking, preferences.showReasoning { return ActiveSteps() }
+        let thinking = preferences.openThinking == .running
+        let tools = preferences.openRunningSteps && !preferences.expandToolsByDefault
+        for row in rows[ChatMessage.lastTurnStart(in: rows)...].reversed() {
+            // A reply, an interim note or a question after the run ends it:
+            // no older step stays open.
+            guard ChatStepGroup.isStep(row) else { return ActiveSteps() }
+            switch row.role {
+            case .reasoning:
+                guard preferences.showReasoning else { continue }
+                return thinking ? ActiveSteps(thoughts: [row.id]) : ActiveSteps()
+            case .tool:
+                guard preferences.showToolProgress else { continue }
+                return tools ? ActiveSteps(toolID: row.id) : ActiveSteps()
+            default:
+                continue
+            }
+        }
+        return ActiveSteps()
     }
 }

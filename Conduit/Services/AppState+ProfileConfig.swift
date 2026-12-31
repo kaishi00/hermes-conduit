@@ -164,6 +164,7 @@ extension AppState {
             "display.tool_progress": .text(kept.showToolProgress ? "all" : "off"),
             ToolCardsOpenMode.settingKey: .text(kept.toolCardsOpenMode.rawValue),
             ThinkingOpenMode.configKey: .text(kept.openThinking.rawValue),
+            RunningScope.configKey: .text(kept.runningScope.rawValue),
             ProfileDisplayPreferences.foldNotesConfigKey: .bool(kept.foldsProgressNotes),
             ProfileDisplayPreferences.proactiveBoardsConfigKey: .bool(kept.proactiveBoards),
             ProfileDisplayPreferences.wholeRepliesConfigKey: .bool(kept.readsWholeReplies),
@@ -817,6 +818,8 @@ extension ProfileDisplayPreferences {
             showToolProgress = value.textValue != "off"
         case ThinkingOpenMode.configKey:
             openThinking = ThinkingOpenMode(configValue: value.textValue)
+        case RunningScope.configKey:
+            runningScope = RunningScope(configValue: value.textValue)
         case Self.foldNotesConfigKey:
             if let folds = value.boolValue { foldsProgressNotes = folds }
         case Self.proactiveBoardsConfigKey:

@@ -671,4 +671,125 @@ extension ChatTypographyTests {
         guard case .toggle(let defaultValue) = row.control else { return XCTFail("Proactive boards is a toggle") }
         XCTAssertFalse(defaultValue)
     }
+
+    /// While running's scope is Conduit's own key: unset or unknown is Whole
+    /// turn (as before), and step is One step at a time.
+    func testRunningScopeReadsItsKeyAndIsWholeTurnByDefault() throws {
+        XCTAssertEqual(RunningScope.configKey, "display.conduit_running_scope")
+        XCTAssertEqual(ProfileDisplayPreferences(display: [:]).runningScope, .turn)
+        XCTAssertEqual(ProfileDisplayPreferences(display: ["conduit_running_scope": "step"]).runningScope, .step)
+        XCTAssertEqual(ProfileDisplayPreferences(display: ["conduit_running_scope": " Step "]).runningScope, .step)
+        XCTAssertEqual(ProfileDisplayPreferences(display: ["conduit_running_scope": "phase"]).runningScope, .turn)
+        var preferences = ProfileDisplayPreferences(display: ["conduit_running_scope": "step"])
+        let round = try JSONDecoder().decode(ProfileDisplayPreferences.self, from: JSONEncoder().encode(preferences))
+        XCTAssertEqual(round.runningScope, .step)
+        let older = #"{"showReasoning":true}"#
+        XCTAssertEqual(try JSONDecoder().decode(ProfileDisplayPreferences.self, from: Data(older.utf8)).runningScope, .turn)
+        preferences.applySaved(RunningScope.configKey, value: .text("turn"))
+        XCTAssertEqual(preferences.runningScope, .turn)
+        preferences.applySaved(RunningScope.configKey, value: .text("step"))
+        XCTAssertEqual(preferences.runningScope, .step)
+        let row = try XCTUnwrap(ChatSettingsDetail.fields.first { $0.key == RunningScope.configKey })
+        guard case .labeledOptions(let options, let defaultValue) = row.control else { return XCTFail("While running is a choice") }
+        XCTAssertEqual(options.map(\.value), ["step", "turn"])
+        XCTAssertEqual(defaultValue, "turn")
+    }
+
+    /// While running's One step at a time opens only the step Hermes is on;
+    /// Whole turn is as before, and the run itself stays open for the turn.
+    func testOpenCardsFollowWhileRunningAndItsScope() {
+        let whole = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .running, runningScope: .turn)
+        XCTAssertTrue(whole.opensThoughtCard(live: true, active: false))
+        XCTAssertFalse(whole.opensToolCard(live: true, active: true), "Whole turn keeps tool details folded")
+        XCTAssertTrue(whole.opensStepRun(live: true, showsThoughts: true))
+
+        let step = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .running, runningScope: .step)
+        XCTAssertTrue(step.opensThoughtCard(live: true, active: true))
+        XCTAssertFalse(step.opensThoughtCard(live: true, active: false))
+        XCTAssertTrue(step.opensToolCard(live: true, active: true))
+        XCTAssertFalse(step.opensToolCard(live: true, active: false))
+        XCTAssertFalse(step.opensToolCard(live: false, active: true), "once the turn is done nothing opens")
+        XCTAssertFalse(step.opensThoughtCard(live: false, active: true))
+        XCTAssertTrue(step.opensStepRun(live: true), "the run itself still opens while it runs")
+
+        XCTAssertTrue(ProfileDisplayPreferences(expandToolsByDefault: true, runningScope: .step).opensToolCard(live: false, active: false))
+        XCTAssertFalse(ProfileDisplayPreferences(openRunningSteps: false, runningScope: .step).opensToolCard(live: true, active: true))
+        XCTAssertFalse(ProfileDisplayPreferences(openThinking: .never, runningScope: .step).opensThoughtCard(live: true, active: true))
+        XCTAssertTrue(ProfileDisplayPreferences(openThinking: .always, runningScope: .step).opensThoughtCard(live: false, active: false))
+    }
+
+    /// One step at a time: the active step is the newest visible step of a
+    /// kind While running opens in the live run.
+    @MainActor
+    func testOneStepAtATimeKeepsOnlyTheNewestVisibleStepActive() {
+        let user = ChatMessage(id: "u", role: .user, content: "Look it up", timestamp: "now")
+        let r1 = ChatMessage(id: "r1", role: .reasoning, content: "Think one", timestamp: "now")
+        let t1 = ChatMessage(id: "t1", role: .tool, content: "", timestamp: "now",
+                             tool: ToolActivity(id: "t1", name: "read_file", input: "{}", output: "", status: .complete))
+        let r2 = ChatMessage(id: "r2", role: .reasoning, content: "Think two", timestamp: "now")
+        let t2 = ChatMessage(id: "t2", role: .tool, content: "", timestamp: "now",
+                             tool: ToolActivity(id: "t2", name: "run", input: "{}", output: "", status: .running))
+        func active(_ members: [ChatMessage], _ prefs: ProfileDisplayPreferences, trailing: Bool = true, busy: Bool = true) -> String? {
+            let group = ChatStepGroup(members: members.map { ChatStepGroupMember($0) }, isTrailing: trailing)
+            return ChatStepPlacement(group: group, index: 0).activeStepID(preferences: prefs, isBusy: busy, disclosure: ChatRowDisclosure())
+        }
+        let both = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .running, runningScope: .step)
+        XCTAssertEqual(active([user, r1, t1, r2], both), "r2")
+        XCTAssertEqual(active([user, r1, t1, r2, t2], both), "t2")
+        XCTAssertEqual(active([user, r1, t1], both), "t1")
+        let whole = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .running, runningScope: .turn)
+        XCTAssertNil(active([user, r1, t1, r2], whole), "Whole turn has no single active step")
+        XCTAssertNil(active([user, r1, t1, r2], both, busy: false))
+        XCTAssertNil(active([user, r1, t1, r2], both, trailing: false))
+        // Only tools While running: the newest tool stays active through a thought after it.
+        let toolsOnly = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .never, runningScope: .step)
+        XCTAssertEqual(active([user, r1, t1, r2], toolsOnly), "t1")
+        // Hidden thinking doesn't move the active card.
+        var hidden = both
+        hidden.showReasoning = false
+        XCTAssertEqual(active([user, t1, r2], hidden), "t1")
+        // Always tool cards stay open everywhere: the thought is the active While running step.
+        let alwaysTools = ProfileDisplayPreferences(expandToolsByDefault: true, openThinking: .running, runningScope: .step)
+        XCTAssertEqual(active([user, r1, t1, r2], alwaysTools), "r2")
+    }
+
+    /// The kept chat pane follows the same scope: only the newest thought of
+    /// the live run stays open, or the tool card that is its active step.
+    func testKeptPaneFollowsWhileRunningScope() {
+        let rows = [
+            ChatMessage(id: "u1", role: .user, content: "First", timestamp: "t"),
+            ChatMessage(id: "r1", role: .reasoning, content: "Old thought", timestamp: "t"),
+            ChatMessage(id: "u2", role: .user, content: "Second", timestamp: "t"),
+            ChatMessage(id: "r2", role: .reasoning, content: "Look it up", timestamp: "t"),
+            ChatMessage(id: "t1", role: .tool, content: "", timestamp: "t",
+                        tool: ToolActivity(id: "t1", name: "read_file", input: "{}", output: "", status: .running)),
+            ChatMessage(id: "r3", role: .reasoning, content: "Skipping it", timestamp: "t"),
+        ]
+        let whole = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .running, runningScope: .turn)
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: rows, isRunning: true, preferences: whole, liveThinking: false),
+                       .init(thoughts: ["r2", "r3"], toolID: nil))
+        let step = ProfileDisplayPreferences(openRunningSteps: true, openThinking: .running, runningScope: .step)
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: rows, isRunning: true, preferences: step, liveThinking: false),
+                       .init(thoughts: ["r3"], toolID: nil))
+        let upToTool = Array(rows.dropLast())
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: upToTool, isRunning: true, preferences: step, liveThinking: false),
+                       .init(thoughts: [], toolID: "t1"), "the newest tool is the active step")
+        // A streaming thought is the newest step: no settled card stays open beside it.
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: rows, isRunning: true, preferences: step, liveThinking: true),
+                       .init(thoughts: [], toolID: nil))
+        // Hidden thinking isn't a step: the newest visible tool stays active.
+        var hidden = step
+        hidden.showReasoning = false
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: upToTool, isRunning: true, preferences: hidden, liveThinking: false),
+                       .init(thoughts: [], toolID: "t1"))
+        // Whole turn: tools never open here.
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: upToTool, isRunning: true, preferences: whole, liveThinking: false),
+                       .init(thoughts: ["r2"], toolID: nil))
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: rows, isRunning: false, preferences: step, liveThinking: false),
+                       .init(thoughts: [], toolID: nil))
+        // An interim note after the run ends it: nothing older stays open.
+        let noted = upToTool + [ChatMessage(id: "n1", role: .assistant, content: "Checking…", timestamp: "t")]
+        XCTAssertEqual(BesideChatTurn.activeSteps(in: noted, isRunning: true, preferences: step, liveThinking: false),
+                       .init(thoughts: [], toolID: nil))
+    }
 }
