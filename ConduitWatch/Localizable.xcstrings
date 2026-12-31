@@ -9529,88 +9529,6 @@
         }
       }
     },
-    "Opening Conduit starts a call right away. A tapped notification starts no call, unless it's a call from Hermes. Turn this off to start each call with a tap." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beim Öffnen von Conduit startet sofort ein Anruf. Eine angetippte Mitteilung startet keinen Anruf, außer es ist ein Anruf von Hermes. Schalte dies aus, um jeden Anruf per Tippen zu starten."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al abrir Conduit se inicia una llamada al instante. Tocar una notificación no inicia ninguna llamada, salvo que sea una llamada de Hermes. Desactívalo para iniciar cada llamada con un toque."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir Conduit lance immédiatement un appel. Toucher une notification ne lance aucun appel, sauf s'il s'agit d'un appel de Hermes. Désactivez cette option pour lancer chaque appel d'un toucher."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Membuka Conduit langsung memulai panggilan. Mengetuk notifikasi tidak memulai panggilan, kecuali itu panggilan dari Hermes. Matikan ini untuk memulai setiap panggilan dengan ketukan."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aprendo Conduit si avvia subito una chiamata. Toccare una notifica non avvia alcuna chiamata, a meno che sia una chiamata da Hermes. Disattiva questa opzione per avviare ogni chiamata con un tocco."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduitを開くとすぐに通話が始まります。通知をタップしても、Hermes からの通話でなければ通話は始まりません。オフにすると、通話はタップで始めます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit을 열면 바로 통화가 시작돼요. 알림을 탭해도 Hermes의 전화가 아니면 통화가 시작되지 않아요. 끄면 통화를 매번 탭해서 시작해요."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otwarcie Conduit od razu rozpoczyna połączenie. Stuknięcie powiadomienia nie rozpoczyna połączenia, chyba że to połączenie od Hermesa. Wyłącz tę opcję, aby każde połączenie rozpoczynać stuknięciem."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir o Conduit inicia uma chamada na hora. Tocar em uma notificação não inicia chamada, a menos que seja uma chamada do Hermes. Desative para iniciar cada chamada com um toque."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "При открытии Conduit звонок начинается сразу. Касание уведомления не начинает звонок, если это не звонок от Hermes. Выключите, чтобы начинать каждый звонок касанием."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conduit'i açmak hemen bir arama başlatır. Bir bildirime dokunmak, Hermes'ten gelen bir arama değilse arama başlatmaz. Her aramayı bir dokunuşla başlatmak için bunu kapatın."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开 Conduit 即立刻开始通话。轻点通知不会开始通话，除非是 Hermes 的来电。关闭后，每次通话需轻点开始。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打開 Conduit 會立即開始通話。點一下通知不會開始通話，除非是 Hermes 的來電。關閉此選項後，每次通話都要點一下才會開始。"
-          }
-        }
-      }
-    },
     "Not set up on your Hermes host" : {
       "localizations" : {
         "de" : {
@@ -30166,6 +30084,252 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全新聊天保留同一個機器人、工具和記憶，但不帶入機器人聊天中的內容，因此簡短通話消耗的 token 更少。Hermes 的來電不受影響。"
+          }
+        }
+      }
+    },
+    "Open Conduit" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Conduit"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Conduit"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buka Conduit"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri Conduit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit を開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit 열기"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz Conduit"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir o Conduit"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть Conduit"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit’i aç"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Conduit"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Conduit"
+          }
+        }
+      }
+    },
+    "Opens Conduit without starting a call." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet Conduit, ohne einen Anruf zu starten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Conduit sin iniciar una llamada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre Conduit sans lancer d'appel."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membuka Conduit tanpa memulai panggilan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apre Conduit senza avviare una chiamata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通話を始めずに Conduit を開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "통화를 시작하지 않고 Conduit을 엽니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwiera Conduit bez rozpoczynania połączenia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre o Conduit sem iniciar uma chamada."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открывает Conduit, не начиная звонок."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arama başlatmadan Conduit'i açar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Conduit，但不开始通话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開 Conduit，但不開始通話。"
+          }
+        }
+      }
+    },
+    "Opening Conduit starts a call right away. A tapped notification starts no call, unless it's a call from Hermes. Turn this off to start each call with a tap. On your watch face, Talk to Hermes always starts a call, and Open Conduit never does." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beim Öffnen von Conduit startet sofort ein Anruf. Eine angetippte Mitteilung startet keinen Anruf, außer es ist ein Anruf von Hermes. Schalte dies aus, um jeden Anruf per Tippen zu starten. Auf dem Zifferblatt startet „Mit Hermes sprechen“ immer einen Anruf, „Conduit öffnen“ nie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al abrir Conduit se inicia una llamada al instante. Tocar una notificación no inicia ninguna llamada, salvo que sea una llamada de Hermes. Desactívalo para iniciar cada llamada con un toque. En la esfera, «Hablar con Hermes» siempre inicia una llamada y «Abrir Conduit» nunca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Conduit lance immédiatement un appel. Toucher une notification ne lance aucun appel, sauf s'il s'agit d'un appel de Hermes. Désactivez cette option pour lancer chaque appel d'un toucher. Sur le cadran, « Parler à Hermes » lance toujours un appel, « Ouvrir Conduit » jamais."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membuka Conduit langsung memulai panggilan. Mengetuk notifikasi tidak memulai panggilan, kecuali itu panggilan dari Hermes. Matikan ini untuk memulai setiap panggilan dengan ketukan. Di muka jam, “Bicara dengan Hermes” selalu memulai panggilan, sedangkan “Buka Conduit” tidak pernah."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprendo Conduit si avvia subito una chiamata. Toccare una notifica non avvia alcuna chiamata, a meno che sia una chiamata da Hermes. Disattiva questa opzione per avviare ogni chiamata con un tocco. Sul quadrante, “Parla con Hermes” avvia sempre una chiamata, “Apri Conduit” mai."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduitを開くとすぐに通話が始まります。通知をタップしても、Hermes からの通話でなければ通話は始まりません。オフにすると、通話はタップで始めます。文字盤の「Hermes と話す」は必ず通話を始め、「Conduit を開く」は始めません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit을 열면 바로 통화가 시작돼요. 알림을 탭해도 Hermes의 전화가 아니면 통화가 시작되지 않아요. 끄면 통화를 매번 탭해서 시작해요. 시계 페이스의 ‘Hermes와 대화하기’는 항상 통화를 시작하고, ‘Conduit 열기’는 시작하지 않아요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwarcie Conduit od razu rozpoczyna połączenie. Stuknięcie powiadomienia nie rozpoczyna połączenia, chyba że to połączenie od Hermesa. Wyłącz tę opcję, aby każde połączenie rozpoczynać stuknięciem. Na tarczy zegarka „Porozmawiaj z Hermesem” zawsze rozpoczyna połączenie, a „Otwórz Conduit” nigdy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir o Conduit inicia uma chamada na hora. Tocar em uma notificação não inicia chamada, a menos que seja uma chamada do Hermes. Desative para iniciar cada chamada com um toque. No mostrador, “Falar com o Hermes” sempre inicia uma chamada e “Abrir o Conduit” nunca."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При открытии Conduit звонок начинается сразу. Касание уведомления не начинает звонок, если это не звонок от Hermes. Выключите, чтобы начинать каждый звонок касанием. На циферблате «Поговорить с Hermes» всегда начинает звонок, а «Открыть Conduit» — никогда."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit'i açmak hemen bir arama başlatır. Bir bildirime dokunmak, Hermes'ten gelen bir arama değilse arama başlatmaz. Her aramayı bir dokunuşla başlatmak için bunu kapatın. Saat kadranında “Hermes ile konuş” her zaman arama başlatır, “Conduit’i aç” hiç başlatmaz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Conduit 即立刻开始通话。轻点通知不会开始通话，除非是 Hermes 的来电。关闭后，每次通话需轻点开始。在表盘上，“与 Hermes 交谈”始终会开始通话，“打开 Conduit”则不会。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開 Conduit 會立即開始通話。點一下通知不會開始通話，除非是 Hermes 的來電。關閉此選項後，每次通話都要點一下才會開始。在錶面上，「與 Hermes 交談」一律會開始通話，「開啟 Conduit」則不會。"
           }
         }
       }

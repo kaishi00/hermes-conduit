@@ -5,7 +5,8 @@
 //  Ways to start a Watch call with one press: a watch face complication
 //  and a control for the Action button on Apple Watch Ultra, Control
 //  Center and the Smart Stack. Both open Conduit straight into a call,
-//  whatever Call on open says.
+//  whatever Call on open says. A second complication opens the home screen
+//  and starts none.
 //
 
 import AppIntents
@@ -16,6 +17,7 @@ import WidgetKit
 struct ConduitWatchWidgets: WidgetBundle {
     var body: some Widget {
         TalkToHermesComplication()
+        OpenConduitComplication()
         TalkToHermesControl()
     }
 }
@@ -31,6 +33,51 @@ struct TalkToHermesComplication: Widget {
         .configurationDisplayName("Talk to Hermes")
         .description("Starts a voice call to Hermes on your Watch.")
         .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+/// Watch face complication: a tap opens Conduit's home screen, to pick the
+/// voice or the bot before a call.
+struct OpenConduitComplication: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "com.milim.relay.watch.open", provider: TalkToHermesProvider()) { _ in
+            OpenConduitComplicationView()
+                .widgetURL(WatchCallURL.home)
+                .containerBackground(.fill.tertiary, for: .widget)
+        }
+        .configurationDisplayName("Open Conduit")
+        .description("Opens Conduit without starting a call.")
+        .supportedFamilies([.accessoryCircular, .accessoryCorner, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+struct OpenConduitComplicationView: View {
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        switch family {
+        case .accessoryCorner:
+            Image(systemName: "person.wave.2")
+                .font(.title2.weight(.semibold))
+                .widgetLabel { Text("Open Conduit") }
+        case .accessoryRectangular:
+            HStack(spacing: 6) {
+                Image(systemName: "person.wave.2")
+                    .font(.title3.weight(.semibold))
+                Text("Open Conduit")
+                    .font(.headline)
+                Spacer(minLength: 0)
+            }
+        case .accessoryInline:
+            Label("Open Conduit", systemImage: "person.wave.2")
+        default:
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "person.wave.2")
+                    .font(.title3.weight(.semibold))
+            }
+            .accessibilityLabel(Text("Open Conduit"))
+        }
     }
 }
 
