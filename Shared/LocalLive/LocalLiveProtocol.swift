@@ -132,15 +132,28 @@ enum LocalLiveProtocol {
         return ["type": "conduit.tool.result", "call_id": callID, "output": output, "speak": speak]
     }
 
+    /// Quiet reference prompt used when the user freezes a high-resolution frame from live video for Hermes.
+    static let freezeSnapshotPrompt =
+        "[Live video snapshot — high-resolution frame shared for reference; no question was asked. Reply [SILENT] unless I explicitly asked you to act on it.]"
+
     /// Context the fast model keeps without answering (a turn typed in the
     /// attached chat).
     static func agentNote(_ text: String) -> [String: Any] {
         ["type": "conduit.agent.note", "text": text]
     }
 
-    /// Tells the plugin whether 1 fps live video is active on this call.
-    static func videoState(active: Bool, source: String = "camera") -> [String: Any] {
-        ["type": "conduit.video.state", "active": active, "source": source]
+    /// Tells the plugin whether 1 fps live video is active on this call and which camera/source is used.
+    static func videoState(active: Bool, source: String = "camera", label: String? = nil) -> [String: Any] {
+        var frame: [String: Any] = ["type": "conduit.video.state", "active": active, "source": source]
+        if let clean = label?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty {
+            frame["label"] = clean
+        }
+        return frame
+    }
+
+    /// Tells the plugin whether the user's microphone is muted.
+    static func audioState(muted: Bool) -> [String: Any] {
+        ["type": "conduit.audio.state", "muted": muted]
     }
 
     /// Sends one 1 fps live video frame or a pinned one-shot still photo

@@ -20,9 +20,17 @@ final class LocalLiveVideoController: ObservableObject {
     @Published private(set) var previewImage: UIImage?
     @Published private(set) var latestFrameJPEG: Data?
     @Published private(set) var errorMessage: String?
+    @Published private(set) var isFreezingSnapshot = false
 
-    var onStateChanged: (@MainActor (_ active: Bool, _ source: String) -> Void)?
+    var onStateChanged: (@MainActor (_ active: Bool, _ source: String, _ label: String?) -> Void)?
     var onFrame: (@MainActor (_ jpeg: Data, _ source: String) -> Void)?
+    var onFreezeSnapshot: (@MainActor (_ image: UIImage) async -> Void)?
+
+    var cameraLabel: String {
+        cameraPosition == .front ? "Front Camera" : "Back Camera"
+    }
+
+    private var latestHighResImage: UIImage?
 
     private let forceSyntheticCapture: Bool
     private var worker: LocalLiveCameraWorker?
@@ -106,15 +114,32 @@ final class LocalLiveVideoController: ObservableObject {
         let wasStreaming = isStreaming
         isStreaming = false
         previewImage = nil
+        latestHighResImage = nil
         latestFrameJPEG = nil
         if wasStreaming {
-            onStateChanged?(false, "camera")
+            onStateChanged?(false, "camera", cameraLabel)
+        }
+    }
+
+    /// Captures the latest full-resolution frame without interrupting 1 fps capture.
+    func captureHighResImage() -> UIImage? {
+        guard isStreaming else { return nil }
+        return latestHighResImage ?? previewImage
+    }
+
+    func freezeAndSendSnapshot() {
+        guard isStreaming, !isFreezingSnapshot, let image = captureHighResImage(), let onFreezeSnapshot else { return }
+        isFreezingSnapshot = true
+        Task { @MainActor [weak self] in
+            await onFreezeSnapshot(image)
+            self?.isFreezingSnapshot = false
         }
     }
 
     func flipCamera() {
         cameraPosition = (cameraPosition == .back) ? .front : .back
         guard isStreaming else { return }
+        onStateChanged?(true, "camera", cameraLabel)
         let generation = captureGeneration
         if forceSyntheticCapture {
             emitSyntheticFrame(generation: generation)
@@ -160,6 +185,7 @@ final class LocalLiveVideoController: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self, self.isStreaming, self.captureGeneration == generation else { return }
                     self.previewImage = image
+                    self.latestHighResImage = image
                     self.latestFrameJPEG = jpeg
                     self.onFrame?(jpeg, "camera")
                 }
@@ -172,17 +198,18 @@ final class LocalLiveVideoController: ObservableObject {
                     let wasStreaming = self.isStreaming
                     self.isStreaming = false
                     self.previewImage = nil
+                    self.latestHighResImage = nil
                     self.latestFrameJPEG = nil
                     self.errorMessage = AppLocalization.string("Could not start the camera.", table: .voice)
                     if wasStreaming {
-                        self.onStateChanged?(false, "camera")
+                        self.onStateChanged?(false, "camera", self.cameraLabel)
                     }
                 }
             }
         )
         worker = captureWorker
         isStreaming = true
-        onStateChanged?(true, "camera")
+        onStateChanged?(true, "camera", cameraLabel)
         captureWorker.start()
     }
 
@@ -191,7 +218,7 @@ final class LocalLiveVideoController: ObservableObject {
     private func startSyntheticFeed(generation: UInt64) {
         isStreaming = true
         syntheticTick = 0
-        onStateChanged?(true, "camera")
+        onStateChanged?(true, "camera", cameraLabel)
         emitSyntheticFrame(generation: generation)
         simulatorTimer?.cancel()
         simulatorTimer = Task { @MainActor [weak self] in
@@ -213,6 +240,7 @@ final class LocalLiveVideoController: ObservableObject {
             await MainActor.run {
                 guard let self, self.isStreaming, self.captureGeneration == generation else { return }
                 self.previewImage = image
+                self.latestHighResImage = image
                 self.latestFrameJPEG = jpeg
                 self.onFrame?(jpeg, "camera")
             }
@@ -415,6 +443,21 @@ struct LocalLiveVideoPreviewCard: View {
                 }
 
                 Spacer(minLength: 4)
+
+                if controller.onFreezeSnapshot != nil {
+                    Button {
+                        controller.freezeAndSendSnapshot()
+                    } label: {
+                        Image(systemName: "camera.fill")
+                            .scaledFont(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(controller.isFreezingSnapshot)
+                    .conduitGlassControl(cornerRadius: 22)
+                    .accessibilityLabel(Text(AppLocalization.string("Freeze & send to Hermes", table: .voice)))
+                }
 
                 Button {
                     controller.flipCamera()

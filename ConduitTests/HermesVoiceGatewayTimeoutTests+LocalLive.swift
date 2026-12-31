@@ -1572,7 +1572,7 @@ extension HermesVoiceGatewayTimeoutTests {
         let video = LocalLiveVideoController(forceSyntheticCapture: true)
         var states: [(Bool, String)] = []
         var frames: [Data] = []
-        video.onStateChanged = { active, source in states.append((active, source)) }
+        video.onStateChanged = { active, source, _ in states.append((active, source)) }
         video.onFrame = { jpeg, _ in frames.append(jpeg) }
 
         video.start()
@@ -1699,5 +1699,32 @@ extension HermesVoiceGatewayTimeoutTests {
         ))
         XCTAssertEqual(supervisor.jobs.last?.currentStep, "running terminal commands")
         XCTAssertNil(supervisor.takePendingChatContext())
+    }
+
+    @MainActor
+    func testFreezeSnapshotVideoLabelAndAudioStateFrames() async throws {
+        let stateFrame = LocalLiveProtocol.videoState(active: true, source: "camera", label: "Back Camera")
+        XCTAssertEqual(stateFrame["type"] as? String, "conduit.video.state")
+        XCTAssertEqual(stateFrame["active"] as? Bool, true)
+        XCTAssertEqual(stateFrame["label"] as? String, "Back Camera")
+
+        let audioFrame = LocalLiveProtocol.audioState(muted: true)
+        XCTAssertEqual(audioFrame["type"] as? String, "conduit.audio.state")
+        XCTAssertEqual(audioFrame["muted"] as? Bool, true)
+
+        XCTAssertTrue(LocalLiveProtocol.freezeSnapshotPrompt.contains("[SILENT]"))
+
+        let video = LocalLiveVideoController(forceSyntheticCapture: true)
+        var events: [(Bool, String, String?)] = []
+        video.onStateChanged = { active, source, label in
+            events.append((active, source, label))
+        }
+        video.start()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertNotNil(video.captureHighResImage())
+        video.flipCamera()
+        video.stop()
+        XCTAssertNil(video.captureHighResImage())
+        XCTAssertEqual(events.map(\.2), ["Back Camera", "Front Camera", "Front Camera"])
     }
 }

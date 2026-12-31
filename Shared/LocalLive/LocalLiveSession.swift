@@ -358,10 +358,31 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
         for turn in held { turn.onFailure?() }
     }
 
-    /// Sends live video on/off state to the plugin's Local Live relay.
-    func sendLiveVideoState(active: Bool, source: String = "camera") {
+    /// Sends live video on/off state (with optional camera label) to the plugin's Local Live relay.
+    func sendLiveVideoState(active: Bool, source: String = "camera", label: String? = nil) {
         guard state == .ready, socket != nil,
-              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoState(active: active, source: source)) else { return }
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoState(active: active, source: source, label: label)) else { return }
+        enqueue([text], onSent: nil, onFailure: nil)
+    }
+
+    /// Sends microphone mute/unmute state to the plugin's Local Live relay.
+    func sendLiveAudioState(muted: Bool) {
+        guard state == .ready, socket != nil,
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.audioState(muted: muted)) else { return }
+        enqueue([text], onSent: nil, onFailure: nil)
+    }
+
+    /// Sends a pinned high-resolution snapshot frame to the fast model immediately.
+    func sendPinnedVideoFrame(_ jpeg: Data, source: String = "camera") {
+        guard supportsVideo(), state == .ready, socket != nil,
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: source)) else { return }
+        enqueue([text], onSent: nil, onFailure: nil)
+    }
+
+    /// Appends a quiet background note to the fast model without triggering speech.
+    func sendAgentNote(_ note: String) {
+        guard state == .ready, socket != nil,
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.agentNote(note)) else { return }
         enqueue([text], onSent: nil, onFailure: nil)
     }
 

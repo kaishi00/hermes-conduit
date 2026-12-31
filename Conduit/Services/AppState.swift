@@ -3160,15 +3160,39 @@ final class AppState: ObservableObject {
     lazy var localLiveVideoController: LocalLiveVideoController = {
         localLiveVideoControllerCreated = true
         let video = LocalLiveVideoController()
-        video.onStateChanged = { [weak self] active, source in
+        video.onStateChanged = { [weak self] active, source, label in
             self?.isLocalLiveVideoStreaming = active
-            self?.activeLocalLiveSession?.sendLiveVideoState(active: active, source: source)
+            self?.activeLocalLiveSession?.sendLiveVideoState(active: active, source: source, label: label)
         }
         video.onFrame = { [weak self] jpeg, source in
             self?.activeLocalLiveSession?.sendLiveVideoFrame(jpeg, source: source)
         }
+        video.onFreezeSnapshot = { [weak self] image in
+            await self?.freezeLocalLiveVideoSnapshot(image)
+        }
         return video
     }()
+
+    /// Captures a frozen high-resolution frame from live video, pins it on the
+    /// fast model, and sends it immediately to Hermes with a silent reference prompt.
+    func freezeLocalLiveVideoSnapshot(_ image: UIImage) async {
+        let limit = AttachmentSizeLimit.clampedMegabytes(
+            UserDefaults.standard.integer(forKey: AttachmentSizeLimit.preferenceKey)
+        )
+        let (outcome, frame) = await Task.detached(priority: .userInitiated) {
+            (ComposerBar.stageCapturedPhoto(image, limitMegabytes: limit), LiveVoicePhotoFrame.jpeg(from: image))
+        }.value
+        if let frame {
+            activeLocalLiveSession?.sendPinnedVideoFrame(frame, source: "camera")
+            activeLocalLiveSession?.sendAgentNote("[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]")
+        }
+        guard case .staged(let photo) = outcome else { return }
+        _ = await sendMessage(
+            LocalLiveProtocol.freezeSnapshotPrompt,
+            attachments: [photo],
+            preservesRunningTurn: true
+        )
+    }
 
     /// Local Live's relay socket and status on the Hermes host (the
     /// conduit_push plugin), through whichever dashboard bridge is current
@@ -3428,7 +3452,11 @@ final class AppState: ObservableObject {
                 self.voiceBackgroundJobSupervisor.dropPendingNotices()
             }
             if self.localLiveVideoControllerCreated, self.localLiveVideoController.isStreaming {
-                self.activeLocalLiveSession?.sendLiveVideoState(active: true, source: "camera")
+                self.activeLocalLiveSession?.sendLiveVideoState(
+                    active: true,
+                    source: "camera",
+                    label: self.localLiveVideoController.cameraLabel
+                )
                 if let jpeg = self.localLiveVideoController.latestFrameJPEG {
                     self.activeLocalLiveSession?.sendLiveVideoFrame(jpeg, source: "camera")
                 }
