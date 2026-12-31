@@ -1736,6 +1736,25 @@ final class GroupChatSessionSafetyTests: XCTestCase {
         XCTAssertEqual(AppState.disbandRefusal(other), UserFacingError.message(for: other))
     }
 
+    func testDeletingAGroupChatAMembersMachineKeepsShowsThoseWords() async {
+        let base = room()
+        let refusal = RpcError(code: 4001, message: "peer_unreachable", reason: "peer_unreachable",
+                               detail: "The saved address didn't answer a group chat request, after 5.0 s.")
+        let appState = makeAppState(operations: GroupChatLifecycleOperations(
+            capabilities: { _ in self.capabilities(supported: true) },
+            list: { _ in ([base], nil) },
+            disband: { _, _ in throw refusal }
+        ))
+        connect(appState)
+        await appState.refreshGroupChatSupport()
+        let failure = await appState.disbandGroupRoom(base.roomID)
+        XCTAssertEqual(failure, AppLocalization.string(
+            "Could not delete this group chat: \(AppState.disbandRefusal(refusal))"))
+        XCTAssertEqual(failure?.contains("after 5.0 s"), true)
+        XCTAssertEqual(appState.errorMessage, failure)
+        XCTAssertEqual(appState.groupRooms.map(\.roomID), [base.roomID], "the group chat stays")
+    }
+
     func testABotRenamedSinceItJoinedIsntOfferedAgain() async {
         let base = self.room()
         let operations = GroupChatLifecycleOperations(
