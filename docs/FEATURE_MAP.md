@@ -2120,7 +2120,7 @@ Log in Settings > CarPlay & Watch > Apple Watch · the iPhone's own Watch-call l
 
 **Code**
 - Watch: `ConduitWatch/WatchCallLog.swift`, `ConduitWatch/WatchHomeView.swift` (Clear), `Shared/WatchVoice/WatchCallLogBatch.swift`
-- Call lines, for each voice: `ConduitWatch/WatchDirectCallModel.swift`, `ConduitWatch/WatchBridgeCallModel.swift`
+- Call lines, for each voice: `ConduitWatch/WatchDirectCallModel.swift`, `ConduitWatch/WatchBridgeCallModel.swift`, and `ConduitWatch/WatchVoiceCall.swift` (what opened the app: `notificationTapped`, `openedForHome`)
 - Where the app closed: `ConduitWatch/ConduitWatchApp.swift` (`launched`, once a launch), `ConduitWatch/WatchAudio.swift` (`audioStarting` before the microphone is tapped, `audioStarted` once the engine runs, `audioStartFailed`, `microphoneConversionFailed` once per tap)
 - iPhone: `Conduit/Watch/WatchPhoneCallLog.swift`, `Conduit/Watch/WatchVoiceLink.swift` (note), `Conduit/Watch/WatchSettingsSection.swift`
 
@@ -2135,7 +2135,7 @@ Log in Settings > CarPlay & Watch > Apple Watch · the iPhone's own Watch-call l
 **Open gaps**
 - None known.
 
-**Checked:** 2026-12-31, #5712 (this entry's text only: both call models in Code, and which thread writes `microphoneConversionFailed`); 2026-12-31, #5703 (the crash at a call's start on 32-bit Watches: ids logged as `Int64`, for every voice; the log's text is unchanged); 2026-12-30, #5674 (where the app closed: `launched` and `audioStarting` from #5671, and a microphone that can't be converted now says so once; the iPhone shows any line it gets, unchanged); 2026-12-21, #5156 with notifier #1841 (Watch start receipts and unconfirmed warnings, issue 5141); 2026-12-02, #3730 (the Apple Watch card with Share call log moved to Settings > CarPlay & Watch; the Watch's caption says so, in every language); 2026-10-24, at #1221.
+**Checked:** 2026-12-31, #5712 (a new `openedForHome` line; both call models in Code, and which thread writes `microphoneConversionFailed`); 2026-12-31, #5703 (the crash at a call's start on 32-bit Watches: ids logged as `Int64`, for every voice; the log's text is unchanged); 2026-12-30, #5674 (where the app closed: `launched` and `audioStarting` from #5671, and a microphone that can't be converted now says so once; the iPhone shows any line it gets, unchanged); 2026-12-21, #5156 with notifier #1841 (Watch start receipts and unconfirmed warnings, issue 5141); 2026-12-02, #3730 (the Apple Watch card with Share call log moved to Settings > CarPlay & Watch; the Watch's caption says so, in every language); 2026-10-24, at #1221.
 
 ## GPT-Live's runtime for the Watch
 
