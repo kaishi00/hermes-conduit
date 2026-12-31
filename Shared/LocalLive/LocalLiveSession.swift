@@ -378,8 +378,7 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     func sendPinnedVideoFrame(_ jpeg: Data, source: String = "camera") -> Bool {
         guard supportsVideo(), state == .ready, socket != nil,
               let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: source)) else { return false }
-        enqueue([text], onSent: nil, onFailure: nil)
-        return true
+        return enqueue([text], onSent: nil, onFailure: nil)
     }
 
     /// Appends a quiet background note to the fast model without triggering speech.
