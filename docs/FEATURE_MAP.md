@@ -3709,7 +3709,7 @@ needed) · Apple HomeView (a tap can't open Conduit there, so the launchers
 only show; Night Mode's vibrant drawing done; see the Pulse widget for its
 buttons) · docs/WIDGETS.md · README.md
 
-**Desktop app:** not applicable: iOS widgets are phone-only.
+**Desktop app:** not applicable: iOS launcher widgets are phone-only. A separate native Mac Live Pages companion (desktop#2733) is a draft prototype, not a shipped feature (see Pages).
 
 **Code**
 - Widget: `ConduitWidgets/LauncherWidgets.swift` (the three sizes), `ConduitWidgets/LauncherTimelineProvider.swift`, `ConduitWidgets/Resources/Assets.xcassets/WidgetMark.imageset/icon.png` (Native Conduit Mark)
@@ -3969,7 +3969,7 @@ lists the pages whose title matches under In messages (desktop#1499,
 `desktop/src/renderer/src/components/ChatList.tsx`). A card in a chat docked
 from another combined dashboard reads that chat's own dashboard: its page's
 calls go through its own connection. Not applicable: the row on a bot's
-overview (the desktop has no bot overview). The Home Screen widget is iOS-only. Present slides in the full screen view for a marked deck and Create presentation in the Live Pages header (desktop#1971, `desktop/src/shared/livePresentation.ts`, the same controls).
+overview (the desktop has no bot overview). The Home Screen widget is iOS-only. Present slides in the full screen view for a marked deck and Create presentation in the Live Pages header (desktop#1971, `desktop/src/shared/livePresentation.ts`, the same controls). Native Mac WidgetKit companion prototype (desktop#2733, desktop/native/widgets): manual, title-only Newest, Pinned and List widgets; not packaged or shipped, pending signing, gallery and lock-screen checks.
 
 **Code**
 - Presentations: `Conduit/Services/LivePresentation.swift` (HTML contract and navigation), `Conduit/Views/V2/V2PagesViews.swift` (draft and viewer; PresentationDeck frames the version at the tap, theme and control size included), `Conduit/Views/Components/HTMLPreviewBlock.swift` (framed's headAddition carries the controls), `ConduitTests/LivePresentationTests.swift`, `docs/LIVE_PRESENTATIONS.md` `docs/examples/live-presentation.html` and README.md (Features)
