@@ -133,14 +133,14 @@ struct ConduitCanvasSheet: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(doc.title)
-                        .font(.headline)
+                        .scaledFont(.headline)
                         .lineLimit(1)
                     HStack(spacing: 6) {
                         Text(verbatim: "rev \(doc.rev)")
-                            .font(.caption.monospacedDigit())
+                            .scaledFont(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         Text(verbatim: actorLabel.text)
-                            .font(.caption2.weight(.semibold))
+                            .scaledFont(.caption2.weight(.semibold))
                             .foregroundStyle(actorLabel.color)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -150,7 +150,7 @@ struct ConduitCanvasSheet: View {
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
+                        .scaledFont(.title3)
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityLabel(Text(verbatim: "Close canvas"))
@@ -203,7 +203,7 @@ struct ConduitCanvasSheet: View {
                 }
                 .accessibilityLabel(Text(verbatim: "Save PNG"))
             }
-            .font(.body.weight(.medium))
+            .scaledFont(.body.weight(.medium))
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())
