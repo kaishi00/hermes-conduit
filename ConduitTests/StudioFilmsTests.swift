@@ -669,6 +669,45 @@ final class StudioFilmsTests: XCTestCase {
         XCTAssertNil(phone.choices(dashboard: "home", film: "a1b2c3d4e5").first)
     }
 
+    /// Two devices changed different films before either synced: the second
+    /// upload replaced the first's map, and the first one's next sync puts
+    /// its film back on the host.
+    func testAFilmAnotherDevicesUploadDroppedIsOwedToTheHost() throws {
+        let (phone, _) = try roomStore { Date(timeIntervalSince1970: 1000) }
+        let (pad, _) = try roomStore { Date(timeIntervalSince1970: 2000) }
+        let one = try agent("one")
+        phone.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: one) }
+        let slot = SyncedPreferenceSlot(
+            key: StudioRoomChoicesStore.syncKey,
+            read: { phone.synced(dashboard: "home") },
+            write: { phone.takeSynced($0, dashboard: "home") },
+            merge: .newestPerItem
+        )
+        let sent = [slot.key: try XCTUnwrap(slot.read())]
+        var ledger = SyncedPreferencesEngine.apply(host: sent, slots: [slot], uploaded: [slot.key], ledger: nil)
+        XCTAssertTrue(SyncedPreferencesEngine.changes(slots: [slot], ledger: ledger, host: nil, start: .useHost).isEmpty)
+
+        pad.change(dashboard: "home", film: "f6e5d4c3b2") { $0.open(on: one) }
+        let padsOnly = [slot.key: try XCTUnwrap(pad.synced(dashboard: "home")) as Any]
+        ledger = SyncedPreferencesEngine.apply(host: padsOnly, slots: [slot], uploaded: [], ledger: ledger)
+        let owed = SyncedPreferencesEngine.changes(slots: [slot], ledger: ledger, host: nil, start: .useHost)
+        XCTAssertEqual((owed[slot.key] as? [String: Any]).map { Set($0.keys) }, ["a1b2c3d4e5", "f6e5d4c3b2"])
+        // the host has both: nothing more to send
+        ledger = SyncedPreferencesEngine.apply(host: owed, slots: [slot], uploaded: Set(owed.keys), ledger: ledger)
+        XCTAssertTrue(SyncedPreferencesEngine.changes(slots: [slot], ledger: ledger, host: nil, start: .useHost).isEmpty)
+    }
+
+    func testSigningOutForgetsADashboardsRooms() throws {
+        let (store, defaults) = try roomStore()
+        let one = try agent("one")
+        store.change(dashboard: "home", film: "a1b2c3d4e5") { $0.open(on: one) }
+        store.change(dashboard: "work", film: "a1b2c3d4e5") { $0.open(on: one) }
+        store.forget(dashboard: "home")
+        XCTAssertEqual(Array(StudioRoomChoicesStore(defaults: defaults).rooms.keys), ["work"])
+        // so the next sign-in takes the host's copy
+        XCTAssertTrue(AppState.dashboardScopedSyncKeys.contains("studio.rooms"))
+    }
+
     func testWhatsSyncedStaysUnderTheHostsLimit() throws {
         var clock = 0.0
         let (store, _) = try roomStore { clock += 1; return Date(timeIntervalSince1970: clock) }

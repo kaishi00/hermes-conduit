@@ -816,6 +816,7 @@ extension AppState {
         if let dashboardID {
             syncedPreferences.forgetLedgerValues(keys: Self.dashboardScopedSyncKeys, onlyDashboard: dashboardID.uuidString)
         }
+        StudioRoomChoicesStore.shared.forget(dashboard: scope)
         for key in [
             SessionStars.storageKey(scope: scope),
             SessionStars.tombstoneStorageKey(scope: scope),
@@ -923,5 +924,6 @@ extension AppState {
     static let dashboardScopedSyncKeys: Set<String> = [
         "bots.order", "groups.order", "chats.pinned_order", "app.hidden_chat_projects", HiddenChatSources.syncKey, BotCategories.syncKey,
         BotCategories.roomSyncKey, ChatCategories.syncKey, ProjectOrder.syncKey,
+        StudioRoomChoicesStore.syncKey,
     ]
 }

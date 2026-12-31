@@ -166,7 +166,7 @@ final class StudioRoomChoicesStore: ObservableObject {
 
     /// The host's copy, film by film: the newer choice stays, so a copy kept
     /// for another profile, or one from before a change here, never puts an
-    /// older one back.
+    /// older one back. Two of the same second settle on the host's.
     func takeSynced(_ value: Any?, dashboard: String) {
         guard let films = value as? [String: Any] else { return }
         let kept = rooms[dashboard] ?? [:]
@@ -175,14 +175,25 @@ final class StudioRoomChoicesStore: ObservableObject {
             guard JSONSerialization.isValidJSONObject(raw),
                   let data = try? JSONSerialization.data(withJSONObject: raw),
                   let choices = try? JSONDecoder().decode(StudioRoomChoices.self, from: data),
-                  choices.at > (kept[film]?.at ?? -1) else { continue }
+                  choices.at >= (kept[film]?.at ?? 0) else { continue }
             merged[film] = choices
         }
         if merged != kept { keep(merged, dashboard: dashboard) }
     }
 
+    /// Signed out of the dashboard, or removed it: its films' choices go too,
+    /// and the next sign-in takes the host's.
+    func forget(dashboard: String) {
+        guard rooms.removeValue(forKey: dashboard) != nil else { return }
+        save()
+    }
+
     private func keep(_ films: [String: StudioRoomChoices], dashboard: String) {
         rooms[dashboard] = Dictionary(uniqueKeysWithValues: Self.newestFirst(films).prefix(Self.maxFilms).map { ($0.key, $0.value) })
+        save()
+    }
+
+    private func save() {
         if let data = try? JSONEncoder().encode(rooms) { defaults.set(data, forKey: Self.key) }
     }
 

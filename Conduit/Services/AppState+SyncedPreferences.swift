@@ -272,7 +272,8 @@ extension AppState {
         return SyncedPreferenceSlot(
             key: StudioRoomChoicesStore.syncKey,
             read: { StudioRoomChoicesStore.shared.synced(dashboard: dashboard) },
-            write: { StudioRoomChoicesStore.shared.takeSynced($0, dashboard: dashboard) }
+            write: { StudioRoomChoicesStore.shared.takeSynced($0, dashboard: dashboard) },
+            merge: .newestPerItem
         )
     }
 
