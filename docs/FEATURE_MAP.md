@@ -1107,7 +1107,8 @@ banner) · the composer, which shows the waiting photo as it does a screenshot
 (see Attaching files) · a call kept with a workstream, whose requests take only words, and the result GPT-Live's delegation reads (see Bot workstreams) · a new chat that the photo waits on and an empty new
 chat Hermes lost, which hand it on as a photo (see both entries) · the call
 screen's row of buttons (see Audio route, Speaker and mute) · what models
-read: the quiet notes and the call's instructions · the Local Live omni video
+read: the quiet notes, the call's instructions, and `request_photo`'s
+description, results and requested-photo prompt · the Local Live omni video
 settings caption (`Conduit/Views/LocalLiveViews.swift`), the live preview card
 caption (`Conduit/Voice/LocalLive/LocalLiveVideoCapture.swift`), the camera's
 purpose string (`Conduit/Info.plist`, `Conduit/InfoPlist.xcstrings`),

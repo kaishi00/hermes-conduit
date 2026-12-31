@@ -53,6 +53,16 @@ final class LocalLivePhotoRequestsTests: XCTestCase {
         requests.decline(shown)
         let answer = await task.value
         XCTAssertEqual(answer, .failed("No chat yet."))
+
+        let again = await ask(requests, "b")
+        let retried = try XCTUnwrap(requests.request)
+        XCTAssertTrue(requests.startSending(retried))
+        requests.finishSending(retried, failure: "No chat yet.", seen: false)
+        XCTAssertTrue(requests.startSending(retried), "another try")
+        XCTAssertNil(requests.failure)
+        requests.finishSending(retried, failure: nil, seen: true)
+        let second = await again.value
+        XCTAssertEqual(second, .sent(seen: true))
     }
 
     func testANewerRequestReplacesOneThatWaitsButNotOneBeingSent() async throws {
@@ -134,7 +144,7 @@ final class LocalLivePhotoRequestsTests: XCTestCase {
         let requests = LocalLivePhotoRequests()
         bridge.photoRequests = requests
         func call(_ id: String) -> GeminiLiveProtocol.FunctionCall {
-            .init(id: id, name: "request_photo", arguments: ["reason": " to read the label "])
+            .init(id: id, name: "request_photo", arguments: ["reason": " to read\n\nthe label "])
         }
 
         let hidden = await bridge.handle(call("a"))
@@ -149,6 +159,16 @@ final class LocalLivePhotoRequestsTests: XCTestCase {
         let answered = await asked.value
         guard case .toolResponse("b", _, let declined, .whenIdle?)? = answered.first else { return XCTFail("no answer") }
         XCTAssertEqual(declined["status"], "declined")
+
+        // Its connection was replaced meanwhile: the outcome goes out as text.
+        let text = GeminiLiveConversationController.fallbackText(for: declined, name: "request_photo")
+        XCTAssertEqual(text?.contains("chose not to share a photo"), true)
+
+        let left = Task { await bridge.handle(call("d")) }
+        await settle { requests.request != nil }
+        bridge.beginCall()
+        _ = await left.value
+        XCTAssertNil(requests.request, "a new call starts without the last one's card")
 
         let dropped = Task { await bridge.handle(call("c")) }
         await settle { requests.request != nil }

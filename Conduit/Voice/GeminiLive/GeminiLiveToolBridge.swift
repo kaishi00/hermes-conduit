@@ -1060,7 +1060,8 @@ final class GeminiLiveToolBridge {
             guard let photoRequests else {
                 return [.toolResponse(id: call.id, name: call.name, result: ["error": "Photos aren't available on this call."], scheduling: nil)]
             }
-            let given = call.arguments["reason"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // On one run of text, so line breaks can't push the buttons off screen.
+            let given = (call.arguments["reason"] ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
             let answer = await photoRequests.ask(
                 id: call.id,
                 reason: given.isEmpty ? AppLocalization.string("to get a clearer look", table: .voice) : String(given.prefix(200)),
@@ -1172,6 +1173,8 @@ final class GeminiLiveToolBridge {
     func beginCall() {
         jobsStartedByThisCall = []
         callEpoch &+= 1
+        // One a failed call left waiting isn't this call's.
+        photoRequests?.end()
     }
 
     /// A new connection replaced the one these calls were opened on: they
