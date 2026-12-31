@@ -1210,6 +1210,7 @@ final class VoiceConversationController: ObservableObject {
                 break
             }
             if talkOverSpeech.observe(level, at: date) {
+                talkOverLevels?.talkedOver(at: configuration.bargeInActivityThreshold)
                 if overAcknowledgement {
                     stopAcknowledgement()
                     scheduleSteer()
@@ -2334,7 +2335,6 @@ final class VoiceConversationController: ObservableObject {
         guard isTalkOverAvailable else { return }
         lastBargeInState = state
         trace("Talked over the reply")
-        talkOverLevels?.talkedOver(at: configuration.bargeInActivityThreshold)
         // Talking over the steered reply moves on from its follow-up too.
         dropPromotedSteerReply()
         // A reply that already arrived in full has no Hermes turn left to
