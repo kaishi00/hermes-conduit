@@ -23,11 +23,12 @@ final class VoiceConversationController: ObservableObject {
         /// A press shorter than this is a tap, not a turn: nothing is sent.
         var pushToTalkMinimumHold: TimeInterval = 0.3
         var bargeInDuration: TimeInterval = 0.3
-        /// Speech over a reply may fall under the threshold this long, a
-        /// consonant or the gap between two words, without starting
-        /// `bargeInDuration` over. About one microphone level (one comes
-        /// every 20 ms or so): much longer, and coughs, knocks and typing
-        /// would stop replies too.
+        /// Speech over a reply may fall under the threshold for one
+        /// microphone level, a consonant or the gap between two words,
+        /// without starting `bargeInDuration` over. The quiet level comes
+        /// within this long of the loud one before it (one comes every 20 ms
+        /// or so), and the next loud one within twice this. Any more, and
+        /// coughs, knocks and typing would stop replies too.
         var bargeInDipTolerance: TimeInterval = 0.04
         var speechDetector = VoiceSpeechDetectorConstants()
     }
@@ -174,10 +175,15 @@ final class VoiceConversationController: ObservableObject {
     private var isSpeakingAcknowledgement = false
     private var utteranceStartedAt: Date?
     private var lastSpeechAt: Date?
-    private var bargeInStartedAt: Date?
-    /// The last level over the barge-in threshold. Only read while
-    /// `bargeInStartedAt` is set.
-    private var bargeInLastLoudAt: Date?
+    /// The speech over a reply being counted toward `bargeInDuration`.
+    private struct BargeInSpeech {
+        let startedAt: Date
+        /// The last level over the barge-in threshold.
+        var lastLoudAt: Date
+        /// The last level was the one quiet level speech may dip for.
+        var isDipping = false
+    }
+    private var bargeInSpeech: BargeInSpeech?
     /// System uptime at the press: a clock change can't turn a hold into a tap.
     private var pushToTalkPressedAt: TimeInterval?
     /// Whether a surface that can hold the push-to-talk button presents
@@ -660,7 +666,7 @@ final class VoiceConversationController: ObservableObject {
             resetMicrophoneMeter()
             utteranceStartedAt = Date()
             lastSpeechAt = nil
-            bargeInStartedAt = nil
+            bargeInSpeech = nil
             state = .listening
             scheduleBackgroundJobNoticeDelivery()
         } catch {
@@ -760,7 +766,7 @@ final class VoiceConversationController: ObservableObject {
             speechDetector.reset()
             utteranceStartedAt = Date()
             lastSpeechAt = nil
-            bargeInStartedAt = nil
+            bargeInSpeech = nil
             // Listen from a settled continuous-OFF session: capture is live
             // again, so the state must not remain .idle.
             if state == .idle { state = .listening }
@@ -1169,7 +1175,7 @@ final class VoiceConversationController: ObservableObject {
             // Push to talk: the press talks over or steers, never the
             // microphone level.
             guard !isPushToTalkActive else {
-                bargeInStartedAt = nil
+                bargeInSpeech = nil
                 break
             }
             // Speech over an audible reply talks over it (a new turn).
@@ -1180,14 +1186,20 @@ final class VoiceConversationController: ObservableObject {
             let overAcknowledgement = state == .speaking && isAcknowledgementSteerable
             if state == .thinking { thinkingRoom.observe(level, at: date) }
             guard talkOver || overAcknowledgement || isSteerAvailable else {
-                bargeInStartedAt = nil
+                bargeInSpeech = nil
                 break
             }
             if level >= configuration.bargeInActivityThreshold {
-                if bargeInStartedAt == nil { bargeInStartedAt = date }
-                bargeInLastLoudAt = date
-                if let started = bargeInStartedAt,
-                   date.timeIntervalSince(started) >= configuration.bargeInDuration {
+                var speech = bargeInSpeech ?? BargeInSpeech(startedAt: date, lastLoudAt: date)
+                if speech.isDipping,
+                   date.timeIntervalSince(speech.lastLoudAt) > configuration.bargeInDipTolerance * 2 {
+                    // Levels stopped coming during the dip: a new sound.
+                    speech = BargeInSpeech(startedAt: date, lastLoudAt: date)
+                }
+                speech.lastLoudAt = date
+                speech.isDipping = false
+                bargeInSpeech = speech
+                if date.timeIntervalSince(speech.startedAt) >= configuration.bargeInDuration {
                     if overAcknowledgement {
                         stopAcknowledgement()
                         scheduleSteer()
@@ -1197,12 +1209,12 @@ final class VoiceConversationController: ObservableObject {
                         scheduleSteer()
                     }
                 }
-            } else if let loud = bargeInLastLoudAt,
-                      date.timeIntervalSince(loud) <= configuration.bargeInDipTolerance {
+            } else if let speech = bargeInSpeech, !speech.isDipping,
+                      date.timeIntervalSince(speech.lastLoudAt) <= configuration.bargeInDipTolerance {
                 // A dip inside a word: the user is still speaking.
-                break
+                bargeInSpeech?.isDipping = true
             } else {
-                bargeInStartedAt = nil
+                bargeInSpeech = nil
             }
         default:
             break
@@ -1432,7 +1444,7 @@ final class VoiceConversationController: ObservableObject {
             // AVAudioEngine's tap remains valid across normal Bluetooth/wired
             // route changes. The next capture event re-establishes timing,
             // and a different microphone means a different noise floor.
-            bargeInStartedAt = nil
+            bargeInSpeech = nil
             cachedRoutePolicy = nil
             thinkingRoom.reset()
             if state == .listening { speechDetector.reset() }
@@ -1470,7 +1482,7 @@ final class VoiceConversationController: ObservableObject {
             // carries over from the silence.
             speechDetector.reset()
             resetMicrophoneMeter()
-            bargeInStartedAt = nil
+            bargeInSpeech = nil
             lastSpeechAt = nil
             utteranceStartedAt = date
         } catch {
@@ -1885,7 +1897,7 @@ final class VoiceConversationController: ObservableObject {
         bargeInTask = nil
         guard !isPlaybackCaptureSuspended else { return }
         isPlaybackCaptureSuspended = true
-        bargeInStartedAt = nil
+        bargeInSpeech = nil
         // Capture is torn down for the duration of playback: the meter must
         // read zero (not frozen) and the detector must not carry state into
         // the next listening window.
@@ -2009,7 +2021,7 @@ final class VoiceConversationController: ObservableObject {
     /// Stops the acknowledgement's speech and goes back to waiting on the
     /// turn; the caller opens the steer window.
     private func stopAcknowledgement() {
-        bargeInStartedAt = nil
+        bargeInSpeech = nil
         playback.stop()
         cancelSpeechDrainAndStream()
         clearSpeechQueue()
