@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "actions": [
+    "open",
+    "read",
+    "commit",
+    "viewport",
+    "snapshot",
+    "restore",
+    "undo",
+    "redo",
+    "export",
+    "list"
+  ],
+  "layouts": [
+    "LR",
+    "TB",
+    "RL",
+    "BT",
+    "RADIAL",
+    "MINDMAP",
+    "FREE"
+  ],
+  "themes": [
+    "technical",
+    "sketch"
+  ],
+  "shapes": [
+    "card",
+    "rect",
+    "pill",
+    "diamond",
+    "cylinder",
+    "cloud",
+    "hexagon",
+    "note"
+  ],
+  "tones": [
+    "neutral",
+    "accent",
+    "good",
+    "warning",
+    "bad",
+    "purple",
+    "amber",
+    "cyan",
+    "emerald"
+  ],
+  "edgeStyles": [
+    "solid",
+    "dashed",
+    "dotted",
+    "animated"
+  ],
+  "ops": [
+    "upsert_node",
+    "upsert_group",
+    "connect",
+    "patch_info",
+    "style",
+    "pin",
+    "remove"
+  ],
+  "cameraModes": [
+    "fit",
+    "focus",
+    "pan",
+    "zoom",
+    "resize"
+  ],
+  "exportFormats": [
+    "png",
+    "svg",
+    "live_card",
+    "live_page"
+  ],
+  "limits": {
+    "maxNodes": 200,
+    "maxEdges": 400,
+    "maxGroups": 40,
+    "maxSnapshots": 50,
+    "maxRevs": 500,
+    "maxInfoKv": 16,
+    "maxBadges": 6,
+    "maxLabelChars": 120,
+    "maxNoteChars": 600,
+    "maxWorldSize": 16000,
+    "minWorldSize": 320
+  },
+  "tool": {
+    "name": "conduit_canvas",
+    "description": "Open, edit, navigate, snapshot, undo/redo, or export a live shared vector canvas visible to the user on iOS and Desktop. Supports concurrent edits from both live voice and Hermes via rev-based auto-rebased commits.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "open",
+            "read",
+            "commit",
+            "viewport",
+            "snapshot",
+            "restore",
+            "undo",
+            "redo",
+            "export",
+            "list"
+          ],
+          "description": "Canvas operation to perform."
+        },
+        "auto_enrich": {
+          "type": "boolean",
+          "description": "For open/commit: optionally ask Hermes to auto-enrich new nodes in the background when idle."
+        },
+        "base_rev": {
+          "type": "integer",
+          "description": "For commit: revision number this edit builds on. Disjoint element edits auto-rebase cleanly."
+        },
+        "camera": {
+          "type": "object",
+          "description": "For viewport or commit: {mode: 'fit'|'focus'|'pan'|'zoom'|'resize', targets?: [id], zoom?: number, dx?: number, dy?: number, width?: number, height?: number}."
+        },
+        "canvas_id": {
+          "type": "string",
+          "description": "Canvas id. Optional if the current chat already has an active canvas."
+        },
+        "export_as": {
+          "type": "string",
+          "enum": [
+            "png",
+            "svg",
+            "live_card",
+            "live_page"
+          ],
+          "description": "For export: png (raster image), svg (vector), live_card (scrubbable chat card), or live_page (interactive page)."
+        },
+        "inspect": {
+          "type": "boolean",
+          "description": "For export (png): attach the rendered PNG to vision so Hermes can visually inspect layout and styling."
+        },
+        "layout": {
+          "type": "string",
+          "enum": [
+            "LR",
+            "TB",
+            "RL",
+            "BT",
+            "RADIAL",
+            "MINDMAP",
+            "FREE"
+          ],
+          "description": "Layout algorithm/direction."
+        },
+        "ops": {
+          "type": "array",
+          "description": "For commit: atomic vector graph operations.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "group": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "info": {
+                "type": "object",
+                "description": "{badges?: [{text, tone}], kv?: [{k, v, tone?}], note?: string}"
+              },
+              "label": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "upsert_node",
+                  "upsert_group",
+                  "connect",
+                  "patch_info",
+                  "style",
+                  "pin",
+                  "remove"
+                ]
+              },
+              "pin": {
+                "type": "object",
+                "description": "{x: number, y: number} optional manual coordinate anchor"
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "card",
+                  "rect",
+                  "pill",
+                  "diamond",
+                  "cylinder",
+                  "cloud",
+                  "hexagon",
+                  "note"
+                ]
+              },
+              "style": {
+                "type": "object",
+                "description": "{fill?, stroke?, strokeWidth?, dash?, opacity?, color?, tone?}"
+              },
+              "subtitle": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "tone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          }
+        },
+        "snapshot_name": {
+          "type": "string",
+          "description": "Bookmark name for snapshot or restore."
+        },
+        "steps": {
+          "type": "integer",
+          "description": "For undo/redo: number of revisions to step (default 1)."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Short human-readable summary of this commit."
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "technical",
+            "sketch"
+          ],
+          "description": "Visual theme (default technical)."
+        },
+        "title": {
+          "type": "string",
+          "description": "For open: canvas title."
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  }
+}

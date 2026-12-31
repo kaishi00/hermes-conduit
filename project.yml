@@ -59,11 +59,16 @@ targets:
         excludes:
           - "Resources/AlternateIcons/**"
           - "Cards/card-runtime.js"
+          - "Canvas/canvas-runtime.js"
       - path: Conduit/Resources/AlternateIcons
         buildPhase: resources
       # The card runtime the hidden web view's workers run (CardRuntime.swift):
       # a resource, never a source to compile.
       - path: Conduit/Cards/card-runtime.js
+        buildPhase: resources
+      # Conduit Canvas shared ELK-compatible vector runtime (ConduitCanvasView.swift):
+      # a resource copied byte for byte from hermes-conduit-notifier/canvas/runtime.js.
+      - path: Conduit/Canvas/canvas-runtime.js
         buildPhase: resources
       # End-to-end encrypted notifications (#431), shared with the
       # Notification Service Extension. Also the Apple Watch app's link
