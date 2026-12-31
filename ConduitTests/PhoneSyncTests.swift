@@ -2125,6 +2125,7 @@ extension HermesVoiceGatewayTimeoutTests {
 
         let early = await state.answerWaitingBySpeech("yes")
         XCTAssertFalse(early)
+        XCTAssertTrue(state.spokenApprovalsWaiting().staleChanges.contains("ch_place"))
         XCTAssertEqual(engine.prompts.map(\.id), ["ch_place"])
         engine.showPlace(PhoneResolvedPlace(name: "City Clinic", address: "1 High St", latitude: 51.5, longitude: -0.1), for: "ch_place")
         let declined = await state.answerWaitingBySpeech("no")

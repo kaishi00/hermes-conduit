@@ -1109,7 +1109,8 @@ chat Hermes lost, which hand it on as a photo (see both entries) · the call
 screen's row of buttons (see Audio route, Speaker and mute) · what models
 read: the quiet notes and the call's instructions · the Local Live omni video
 settings caption (`Conduit/Views/LocalLiveViews.swift`), the live preview card
-caption (`Conduit/Voice/LocalLive/LocalLiveVideoCapture.swift`),
+caption (`Conduit/Voice/LocalLive/LocalLiveVideoCapture.swift`), the camera's
+purpose string (`Conduit/Info.plist`, `Conduit/InfoPlist.xcstrings`),
 `docs/OWN_VOICE_SERVER.md` and README.md's voice
 features. Not the Apple Watch or CarPlay:
 neither has a camera surface.
