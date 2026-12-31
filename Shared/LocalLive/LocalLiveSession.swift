@@ -373,10 +373,12 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     }
 
     /// Sends a pinned high-resolution snapshot frame to the fast model immediately.
-    func sendPinnedVideoFrame(_ jpeg: Data, source: String = "camera") {
+    /// False when the call can't take one now.
+    @discardableResult
+    func sendPinnedVideoFrame(_ jpeg: Data, source: String = "camera") -> Bool {
         guard supportsVideo(), state == .ready, socket != nil,
-              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: source)) else { return }
-        enqueue([text], onSent: nil, onFailure: nil)
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: source)) else { return false }
+        return enqueue([text], onSent: nil, onFailure: nil)
     }
 
     /// Appends a quiet background note to the fast model without triggering speech.

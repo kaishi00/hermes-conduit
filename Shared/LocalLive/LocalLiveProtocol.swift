@@ -132,6 +132,11 @@ enum LocalLiveProtocol {
         return ["type": "conduit.tool.result", "call_id": callID, "output": output, "speak": speak]
     }
 
+    /// The turn a picture the fast model asked for goes with (request_photo).
+    static func requestedPhotoPrompt(reason: String) -> String {
+        "[Requested snapshot — \(reason). Reply [SILENT] unless you need to answer now.]"
+    }
+
     /// Quiet reference prompt used when the user freezes a high-resolution frame from live video for Hermes.
     static let freezeSnapshotPrompt =
         "[Live video snapshot — high-resolution frame shared for reference; no question was asked. Reply [SILENT] unless I explicitly asked you to act on it.]"

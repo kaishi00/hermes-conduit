@@ -3137,7 +3137,12 @@ final class AppState: ObservableObject {
 
     /// Presents the Local Live sheet. Separate from the other voice sheets:
     /// no two voice modes run at once.
-    @Published var showLocalLiveSheet = false
+    @Published var showLocalLiveSheet = false {
+        didSet {
+            // Minimised, nobody sees the card a photo request waits on.
+            if oldValue, !showLocalLiveSheet { localLivePhotoRequests.hide() }
+        }
+    }
 
     /// Whether the host's web lookups were available when the agent-mode
     /// call last checked.
@@ -3158,6 +3163,8 @@ final class AppState: ObservableObject {
         }
     }
     @Published var isLocalLiveVideoStreaming = false
+    /// The fast model's request for a picture, on the call screen until answered.
+    let localLivePhotoRequests = LocalLivePhotoRequests()
     weak var activeLocalLiveSession: LocalLiveSession?
     var localLiveVideoControllerCreated = false
     lazy var localLiveVideoController: LocalLiveVideoController = {
@@ -3179,8 +3186,17 @@ final class AppState: ObservableObject {
     /// Captures a frozen high-resolution frame from live video, sends it immediately
     /// to the call's Hermes chat with a silent reference prompt, and—only once sent—
     /// pins it on the fast model with a quiet environment note.
-    func freezeLocalLiveVideoSnapshot(_ image: UIImage) async -> String? {
-        let target = voicePhotoTarget
+    /// A picture request_photo asked for goes the same way, with its own
+    /// `prompt`, to the chat its Camera was opened for (`chosen`). `onPinned`
+    /// says the fast model was sent it too.
+    func freezeLocalLiveVideoSnapshot(
+        _ image: UIImage,
+        for chosen: VoicePhotoTarget? = nil,
+        prompt: String = LocalLiveProtocol.freezeSnapshotPrompt,
+        note: String? = "[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]",
+        onPinned: (() -> Void)? = nil
+    ) async -> String? {
+        let target = chosen ?? voicePhotoTarget
         let originatingSession = activeLocalLiveSession
         let originatingCallLookup = localLivePersonaLookup
         guard let thread = target.callThread else {
@@ -3228,7 +3244,7 @@ final class AppState: ObservableObject {
             return AppLocalization.string("The photo goes to the chat this conversation is in, and Conduit couldn't open it. Open the chat and try again.", table: .voice)
         }
         let sent = await sendMessage(
-            LocalLiveProtocol.freezeSnapshotPrompt,
+            prompt,
             attachments: [photo],
             queued: turnState.isRunning,
             preservesRunningTurn: true
@@ -3238,10 +3254,10 @@ final class AppState: ObservableObject {
             return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
         }
         guard isSameOriginatingCall() else { return nil }
-        if let frame {
-            originatingSession?.sendPinnedVideoFrame(frame, source: "camera")
+        if let frame, originatingSession?.sendPinnedVideoFrame(frame, source: "camera") == true {
+            onPinned?()
         }
-        originatingSession?.sendAgentNote("[Call environment: user froze and shared a high-resolution snapshot from live video with Hermes.]")
+        if let note { originatingSession?.sendAgentNote(note) }
         return nil
     }
 
@@ -3421,6 +3437,8 @@ final class AppState: ObservableObject {
         let client = localLiveClient
         let turns = localLiveTurns
         let hostContext = geminiLiveTokenClient
+        let tools = GeminiLiveToolBridge(supervisor: self.voiceBackgroundJobSupervisor, webSearch: hostContext, memory: hostContext, holdsJobCalls: false, requestWordsWait: GeminiLiveToolBridge.phoneRequestWordsWait)
+        tools.photoRequests = localLivePhotoRequests
         let audio = makeLiveVoiceAudio(outputSampleRate: LocalLiveProtocol.sampleRate)
         let controller = GeminiLiveConversationController(
             makeSession: { [weak self] in
@@ -3473,7 +3491,7 @@ final class AppState: ObservableObject {
             // them; otherwise Hermes does the work in the call's chat. Like
             // Grok's, start_job answers once the job runs and its outcome
             // follows as a text update.
-            tools: GeminiLiveToolBridge(supervisor: self.voiceBackgroundJobSupervisor, webSearch: hostContext, memory: hostContext, holdsJobCalls: false, requestWordsWait: GeminiLiveToolBridge.phoneRequestWordsWait),
+            tools: tools,
             input: audio.input,
             output: audio.output,
             // The same "End conversation" phrases as the other voice modes.

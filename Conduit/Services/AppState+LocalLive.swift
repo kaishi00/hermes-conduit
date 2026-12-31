@@ -153,7 +153,8 @@ extension AppState {
             callback: onCallRuntime { supportsHermesCalls },
             waitsOn: liveHermesCall?.kind,
             chats: true,
-            jobApprovals: true
+            jobApprovals: true,
+            photos: CameraCapture.isAvailable
         ) + VoiceHostTool.declarations(supervisor.hostTools)
         return LocalLiveProtocol.AgentSetup(instructions: instructions, functions: functions)
     }

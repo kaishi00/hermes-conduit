@@ -2187,6 +2187,9 @@ final class GeminiLiveConversationController: ObservableObject {
         if let name, [VoiceChatToolText.findChat, VoiceChatToolText.openChat, VoiceChatToolText.readChat].contains(name) {
             return VoiceChatToolText.fallbackText(for: result, name: name)
         }
+        if name == GeminiLiveToolBridge.Tool.requestPhoto.rawValue {
+            return result["message"].map { "[About the photo you asked for with request_photo: \($0)]" }
+        }
         guard let title = result["title"], let status = result["status"] else { return nil }
         if let outcome = result["result"] {
             return VoiceBackgroundJobSupervisor.completionPrompt(title: title, result: outcome)

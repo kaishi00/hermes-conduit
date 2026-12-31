@@ -126,6 +126,8 @@ protocol GeminiLiveJobSupervising: AnyObject {
     func openFoundChat(_ reference: String) -> VoiceChatOpenOutcome
     /// Reads one of the last search's chats into the call.
     func readFoundChat(_ reference: String) async -> VoiceChatReadOutcome
+    /// Whether the call's screen is up for the user to act on.
+    var callScreenIsVisible: Bool { get }
     /// Hermes tools this call may call directly (the user's shared health
     /// data), with the user's say-so for this call's voice mode.
     var hostTools: [VoiceHostTool] { get }
@@ -163,6 +165,7 @@ extension GeminiLiveJobSupervising {
     func findChats(query: String, retryingWords: Bool) async -> VoiceChatSearchOutcome { .failed("Searching chats isn't available on this call.") }
     func openFoundChat(_ reference: String) -> VoiceChatOpenOutcome { .unavailable }
     func readFoundChat(_ reference: String) async -> VoiceChatReadOutcome { .failed("Reading chats isn't available on this call.") }
+    var callScreenIsVisible: Bool { true }
     var hostTools: [VoiceHostTool] { [] }
     func callHostTool(_ tool: VoiceHostTool, arguments: [String: Any]) async -> [String: String] {
         ["error": "That isn't available on this call."]
@@ -192,6 +195,7 @@ final class GeminiLiveToolBridge {
         case findChat = "find_chat"
         case openChat = "open_chat"
         case readChat = "read_chat"
+        case requestPhoto = "request_photo"
     }
 
     /// What the bridge asks the session to send.
@@ -220,8 +224,9 @@ final class GeminiLiveToolBridge {
     /// the answer for what a call from Hermes waits on (`waitsOn`), and
     /// find_chat / open_chat / read_chat on the phone (`chats`).
     /// `jobApprovals`: a phone call, whose jobs' approvals and questions
-    /// the user can answer out loud.
-    static func declarations(webSearch: Bool, memoryRecall: Bool = false, thread: Bool = false, callback: Bool = false, waitsOn: HermesCallRequest.Kind? = nil, chats: Bool = false, jobApprovals: Bool = false) -> [GeminiLiveProtocol.FunctionDeclaration] {
+    /// the user can answer out loud. `photos`: a Local Live call on a phone
+    /// with a camera, which can ask the user for a picture.
+    static func declarations(webSearch: Bool, memoryRecall: Bool = false, thread: Bool = false, callback: Bool = false, waitsOn: HermesCallRequest.Kind? = nil, chats: Bool = false, jobApprovals: Bool = false, photos: Bool = false) -> [GeminiLiveProtocol.FunctionDeclaration] {
         functionDeclarations
             + (chats ? chatDeclarations : [])
             + (webSearch ? [webSearchDeclaration] : [])
@@ -230,7 +235,25 @@ final class GeminiLiveToolBridge {
             + (callback ? [callMeWhenDoneDeclaration] : [])
             + (waitsOn == .approval || jobApprovals ? [answerApprovalDeclaration] : [])
             + (waitsOn == .question || jobApprovals ? [answerQuestionDeclaration] : [])
+            + (photos ? [requestPhotoDeclaration] : [])
     }
+
+    /// The same words as the desktop's.
+    static let requestPhotoDeclaration = GeminiLiveProtocol.FunctionDeclaration(
+        name: Tool.requestPhoto.rawValue,
+        description: "Ask the user to share a crisp high-resolution snapshot or photo (for example when live video is blurry, text is too small, or video is off). Shows a one-tap button to the user and sends the photo directly to Hermes.",
+        parameters: [
+            "type": "OBJECT",
+            "properties": [
+                "reason": [
+                    "type": "STRING",
+                    "description": "Short plain-language reason for asking (e.g. \"to read the serial number clearly\").",
+                ],
+            ],
+            "required": ["reason"],
+        ],
+        behavior: .nonBlocking
+    )
 
     /// Finding, opening and reading the user's earlier chats on a phone call. Opening
     /// runs on the iPhone, so a Watch call gets find and read without it.
@@ -568,6 +591,9 @@ final class GeminiLiveToolBridge {
     /// runs, and the outcome goes out as a text update. Set before each
     /// call: Gemini with a thinking level doesn't hold them.
     var holdsJobCalls: Bool
+    /// The call screen's card for request_photo; nil on a call that never
+    /// asks for one.
+    var photoRequests: LocalLivePhotoRequests?
     /// Whether open_chat is offered: a Watch call's search answers never
     /// suggest opening a chat.
     private let opensChats: Bool
@@ -1029,6 +1055,20 @@ final class GeminiLiveToolBridge {
             return [.toolResponse(id: call.id, name: call.name, result: result, scheduling: .whenIdle)]
         case .recallMemory:
             return [.toolResponse(id: call.id, name: call.name, result: await recallResult(call.arguments["query"]), scheduling: .whenIdle)]
+        case .requestPhoto:
+            guard !isEnding else { return [] }
+            guard let photoRequests else {
+                return [.toolResponse(id: call.id, name: call.name, result: ["error": "Photos aren't available on this call."], scheduling: nil)]
+            }
+            // On one run of text, so line breaks can't push the buttons off screen.
+            let given = (call.arguments["reason"] ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let answer = await photoRequests.ask(
+                id: call.id,
+                reason: given.isEmpty ? AppLocalization.string("to get a clearer look", table: .voice) : String(given.prefix(200)),
+                isOnScreen: supervisor.callScreenIsVisible
+            )
+            guard !isEnding, let result = answer.modelResult else { return [] }
+            return [.toolResponse(id: call.id, name: call.name, result: result, scheduling: .whenIdle)]
         case .callMeWhenDone:
             guard !isEnding else { return [] }
             let outcome = supervisor.requestCallback(Self.callbackScope(call.arguments))
@@ -1118,6 +1158,7 @@ final class GeminiLiveToolBridge {
     /// The model withdrew these calls (typically the user interrupted). The
     /// jobs keep running; their results arrive later as a text update.
     func cancelCalls(_ ids: [String]) {
+        photoRequests?.withdraw(ids)
         let withdrawn = Set(ids)
         let known = Set(openCalls.values)
         openCalls = openCalls.filter { !withdrawn.contains($0.value) }
@@ -1132,6 +1173,8 @@ final class GeminiLiveToolBridge {
     func beginCall() {
         jobsStartedByThisCall = []
         callEpoch &+= 1
+        // One a failed call left waiting isn't this call's.
+        photoRequests?.end()
     }
 
     /// A new connection replaced the one these calls were opened on: they
@@ -1149,6 +1192,7 @@ final class GeminiLiveToolBridge {
     /// conversation keeps its requests.
     func conversationEnded() {
         conversationEpoch &+= 1
+        photoRequests?.end()
         connectionReplaced()
     }
 
