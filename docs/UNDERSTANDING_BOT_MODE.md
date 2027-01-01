@@ -118,6 +118,7 @@ These are in **Edit Bot > Work**:
 | **Between Workstreams** | *Off* stops the helper model. With the new way of working, so does *Ask Me First* |
 | **Let a Model Pass On Findings** | With the new way of working and Automatic. *On* (the default): the helper model picks who hears about a finding. *Off*: workstreams only tell each other things themselves |
 | **Watch Model** or **Decision Model** | The helper model. It only judges findings and never does the work, so a small one is enough. With none picked, Hermes chooses, normally the bot's own model. What it reads goes to that model's provider |
+| **Automatic Updates per Hour** | Limits how many messages the Bot Chat can send each workstream on its own in a rolling hour: 4, 8 (default), 16 or 32. Higher limits can use more tokens and let loops run longer. Your messages don’t count. The next automatic message is blocked, not retried. Subject to your notification settings, you’ll get at most one phone alert per workstream per rolling hour. Tap it to open that workstream. The control needs a supporting plugin and Coordination on. |
 | **Watch Budget** | Limits the helper's reads and the wakeups it causes per hour: 30 and 12 by default. Not shown while Coordination is Off, or with an older plugin. It isn't a cap on total spending |
 
 ## When not to use a workstream
