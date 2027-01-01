@@ -242,5 +242,24 @@ final class ConfigProfileTests: XCTestCase {
         XCTAssertEqual(haptics, .bool(false))
         XCTAssertEqual(retry.discrepancies.first?.key, "app.haptics")
         XCTAssertTrue(sync.state(for: "dash|default")?.completedDefaultKeys.contains("voice.speech_server.model") == true)
+
+        // Removing a default in v2 prunes its completion marker, and markUnconfigured clears all state
+        let v2 = ConfigProfileDocument(
+            id: "farm-default",
+            name: "Farm",
+            version: "2",
+            provider: "farm",
+            refreshIntervalSeconds: 3600,
+            defaults: [:],
+            enforced: [:],
+            metadata: [:]
+        )
+        _ = sync.reconcile(profile: v2, catalog: catalog, scope: "dash|default")
+        XCTAssertEqual(sync.state(for: "dash|default")?.completedDefaultKeys, [])
+
+        sync.markUnconfigured(scope: "dash|default")
+        XCTAssertNil(sync.state(for: "dash|default")?.appliedProfileID)
+        XCTAssertNil(sync.state(for: "dash|default")?.lastProfile)
+        XCTAssertEqual(sync.state(for: "dash|default")?.completedDefaultKeys, [])
     }
 }

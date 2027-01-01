@@ -149,9 +149,20 @@ struct ConfigProfileReviewSheet: View {
                                         )
                                     )
 
-                                    if item.action != .kept {
+                                    if item.action == .kept {
+                                        Text(AppLocalization.string("Kept", table: .settings))
+                                            .scaledFont(.caption.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    } else {
                                         Button(AppLocalization.string("Keep mine", table: .settings)) {
                                             appState.keepConfigProfileDefaults([item.key])
+                                            UIAccessibility.post(
+                                                notification: .announcement,
+                                                argument: String(
+                                                    format: AppLocalization.string("Keep mine, %@", table: .settings),
+                                                    item.title
+                                                )
+                                            )
                                         }
                                         .buttonStyle(.bordered)
                                         .controlSize(.small)
