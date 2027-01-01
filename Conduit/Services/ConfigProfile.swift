@@ -125,8 +125,11 @@ struct ConfigProfileDocument: Equatable, Codable {
         let name = (raw["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
         let provider = (raw["provider"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let refresh = max(300, min(86_400, (raw["refresh_interval_seconds"] as? Int) ?? 3600))
-        let defaults = parseMap(raw["defaults"])
         let enforced = parseMap(raw["enforced"])
+        var defaults = parseMap(raw["defaults"])
+        for key in enforced.keys {
+            defaults.removeValue(forKey: key)
+        }
         let metadata = (raw["metadata"] as? [String: String]) ?? [:]
         return ConfigProfileDocument(
             id: id,
@@ -201,6 +204,9 @@ struct ConfigProfileScopeState: Equatable, Codable {
     /// Default keys the user explicitly chose to keep at their own value for
     /// the current profile version.
     var keptDefaultKeys: [String] = []
+    /// Host-side default keys queued for re-application via `/api/config`
+    /// after the user taps "Re-apply default".
+    var pendingHostReapplyKeys: [String] = []
 }
 
 /// One extensible setting entry that a Configuration Profile can read and write.
@@ -260,7 +266,7 @@ final class ConfigProfileSync: ObservableObject {
     static let reportPath = "/api/plugins/conduit_push/config-profile/report"
     static let storageKey = "conduit.configProfile.state.v1"
     static let installationIDKey = "conduit.configProfile.installationID.v1"
-    static let redactedValue = "••••"
+    nonisolated static let redactedValue = "••••"
 
     @Published var activeScope: String?
     @Published var bannerDiscrepancies: [ConfigProfileDiscrepancy] = []
@@ -314,7 +320,7 @@ final class ConfigProfileSync: ObservableObject {
         return now.timeIntervalSince1970 - last >= interval
     }
 
-    static func isSensitiveKey(_ key: String) -> Bool {
+    nonisolated static func isSensitiveKey(_ key: String) -> Bool {
         let lower = key.lowercased()
         let suffixes = ["_api_key", ".api_key", "_key", ".key", "_token", ".token", "_secret", ".secret", "_password", ".password"]
         return suffixes.contains { lower.hasSuffix($0) }
@@ -376,7 +382,7 @@ final class ConfigProfileSync: ObservableObject {
                         ))
                     }
                 } else {
-                    anyWriteFailed = true
+                    ignoredKeys.append(key)
                 }
             }
         }
@@ -384,6 +390,7 @@ final class ConfigProfileSync: ObservableObject {
         // 2. Default settings: applied on first onboarding (or newly added key on version bump).
         // On subsequent checks, drift is reported as a discrepancy without clobbering user choice.
         for key in profile.defaults.keys.sorted() {
+            guard profile.enforced[key] == nil else { continue }
             guard let expected = profile.defaults[key] else { continue }
             guard let descriptor = byKey[key] else {
                 if !handledExternalKeys.contains(key) && !additionalAppliedKeys.contains(key) && !additionalDiscrepancies.contains(where: { $0.key == key }) {
@@ -402,7 +409,7 @@ final class ConfigProfileSync: ObservableObject {
                 if descriptor.write(expected) {
                     appliedKeys.append(key)
                 } else {
-                    anyWriteFailed = true
+                    ignoredKeys.append(key)
                 }
             } else {
                 let kept = scopeState.keptDefaultKeys.contains(key)
@@ -436,6 +443,9 @@ final class ConfigProfileSync: ObservableObject {
         scopeState.appliedKeys = Array(Set(appliedKeys)).sorted()
         scopeState.ignoredKeys = Array(Set(ignoredKeys)).sorted()
         scopeState.discrepancies = discrepancies.map(Self.redactedDiscrepancy)
+        if !hostSyncFailed {
+            scopeState.pendingHostReapplyKeys = []
+        }
         states[scope] = scopeState
         persist()
 
@@ -470,9 +480,17 @@ final class ConfigProfileSync: ObservableObject {
         let byKey = Dictionary(uniqueKeysWithValues: catalog.map { ($0.key, $0) })
         var applied: [String] = []
         for key in keys {
-            guard let expected = profile.defaults[key], let descriptor = byKey[key] else { continue }
-            if descriptor.write(expected) {
-                applied.append(key)
+            guard let expected = profile.defaults[key] else { continue }
+            if let descriptor = byKey[key] {
+                if descriptor.write(expected) {
+                    applied.append(key)
+                    scopeState.keptDefaultKeys.removeAll { $0 == key }
+                }
+            } else {
+                // Host-side key (e.g. voice.speech_server.*): queue for the next host sync.
+                if !scopeState.pendingHostReapplyKeys.contains(key) {
+                    scopeState.pendingHostReapplyKeys.append(key)
+                }
                 scopeState.keptDefaultKeys.removeAll { $0 == key }
             }
         }

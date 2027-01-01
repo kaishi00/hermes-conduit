@@ -3,23 +3,27 @@ import XCTest
 
 @MainActor
 final class ConfigProfileTests: XCTestCase {
-    private var defaults: UserDefaults!
-    private var suiteName: String!
+    private var defaults: UserDefaults?
+    private var suiteName: String?
 
-    override func setUp() {
-        super.setUp()
-        suiteName = "ConfigProfileTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)!
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let name = "ConfigProfileTests.\(UUID().uuidString)"
+        suiteName = name
+        defaults = try XCTUnwrap(UserDefaults(suiteName: name))
     }
 
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+    override func tearDownWithError() throws {
+        if let name = suiteName {
+            defaults?.removePersistentDomain(forName: name)
+        }
         defaults = nil
-        super.tearDown()
+        suiteName = nil
+        try super.tearDownWithError()
     }
 
-    func testInitialApplySetsDefaultsAndEnforcedAndIgnoresUnknownKeys() {
-        let sync = ConfigProfileSync(defaults: defaults)
+    func testInitialApplySetsDefaultsAndEnforcedAndIgnoresUnknownKeys() throws {
+        let sync = ConfigProfileSync(defaults: try XCTUnwrap(defaults))
         var values: [String: ConfigProfileValue] = [
             "voice.mode": .string("classic"),
             "voice.speech_output": .string("hermes"),
@@ -73,8 +77,8 @@ final class ConfigProfileTests: XCTestCase {
         XCTAssertEqual(outcome.reportStatus, "applied")
     }
 
-    func testPeriodicCheckReappliesEnforcedAndNotifiesDefaultDrift() {
-        let sync = ConfigProfileSync(defaults: defaults)
+    func testPeriodicCheckReappliesEnforcedAndNotifiesDefaultDrift() throws {
+        let sync = ConfigProfileSync(defaults: try XCTUnwrap(defaults))
         var values: [String: ConfigProfileValue] = [
             "voice.mode": .string("classic"),
             "voice.speech_output": .string("hermes"),

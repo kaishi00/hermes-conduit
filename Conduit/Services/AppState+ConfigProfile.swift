@@ -81,6 +81,7 @@ extension AppState {
                     document: document,
                     previousProfile: priorState?.lastProfile,
                     keptDefaultKeys: priorState?.keptDefaultKeys ?? [],
+                    pendingReapplyKeys: Set(priorState?.pendingHostReapplyKeys ?? []),
                     bridge: bridge,
                     profileName: profileName,
                     isFirstApply: isFirstApply
@@ -238,7 +239,7 @@ extension AppState {
             key: "app.take_over_chats",
             title: { AppLocalization.string("Take over chats automatically", table: .settings) },
             defaultsKey: ChatTakeoverPreference.automaticKey,
-            fallback: false
+            fallback: true
         ))
         descriptors.append(boolDefaultsDescriptor(
             key: "app.live_activities",
@@ -250,7 +251,7 @@ extension AppState {
             key: "voice.keep_screen_awake",
             title: { AppLocalization.string("Keep screen awake during calls", table: .settings) },
             defaultsKey: "conduit.voice.keepScreenAwake",
-            fallback: true
+            fallback: false
         ))
         descriptors.append(boolDefaultsDescriptor(
             key: "voice.animate_call_orb",
@@ -303,7 +304,13 @@ extension AppState {
     private static let localLiveFrontPrefix = "voice.local_live.front_model."
 
     static func isHostVoiceKey(_ key: String) -> Bool {
-        key.hasPrefix(speechServerPrefix) || key.hasPrefix(localLiveFrontPrefix)
+        if key.hasPrefix(speechServerPrefix) {
+            return key.count > speechServerPrefix.count
+        }
+        if key.hasPrefix(localLiveFrontPrefix) {
+            return key.count > localLiveFrontPrefix.count
+        }
+        return false
     }
 
     private static func hasHostVoiceKeys(in document: ConfigProfileDocument) -> Bool {
@@ -320,6 +327,7 @@ extension AppState {
         document: ConfigProfileDocument,
         previousProfile: ConfigProfileDocument?,
         keptDefaultKeys: [String],
+        pendingReapplyKeys: Set<String>,
         bridge: DashboardTicketBridge,
         profileName: String,
         isFirstApply: Bool
@@ -367,7 +375,8 @@ extension AppState {
             if matches { return }
 
             let isNewDefault = !enforced && isVersionChange && previousDefaults[key] == nil
-            if enforced || isFirstApply || isNewDefault {
+            let isRequestedReapply = !enforced && pendingReapplyKeys.contains(key)
+            if enforced || isFirstApply || isNewDefault || isRequestedReapply {
                 if isSpeech { speechPatch[field] = value.json } else { frontPatch[field] = value.json }
                 applied.append(key)
                 if enforced && !isFirstApply {
