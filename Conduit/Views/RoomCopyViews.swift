@@ -242,8 +242,7 @@ struct RoomCopyBottomBar: View {
                     if approvals.count > 1 {
                         // Several waiting at once scroll in a bounded strip, as the
                         // room screen's own approvals do.
-                        ScrollView { cards }
-                            .frame(maxHeight: 300)
+                        RoomBarScroll(limit: 300, anchor: .top) { cards }
                     } else {
                         cards
                     }

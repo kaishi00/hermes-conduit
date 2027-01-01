@@ -1779,6 +1779,104 @@ final class ChatScrollHostedTests: XCTestCase {
         }
     }
 
+    func testShortRoomKeepsSendAboveTheKeyboard() throws {
+        try checkShortRoom(large: false)
+    }
+
+    func testShortRoomKeepsSendAboveTheKeyboardAtTheLargestSizes() throws {
+        try checkShortRoom(large: true)
+    }
+
+    private func checkShortRoom(large: Bool) throws {
+        let key = ChatTypography.preferenceKey
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        let size: ChatTextSize = large ? .largest : .default
+        UserDefaults.standard.set(size.rawValue, forKey: key)
+        for rests in [false, true] {
+            let (mounted, gateway) = try mountRoom(
+                inScene: true, composerRests: rests, sizeCategory: large ? .accessibilityExtraExtraExtraLarge : .large
+            )
+            defer { gateway.land(); mounted.appState.closeGroupRoom() }
+            let host = mounted.host
+            let window = try XCTUnwrap(host.view.window)
+            window.rootViewController = nil
+            window.rootViewController = UINavigationController(rootViewController: host)
+            window.layoutIfNeeded()
+            let view: UIView = host.view
+            func field() -> ReturnKeyTextView? { Self.find(ReturnKeyTextView.self, in: view) }
+            XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: window) { field() != nil })
+            func frame(_ label: String) -> CGRect {
+                atRest(window, label) {
+                    guard let text = field() else { return CGRect.zero }
+                    return text.convert(text.bounds, to: view)
+                }
+            }
+            field()?.insertText("A")
+            let short = frame("one letter")
+            let clearance = view.safeAreaLayoutGuide.layoutFrame.maxY - short.maxY
+            XCTAssertGreaterThan(clearance, 44)
+            let draft = String(repeating: " Some more words for the room.", count: 30)
+            field()?.insertText(draft)
+            // A keyboard's height, then turn the window sideways. Account for
+            // the scene's own insets rather than assuming one phone model.
+            for available: CGFloat in [344, 292, 180] {
+                host.additionalSafeAreaInsets = .zero
+                if available == 180 {
+                    window.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
+                }
+                _ = frame("before the keyboard")
+                let inset = view.safeAreaLayoutGuide.layoutFrame.height - available
+                XCTAssertGreaterThan(inset, 0)
+                host.additionalSafeAreaInsets.bottom = inset
+                let label = "room \(available), large \(large), rests \(rests)"
+                let box = frame(label)
+                let safe = view.safeAreaLayoutGuide.layoutFrame
+                let text = try XCTUnwrap(field())
+                XCTAssertEqual(safe.height, available, accuracy: 1, label)
+                XCTAssertEqual(safe.maxY - box.maxY, clearance, accuracy: 1, label)
+                XCTAssertTrue(text.isScrollEnabled, label)
+                XCTAssertGreaterThanOrEqual(box.height, try XCTUnwrap(text.font).lineHeight, label)
+                XCTAssertEqual(text.text, "A" + draft, label)
+                if available != 180 {
+                    // Expand editor takes the last 32 pt beside the field.
+                    XCTAssertEqual(box.width, short.width - 32, accuracy: 1, label)
+                } else {
+                    XCTAssertGreaterThan(view.bounds.width, view.bounds.height, label)
+                }
+                if available == 180, large {
+                    // The one-line floor plus the buttons leaves too little
+                    // room for To. The card itself must scroll, not just the
+                    // draft. Check both ends, and a notice above To as well.
+                    var parent = text.superview
+                    while let current = parent, !(current is UIScrollView) { parent = current.superview }
+                    let bar = try XCTUnwrap(parent as? UIScrollView, label)
+                    XCTAssertTrue(bar.isScrollEnabled, label)
+                    XCTAssertEqual(bar.keyboardDismissMode, .none, label)
+                    let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
+                    let origin = try XCTUnwrap(controller.sentDrip?.origin)
+                    XCTAssertFalse(origin.isDescendant(of: bar), "the flying bubble must escape the scroll clip")
+                    XCTAssertTrue(origin.convert(origin.bounds, to: view).contains(CGPoint(x: box.midX, y: box.midY)))
+                    let top = -bar.adjustedContentInset.top
+                    let bottom = maxOffset(bar)
+                    XCTAssertGreaterThan(bottom, top, label)
+                    bar.setContentOffset(CGPoint(x: 0, y: top), animated: false)
+                    let raised = frame("To in reach")
+                    XCTAssertGreaterThanOrEqual(raised.minY - safe.minY, 44, label)
+                    bar.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+                    XCTAssertEqual(frame("back to Send").maxY, box.maxY, accuracy: 1, label)
+                    text.selectedRange = NSRange(location: 0, length: 0)
+                    text.insertText("/help ")
+                    _ = frame("slash notice")
+                    XCTAssertGreaterThan(maxOffset(bar), bottom, label)
+                    bar.setContentOffset(CGPoint(x: 0, y: top), animated: false)
+                    XCTAssertGreaterThan(frame("notice in reach").minY, raised.minY, label)
+                    XCTAssertEqual(text.text, "/help A" + draft, label)
+                }
+            }
+        }
+    }
+
     func testARoomOffersTheFullEditorForWhatItsFieldCantShow() {
         XCTAssertFalse(GroupRoomComposer.showsExpand(draft: "A\nB\nC", fieldScrolls: false))
         XCTAssertTrue(GroupRoomComposer.showsExpand(draft: "A\nB\nC", fieldScrolls: true))

@@ -1,6 +1,35 @@
 import SwiftUI
 import UIKit
 
+/// The bubble starts at the composer but flies beyond its scroll view.
+enum RoomComposerBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        if let bounds = nextValue() { value = bounds }
+    }
+}
+
+/// A room bar or approval strip takes its content's height up to its limit.
+/// Measure inside the scroll view, where the content gets its ideal height
+/// even when the bar itself sits inside another, shorter scroll view.
+struct RoomBarScroll<Content: View>: View {
+    let limit: CGFloat?
+    let anchor: UnitPoint
+    @ViewBuilder var content: () -> Content
+    @State private var height: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            content()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.never)
+        .defaultScrollAnchor(anchor)
+        .frame(height: height.map { min($0, max(0, limit ?? $0)) })
+    }
+}
+
 /// One hosted Group Chat room. A room is NOT a session: this surface reads
 /// `appState.activeRoomSurface`'s replay and sends through `groups.send`,
 /// while the gateway's driver owns every member turn. The composer never
@@ -102,6 +131,11 @@ struct GroupChatView: View {
                 }
             }
         }
+        // Measure the space offered, not the minimum height of the room
+        // with its current draft. Otherwise an overflowing field increases
+        // its own limit. Keep Send above the keyboard even when the bars
+        // and one line together are taller than the space left.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
         .environment(sentDrip)
         // On the room's whole area, where the bar is anchored.
@@ -163,6 +197,27 @@ struct GroupChatView: View {
     }
 
     private var bottomBar: some View {
+        // In landscape even one line and the controls can fill the room.
+        // Start at Send, but let the user scroll back to To, notices and
+        // approvals without dismissing the keyboard or replacing the field.
+        RoomBarScroll(limit: foldDeck?.lower ?? visibleHeight, anchor: .bottom) {
+            barContents
+        }
+        .backgroundPreferenceValue(RoomComposerBounds.self) { anchor in
+            if let anchor {
+                GeometryReader { proxy in
+                    let box = proxy[anchor]
+                    SentBubbleOrigin()
+                        .frame(width: box.width, height: box.height)
+                        .position(x: box.midX, y: box.midY)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .chatFoldDeck(foldDeck)
+    }
+
+    private var barContents: some View {
         VStack(spacing: 0) {
             if let copy = surface?.copy {
                 // Hosted elsewhere: its composer posts through your Hermes
@@ -175,9 +230,6 @@ struct GroupChatView: View {
                 GroupRoomComposer(members: members, visibleHeight: visibleHeight)
             }
         }
-        // A Duo half open as a laptop: the approvals and the composer
-        // under the crease, the transcript above it (issue 3593).
-        .chatFoldDeck(foldDeck)
     }
 
     /// A pill per member under the title, with how its turn went: the
@@ -534,9 +586,7 @@ struct GroupChatView: View {
                 // so the transcript and composer keep their room. In the
                 // deck under a laptop's crease, a lone one too, in the room
                 // over the composer.
-                ScrollView { cards }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: foldDeck == nil ? Self.approvalsStripMaximum : .infinity)
+                RoomBarScroll(limit: foldDeck?.lower ?? Self.approvalsStripMaximum, anchor: .top) { cards }
             }
         }
     }
