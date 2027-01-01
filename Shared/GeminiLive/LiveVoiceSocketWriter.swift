@@ -64,7 +64,7 @@ final class LiveVoiceSocketWriter {
     /// long text turn can take a slow link longer than a chunk may.
     private var audioIsOnTheSocket = false
     private var droppedSinceCheck = false
-    /// Frames that left the socket, sent or failed.
+    /// Completed socket sends, including each piece of a long reply.
     private var framesDone = 0
     private var stall = LiveSendStall()
     private var stallTask: Task<Void, Never>?
@@ -144,6 +144,7 @@ final class LiveVoiceSocketWriter {
     private func checkForAStall() -> Bool {
         guard !isClosed, drainTask != nil else {
             stallTask = nil
+            droppedSinceCheck = false
             stall = LiveSendStall()
             return false
         }
@@ -201,16 +202,23 @@ final class LiveVoiceSocketWriter {
             do {
                 switch frame.payload {
                 case .texts(let texts):
-                    for text in texts { try await socket.send(text) }
+                    for text in texts {
+                        try Task.checkCancellation()
+                        try await socket.send(text)
+                        // Each piece is progress, even if the whole reply takes
+                        // longer than the stall limit to send.
+                        framesDone += 1
+                        droppedSinceCheck = false
+                    }
                 case .audio(let pcm16, let encode):
                     try await socket.sendAudio(pcm16, encode: encode)
+                    framesDone += 1
                 }
             } catch let failure {
                 error = failure
             }
             audioIsOnTheSocket = false
             droppedSinceCheck = false
-            framesDone += 1
             // Counted until it left: the bound covers the frame on the
             // socket too. A close meanwhile already reset the count.
             if !isClosed {

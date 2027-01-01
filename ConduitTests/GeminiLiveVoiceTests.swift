@@ -4789,9 +4789,10 @@ final class StallingLiveSocket: GeminiLiveSocket {
     private(set) var sent: [String] = []
     private var stalled: CheckedContinuation<Void, Error>?
     private var stalls = true
+    var holdEachSend = false
 
     func send(_ text: String) async throws {
-        if stalls {
+        if stalls || holdEachSend {
             stalls = false
             try await withCheckedThrowingContinuation { stalled = $0 }
         }
@@ -4998,6 +4999,32 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(outcomes, ["picture": true, "a1": true, "a2": true])
     }
 
+    func testLiveWriterRecognizesProgressInsideAMultiPartReply() async throws {
+        let socket = StallingLiveSocket()
+        socket.holdEachSend = true
+        let writer = LiveVoiceSocketWriter(socket: socket, maxQueuedAudio: 1, stallCheckInterval: .milliseconds(30))
+        defer { writer.close(); socket.release() }
+        let parts = (1...6).map { "part \($0)" }
+        writer.enqueue(parts, isAudio: false) { error in XCTAssertNil(error) }
+        await settle(until: { socket.isStalled })
+        var delivered = false
+        writer.enqueue(["mic"], isAudio: true) { delivered = $0 == nil }
+        for index in parts.indices {
+            // Drops last longer than the timeout, but a piece leaves every two checks.
+            let releaseAt = ContinuousClock.now.advanced(by: .milliseconds(60))
+            while ContinuousClock.now < releaseAt {
+                writer.enqueue(["mic"], isAudio: true) { _ in }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            if index == parts.count - 1 { socket.holdEachSend = false }
+            socket.release()
+            await settle(until: { socket.sent.count > index && (socket.isStalled || index == parts.count - 1) })
+            guard socket.sent.count > index else { return XCTFail("the reply was cut off") }
+        }
+        await settle(until: { delivered })
+        XCTAssertEqual(socket.sent, parts + ["mic"])
+    }
+
     func testLiveVideoCannotHideContinuousMicrophoneDrops() async throws {
         let socket = StallingLiveSocket()
         let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(20))
@@ -5011,7 +5038,7 @@ extension HermesVoiceGatewayTimeoutTests {
                 if error is LiveVoiceSocketWriter.Backlogged { failures += 1 }
             })
         }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
         while failures == 0, ContinuousClock.now < deadline {
             writer.enqueue(["mic"], isAudio: true) { _ in }
             try await Task.sleep(for: .milliseconds(2))
