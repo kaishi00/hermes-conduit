@@ -1923,7 +1923,12 @@ final class HermesClientTests: XCTestCase {
         socket.onSend = { sent.signal() }
         var receipts: [String] = []
         client.onEvent = { event in
-            if case .jobPromptClosed("runtime-1", let id, true, true) = event { receipts.append(id) }
+            if case .jobPromptClosed(let session, let id, let approval, let continues) = event {
+                XCTAssertEqual(session, "runtime-1")
+                XCTAssertTrue(approval)
+                XCTAssertEqual(continues, true)
+                receipts.append(id)
+            }
         }
         let respondTask = Task<Bool, Error> {
             try await client.respondToApproval(
@@ -5685,7 +5690,7 @@ final class HermesClientTests: XCTestCase {
             questionId: nil
         )
         XCTAssertEqual(outcome, .accepted(remaining: nil))
-        guard case .jobPromptClosed("runtime-1", "srq-aaaaaaaaaaaa", false, true)? = events.last else {
+        guard case .jobPromptClosed("runtime-1", "srq-aaaaaaaaaaaa", false, .some(true))? = events.last else {
             return XCTFail("A local answer releases the matching job even without a cancel echo")
         }
         let reply = try sentFrame(socket)

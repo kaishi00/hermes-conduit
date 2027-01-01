@@ -1692,8 +1692,12 @@ extension HermesVoiceGatewayTimeoutTests {
         try receipt("approval", "older")
         due()
         try receipt("approval", "p")
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("running terminal commands") == true)
+        try await Task.sleep(for: .seconds(1))
+        let external = try XCTUnwrap(supervisor.takePendingChatContext())
+        XCTAssertTrue(external.contains("running terminal commands"))
+        XCTAssertTrue(external.contains("outcome is unknown"))
+        supervisor.observe(.approval(sessionId: sessionID, activity: approval))
+        XCTAssertNil(supervisor.jobs.first?.waitingApproval)
         approval.status = .approved
         supervisor.observe(.approval(sessionId: sessionID, activity: approval))
         try receipt("approval", "p")
@@ -1709,15 +1713,51 @@ extension HermesVoiceGatewayTimeoutTests {
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(supervisor.takePendingChatContext()?.contains("inspecting files") == true)
 
+        supervisor.observe(.clarify(sessionId: sessionID, activity: next))
+        XCTAssertNil(supervisor.jobs.first?.waitingQuestion)
         start("edit_file")
         approval.requestId = "p2"
         approval.status = .pending
         supervisor.observe(.approval(sessionId: sessionID, activity: approval))
         due()
         supervisor.observe(.approvalWithdrawn(sessionId: sessionID, requestId: "p2", reason: "resolved"))
-        supervisor.observe(.toolComplete(sessionId: sessionID, toolName: "edit_file", toolOutput: nil))
-        try await Task.sleep(for: .milliseconds(100))
+        supervisor.observe(.toolComplete(sessionId: sessionID, toolName: "tool_call", toolOutput: nil))
+        supervisor.tellHeldProgress(jobID)
         XCTAssertNil(supervisor.takePendingChatContext())
+
+        // A due note was queued but the call hadn't drained it before input.
+        start("web_search")
+        next.requestId = "q3"
+        supervisor.observe(.clarify(sessionId: sessionID, activity: next))
+        XCTAssertNil(supervisor.takePendingChatContext())
+        supervisor.observe(.clarifyExpire(sessionId: sessionID, requestId: "q3", reason: "resolved"))
+        supervisor.tellHeldProgress(jobID)
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
+
+        start("terminal")
+        approval.requestId = "deny"
+        supervisor.observe(.approval(sessionId: sessionID, activity: approval))
+        due()
+        supervisor.observe(.jobDenialPending(sessionId: sessionID, requestID: "deny", pending: true))
+        try receipt("approval", "deny")
+        supervisor.tellHeldProgress(jobID)
+        XCTAssertNil(supervisor.takePendingChatContext())
+        supervisor.observe(.jobPromptClosed(sessionId: sessionID, requestID: "deny", approval: true, continues: false))
+        supervisor.tellHeldProgress(jobID)
+        XCTAssertNil(supervisor.takePendingChatContext())
+        supervisor.observe(.toolComplete(sessionId: sessionID, toolName: "terminal", toolOutput: nil))
+        start("read_file")
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("inspecting files") == true)
+
+        start("terminal")
+        start("web_search")
+        approval.requestId = "overlap"
+        supervisor.observe(.approval(sessionId: sessionID, activity: approval))
+        due()
+        _ = await supervisor.answerJobApproval(jobID, choice: "deny")
+        XCTAssertNil(supervisor.takePendingChatContext())
+        supervisor.observe(.toolComplete(sessionId: sessionID, toolName: "terminal", toolOutput: nil, toolID: "terminal"))
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
     }
 
     /// Another tool's end leaves the held step alone, its own drops it, and a wait that ends

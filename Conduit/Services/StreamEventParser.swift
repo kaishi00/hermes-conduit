@@ -234,7 +234,7 @@ enum StreamEventParser {
             guard !sessionId.isEmpty, let id = payload?["prompt_id"]?.stringValue, !id.isEmpty else { return nil }
             let reason = payload?["reason"]?.stringValue
             return .jobPromptClosed(sessionId: sessionId, requestID: id, approval: type == "approval.settled",
-                                    continues: reason == nil || reason == "resolved")
+                                    continues: reason == nil || reason == "resolved" ? nil : false)
 
         case "clarify", "clarify.request":
             guard let payload,
