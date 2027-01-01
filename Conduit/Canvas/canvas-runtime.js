@@ -1269,6 +1269,8 @@
         }
         applyTransform(true);
       }
+      // A poll can shift the origin underneath the user's fingers.
+      if (pinchStart || (drag && drag.kind === "pan")) rebaseGesture();
       decorate();
       if (selected) selectedRev = doc.rev;
     }
@@ -1279,6 +1281,16 @@
       var a = activePointers[ids[0]], b = activePointers[ids[1]];
       var dx = b.x - a.x, dy = b.y - a.y;
       return { dist: Math.max(1, Math.hypot(dx, dy)), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+    }
+
+    function rebaseGesture() {
+      var m = pinchMetrics();
+      pinchStart = m && { dist: m.dist, cx: m.cx, cy: m.cy, zoom: cam.zoom, x: cam.x, y: cam.y };
+      if (m) return;
+      var id = Object.keys(activePointers)[0];
+      var p = activePointers[id];
+      drag = p ? { kind: "pan", pointerId: Number(id), startX: p.x, startY: p.y,
+        origX: cam.x, origY: cam.y, moved: !!(drag && drag.moved) } : null;
     }
 
     function setDrawing(enabled) {
@@ -1329,13 +1341,12 @@
       }
       activePointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       var count = Object.keys(activePointers).length;
-      if (count === 2) {
+      if (count >= 2) {
         cancelDrag();
-        var m = pinchMetrics();
-        if (m) pinchStart = { dist: m.dist, cx: m.cx, cy: m.cy, zoom: cam.zoom, x: cam.x, y: cam.y };
+        rebaseGesture();
         return;
       }
-      if (count > 2 || drag) return;
+      if (drag) return;
       var nodeEl = ev.target && ev.target.closest ? ev.target.closest(".cc-node") : null;
       if (nodeEl && currentLayout) {
         var nid = nodeEl.getAttribute("data-node-id");
@@ -1360,7 +1371,7 @@
       }
       var connector = editable && ev.target.closest(".cc-edge");
       select(connector ? connector.getAttribute("data-edge-id") : null);
-      drag = { kind: "pan", pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, origX: cam.x, origY: cam.y, moved: false };
+      rebaseGesture();
     }
 
     function onPointerMove(ev) {
@@ -1407,8 +1418,11 @@
         opts.onStroke(ev.type === "pointercancel" ? [] : finished.points, Math.min(8, 2.5 / cam.zoom));
         return;
       }
+      if (!activePointers[ev.pointerId]) return;
       delete activePointers[ev.pointerId];
-      if (Object.keys(activePointers).length < 2) pinchStart = null;
+      // A third finger may replace one of the original pair. With only
+      // one left, continue panning from that finger without a second tap.
+      if (pinchStart) { rebaseGesture(); return; }
       if (!drag || drag.pointerId !== ev.pointerId) return;
       if (ev.type === "pointercancel") { cancelDrag(); return; }
       if (drag.kind === "node" && drag.moved && onPin) {
@@ -1436,12 +1450,28 @@
 
     function onKeyDown(ev) {
       if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing || ev.target !== container) return;
-      if (onSelect && currentDoc && !drawing && !laser && !drag && (ev.key === "]" || ev.key === "[")) {
-        var choices = (currentDoc.nodes || []).concat(currentDoc.edges || []).map(function (item) { return item.id; });
+      if (onSelect && currentDoc && !drawing && !drag && !pinchStart && (ev.key === "]" || ev.key === "[")) {
+        var nodes = currentDoc.nodes || [];
+        var choices = nodes.concat(currentDoc.edges || []).map(function (item) { return item.id; });
         if (!choices.length) return;
-        var pos = choices.indexOf(selected);
-        select(choices[ev.key === "]" ? (pos + 1) % choices.length : (pos < 1 ? choices.length : pos) - 1]);
+        var pos = choices.indexOf(laser && pointed ? pointed.id : selected);
+        var index = ev.key === "]" ? (pos + 1) % choices.length : (pos < 1 ? choices.length : pos) - 1;
+        if (laser) point({ kind: index < nodes.length ? "node" : "edge", id: choices[index] });
+        else select(choices[index]);
         ev.preventDefault();
+        return;
+      }
+      if (onPin && ev.shiftKey && !drawing && !laser && !drag && !pinchStart &&
+          selection.length === 1 && /^Arrow(Left|Right|Up|Down)$/.test(ev.key) &&
+          Object.prototype.hasOwnProperty.call(currentLayout.nodes, selected)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.repeat) return;
+        manualView = true;
+        var box = currentLayout.nodes[selected];
+        var dx = ev.key === "ArrowRight" ? 10 : ev.key === "ArrowLeft" ? -10 : 0;
+        var dy = ev.key === "ArrowDown" ? 10 : ev.key === "ArrowUp" ? -10 : 0;
+        onPin(selected, Math.round(box.x + dx), Math.round(box.y + dy), selectedRev);
         return;
       }
       if (ev.key === "Escape" && (selected || pointed || drag)) {
@@ -1463,8 +1493,10 @@
       else if (ev.key === "ArrowRight") { cam.x -= step; applyTransform(true); ev.preventDefault(); }
       else if (ev.key === "ArrowUp") { cam.y += step; applyTransform(true); ev.preventDefault(); }
       else if (ev.key === "ArrowDown") { cam.y -= step; applyTransform(true); ev.preventDefault(); }
-      else if (ev.key === "+" || ev.key === "=") { cam.zoom = clamp(cam.zoom * 1.15, MIN_ZOOM, 3.0); applyTransform(true); ev.preventDefault(); }
-      else if (ev.key === "-") { cam.zoom = clamp(cam.zoom / 1.15, MIN_ZOOM, 3.0); applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "+" || ev.key === "=" || ev.key === "-") {
+        applyCamera({ mode: "step", factor: ev.key === "-" ? 1 / 1.15 : 1.15 });
+        ev.preventDefault();
+      }
       else if (ev.key === "0" || ev.key === "Enter") { applyCamera({ mode: "fit" }); ev.preventDefault(); }
     }
 
