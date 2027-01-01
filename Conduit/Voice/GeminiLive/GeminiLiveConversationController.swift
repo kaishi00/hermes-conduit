@@ -327,6 +327,10 @@ final class GeminiLiveConversationController: ObservableObject {
     /// so whoever owns the camera stops it here. A reconnect isn't one.
     var onPicturesStopped: (@MainActor () -> Void)?
 
+    func syncPictureSupport() {
+        if let session, takesPhotos != session.takesPhotos { takesPhotos = session.takesPhotos }
+    }
+
     var isActive: Bool {
         switch phase {
         case .idle, .failed: return false
@@ -1258,7 +1262,7 @@ final class GeminiLiveConversationController: ObservableObject {
             // The model the host names decides, not the setting alone: a
             // Thinking level asked of an older model connects without one.
             if let thinks = session?.connectionThinks { tools.holdsJobCalls = !thinks }
-            if let session, takesPhotos != session.takesPhotos { takesPhotos = session.takesPhotos }
+            syncPictureSupport()
             if audioPaused, !restartAudioAfterPause(audioReturned: false) {
                 // Still paused: the microphone stays off until the other
                 // sound ends, and nothing is sent the user can't hear.

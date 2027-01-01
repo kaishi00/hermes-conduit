@@ -73,6 +73,33 @@ final class LocalLiveClient: LocalLiveConnecting {
         return SpeechServerVoiceStatus(response: response, dashboardBaseURL: dashboardBaseURL())
     }
 
+    // Legacy hosts answer the video-only read with full profile status;
+    // a MiniCPM audio connection cannot become omni until another dial.
+    private var legacyOmni = false
+
+    func prepareVideoConnection() async {
+        let path = DashboardPath.withProfile(LocalLiveProtocol.statusPath, profile: profile(), parameter: profileParameter())
+        let result = try? await request(path, "GET", nil, 3_000)
+        guard !Task.isCancelled else { return }
+        let server = result?["speech_server"] as? [String: Any]
+        legacyOmni = server?["protocol"] as? String == "map.realtime" && Self.videoEnabled(server?["video"])
+    }
+
+    private static func videoEnabled(_ value: Any?) -> Bool {
+        guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return false }
+        return flag.boolValue
+    }
+
+    func videoPermission() async -> Bool {
+        let path = DashboardPath.withProfile(LocalLiveProtocol.statusPath + "?video_only=true",
+                                             profile: profile(), parameter: profileParameter())
+        guard let result = try? await request(path, "GET", nil, 3_000) else { return false }
+        if let server = result["speech_server"] as? [String: Any], server["protocol"] as? String == "map.realtime" {
+            return legacyOmni && Self.videoEnabled(server["video"]) && Self.videoEnabled(result["video"])
+        }
+        return Self.videoEnabled(result["video"])
+    }
+
     func socketRequest() async throws -> URLRequest {
         let ticket = try await mintTicket()
         return try await makeSocketRequest(LocalLiveProtocol.socketPath,

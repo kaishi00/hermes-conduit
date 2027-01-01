@@ -180,6 +180,26 @@ final class HermesVoiceConfigurationService: ObservableObject {
     /// (#1533).
     var awaitsKeys: Bool { !snapshot.environmentLoaded }
 
+    // Scope a save to its bridge and profile, even with another dashboard
+    // on screen. Several saves can wait on the profile write queue.
+    struct VideoScope: Hashable {
+        let bridge: ObjectIdentifier
+        let profile: String
+    }
+    static let videoChanged = PassthroughSubject<VideoScope, Never>()
+    static private(set) var videoWrites: [VideoScope: Int] = [:]
+
+    private func beginVideoChange(_ changesVideo: Bool) -> () -> Void {
+        guard changesVideo else { return {} }
+        let scope = VideoScope(bridge: ObjectIdentifier(requester), profile: profile)
+        Self.videoWrites[scope, default: 0] += 1
+        Self.videoChanged.send(scope)
+        return {
+            if let count = Self.videoWrites[scope] { Self.videoWrites[scope] = count > 1 ? count - 1 : nil }
+            Self.videoChanged.send(scope)
+        }
+    }
+
     private let requester: VoiceConfigurationRequesting
     private let answers: KeptAnswers?
     let profile: String
@@ -469,6 +489,9 @@ final class HermesVoiceConfigurationService: ObservableObject {
             errorMessage = message
             return false
         }
+        let finish = beginVideoChange(["voice.speech_server.url", "voice.local_live.front_model.base_url",
+                                       "voice.local_live.front_model.model"].contains(key))
+        defer { finish() }
         let stored = VoiceConfigurationParser.storedValue(for: value, key: key)
         // The whole GET→PUT waits for any other config save, here or on
         // another settings page: overlapping, the later PUT would put back
@@ -614,7 +637,10 @@ final class HermesVoiceConfigurationService: ObservableObject {
         protocolName: String? = nil,
         video: Bool? = nil
     ) async -> Bool {
-        await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in
+        // A redirect must never carry existing camera consent to a different destination.
+        let finish = beginVideoChange(video != nil || protocolName != nil || names["url"] != nil)
+        defer { finish() }
+        return await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in
             let key = "voice.speech_server"
             guard var config = try? await requester.requestJSON(path: profilePath("/api/config"), method: "GET", body: nil) else {
                 errorMessage = AppLocalization.string("Could not load voice settings to save this change.", table: .voice)
@@ -651,7 +677,9 @@ final class HermesVoiceConfigurationService: ObservableObject {
     /// `vision`, `speech_url`) explicitly as Booleans and "" when cleared,
     /// matching Hermes' merge semantics (issue 3153).
     func saveLocalLiveFrontOmni(audioInput: Bool?, vision: Bool?, speechURL: String?) async -> Bool {
-        await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in
+        let finish = beginVideoChange(vision != nil)
+        defer { finish() }
+        return await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in
             let key = "voice.local_live.front_model"
             guard var config = try? await requester.requestJSON(path: profilePath("/api/config"), method: "GET", body: nil) else {
                 errorMessage = AppLocalization.string("Could not load voice settings to save this change.", table: .voice)

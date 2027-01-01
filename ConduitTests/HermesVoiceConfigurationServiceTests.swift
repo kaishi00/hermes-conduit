@@ -1562,6 +1562,14 @@ extension HermesVoiceConfigurationServiceTests {
         requester.routes = ["/api/config": ["voice": [String: Any]()]]
         let service = HermesVoiceConfigurationService(requester: requester, profile: "default")
 
+        let scope = HermesVoiceConfigurationService.VideoScope(bridge: ObjectIdentifier(requester), profile: "default")
+        var protectedReads = 0
+        requester.onGET = { path in
+            if path == "/api/config" {
+                XCTAssertEqual(HermesVoiceConfigurationService.videoWrites[scope], 1)
+                protectedReads += 1
+            }
+        }
         let savedPreset = await service.saveSpeechServer(
             names: ["model": "minicpm-o5-5-realtime"],
             drivesTurns: false,
@@ -1574,6 +1582,8 @@ extension HermesVoiceConfigurationServiceTests {
         // Turning omni switches off and clearing speech_url writes explicit false and "" (issue 3153).
         let savedOmni = await service.saveLocalLiveFrontOmni(audioInput: false, vision: false, speechURL: "  ")
         XCTAssertTrue(savedOmni)
+        XCTAssertEqual(protectedReads, 2)
+        XCTAssertNil(HermesVoiceConfigurationService.videoWrites[scope])
 
         let puts = requester.recorded.filter { $0.method == "PUT" && $0.path == "/api/config" }
         XCTAssertEqual(puts.count, 2)
