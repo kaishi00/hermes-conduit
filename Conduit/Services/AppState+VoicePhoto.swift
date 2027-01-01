@@ -21,6 +21,7 @@ struct VoicePhotoTarget: Equatable {
     let chat: String?
     let dashboard: UUID?
     let callThread: VoiceThreadTarget?
+    var localVideoGrant: UUID? = nil
 }
 
 extension VoiceThreadTarget {
@@ -35,7 +36,8 @@ extension VoiceThreadTarget {
 extension AppState {
     /// The conversation a Camera tap belongs to.
     var voicePhotoTarget: VoicePhotoTarget {
-        VoicePhotoTarget(chat: activeSessionId, dashboard: activeDashboardID, callThread: voiceBackgroundJobSupervisor.liveThread)
+        VoicePhotoTarget(chat: activeSessionId, dashboard: activeDashboardID, callThread: voiceBackgroundJobSupervisor.liveThread,
+                         localVideoGrant: localLiveVideoSupported ? activeLocalLiveSession?.videoEpoch : nil)
     }
 
     /// The voice screens' Camera: puts the photo on the conversation's
@@ -69,7 +71,7 @@ extension AppState {
             return Self.voicePhotoMovedOnMessage
         }
         if liveVoiceCallActiveForTesting ?? isLiveVoiceCallActive {
-            return await addPhotoToLiveCall(photo, frame: frame, thread: callThread, dashboard: dashboard)
+            return await addPhotoToLiveCall(photo, frame: frame, thread: callThread, dashboard: dashboard, grant: target.localVideoGrant)
         }
         // Classic voice talks in the chat on screen: its next turn carries it.
         guard isVoiceInUse, let sessionID = activeSessionId, sessionID == classicChat, activeRoomSurface == nil else {
@@ -102,7 +104,7 @@ extension AppState {
     /// Only a turn sent from the chat on screen carries an attachment, so
     /// the call's chat comes on screen first, as for a screenshot. A call
     /// with no chat yet, or one whose chat can't open, keeps nothing.
-    private func addPhotoToLiveCall(_ photo: Attachment, frame: Data?, thread: VoiceThreadTarget?, dashboard: UUID?) async -> String? {
+    private func addPhotoToLiveCall(_ photo: Attachment, frame: Data?, thread: VoiceThreadTarget?, dashboard: UUID?, grant: UUID?) async -> String? {
         guard let thread else {
             Self.deleteStagedScreenshot(photo)
             return AppLocalization.string("The photo goes to the call's chat. Ask for something first, so the call has a chat, then add it.", table: .voice)
@@ -127,7 +129,8 @@ extension AppState {
         }
         setPendingScreenshot(photo, forSession: sessionID, kind: .photo)
         // The note goes first, so a send that fails at once corrects it.
-        let controller = frame == nil ? nil : livePhotoController.flatMap { $0.canShowPhoto ? $0 : nil }
+        let sameGrant = isLocalLiveActive ? (grant != nil && grant == activeLocalLiveSession?.videoEpoch) : grant == nil
+        let controller = frame == nil || !sameGrant ? nil : livePhotoController.flatMap { $0.canShowPhoto ? $0 : nil }
         voiceBackgroundJobSupervisor.notePhotoShared(attachmentURI: photo.uri, seenByModel: controller != nil)
         if let controller, let frame {
             controller.showPhoto(frame) { [weak self] in

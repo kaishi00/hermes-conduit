@@ -25,6 +25,7 @@ final class LocalLiveVideoController: ObservableObject {
     @Published private(set) var isSwitchingCamera = false
 
     var onStateChanged: (@MainActor (_ active: Bool, _ source: String, _ label: String?) -> Void)?
+    var mayStart: @MainActor () -> Bool = { true }
     var onFrame: (@MainActor (_ jpeg: Data, _ source: String) -> Void)?
     var onFreezeSnapshot: (@MainActor (_ image: UIImage) async -> String?)?
 
@@ -86,7 +87,7 @@ final class LocalLiveVideoController: ObservableObject {
     }
 
     func start() {
-        guard !isStreaming else { return }
+        guard mayStart(), !isStreaming else { return }
         errorMessage = nil
         startTask?.cancel()
         startTask = nil
@@ -141,6 +142,10 @@ final class LocalLiveVideoController: ObservableObject {
         errorMessage = nil
         isFreezingSnapshot = true
         Task { @MainActor [weak self] in
+            guard self?.captureGeneration == generation else {
+                self?.isFreezingSnapshot = false
+                return
+            }
             let err = await onFreezeSnapshot(image)
             guard let self else { return }
             self.isFreezingSnapshot = false
