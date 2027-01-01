@@ -449,6 +449,10 @@ enum StreamEvent {
     /// (StreamEventParser.isWithdrawnFromQueue). No turn's end: only a
     /// call's request that is that very message hears of it.
     case queuedMessageWithdrawn(sessionId: String, admissionID: String)
+    /// A background job can resume without another tool.start. This is not
+    /// a chat card verdict: the authority doesn't broadcast the user's choice.
+    case jobPromptClosed(sessionId: String, requestID: String, approval: Bool, continues: Bool?)
+    case jobDenialPending(sessionId: String, requestID: String, pending: Bool)
     /// `message.interim`: assistant commentary (text beside tool calls, or an
     /// answer before a verification nudge) sealed as its own row.
     /// `alreadyStreamed` means its text already arrived as deltas.
@@ -5092,6 +5096,24 @@ final class HermesClient: ObservableObject {
         profile: String? = nil,
         requireReceipt: Bool = false
     ) async throws -> ClarifyResponseOutcome {
+        let session = sessionId ?? clarifySessions[requestId] ?? authorityPromptSessions[requestId]
+        let outcome = try await sendClarificationAnswer(requestId: requestId, answer: answer, questionId: questionId,
+                                                        sessionId: sessionId, profile: profile, requireReceipt: requireReceipt)
+        if case .accepted(let remaining) = outcome, let session, !session.isEmpty,
+           remaining?.isEmpty ?? (questionId == nil) {
+            socketHolder.onEvent?(.jobPromptClosed(sessionId: session, requestID: requestId, approval: false, continues: true))
+        }
+        return outcome
+    }
+
+    private func sendClarificationAnswer(
+        requestId: String,
+        answer: String,
+        questionId: String? = nil,
+        sessionId: String? = nil,
+        profile: String? = nil,
+        requireReceipt: Bool = false
+    ) async throws -> ClarifyResponseOutcome {
         // A prompt the authority asked is answered there, even if a resume
         // also listed its id among `open_requests`.
         if isServerRequestID(requestId), authorityPrompts[requestId] == nil {
@@ -5194,7 +5216,7 @@ final class HermesClient: ObservableObject {
         } catch let error as RpcError where builtForDashboard && speaksSessionAuthority && error.refusesShape {
             // Sent before the ready was read, to the authority, which refuses
             // this shape before anything runs: answer it in its own.
-            return try await respondToClarification(
+            return try await sendClarificationAnswer(
                 requestId: requestId, answer: answer, questionId: questionId, sessionId: sessionId, profile: profile,
                 requireReceipt: requireReceipt
             )
@@ -5324,6 +5346,30 @@ final class HermesClient: ObservableObject {
         choice: String,
         profile: String? = nil
     ) async throws -> ApprovalResponseOutcome {
+        // The authority can broadcast settlement before returning the choice's
+        // receipt. Hold only progress, never the card or the answer itself.
+        let denial = choice == "deny" ? requestId : nil
+        if let denial { socketHolder.onEvent?(.jobDenialPending(sessionId: sessionId, requestID: denial, pending: true)) }
+        var accepted = false
+        defer {
+            if !accepted, let denial {
+                socketHolder.onEvent?(.jobDenialPending(sessionId: sessionId, requestID: denial, pending: false))
+            }
+        }
+        let outcome = try await sendApprovalAnswer(sessionId: sessionId, requestId: requestId, choice: choice, profile: profile)
+        accepted = outcome == .accepted
+        if accepted, let id = requestId, !id.isEmpty {
+            socketHolder.onEvent?(.jobPromptClosed(sessionId: sessionId, requestID: id, approval: true, continues: choice != "deny"))
+        }
+        return outcome
+    }
+
+    private func sendApprovalAnswer(
+        sessionId: String,
+        requestId: String? = nil,
+        choice: String,
+        profile: String? = nil
+    ) async throws -> ApprovalResponseOutcome {
         let trimmedRequestId = requestId?.trimmingCharacters(in: .whitespacesAndNewlines)
         if speaksSessionAuthority, let trimmedRequestId, !trimmedRequestId.isEmpty {
             // The authority names the prompt and the turn that asked;
@@ -5423,7 +5469,7 @@ final class HermesClient: ObservableObject {
         } catch let error as RpcError where builtForDashboard && speaksSessionAuthority && error.refusesShape {
             // Sent before the ready was read, to the authority, which refuses
             // this shape before anything runs: answer it in its own.
-            return try await respondToApprovalOutcome(
+            return try await sendApprovalAnswer(
                 sessionId: sessionId, requestId: requestId, choice: choice, profile: profile
             )
         } catch HermesError.notConnected {

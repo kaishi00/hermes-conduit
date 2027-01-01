@@ -2133,6 +2133,64 @@ extension VoiceConversationControllerTests {
         XCTAssertFalse(supervisor.jobs[0].outcomeDelivered)
     }
 
+    func testLocalLiveRechecksHeldProgressAtIdleSend() async throws {
+        var clock = Date()
+        let (controller, session, _, output, supervisor) = makeGeminiController(clock: { clock })
+        supervisor.now = { clock }
+        supervisor.beginLiveCall()
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: nil, title: "Call"),
+            receivesProgressNotes: true
+        )
+        await controller.start()
+        defer { controller.stop() }
+        session.becomeReady()
+        _ = await supervisor.startJob(instructions: "Inspect logs", profile: nil, joinsCall: false, onJobCreated: nil)
+        let job = try XCTUnwrap(supervisor.jobs.first)
+        let id = try XCTUnwrap(job.runtimeSessionID)
+        func step(_ name: String, ends: Bool) {
+            output.isPlaying = true
+            supervisor.observe(.toolStart(sessionId: id, toolName: name, toolInput: nil, toolID: name))
+            clock = clock.addingTimeInterval(21)
+            supervisor.tellHeldProgress(job.id)
+            XCTAssertTrue(supervisor.pendingChatContext.contains { $0.contains("Background progress only") })
+            controller.deliverPendingJobUpdates()
+            XCTAssertFalse(controller.isConversationIdle)
+            if ends { supervisor.observe(.toolComplete(sessionId: id, toolName: name, toolOutput: nil, toolID: name)) }
+            output.isPlaying = false
+            controller.flushPendingTextIfIdle()
+        }
+        step("terminal", ends: true)
+        XCTAssertFalse(session.textTurns.contains { $0.contains("running terminal commands") })
+        // Same category as the step that never reached the call.
+        step("terminal", ends: false)
+        XCTAssertEqual(session.textTurns.filter { $0.contains("running terminal commands") }.count, 1)
+        step("web_search", ends: false)
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.filter { $0.contains("searching and browsing") }.count, 1)
+
+        session.failSends = true
+        session.holdFailures = true
+        step("read_file", ends: false)
+        supervisor.observe(.toolComplete(sessionId: id, toolName: "read_file", toolOutput: nil, toolID: "read_file"))
+        session.deliverHeldFailures()
+        session.failSends = false
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.filter { $0.contains("inspecting files") }.count, 1, "only the failed attempt")
+
+        session.failSends = true
+        step("edit_file", ends: false)
+        let question = ClarifyActivity(requestId: "retry", question: "Which file?", choices: [])
+        supervisor.observe(.clarify(sessionId: id, activity: question))
+        session.deliverHeldFailures()
+        session.failSends = false
+        supervisor.observe(.clarifyExpire(sessionId: id, requestId: "retry", reason: "resolved"))
+        supervisor.tellHeldProgress(job.id)
+        controller.flushPendingTextIfIdle()
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.filter { $0.contains("editing files") }.count, 2, "one failure and one retry")
+    }
+
     func testGeminiLiveTypedChatTurnGoesOutAsContextWithoutStartingATurn() async {
         let (controller, session, _, _, supervisor) = makeGeminiController(clock: { Date(timeIntervalSince1970: 1_000) })
         supervisor.liveThread = VoiceThreadTarget(runtimeSessionID: "rt-chat", storedSessionID: nil, title: "Build")

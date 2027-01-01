@@ -39,6 +39,8 @@ extension AppState {
         if isLocalLiveActive { localLiveTurns.observe(event) }
         // Nothing in the chat ended, and its queue comes with `session.info`.
         if case .queuedMessageWithdrawn = event { return }
+        if case .jobPromptClosed = event { return }
+        if case .jobDenialPending = event { return }
         notePresentedCardEvent(event)
         if case .sessionTitle(let runtimeSessionId, let storedSessionId, let title) = event {
             let taskKey = Self.secondaryTitleRecoveryTaskKey(
@@ -463,6 +465,7 @@ extension AppState {
                 .toolStart(let sessionId, _, _, _, _), .toolProgress(let sessionId, _, _),
                 .toolComplete(let sessionId, _, _, _), .reviewSummary(let sessionId, _), .clarify(let sessionId, _), .clarifyExpire(let sessionId, _, _),
                 .approval(let sessionId, _), .approvalWithdrawn(let sessionId, _, _),
+                .jobPromptClosed(let sessionId, _, _, _), .jobDenialPending(let sessionId, _, _),
                 .inputPrompt(let sessionId, _), .inputPromptExpire(let sessionId, _, _),
                 .connection(let sessionId, _),
                 .contextUpdate(let sessionId, _, _, _), .usageTick(let sessionId, _, _), .cwdUpdate(let sessionId, _),
@@ -1173,7 +1176,7 @@ extension AppState {
             // TUI show it, leaving the stream and running state alone.
             appendSlashOutput(Self.sideAgentNote(kind: kind, taskId: taskId, text: text, question: question))
 
-        case .userMessage, .sessionsChanged, .sessionControl, .notice, .noticeClear, .queuedMessageWithdrawn:
+        case .userMessage, .sessionsChanged, .sessionControl, .notice, .noticeClear, .queuedMessageWithdrawn, .jobPromptClosed, .jobDenialPending:
             // Handled in handleStreamEvent.
             break
 
