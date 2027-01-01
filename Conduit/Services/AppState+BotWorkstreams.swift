@@ -707,7 +707,8 @@ extension AppState {
                 Task { await refreshBotWork(profile: profile, afterAction: true) }
             }
         }
-        guard let saved, settings.confirmsWatchBudget(saved, from: old) else { return nil }
+        guard let saved, settings.confirmsWatchBudget(saved, from: old),
+              settings.confirmsAutoSendLimit(saved, from: old) else { return nil }
         return saved
     }
 

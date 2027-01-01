@@ -1104,6 +1104,8 @@ struct BotWorkSettings: Equatable {
     /// wakeups. Nil on a plugin without them, or a malformed pair, which
     /// shows no budget controls and never sends a watch_budget change.
     var watchBudget: WatchBudget?
+    static let autoSendLimits = [4, 8, 16, 32]
+    var autoSendLimit: Int?
     /// The model that decides which workstreams should hear about a finding;
     /// nil on a plugin that takes none, which keeps the Watch Model row.
     var decision: DecisionModel?
@@ -1284,7 +1286,7 @@ struct BotWorkSettings: Equatable {
          afterRestart: AfterRestart = .continue, approvals: Approvals = .chats,
          chatApprovals: String = "manual", workstreamModel: Model? = nil, coordination: Coordination? = nil,
          quickSteps: Int? = nil, quickStepsChoices: [Int] = [], unavailable: String? = nil,
-         watchBudget: WatchBudget? = nil,
+         watchBudget: WatchBudget? = nil, autoSendLimit: Int? = nil,
          decision: DecisionModel? = nil, managedWork: Bool? = nil) {
         self.policy = policy
         self.policies = policies
@@ -1299,6 +1301,7 @@ struct BotWorkSettings: Equatable {
         self.quickStepsChoices = quickStepsChoices
         self.unavailable = unavailable
         self.watchBudget = watchBudget
+        self.autoSendLimit = autoSendLimit
         self.decision = decision
         self.managedWork = managedWork
     }
@@ -1328,6 +1331,9 @@ struct BotWorkSettings: Equatable {
             quickStepsChoices: (response["quick_steps_choices"] as? [Int]) ?? [],
             unavailable: (response["unavailable"] as? String).flatMap { $0.isEmpty ? nil : $0 },
             watchBudget: WatchBudget(response["watch_budget"]),
+            autoSendLimit: WatchBudget.integer(response["auto_send_limit"]).flatMap {
+                Self.autoSendLimits.contains($0) ? $0 : nil
+            },
             decision: DecisionModel(response: response),
             managedWork: managedWork
         )
@@ -1344,6 +1350,10 @@ struct BotWorkSettings: Equatable {
         if quickSteps != old.quickSteps, let quickSteps { body["quick_steps"] = quickSteps }
         // Only a deliberate budget change on a host that showed a budget
         // sends it, and always as the full validated pair.
+        if let autoSendLimit, let previous = old.autoSendLimit, previous != autoSendLimit,
+           Self.autoSendLimits.contains(autoSendLimit) {
+            body["auto_send_limit"] = autoSendLimit
+        }
         if let watchBudget, let oldBudget = old.watchBudget, watchBudget != oldBudget {
             body["watch_budget"] = watchBudget.body
         }
@@ -1360,6 +1370,10 @@ struct BotWorkSettings: Equatable {
             body["workstream_model"] = workstreamModel.map { $0.body as Any } ?? NSNull()
         }
         return body
+    }
+
+    func confirmsAutoSendLimit(_ saved: BotWorkSettings, from old: BotWorkSettings) -> Bool {
+        old.autoSendLimit == autoSendLimit || (autoSendLimit != nil && saved.autoSendLimit == autoSendLimit)
     }
 
     /// Verify only a deliberate edit. An unrelated save can legitimately

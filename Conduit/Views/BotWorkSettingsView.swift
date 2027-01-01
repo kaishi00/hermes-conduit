@@ -193,6 +193,17 @@ struct BotWorkSettingsView: View {
                         .accessibilityIdentifier("bot.work.watchModel")
                         caption(DecisionModelControls.about(.reads, automatic: false, botName: botName))
                     }
+                    if let limit = settings.autoSendLimit {
+                        ConduitMenuPicker(
+                            value: limit,
+                            choices: BotWorkSettings.autoSendLimits.map { (id: $0, title: String($0)) },
+                            onSelect: { binding(\.autoSendLimit).wrappedValue = $0 }
+                        ) {
+                            Text(AppLocalization.string("Automatic Updates per Hour", table: .bots)).foregroundStyle(.secondary)
+                        }
+                        .accessibilityIdentifier("bot.work.autoSendLimit")
+                        caption(AppLocalization.string("Each workstream can receive this many automatic updates in any hour (default: 8). Your messages don’t count. Higher limits can use more tokens and let loops run longer.", table: .bots))
+                    }
                     watchBudgetControls(settings)
                 }
             }
