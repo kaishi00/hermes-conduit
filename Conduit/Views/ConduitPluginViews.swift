@@ -217,6 +217,7 @@ struct ConduitPluginSettingsDetail: View {
                 }
             }
 
+            ConfigProfileSettingsSection(sync: appState.configProfile)
             // A managed host's plugin is the host's to update: no commands
             // that would replace the copy it pinned. Turning on a copy the
             // dashboard doesn't run replaces nothing, so those steps stay.

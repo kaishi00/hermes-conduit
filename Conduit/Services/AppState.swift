@@ -5808,6 +5808,9 @@ final class AppState: ObservableObject {
     /// The settings Hermes may change, and the changes it asked for
     /// (AgentSettings.swift).
     lazy var agentSettings = AgentSettingsSync(defaults: defaults)
+    /// Provider-supplied Configuration Profile: defaults, enforced settings,
+    /// discrepancy notices, and version reporting (ConfigProfile.swift).
+    lazy var configProfile = ConfigProfileSync(defaults: defaults)
     /// Preferences shared with this profile's other devices through the
     /// plugin (SyncedPreferences.swift, #1089).
     lazy var syncedPreferences = SyncedPreferencesController(defaults: defaults)

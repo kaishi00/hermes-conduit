@@ -1,0 +1,150 @@
+import XCTest
+@testable import Conduit
+
+@MainActor
+final class ConfigProfileTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suiteName: String!
+
+    override func setUp() {
+        super.setUp()
+        suiteName = "ConfigProfileTests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)!
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults = nil
+        super.tearDown()
+    }
+
+    func testInitialApplySetsDefaultsAndEnforcedAndIgnoresUnknownKeys() {
+        let sync = ConfigProfileSync(defaults: defaults)
+        var values: [String: ConfigProfileValue] = [
+            "voice.mode": .string("classic"),
+            "voice.speech_output": .string("hermes"),
+            "app.haptics": .bool(false),
+        ]
+        let catalog: [ConfigProfileSettingDescriptor] = [
+            ConfigProfileSettingDescriptor(
+                key: "voice.mode",
+                displayTitle: { "Voice mode" },
+                read: { values["voice.mode"] },
+                write: { values["voice.mode"] = $0; return true }
+            ),
+            ConfigProfileSettingDescriptor(
+                key: "voice.speech_output",
+                displayTitle: { "Speech output" },
+                read: { values["voice.speech_output"] },
+                write: { values["voice.speech_output"] = $0; return true }
+            ),
+            ConfigProfileSettingDescriptor(
+                key: "app.haptics",
+                displayTitle: { "Haptics" },
+                read: { values["app.haptics"] },
+                write: { values["app.haptics"] = $0; return true }
+            ),
+        ]
+
+        let profile = ConfigProfileDocument(
+            id: "farm-default",
+            name: "Hermes Farm",
+            version: "1",
+            provider: "farm",
+            refreshIntervalSeconds: 3600,
+            defaults: [
+                "voice.mode": .string("local"),
+                "app.haptics": .bool(true),
+                "desktop.only_key": .bool(true),
+            ],
+            enforced: [
+                "voice.speech_output": .string("speechServer"),
+            ],
+            metadata: ["description": "Farm defaults"]
+        )
+
+        let outcome = sync.reconcile(profile: profile, catalog: catalog, scope: "dash|default")
+        XCTAssertEqual(values["voice.mode"], .string("local"))
+        XCTAssertEqual(values["voice.speech_output"], .string("speechServer"))
+        XCTAssertEqual(values["app.haptics"], .bool(true))
+        XCTAssertEqual(outcome.ignoredKeys, ["desktop.only_key"])
+        XCTAssertTrue(outcome.discrepancies.isEmpty)
+        XCTAssertFalse(outcome.shouldNotifyUser)
+        XCTAssertEqual(outcome.reportStatus, "applied")
+    }
+
+    func testPeriodicCheckReappliesEnforcedAndNotifiesDefaultDrift() {
+        let sync = ConfigProfileSync(defaults: defaults)
+        var values: [String: ConfigProfileValue] = [
+            "voice.mode": .string("classic"),
+            "voice.speech_output": .string("hermes"),
+        ]
+        let catalog: [ConfigProfileSettingDescriptor] = [
+            ConfigProfileSettingDescriptor(
+                key: "voice.mode",
+                displayTitle: { "Voice mode" },
+                read: { values["voice.mode"] },
+                write: { values["voice.mode"] = $0; return true }
+            ),
+            ConfigProfileSettingDescriptor(
+                key: "voice.speech_output",
+                displayTitle: { "Speech output" },
+                read: { values["voice.speech_output"] },
+                write: { values["voice.speech_output"] = $0; return true }
+            ),
+        ]
+        let profile = ConfigProfileDocument(
+            id: "farm-default",
+            name: "Hermes Farm",
+            version: "1",
+            provider: "farm",
+            refreshIntervalSeconds: 3600,
+            defaults: ["voice.mode": .string("local")],
+            enforced: ["voice.speech_output": .string("speechServer")],
+            metadata: [:]
+        )
+
+        _ = sync.reconcile(profile: profile, catalog: catalog, scope: "dash|default")
+
+        // User changes both settings locally
+        values["voice.mode"] = .string("classic")
+        values["voice.speech_output"] = .string("hermes")
+
+        let second = sync.reconcile(profile: profile, catalog: catalog, scope: "dash|default")
+        // Enforced setting is re-applied; default setting is preserved as a detected discrepancy
+        XCTAssertEqual(values["voice.speech_output"], .string("speechServer"))
+        XCTAssertEqual(values["voice.mode"], .string("classic"))
+        XCTAssertTrue(second.shouldNotifyUser)
+        XCTAssertEqual(second.discrepancies.count, 2)
+        XCTAssertEqual(second.reportStatus, "discrepancies")
+
+        let enforced = second.discrepancies.first { $0.key == "voice.speech_output" }
+        XCTAssertEqual(enforced?.mode, .enforced)
+        XCTAssertEqual(enforced?.action, .reapplied)
+
+        let defaulted = second.discrepancies.first { $0.key == "voice.mode" }
+        XCTAssertEqual(defaulted?.mode, .default)
+        XCTAssertEqual(defaulted?.action, .detected)
+
+        // User chooses "Keep mine" on the default discrepancy
+        sync.keepCurrentDefaults(keys: ["voice.mode"], scope: "dash|default")
+        let third = sync.reconcile(profile: profile, catalog: catalog, scope: "dash|default")
+        XCTAssertFalse(third.shouldNotifyUser)
+    }
+
+    func testSensitiveKeyRedactedInReportPayload() {
+        let discrepancy = ConfigProfileDiscrepancy(
+            key: "voice.local_live.front_model.api_key",
+            title: "Local Live key",
+            mode: .default,
+            action: .detected,
+            expected: .string("sk-live-secret"),
+            actual: .string("sk-old-secret"),
+            expectedDisplay: ConfigProfileSync.redactedValue,
+            actualDisplay: ConfigProfileSync.redactedValue
+        )
+        let payload = discrepancy.reportPayload()
+        XCTAssertEqual(payload["expected"] as? String, ConfigProfileSync.redactedValue)
+        XCTAssertEqual(payload["actual"] as? String, ConfigProfileSync.redactedValue)
+    }
+}
