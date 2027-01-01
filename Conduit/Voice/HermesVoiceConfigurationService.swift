@@ -489,6 +489,9 @@ final class HermesVoiceConfigurationService: ObservableObject {
             errorMessage = message
             return false
         }
+        let finish = beginVideoChange(["voice.speech_server.url", "voice.local_live.front_model.base_url",
+                                       "voice.local_live.front_model.model"].contains(key))
+        defer { finish() }
         let stored = VoiceConfigurationParser.storedValue(for: value, key: key)
         // The whole GET→PUT waits for any other config save, here or on
         // another settings page: overlapping, the later PUT would put back
@@ -634,6 +637,7 @@ final class HermesVoiceConfigurationService: ObservableObject {
         protocolName: String? = nil,
         video: Bool? = nil
     ) async -> Bool {
+        // A redirect must never carry existing camera consent to a different destination.
         let finish = beginVideoChange(video != nil || protocolName != nil || names["url"] != nil)
         defer { finish() }
         return await ProfileConfigWriteQueue.run { @MainActor [self] () -> Bool in

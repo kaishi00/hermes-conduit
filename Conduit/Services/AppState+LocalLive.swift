@@ -224,6 +224,7 @@ extension AppState {
             guard let self, let session, self.activeLocalLiveSession === session else { return false }
             return self.localLiveVideoSupported
         }
+        session.prepareVideoConnection = { await client.prepareVideoConnection() }
         session.readVideoPermission = { [weak self] in
             guard let scope = self?.localLiveVideoScope,
                   HermesVoiceConfigurationService.videoWrites[scope] == nil else { return false }
@@ -232,7 +233,11 @@ extension AppState {
         }
         session.onVideoPermission = { [weak self, weak session] allowed in
             guard let self, let session, self.activeLocalLiveSession === session else { return }
+            let stopped = !allowed && session.isReady && self.isLocalLiveVideoStreaming
             self.localLiveVideoSupported = allowed
+            if stopped {
+                self.showNotice(AppLocalization.string("Live video stopped. Check video access before sharing again.", table: .voice), systemImage: "video.slash")
+            }
             self.localLiveController.syncPictureSupport()
         }
         localLiveVideoChanges = HermesVoiceConfigurationService.videoChanged.sink { [weak self, weak session] scope in

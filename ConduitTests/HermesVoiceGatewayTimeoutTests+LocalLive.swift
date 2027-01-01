@@ -1568,6 +1568,37 @@ extension HermesVoiceGatewayTimeoutTests {
         session.stop()
     }
 
+    func testLocalLiveVideoOnlyReadRequiresABooleanOnTheCallProfile() async {
+        var result: [String: Any] = [:]
+        let client = LocalLiveClient(profile: { "work" }, request: { path, method, _, _ in
+            XCTAssertEqual(path, LocalLiveProtocol.statusPath + "?video_only=true&profile=work")
+            XCTAssertEqual(method, "GET")
+            return result
+        }, mintTicket: { "test" }, socketRequest: { _, _ in throw LocalLiveClientError.socketUnavailable })
+        for value: Any? in [nil, "true", 1, false, true] as [Any?] {
+            result["video"] = value
+            let allowed = await client.videoPermission()
+            XCTAssertEqual(allowed, value is Bool && (value as? Bool) == true)
+        }
+    }
+
+    func testLocalLiveVideoLegacyMiniCPMRequiresANewOmniConnection() async throws {
+        var enabled = false
+        let client = LocalLiveClient(request: { _, _, _, _ in
+            ["video": enabled, "speech_server": ["protocol": "map.realtime", "video": enabled] as [String: Any]]
+        }, mintTicket: { "test" }, socketRequest: { _, _ in throw LocalLiveClientError.socketUnavailable })
+        await client.prepareVideoConnection()
+        enabled = true
+        let before = await client.videoPermission()
+        XCTAssertFalse(before)
+        await client.prepareVideoConnection()
+        let after = await client.videoPermission()
+        XCTAssertTrue(after)
+        enabled = false
+        let stopped = await client.videoPermission()
+        XCTAssertFalse(stopped)
+    }
+
     func testLocalLiveVideoOffDropsQueuedPicturesAndDoesNotRestartCapture() async throws {
         let (session, sockets) = makeLocalLiveSession()
         let camera = LocalLiveVideoController(forceSyntheticCapture: true)
@@ -1600,7 +1631,9 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(camera.isStreaming)
         let count = socket.sent.count
         let jpeg = Data([1, 2, 3])
-        XCTAssertTrue(session.sendPinnedVideoFrame(jpeg))
+        var delivered: Bool?
+        let grant = session.videoEpoch
+        XCTAssertTrue(session.sendPinnedVideoFrame(jpeg) { delivered = $0 })
         session.send(.image(jpeg: jpeg), onSent: nil, onFailure: nil)
         session.sendLiveVideoState(active: true)
         session.sendLiveVideoFrame(jpeg)
@@ -1614,6 +1647,8 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(socket.sent.dropFirst(count).compactMap { $0["type"] as? String },
                        ["conduit.video.state", "conduit.audio.state"])
         XCTAssertEqual(socket.sent.dropFirst(count).first?["active"] as? Bool, false)
+        XCTAssertEqual(delivered, false)
+        XCTAssertNotEqual(session.videoEpoch, grant)
         setting = true
         session.refreshVideoPermission()
         await localLiveSettle(until: { session.takesPhotos })

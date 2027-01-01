@@ -3202,7 +3202,7 @@ final class AppState: ObservableObject {
     ) async -> String? {
         let target = chosen ?? voicePhotoTarget
         let originatingSession = activeLocalLiveSession
-        let videoEpoch = originatingSession?.videoEpoch
+        let videoEpoch = target.localVideoGrant
         let couldPin = originatingSession?.takesPhotos == true
         let originatingCallLookup = localLivePersonaLookup
         guard let thread = target.callThread else {
@@ -3260,10 +3260,15 @@ final class AppState: ObservableObject {
             return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
         }
         guard isSameOriginatingCall() else { return nil }
-        guard couldPin, originatingSession?.videoEpoch == videoEpoch else { return nil }
-        if let frame, originatingSession?.sendPinnedVideoFrame(frame, source: "camera") == true {
+        guard couldPin, let originatingSession, originatingSession.videoEpoch == videoEpoch, let frame else { return nil }
+        // A request's result must describe what reached the socket, not
+        // merely what was queued before a settings change.
+        let delivered: Bool = await withCheckedContinuation { continuation in
+            originatingSession.sendPinnedVideoFrame(frame) { continuation.resume(returning: $0) }
+        }
+        if delivered, isSameOriginatingCall(), originatingSession.videoEpoch == videoEpoch {
             onPinned?()
-            if let note { originatingSession?.sendAgentNote(note) }
+            if let note { originatingSession.sendAgentNote(note) }
         }
         return nil
     }

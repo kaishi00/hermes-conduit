@@ -75,10 +75,11 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     /// still photo frames (`conduit.video.frame`).
     var supportsVideo: (@MainActor () -> Bool) = { false }
     var takesPhotos: Bool { supportsVideo() }
+    var prepareVideoConnection: (@MainActor () async -> Void)?
     var readVideoPermission: (@MainActor () async -> Bool)?
     var onVideoPermission: (@MainActor (Bool) -> Void)?
     private var videoCheck: Task<Void, Never>?
-    private(set) var videoEpoch = 0
+    private(set) var videoEpoch = UUID()
 
     /// Runs even when the sheet is minimised. Never use a previous socket's
     /// answer, or an answer from before a local settings save.
@@ -100,7 +101,7 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
 
     private func setVideoPermission(_ allowed: Bool) {
         guard supportsVideo() != allowed else { return }
-        if !allowed { videoEpoch &+= 1 }
+        if !allowed { videoEpoch = UUID() }
         onVideoPermission?(allowed)
         if !allowed, isReady {
             var frame = LocalLiveProtocol.videoState(active: false)
@@ -426,16 +427,22 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     /// Sends a pinned high-resolution snapshot frame to the fast model immediately.
     /// False when the call can't take one now.
     @discardableResult
-    func sendPinnedVideoFrame(_ jpeg: Data, source: String = "camera") -> Bool {
+    func sendPinnedVideoFrame(_ jpeg: Data, source: String = "camera", completed: (@MainActor (Bool) -> Void)? = nil) -> Bool {
         guard supportsVideo(), state == .ready, socket != nil,
-              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: source)) else { return false }
-        // A writer that takes no more frames says so at once.
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: source)) else {
+            completed?(false)
+            return false
+        }
+        let permitted = videoPermit()
         var refused = false
-        let queued = enqueue([text], permitted: videoPermit(), onSent: nil, onFailure: { refused = true })
+        let queued = enqueue([text], permitted: permitted, onSent: { completed?(permitted()) }, onFailure: {
+            refused = true
+            completed?(false)
+        })
         return queued && !refused
     }
 
-    /// Appends a quiet background note to the fast model without triggering speech.
+    /// The companion note for a pinned picture shares its permission guard.
     func sendAgentNote(_ note: String) {
         guard state == .ready, socket != nil,
               let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.agentNote(note)) else { return }
@@ -603,6 +610,8 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     private func connect(attempt: Int) async {
         let request: URLRequest
         do {
+            await prepareVideoConnection?()
+            guard !Task.isCancelled, state != .stopped, !isFailed else { return }
             request = try await client.socketRequest()
         } catch {
             guard !Task.isCancelled, state != .stopped, !isFailed else { return }
