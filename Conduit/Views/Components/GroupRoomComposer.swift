@@ -251,7 +251,7 @@ struct GroupRoomComposer: View {
     private func chromeStage(_ content: AnyView) -> some View {
         content
         .background(foundation, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .background { SentBubbleOrigin() }
+        .anchorPreference(key: RoomComposerBounds.self, value: .bounds) { $0 }
         .overlay {
             RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .strokeBorder(stroke, lineWidth: 1)

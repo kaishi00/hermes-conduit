@@ -1,6 +1,14 @@
 import SwiftUI
 import UIKit
 
+/// The bubble starts at the composer but flies beyond its scroll view.
+enum RoomComposerBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        if let bounds = nextValue() { value = bounds }
+    }
+}
+
 /// A room bar or approval strip takes its content's height up to its limit.
 /// Measure inside the scroll view, where the content gets its ideal height
 /// even when the bar itself sits inside another, shorter scroll view.
@@ -16,6 +24,7 @@ struct RoomBarScroll<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.never)
         .defaultScrollAnchor(anchor)
         .frame(height: height.map { min($0, max(0, limit ?? $0)) })
     }
@@ -193,6 +202,17 @@ struct GroupChatView: View {
         // approvals without dismissing the keyboard or replacing the field.
         RoomBarScroll(limit: foldDeck?.lower ?? visibleHeight, anchor: .bottom) {
             barContents
+        }
+        .backgroundPreferenceValue(RoomComposerBounds.self) { anchor in
+            if let anchor {
+                GeometryReader { proxy in
+                    let box = proxy[anchor]
+                    SentBubbleOrigin()
+                        .frame(width: box.width, height: box.height)
+                        .position(x: box.midX, y: box.midY)
+                }
+                .allowsHitTesting(false)
+            }
         }
         .chatFoldDeck(foldDeck)
     }

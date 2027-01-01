@@ -1852,6 +1852,11 @@ final class ChatScrollHostedTests: XCTestCase {
                     while let current = parent, !(current is UIScrollView) { parent = current.superview }
                     let bar = try XCTUnwrap(parent as? UIScrollView, label)
                     XCTAssertTrue(bar.isScrollEnabled, label)
+                    XCTAssertEqual(bar.keyboardDismissMode, .none, label)
+                    let controller = try XCTUnwrap(mounted.scrollView.delegate as? TranscriptViewController)
+                    let origin = try XCTUnwrap(controller.sentDrip?.origin)
+                    XCTAssertFalse(origin.isDescendant(of: bar), "the flying bubble must escape the scroll clip")
+                    XCTAssertTrue(origin.convert(origin.bounds, to: view).contains(CGPoint(x: box.midX, y: box.midY)))
                     let top = -bar.adjustedContentInset.top
                     let bottom = maxOffset(bar)
                     XCTAssertGreaterThan(bottom, top, label)
