@@ -15320,7 +15320,7 @@ the widgets (they open no transcript of their own), the notifier (it isn't
 asked) · text: one key in `Conduit/Strings/Chat.xcstrings`, translated in
 every shipped language, and the shared Retry; no Settings caption describes it
 
-**Desktop app:** partly: an open that fails for now over a kept copy keeps it, under "Couldn't check for new messages" with a Retry (`desktop/src/renderer/src/state/useChat.ts`, desktop#2675). Gap: an RPC error with a code of Hermes' own (5000 and up) is taken for a refusal, so that chat opens empty under the error line; the next message sent opens it again.
+**Desktop app:** has it: a temporary restore failure, including Hermes' transcript and storage errors (5000 and 5001), keeps this dashboard and profile's copy with “Couldn't check for new messages” and a read-only Retry. No copy: the error line. A refusal takes the rows down, including on Retry (`desktop/src/renderer/src/state/useChat.ts`, desktop#2675, desktop#2753).
 
 **Code**
 - The verdict: `Conduit/Services/AppState+Reconciliation.swift` (the reconcile's failure branch marks it quiet), `Conduit/Services/ChatState.swift` (ChatErrorShown.isQuiet), `Conduit/Services/AppState+PendingSend.swift` (openChatOpenFailureCanBeRetried, showsChatRestorePill; the read a waiting message starts)
