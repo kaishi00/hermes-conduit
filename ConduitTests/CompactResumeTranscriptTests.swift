@@ -3863,7 +3863,8 @@ extension CompactResumeTranscriptTests {
             runtimeSessionID: "runtime-a", storedSessionID: "stored-a", title: "Canvas")
         await app.localLiveCanvas.attach(sessionID: "stored-a") { _, _ in
             ["active": ["id": "canvas-test", "title": "Network", "rev": 1,
-                        "nodes": [["id": "redis", "label": "Redis", "info": ["link": "#\(anchor)"]]],
+                        "nodes": [["id": "redis", "label": "Redis", "info": ["link": "#\(anchor)"]],
+                                  ["id": "cache", "label": "Cache", "info": ["link": "#\(anchor)"]]],
                         "edges": []] as [String: Any]]
         }
         app.localLiveCanvas.select("redis")
@@ -3877,7 +3878,7 @@ extension CompactResumeTranscriptTests {
             return .failed(URLError(.badServerResponse))
         }
         let shown = await app.showLiveCanvasMessage(301)
-        XCTAssertTrue(shown)
+        XCTAssertEqual(shown, .found)
         let target = try XCTUnwrap(app.messages.first { $0.rowId == 301 })
         XCTAssertEqual(app.pendingQuotedReplyJump?.messageID, target.id)
         XCTAssertFalse(app.showLocalLiveSheet)
@@ -3902,7 +3903,7 @@ extension CompactResumeTranscriptTests {
         }
         XCTAssertFalse(app.messages.contains { $0.rowId == 105 })
         let shown = await app.showLiveCanvasMessage(105)
-        XCTAssertTrue(shown)
+        XCTAssertEqual(shown, .found)
         XCTAssertEqual(offsets, [120, 240, 360])
         let target = try XCTUnwrap(app.messages.first { $0.rowId == 105 })
         XCTAssertEqual(app.pendingQuotedReplyJump?.messageID, target.id)
@@ -3916,7 +3917,7 @@ extension CompactResumeTranscriptTests {
             return self.tailPagePayload(sessionId: session, rows: rows, offset: offset)
         }
         let shown = await app.showLiveCanvasMessage(105)
-        XCTAssertFalse(shown)
+        XCTAssertEqual(shown, .missing)
         XCTAssertNil(app.pendingQuotedReplyJump)
         XCTAssertTrue(app.showLocalLiveSheet)
         XCTAssertEqual(app.persistedTranscriptWindow?.canLoadEarlier, false)
@@ -3930,12 +3931,43 @@ extension CompactResumeTranscriptTests {
             return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(101..<110), offset: offset)
         }
         let first = await app.showLiveCanvasMessage(105)
-        XCTAssertFalse(first)
+        XCTAssertEqual(first, .missing)
         XCTAssertTrue(app.showLocalLiveSheet)
         XCTAssertNil(app.pendingQuotedReplyJump)
         let second = await app.showLiveCanvasMessage(105)
-        XCTAssertTrue(second)
+        XCTAssertEqual(second, .found)
         XCTAssertEqual(attempts, 2)
+    }
+
+    func testCanvasAnchorFailedReadAfterViewportTransitionIsInterrupted() async throws {
+        var changeViewport: (() -> Void)?
+        let app = try await canvasChat { _, _, _ in
+            changeViewport?()
+            return .failed(URLError(.timedOut))
+        }
+        changeViewport = { [weak app] in app?.chatViewportTransitionGeneration &+= 1 }
+        let result = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(result, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+    }
+
+    func testCanvasAnchorReturningFromBackgroundCanRetryWithoutAnAlert() async throws {
+        var background: (() -> Void)?
+        let app = try await canvasChat { session, _, offset in
+            background?()
+            return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(101..<110), offset: offset)
+        }
+        background = { [weak app] in
+            app?.isSceneActive = false
+            app?.isSceneActive = true
+        }
+        let first = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(first, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+        let second = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(second, .found)
     }
 
     func testCanvasAnchorDiscardsResultAfterCallChanges() async throws {
@@ -3949,7 +3981,35 @@ extension CompactResumeTranscriptTests {
                 runtimeSessionID: "runtime-b", storedSessionID: "stored-b", title: "Other")
         }
         let shown = await app.showLiveCanvasMessage(105)
-        XCTAssertFalse(shown)
+        XCTAssertEqual(shown, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+    }
+
+    func testCanvasAnchorChangingNodesWithSameLinkInterruptsSeek() async throws {
+        var changeNode: (() -> Void)?
+        let app = try await canvasChat { session, _, offset in
+            changeNode?()
+            return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(101..<110), offset: offset)
+        }
+        changeNode = { [weak app] in app?.localLiveCanvas.select("cache") }
+        let result = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(app.localLiveCanvas.selectedLink, .message(105))
+        XCTAssertEqual(result, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+    }
+
+    func testCanvasAnchorCancelledDuringReadIsInterrupted() async throws {
+        var seek: Task<CanvasMessageOutcome, Never>?
+        let app = try await canvasChat { _, _, _ in
+            seek?.cancel()
+            return .failed(URLError(.cancelled))
+        }
+        let task = Task { await app.showLiveCanvasMessage(105) }
+        seek = task
+        let result = await task.value
+        XCTAssertEqual(result, .interrupted)
         XCTAssertTrue(app.showLocalLiveSheet)
         XCTAssertNil(app.pendingQuotedReplyJump)
     }
@@ -3962,7 +4022,7 @@ extension CompactResumeTranscriptTests {
         }
         deselect = { [weak app] in app?.localLiveCanvas.select(nil) }
         let shown = await app.showLiveCanvasMessage(105)
-        XCTAssertFalse(shown)
+        XCTAssertEqual(shown, .interrupted)
         XCTAssertTrue(app.showLocalLiveSheet)
         XCTAssertNil(app.pendingQuotedReplyJump)
     }

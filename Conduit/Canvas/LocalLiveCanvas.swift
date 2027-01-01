@@ -1,6 +1,10 @@
 import SwiftUI
 import WebKit
 
+enum CanvasMessageOutcome: Equatable {
+    case found, missing, interrupted
+}
+
 enum CanvasDestination: Equatable {
     case page(URL)
     case message(Int)
@@ -567,7 +571,7 @@ struct LiveCanvasButton: View {
     @ObservedObject var canvas: LocalLiveCanvas
     @ObservedObject var call: GeminiLiveConversationController
     let end: () -> Void
-    var showMessage: (@MainActor (Int) async -> Bool)?
+    var showMessage: (@MainActor (Int) async -> CanvasMessageOutcome)?
     @State private var presented = false
 
     var body: some View {
@@ -591,7 +595,7 @@ struct LiveCanvasScreen: View {
     var close: (() -> Void)?
     var start: (() -> Void)?
     let end: () -> Void
-    var showMessage: (@MainActor (Int) async -> Bool)?
+    var showMessage: (@MainActor (Int) async -> CanvasMessageOutcome)?
     @State private var missingMessage = false
     @State private var seekingMessage: Int?
     @State private var newCanvas = false
@@ -667,10 +671,14 @@ struct LiveCanvasScreen: View {
                     .disabled(seekingMessage != nil)
                     .task(id: seekingMessage) {
                         guard seekingMessage == id else { return }
-                        let found = await showMessage?(id) == true
-                        guard !Task.isCancelled else { return }
+                        let outcome = await showMessage?(id) ?? .missing
+                        guard !Task.isCancelled, seekingMessage == id else { return }
                         seekingMessage = nil
-                        if found { close?() } else { missingMessage = true }
+                        switch outcome {
+                        case .found: close?()
+                        case .missing: missingMessage = true
+                        case .interrupted: break
+                        }
                     }
                     .id(id)
                     .onDisappear { seekingMessage = nil }

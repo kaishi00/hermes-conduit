@@ -193,37 +193,47 @@ extension AppState {
 
     /// Look up the exact persisted row, using the same bounded history pages
     /// as Load earlier. Leave the call open on a miss or a failed read.
-    func showLiveCanvasMessage(_ messageID: Int) async -> Bool {
-        guard messageID > 0, let thread = voiceBackgroundJobSupervisor.liveThread else { return false }
+    func showLiveCanvasMessage(_ messageID: Int) async -> CanvasMessageOutcome {
+        guard messageID > 0 else { return .missing }
+        guard let thread = voiceBackgroundJobSupervisor.liveThread else { return .interrupted }
         let chat = shownChat
         let transition = chatViewportTransitionGeneration
+        let scene = sceneLifecycleGeneration
         let attachment = localLiveCanvas.generation
+        let selection = localLiveCanvas.selected
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
 
-        while !Task.isCancelled, ContinuousClock.now < deadline,
-              isSceneActive, showLocalLiveSheet, localLiveCanvas.generation == attachment,
-              localLiveCanvas.selectedLink == .message(messageID),
-              shownChat === chat, chatViewportTransitionGeneration == transition,
-              thread.isSameConversation(as: voiceBackgroundJobSupervisor.liveThread),
-              isOpenChat(thread), callProfileOffScreen == nil, activeRoomSurface == nil {
+        func stillSeeking() -> Bool {
+            !Task.isCancelled && ContinuousClock.now < deadline &&
+                isSceneActive && sceneLifecycleGeneration == scene && showLocalLiveSheet &&
+                localLiveCanvas.generation == attachment && localLiveCanvas.selected == selection &&
+                localLiveCanvas.selectedLink == .message(messageID) &&
+                shownChat === chat && chatViewportTransitionGeneration == transition &&
+                thread.isSameConversation(as: voiceBackgroundJobSupervisor.liveThread) &&
+                isOpenChat(thread) && callProfileOffScreen == nil && activeRoomSurface == nil
+        }
+
+        while stillSeeking() {
             if let row = messages.first(where: { $0.rowId == messageID }) {
                 pendingQuotedReplyJump = QuotedReplyJump(messageID: row.id)
                 showLocalLiveSheet = false
-                return true
+                return .found
             }
             guard canLoadEarlierMessagesForActiveConversation,
-                  let window = persistedTranscriptWindow else { return false }
+                  let window = persistedTranscriptWindow else { return .missing }
             if window.isLoadingEarlier {
                 // A manual or automatic page read already owns this offset.
                 try? await Task.sleep(for: .milliseconds(80))
                 continue
             }
-            // A duplicate-only page still advances the offset. Carry on
-            // past it, but never retry a failed or stalled page in a loop.
-            guard await loadEarlierPage() != .failed,
-                  let next = persistedTranscriptWindow, next.nextOffset > window.nextOffset else { return false }
+            // A stale read can return .failed too. Check the caller first,
+            // then continue only if the page (even a duplicate) advanced.
+            let page = await loadEarlierPage()
+            guard stillSeeking() else { return .interrupted }
+            guard page != .failed,
+                  let next = persistedTranscriptWindow, next.nextOffset > window.nextOffset else { return .missing }
         }
-        return false
+        return .interrupted
     }
 
     func setLocalLiveEnabled(_ enabled: Bool) {
