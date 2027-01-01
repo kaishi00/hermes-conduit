@@ -1055,6 +1055,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 // The wait can end while the step waits for this yes: Hermes only starts it once.
                 if let id = approval.requestId { jobs[index].closedProgressPrompts.insert("approval:" + id) }
                 if choice == "once" {
+                    if jobs[index].progressDenial == approval.requestId { jobs[index].progressDenial = nil }
                     jobs[index].uncertainApproval = nil
                     tellHeldProgress(jobID)
                 }
@@ -3975,7 +3976,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 jobs[index].uncertainApproval = nil
                 if !continues {
                     jobs[index].progressDenial = id
-                    progressNotes.removeAll { $0.jobID == before.id }
+                    withdrawQueuedProgress(at: index)
+                } else if before.progressDenial == id {
+                    jobs[index].progressDenial = nil
+                    pendingProgressNote = progressNoteIfDue(at: index)
                 }
                 return
             }
@@ -3989,6 +3993,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             if approval {
                 jobs[index].uncertainApproval = continues == nil ? id : nil
                 if continues == false { jobs[index].progressDenial = id }
+                if continues == true, before.progressDenial == id { jobs[index].progressDenial = nil }
             } else if continues == false { jobs[index].currentStepEnded = true }
         }
         switch event {
@@ -4013,6 +4018,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             }
             if case .toolStart(_, let toolName, _, let toolID, _) = event {
                 let step = Self.progressStepLabel(forTool: toolName)
+                // The previous tool never got its turn to speak. Reusing
+                // its label must not suppress this step as already heard.
+                if step == before.lastProgressNoteStep { withdrawQueuedProgress(at: index) }
                 jobs[index].currentStep = step
                 jobs[index].currentStepToolID = toolID
                 jobs[index].currentStepToolName = toolName
@@ -4022,7 +4030,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 jobs[index].currentStepEnded = false
                 pendingProgressNote = progressNoteIfDue(at: index)
             } else if case .toolComplete = event, !unrelatedEnd {
-                progressNotes.removeAll { $0.jobID == before.id }
+                withdrawQueuedProgress(at: index)
                 // Over before it was told: no longer what Hermes is doing.
                 jobs[index].currentStepEnded = true
                 heldProgressChecks.removeValue(forKey: before.id)?.cancel()
@@ -4130,11 +4138,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         }
         // A queued but undelivered note is not a report. Give the same
         // step another chance after input without consuming its cooldown.
-        if jobs[index].status == .needsInput, progressNotes.contains(where: { $0.jobID == before.id }) {
-            progressNotes.removeAll { $0.jobID == before.id }
-            jobs[index].lastProgressNoteStep = nil
-            jobs[index].lastProgressNoteAt = nil
-        }
+        if jobs[index].status == .needsInput { withdrawQueuedProgress(at: index) }
         // An answer can arrive after the one-shot timer already fired. A
         // settlement doesn't say what was chosen. Let a following tool end
         // or replacement win before checking the still-current step.
@@ -4318,9 +4322,6 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         onNoticePending?()
     }
 
-    /// The note for the step a job is on, when the call takes notes, wasn't
-    /// told that step yet and the wait is over. Before that the step is
-    /// looked at again when the wait ends: one long step sends nothing more.
     private func releaseUnconfirmedDenial(_ jobID: UUID, _ id: String?) {
         guard let id, let index = jobs.firstIndex(where: { $0.id == jobID }), jobs[index].progressDenial == id,
               jobs[index].waitingApproval?.requestId == id || jobs[index].uncertainApproval == id else { return }
@@ -4328,6 +4329,17 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         tellHeldProgress(jobID)
     }
 
+    private func withdrawQueuedProgress(at index: Int) {
+        let id = jobs[index].id
+        guard let pending = progressNotes.firstIndex(where: { $0.jobID == id }) else { return }
+        progressNotes.remove(at: pending)
+        jobs[index].lastProgressNoteStep = nil
+        jobs[index].lastProgressNoteAt = nil
+    }
+
+    /// The note for the step a job is on, when the call takes notes, wasn't
+    /// told that step yet and the wait is over. Before that the step is
+    /// looked at again when the wait ends: one long step sends nothing more.
     private func progressNoteIfDue(at index: Int) -> ProgressNote? {
         let job = jobs[index]
         heldProgressChecks.removeValue(forKey: job.id)?.cancel()
@@ -4559,9 +4571,17 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     }
 
     func retryJobProgress(_ notes: [ProgressNote]) {
-        for note in notes.reversed() where isCurrentProgress(note) {
+        for note in notes.reversed() {
             guard !progressNotes.contains(where: { $0.jobID == note.jobID }) else { continue }
-            progressNotes.insert(note, at: 0)
+            if isCurrentProgress(note) {
+                progressNotes.insert(note, at: 0)
+            } else if let index = jobs.firstIndex(where: { $0.id == note.jobID }),
+                      jobs[index].status == .needsInput, jobs[index].progressStepID == note.stepID {
+                // The prompt opened while the note was in flight. Its
+                // answer should regenerate the note, not replay stale text.
+                jobs[index].lastProgressNoteStep = nil
+                jobs[index].lastProgressNoteAt = nil
+            }
         }
     }
 

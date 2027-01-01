@@ -1861,7 +1861,9 @@ extension HermesVoiceGatewayTimeoutTests {
         clock = clock.addingTimeInterval(21)
         supervisor.tellHeldProgress(jobID)
         _ = supervisor.takePendingChatContext()
+        supervisor.observe(.jobDenialPending(sessionId: sessionID, requestID: "req-1", pending: true))
         _ = await supervisor.answerJobApproval(jobID, choice: "once")
+        supervisor.observe(.jobDenialPending(sessionId: sessionID, requestID: "req-1", pending: false))
         XCTAssertTrue(supervisor.takePendingChatContext()?.contains("running terminal commands") == true)
     }
 

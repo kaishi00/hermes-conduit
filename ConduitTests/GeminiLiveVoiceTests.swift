@@ -2162,9 +2162,33 @@ extension VoiceConversationControllerTests {
         }
         step("terminal", ends: true)
         XCTAssertFalse(session.textTurns.contains { $0.contains("running terminal commands") })
+        // Same category as the step that never reached the call.
+        step("terminal", ends: false)
+        XCTAssertEqual(session.textTurns.filter { $0.contains("running terminal commands") }.count, 1)
         step("web_search", ends: false)
         controller.flushPendingTextIfIdle()
         XCTAssertEqual(session.textTurns.filter { $0.contains("searching and browsing") }.count, 1)
+
+        session.failSends = true
+        session.holdFailures = true
+        step("read_file", ends: false)
+        supervisor.observe(.toolComplete(sessionId: id, toolName: "read_file", toolOutput: nil, toolID: "read_file"))
+        session.deliverHeldFailures()
+        session.failSends = false
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.filter { $0.contains("inspecting files") }.count, 1, "only the failed attempt")
+
+        session.failSends = true
+        step("edit_file", ends: false)
+        let question = ClarifyActivity(requestId: "retry", question: "Which file?", choices: [])
+        supervisor.observe(.clarify(sessionId: id, activity: question))
+        session.deliverHeldFailures()
+        session.failSends = false
+        supervisor.observe(.clarifyExpire(sessionId: id, requestId: "retry", reason: "resolved"))
+        supervisor.tellHeldProgress(job.id)
+        controller.flushPendingTextIfIdle()
+        controller.flushPendingTextIfIdle()
+        XCTAssertEqual(session.textTurns.filter { $0.contains("editing files") }.count, 2, "one failure and one retry")
     }
 
     func testGeminiLiveTypedChatTurnGoesOutAsContextWithoutStartingATurn() async {
