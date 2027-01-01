@@ -325,6 +325,7 @@ final class ConfigProfileSync: ObservableObject {
         profile: ConfigProfileDocument,
         catalog: [ConfigProfileSettingDescriptor],
         scope: String,
+        handledExternalKeys: Set<String> = [],
         additionalDiscrepancies: [ConfigProfileDiscrepancy] = [],
         additionalAppliedKeys: [String] = [],
         additionalIgnoredKeys: [String] = [],
@@ -352,7 +353,7 @@ final class ConfigProfileSync: ObservableObject {
         for key in profile.enforced.keys.sorted() {
             guard let expected = profile.enforced[key] else { continue }
             guard let descriptor = byKey[key] else {
-                if !additionalAppliedKeys.contains(key) && !additionalDiscrepancies.contains(where: { $0.key == key }) {
+                if !handledExternalKeys.contains(key) && !additionalAppliedKeys.contains(key) && !additionalDiscrepancies.contains(where: { $0.key == key }) {
                     ignoredKeys.append(key)
                 }
                 continue
@@ -385,7 +386,7 @@ final class ConfigProfileSync: ObservableObject {
         for key in profile.defaults.keys.sorted() {
             guard let expected = profile.defaults[key] else { continue }
             guard let descriptor = byKey[key] else {
-                if !additionalAppliedKeys.contains(key) && !additionalDiscrepancies.contains(where: { $0.key == key }) {
+                if !handledExternalKeys.contains(key) && !additionalAppliedKeys.contains(key) && !additionalDiscrepancies.contains(where: { $0.key == key }) {
                     ignoredKeys.append(key)
                 }
                 continue
@@ -431,10 +432,10 @@ final class ConfigProfileSync: ObservableObject {
             scopeState.appliedAt = timestamp
         }
         scopeState.lastCheckedAt = timestamp
-        scopeState.lastProfile = profile
+        scopeState.lastProfile = Self.redactedProfile(profile)
         scopeState.appliedKeys = Array(Set(appliedKeys)).sorted()
         scopeState.ignoredKeys = Array(Set(ignoredKeys)).sorted()
-        scopeState.discrepancies = discrepancies
+        scopeState.discrepancies = discrepancies.map(Self.redactedDiscrepancy)
         states[scope] = scopeState
         persist()
 
@@ -535,6 +536,40 @@ final class ConfigProfileSync: ObservableObject {
             "discrepancies": outcome.discrepancies.map { $0.reportPayload() },
             "applied_at": appliedAt,
         ]
+    }
+
+    private static func redactedProfile(_ profile: ConfigProfileDocument) -> ConfigProfileDocument {
+        func redactMap(_ map: [String: ConfigProfileValue]) -> [String: ConfigProfileValue] {
+            var out: [String: ConfigProfileValue] = [:]
+            for (k, v) in map {
+                out[k] = isSensitiveKey(k) ? .string(redactedValue) : v
+            }
+            return out
+        }
+        return ConfigProfileDocument(
+            id: profile.id,
+            name: profile.name,
+            version: profile.version,
+            provider: profile.provider,
+            refreshIntervalSeconds: profile.refreshIntervalSeconds,
+            defaults: redactMap(profile.defaults),
+            enforced: redactMap(profile.enforced),
+            metadata: profile.metadata
+        )
+    }
+
+    private static func redactedDiscrepancy(_ item: ConfigProfileDiscrepancy) -> ConfigProfileDiscrepancy {
+        guard isSensitiveKey(item.key) else { return item }
+        return ConfigProfileDiscrepancy(
+            key: item.key,
+            title: item.title,
+            mode: item.mode,
+            action: item.action,
+            expected: .string(redactedValue),
+            actual: item.actual == nil ? nil : .string(redactedValue),
+            expectedDisplay: item.expectedDisplay,
+            actualDisplay: item.actualDisplay
+        )
     }
 
     private func persist() {

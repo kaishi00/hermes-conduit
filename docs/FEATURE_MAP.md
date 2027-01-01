@@ -16563,8 +16563,10 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 **Code**
 - `Conduit/Services/ConfigProfile.swift` (`ConfigProfileSync`, `ConfigProfileDocument`, `ConfigProfileDiscrepancy`, `ConfigProfileSettingDescriptor`)
 - `Conduit/Services/AppState+ConfigProfile.swift` (`syncConfigProfile`, `runConfigProfilePoll`, `configProfileCatalog`)
+- `Conduit/Services/AppState+NotifierPlugin.swift` (`refreshNotifierPluginStatus`)
 - `Conduit/Views/ConfigProfileViews.swift` (`ConfigProfileBanner`, `ConfigProfileReviewSheet`, `ConfigProfileSettingsSection`)
 - `Conduit/Views/ConduitPluginViews.swift` (`ConduitPluginSettingsDetail`)
+- `Conduit/Views/SettingsSearchIndex.swift` (`SettingsSearchIndex`)
 - `Conduit/Views/RootView.swift` (`ConfigProfileBanner`, `runConfigProfilePoll`)
 - `ConduitTests/ConfigProfileTests.swift`
 

@@ -89,10 +89,15 @@ extension AppState {
             }
 
             let catalog = configProfileCatalog
+            let handledHostKeys = Set(
+                document.defaults.keys.filter(Self.isHostVoiceKey)
+                    + document.enforced.keys.filter(Self.isHostVoiceKey)
+            )
             let outcome = configProfile.reconcile(
                 profile: document,
                 catalog: catalog,
                 scope: scope,
+                handledExternalKeys: handledHostKeys,
                 additionalDiscrepancies: hostResult.discrepancies,
                 additionalAppliedKeys: hostResult.appliedKeys,
                 hostSyncFailed: hostResult.failed

@@ -18,7 +18,8 @@ struct ConfigProfileBanner: View {
     @State private var reviewing = false
 
     var body: some View {
-        let items = sync.bannerDiscrepancies
+        let scope = appState.configProfileScope
+        let items = (sync.activeScope == scope) ? sync.bannerDiscrepancies : []
         ZStack(alignment: .top) {
             Color.clear.frame(width: 0, height: 0).allowsHitTesting(false)
             if !items.isEmpty {
