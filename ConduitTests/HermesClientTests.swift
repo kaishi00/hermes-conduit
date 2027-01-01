@@ -1921,6 +1921,10 @@ final class HermesClientTests: XCTestCase {
 
         let sent = Gate()
         socket.onSend = { sent.signal() }
+        var receipts: [String] = []
+        client.onEvent = { event in
+            if case .jobPromptClosed("runtime-1", let id, true, true) = event { receipts.append(id) }
+        }
         let respondTask = Task<Bool, Error> {
             try await client.respondToApproval(
                 sessionId: "runtime-1",
@@ -1940,6 +1944,7 @@ final class HermesClientTests: XCTestCase {
         socket.deliver(payload)
         let accepted = try await awaitResult(of: respondTask, "the approval.respond response")
         client.disconnect()
+        XCTAssertEqual(receipts, accepted ? [requestId].compactMap { $0 } : [])
         return (request, accepted)
     }
 
@@ -5680,6 +5685,9 @@ final class HermesClientTests: XCTestCase {
             questionId: nil
         )
         XCTAssertEqual(outcome, .accepted(remaining: nil))
+        guard case .jobPromptClosed("runtime-1", "srq-aaaaaaaaaaaa", false, true)? = events.last else {
+            return XCTFail("A local answer releases the matching job even without a cancel echo")
+        }
         let reply = try sentFrame(socket)
         XCTAssertEqual(reply["id"] as? String, "srq-aaaaaaaaaaaa")
         XCTAssertNil(reply["method"], "A response frame never carries a method")

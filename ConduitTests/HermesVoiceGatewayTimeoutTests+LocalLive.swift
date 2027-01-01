@@ -1638,6 +1638,88 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
     }
 
+    func testHeldProgressAfterAnswersAndReplay() async throws {
+        let fake = FakeVoiceJobBackend()
+        var backend = fake.backend
+        backend.respondToApproval = { _, _, _ in true }
+        backend.respondToClarify = { activity, _, _, _, _ in
+            var answered = activity
+            answered.questions[0].status = .answered
+            return answered
+        }
+        var clock = Date()
+        let supervisor = VoiceBackgroundJobSupervisor(backend: backend, pollInterval: .seconds(3_600))
+        supervisor.now = { clock }
+        supervisor.beginLiveCall()
+        supervisor.attachLiveThread(
+            VoiceThreadTarget(runtimeSessionID: "rt-call", storedSessionID: "st-call", title: "Call"),
+            receivesProgressNotes: true
+        )
+        _ = await supervisor.startJob(instructions: "Compare prices", profile: nil, joinsCall: false, onJobCreated: nil)
+        let sessionID = try XCTUnwrap(supervisor.jobs.first?.runtimeSessionID)
+        let jobID = try XCTUnwrap(supervisor.jobs.first?.id)
+        func start(_ name: String) {
+            supervisor.observe(.toolStart(sessionId: sessionID, toolName: name, toolInput: nil, toolID: name))
+        }
+        func due() {
+            clock = clock.addingTimeInterval(21)
+            supervisor.tellHeldProgress(jobID)
+            XCTAssertNil(supervisor.takePendingChatContext())
+        }
+        func receipt(_ kind: String, _ id: String) throws {
+            let frame: AnyCodable = .object([
+                "type": .string(kind + ".settled"), "session_id": .string(sessionID),
+                "payload": .object(["prompt_id": .string(id), "execution_generation": .number(1)])
+            ])
+            supervisor.observe(try XCTUnwrap(StreamEventParser.parse(params: frame)))
+        }
+        let question = ClarifyActivity(requestId: "q", question: "Which city?", choices: [])
+        // Exercise the scheduled check itself while a question is open.
+        clock = try XCTUnwrap(supervisor.jobs.first?.startedAt).addingTimeInterval(11.98)
+        start("web_search")
+        supervisor.observe(.clarify(sessionId: sessionID, activity: question))
+        clock = clock.addingTimeInterval(1)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(supervisor.takePendingChatContext())
+        _ = await supervisor.answerJobQuestion(jobID, answer: "London")
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("searching and browsing") == true)
+
+        start("terminal")
+        var approval = ApprovalActivity(sessionId: sessionID, requestId: "p", command: "make", description: "Build",
+                                        choices: nil, allowPermanent: false, smartDenied: false, status: .pending)
+        supervisor.observe(.approval(sessionId: sessionID, activity: approval))
+        supervisor.observe(.toolComplete(sessionId: sessionID, toolName: "web_search", toolOutput: nil))
+        try receipt("approval", "older")
+        due()
+        try receipt("approval", "p")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("running terminal commands") == true)
+        approval.status = .approved
+        supervisor.observe(.approval(sessionId: sessionID, activity: approval))
+        try receipt("approval", "p")
+        XCTAssertEqual(supervisor.jobs.first?.status, .running)
+        XCTAssertNil(supervisor.takePendingChatContext())
+
+        start("read_file")
+        var next = question
+        next.requestId = "q2"
+        supervisor.observe(.clarify(sessionId: sessionID, activity: next))
+        due()
+        try receipt("clarify", "q2")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(supervisor.takePendingChatContext()?.contains("inspecting files") == true)
+
+        start("edit_file")
+        approval.requestId = "p2"
+        approval.status = .pending
+        supervisor.observe(.approval(sessionId: sessionID, activity: approval))
+        due()
+        supervisor.observe(.approvalWithdrawn(sessionId: sessionID, requestId: "p2", reason: "resolved"))
+        supervisor.observe(.toolComplete(sessionId: sessionID, toolName: "edit_file", toolOutput: nil))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(supervisor.takePendingChatContext())
+    }
+
     /// Another tool's end leaves the held step alone, its own drops it, and a wait that ends
     /// while the step needs a yes tells it after the yes.
     func testAHeldStepOutlivesAnotherToolsEndAndAnApproval() async throws {

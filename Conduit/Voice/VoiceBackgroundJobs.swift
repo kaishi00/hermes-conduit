@@ -240,6 +240,10 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     /// The tool call `currentStep` names: tools can overlap, so another one's
     /// end says nothing about it.
     var currentStepToolID: String?
+    var currentStepToolName: String?
+    // Prompt identities only, never answer text. A replay of an answered
+    // prompt must not park the same step again.
+    var closedProgressPrompts: Set<String> = []
     /// Whether that tool call is over: a step is only told while it runs.
     var currentStepEnded = false
     /// When the last quiet background progress note went to the call.
@@ -1039,7 +1043,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             if resolved, jobs[index].status == .needsInput {
                 jobs[index].status = .running
                 // The wait can end while the step waits for this yes: Hermes only starts it once.
+                if let id = approval.requestId { jobs[index].closedProgressPrompts.insert("approval:" + id) }
                 if choice == "once" { tellHeldProgress(jobID) }
+                else { jobs[index].currentStepEnded = true }
             }
         }
         guard resolved else { return .expired }
@@ -1156,7 +1162,11 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         let next = HermesCallWaiting(clarify: after)?.openQuestion
         if next == nil, let index {
             jobs[index].waitingQuestion = nil
-            if jobs[index].status == .needsInput { jobs[index].status = .running }
+            if jobs[index].status == .needsInput {
+                jobs[index].status = .running
+                jobs[index].closedProgressPrompts.insert("clarify:" + clarify.requestId)
+                if after.status == .answered { tellHeldProgress(jobID) }
+            }
         }
         return .answered(
             choice: answer.map { HermesCallWaiting.answerLabel(for: $0, question: question) } ?? HermesCallWaiting.skippedLabel,
@@ -3944,9 +3954,32 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             return
         }
         var pendingProgressNote: ProgressNote?
+        // Stream and direct receipts can arrive in either order. Only the
+        // request still on this job can release its wait.
+        func closePrompt(_ id: String, approval: Bool, continues: Bool) {
+            guard liveCallReceivesProgressNotes, before.status == .needsInput,
+                  (approval ? before.waitingApproval?.requestId : before.waitingQuestion?.requestId) == id else { return }
+            jobs[index].closedProgressPrompts.insert((approval ? "approval:" : "clarify:") + id)
+            jobs[index].waitingApproval = nil
+            jobs[index].waitingQuestion = nil
+            jobs[index].status = .running
+            jobs[index].inputRequestDelivered = false
+            if !continues { jobs[index].currentStepEnded = true }
+        }
         switch event {
         case .messageStart, .messageDelta, .messageInterim, .reasoningDelta, .toolStart, .toolComplete:
-            if before.status == .needsInput || before.status == .starting {
+            // An overlapping tool finishing is not an answer to a prompt.
+            let unrelatedEnd: Bool
+            if case .toolComplete(_, let name, _, let id) = event {
+                if let id, let current = before.currentStepToolID {
+                    unrelatedEnd = current != id
+                } else {
+                    // Legacy completions have no ID. Only a distinct known
+                    // name proves this was another tool; ambiguity ends it.
+                    unrelatedEnd = !name.isEmpty && !(before.currentStepToolName ?? "").isEmpty && name != before.currentStepToolName
+                }
+            } else { unrelatedEnd = false }
+            if (!unrelatedEnd || !liveCallReceivesProgressNotes) && (before.status == .needsInput || before.status == .starting) {
                 jobs[index].status = .running
                 jobs[index].inputRequestDelivered = false
                 jobs[index].waitingApproval = nil
@@ -3956,20 +3989,39 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 let step = Self.progressStepLabel(forTool: toolName)
                 jobs[index].currentStep = step
                 jobs[index].currentStepToolID = toolID
+                jobs[index].currentStepToolName = toolName
                 jobs[index].currentStepEnded = false
                 pendingProgressNote = progressNoteIfDue(at: index)
-            } else if case .toolComplete(_, _, _, let toolID) = event,
-                      toolID == nil || before.currentStepToolID == nil || toolID == before.currentStepToolID {
+            } else if case .toolComplete = event, !unrelatedEnd {
+                progressNotes.removeAll { $0.jobID == before.id }
                 // Over before it was told: no longer what Hermes is doing.
                 jobs[index].currentStepEnded = true
                 heldProgressChecks.removeValue(forKey: before.id)?.cancel()
             }
+        case .jobPromptClosed(_, let id, let approval, let continues):
+            closePrompt(id, approval: approval, continues: continues)
+        case .approvalWithdrawn(_, let id, let reason):
+            closePrompt(id, approval: true, continues: reason == "resolved")
+        case .clarifyExpire(_, let id, let reason):
+            closePrompt(id, approval: false, continues: reason == "resolved")
         case .approval(_, let activity):
+            if liveCallReceivesProgressNotes, let id = activity.requestId {
+                if before.closedProgressPrompts.contains("approval:" + id) { return }
+                if activity.status == .approved || activity.status == .rejected || activity.status == .expired {
+                    closePrompt(id, approval: true, continues: activity.status == .approved)
+                    break
+                }
+            }
             jobs[index].status = .needsInput
             jobs[index].inputRequestDelivered = false
             jobs[index].waitingApproval = activity
             jobs[index].waitingQuestion = nil
         case .clarify(_, let activity):
+            if liveCallReceivesProgressNotes, before.closedProgressPrompts.contains("clarify:" + activity.requestId) { return }
+            if liveCallReceivesProgressNotes, activity.status == .answered || activity.status == .expired {
+                closePrompt(activity.requestId, approval: false, continues: activity.status == .answered)
+                break
+            }
             jobs[index].status = .needsInput
             jobs[index].inputRequestDelivered = false
             jobs[index].waitingApproval = nil
@@ -4035,6 +4087,19 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             jobs[index].status = .cancelled
         default:
             return
+        }
+        // An answer can arrive after the one-shot timer already fired. A
+        // settlement doesn't say what was chosen. Let a following tool end
+        // or replacement win before checking the still-current step.
+        if before.status == .needsInput, jobs[index].status == .running, liveCallReceivesProgressNotes,
+           !jobs[index].currentStepEnded, jobs[index].currentStep != nil, pendingProgressNote == nil {
+            let id = before.id
+            heldProgressChecks.removeValue(forKey: id)?.cancel()
+            heldProgressChecks[id] = Task { [weak self] in
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                self?.tellHeldProgress(id)
+            }
         }
         // A request that ended any other way takes no more follow-up.
         let settledID = !jobs[index].status.isActive ? jobs[index].id : nil
@@ -4420,7 +4485,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         }
         while !progressNotes.isEmpty {
             let note = progressNotes.removeFirst()
-            if isJobActive(note.jobID) {
+            if let job = job(note.jobID), job.status == .running, !job.currentStepEnded,
+               !job.isDetachedThreadTurn, job.currentStep == job.lastProgressNoteStep {
                 return (note.text, note.jobID)
             }
         }
@@ -4462,6 +4528,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
              .messageComplete(let id, _, _, _, _), .messageError(let id, _), .messageInterrupted(let id),
              .queuedMessageWithdrawn(let id, _),
              .toolStart(let id, _, _, _, _), .toolComplete(let id, _, _, _),
+             .approvalWithdrawn(let id, _, _), .clarifyExpire(let id, _, _), .jobPromptClosed(let id, _, _, _),
              .approval(let id, _), .clarify(let id, _), .inputPrompt(let id, _), .connection(let id, _):
             return id
         default:

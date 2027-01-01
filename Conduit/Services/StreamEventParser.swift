@@ -230,6 +230,12 @@ enum StreamEventParser {
             ) else { return nil }
             return .reviewSummary(sessionId: sessionId, activity: review)
 
+        case "approval.settled", "clarify.settled":
+            guard !sessionId.isEmpty, let id = payload?["prompt_id"]?.stringValue, !id.isEmpty else { return nil }
+            let reason = payload?["reason"]?.stringValue
+            return .jobPromptClosed(sessionId: sessionId, requestID: id, approval: type == "approval.settled",
+                                    continues: reason == nil || reason == "resolved")
+
         case "clarify", "clarify.request":
             guard let payload,
                   let clarify = MessageNormalizer.clarifyActivity(from: payload) else { return nil }
