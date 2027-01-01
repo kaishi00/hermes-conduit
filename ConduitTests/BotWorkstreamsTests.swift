@@ -2292,6 +2292,37 @@ extension BotModeTests {
         XCTAssertEqual(coordinated.manage, [.pin, .leaveAlone])
     }
 
+    func testAutomaticUpdatesPerHour() throws {
+        func read(_ raw: Any?) throws -> BotWorkSettings {
+            var response: [String: Any] = ["ok": true, "policy": "lookups", "max_running": 2, "coordination": "ask"]
+            response["auto_send_limit"] = raw
+            return try XCTUnwrap(BotWorkSettings(response: response))
+        }
+        let old = try read(8)
+        XCTAssertEqual(BotWorkSettings.autoSendLimits, [4, 8, 16, 32])
+        for limit in BotWorkSettings.autoSendLimits {
+            var edit = old
+            edit.autoSendLimit = limit
+            let saved = try read(limit)
+            XCTAssertEqual(saved.autoSendLimit, limit)
+            XCTAssertTrue(edit.confirmsAutoSendLimit(saved, from: old))
+            XCTAssertEqual(edit.change(from: old) as? [String: Int], limit == 8 ? [:] : ["auto_send_limit": limit])
+        }
+        var edit = old
+        edit.autoSendLimit = 32
+        XCTAssertFalse(edit.confirmsAutoSendLimit(old, from: old))
+        for bad: Any? in [nil, true, 4.5, "16", 24] as [Any?] {
+            let unsupported = try read(bad)
+            XCTAssertNil(unsupported.autoSendLimit)
+            XCTAssertNil(edit.change(from: unsupported)["auto_send_limit"])
+            XCTAssertFalse(edit.confirmsAutoSendLimit(unsupported, from: old))
+        }
+        var unrelated = old
+        unrelated.maxRunning = 3
+        XCTAssertNil(unrelated.change(from: old)["auto_send_limit"])
+        XCTAssertTrue(unrelated.confirmsAutoSendLimit(edit, from: old))
+    }
+
     // Watch budgets: Edit Bot > Work > Coordination's optional hourly limits
     // (reads 1...240 and wakeups 1...120) from a plugin that sends a valid pair.
 

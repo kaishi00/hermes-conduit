@@ -65659,6 +65659,182 @@
         }
       }
     },
+    "Automatic Updates per Hour" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatische Updates pro Stunde"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic Updates per Hour"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizaciones automáticas por hora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mises à jour automatiques par heure"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pembaruan otomatis per jam"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornamenti automatici all’ora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1時間あたりの自動更新数"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시간당 자동 업데이트 수"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatyczne aktualizacje na godzinę"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizações automáticas por hora"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автоматические обновления в час"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat başına otomatik güncelleme"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小时自动更新次数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每小時自動更新次數"
+          }
+        }
+      }
+    },
+    "Each workstream can receive this many automatic updates in any hour (default: 8). Your messages don’t count. Higher limits can use more tokens and let loops run longer." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So viele automatische Updates kann jeder Workstream innerhalb einer Stunde erhalten (Standard: 8). Deine Nachrichten zählen nicht. Höhere Limits können mehr Tokens verbrauchen und Schleifen länger laufen lassen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each workstream can receive this many automatic updates in any hour (default: 8). Your messages don’t count. Higher limits can use more tokens and let loops run longer."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada flujo de trabajo puede recibir esta cantidad de actualizaciones automáticas en cualquier período de una hora (por defecto: 8). Tus mensajes no cuentan. Un límite mayor puede consumir más tokens y prolongar los bucles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque flux de travail peut recevoir ce nombre de mises à jour automatiques sur une heure glissante (8 par défaut). Vos messages ne comptent pas. Une limite plus élevée peut consommer plus de jetons et prolonger les boucles."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setiap alur kerja dapat menerima pembaruan otomatis sebanyak ini dalam rentang satu jam mana pun (default: 8). Pesan Anda tidak dihitung. Batas lebih tinggi dapat memakai lebih banyak token dan memperpanjang perulangan."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni flusso di lavoro può ricevere questo numero di aggiornamenti automatici in qualsiasi intervallo di un’ora (predefinito: 8). I tuoi messaggi non contano. Limiti più alti possono consumare più token e prolungare i cicli."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各ワークストリームが任意の1時間に受け取れる自動更新の上限です（初期値：8）。あなたのメッセージは含みません。上限を上げるとトークンの消費が増え、ループが長引くことがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "각 작업 스트림이 임의의 1시간 동안 받을 수 있는 자동 업데이트 수입니다(기본값: 8). 직접 보낸 메시지는 제외됩니다. 한도를 높이면 토큰 사용량이 늘고 반복이 길어질 수 있습니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Każdy wątek pracy może otrzymać tyle automatycznych aktualizacji w dowolnym okresie godziny (domyślnie 8). Twoje wiadomości nie są wliczane. Wyższy limit może zwiększyć zużycie tokenów i wydłużyć działanie pętli."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada fluxo de trabalho pode receber esta quantidade de atualizações automáticas em qualquer período de uma hora (padrão: 8). Suas mensagens não contam. Limites maiores podem consumir mais tokens e prolongar os ciclos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Столько автоматических обновлений может получить каждый рабочий поток за любой час (по умолчанию 8). Ваши сообщения не учитываются. Чем выше лимит, тем больше токенов может расходоваться и тем дольше могут длиться циклы."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her iş akışı herhangi bir saatlik sürede bu kadar otomatik güncelleme alabilir (varsayılan: 8). Mesajlarınız sayılmaz. Daha yüksek sınırlar daha fazla token harcanmasına ve döngülerin uzamasına neden olabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个工作流在任意一小时内最多可收到这么多次自动更新（默认 8 次）。你发送的消息不计入。提高上限可能会消耗更多令牌，让循环持续更久。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個工作流程在任一小時內最多可收到這麼多次自動更新（預設 8 次）。你傳送的訊息不計入。提高上限可能會消耗更多權杖，讓迴圈持續更久。"
+          }
+        }
+      }
+    },
     "Watch Budget" : {
       "localizations" : {
         "de" : {
