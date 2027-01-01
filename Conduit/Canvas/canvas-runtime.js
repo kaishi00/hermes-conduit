@@ -701,12 +701,17 @@
     var currentDoc = null;
     var currentLayout = null;
     var cam = { x: 0, y: 0, zoom: 1 };
+    var hasFitted = false;
+    var lastCameraKey = null;
     var drag = null;
 
     container.style.position = "relative";
     container.style.overflow = "hidden";
     container.style.touchAction = "none";
     container.style.background = light ? "#F8FAFC" : "#0B0F17";
+    if (!container.hasAttribute("tabindex")) container.setAttribute("tabindex", "0");
+    container.setAttribute("role", "application");
+    container.setAttribute("aria-label", opts.label || "Conduit Canvas");
 
     var stage = document.createElement("div");
     stage.style.width = "100%";
@@ -768,14 +773,23 @@
     }
 
     function update(doc) {
+      var prevId = currentDoc ? currentDoc.id : null;
       currentDoc = doc;
       currentLayout = computeLayout(doc);
+      if (doc && doc.title) container.setAttribute("aria-label", "Conduit Canvas: " + doc.title);
       var svgStr = renderSvg(doc, { light: light, layoutResult: currentLayout, width: Math.round(currentLayout.bounds.w), height: Math.round(currentLayout.bounds.h) });
       stage.innerHTML = svgStr;
-      if (doc && doc.camera) {
+      var camKey = doc && doc.camera ? JSON.stringify(doc.camera) : null;
+      if (!hasFitted || (doc && doc.id !== prevId)) {
+        hasFitted = true;
+        lastCameraKey = camKey;
+        if (doc && doc.camera) applyCamera(doc.camera);
+        else fitBounds({ x: 0, y: 0, w: currentLayout.bounds.w, h: currentLayout.bounds.h });
+      } else if (camKey && camKey !== lastCameraKey) {
+        lastCameraKey = camKey;
         applyCamera(doc.camera);
       } else {
-        fitBounds({ x: 0, y: 0, w: currentLayout.bounds.w, h: currentLayout.bounds.h });
+        applyTransform(true);
       }
     }
 
@@ -818,14 +832,33 @@
     function onWheel(ev) {
       ev.preventDefault();
       var factor = ev.deltaY < 0 ? 1.09 : 0.92;
-      cam.zoom = clamp(cam.zoom * factor, 0.2, 3.0);
+      var nextZoom = clamp(cam.zoom * factor, 0.2, 3.0);
+      var ratio = nextZoom / cam.zoom;
+      var rect = container.getBoundingClientRect();
+      var px = ev.clientX - rect.left;
+      var py = ev.clientY - rect.top;
+      cam.x = Math.round(px - (px - cam.x) * ratio);
+      cam.y = Math.round(py - (py - cam.y) * ratio);
+      cam.zoom = nextZoom;
       applyTransform(true);
+    }
+
+    function onKeyDown(ev) {
+      var step = ev.shiftKey ? 90 : 40;
+      if (ev.key === "ArrowLeft") { cam.x += step; applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "ArrowRight") { cam.x -= step; applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "ArrowUp") { cam.y += step; applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "ArrowDown") { cam.y -= step; applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "+" || ev.key === "=") { cam.zoom = clamp(cam.zoom * 1.15, 0.2, 3.0); applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "-") { cam.zoom = clamp(cam.zoom / 1.15, 0.2, 3.0); applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "0" || ev.key === "Enter") { applyCamera({ mode: "fit" }); ev.preventDefault(); }
     }
 
     container.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     container.addEventListener("wheel", onWheel, { passive: false });
+    container.addEventListener("keydown", onKeyDown);
 
     function exportSvg() {
       return currentDoc ? renderSvg(currentDoc, { light: light, layoutResult: currentLayout }) : "";
@@ -868,6 +901,7 @@
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       container.removeEventListener("wheel", onWheel);
+      container.removeEventListener("keydown", onKeyDown);
     }
 
     return { update: update, applyCamera: applyCamera, exportSvg: exportSvg, exportPng: exportPng, destroy: destroy };
