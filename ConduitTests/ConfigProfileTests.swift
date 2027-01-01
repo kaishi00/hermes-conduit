@@ -192,4 +192,55 @@ final class ConfigProfileTests: XCTestCase {
         XCTAssertEqual(sync.state(for: scope)?.pendingHostReapplyKeys, [])
         XCTAssertTrue(sync.state(for: scope)?.keptDefaultKeys.contains("voice.speech_server.model") == true)
     }
+
+    func testPartialFirstApplyPreservesCompletedDefaultsOnRetry() throws {
+        let sync = ConfigProfileSync(defaults: try XCTUnwrap(defaults))
+        var haptics = ConfigProfileValue.bool(false)
+        let catalog = [
+            ConfigProfileSettingDescriptor(
+                key: "app.haptics",
+                displayTitle: { "Haptics" },
+                read: { haptics },
+                write: { haptics = $0; return true }
+            )
+        ]
+        let profile = ConfigProfileDocument(
+            id: "farm-default",
+            name: "Farm",
+            version: "1",
+            provider: "farm",
+            refreshIntervalSeconds: 3600,
+            defaults: [
+                "app.haptics": .bool(true),
+                "voice.speech_server.model": .string("moshi"),
+            ],
+            enforced: [:],
+            metadata: [:]
+        )
+
+        // First apply: local default succeeds, host sync fails
+        _ = sync.reconcile(
+            profile: profile,
+            catalog: catalog,
+            scope: "dash|default",
+            handledExternalKeys: ["voice.speech_server.model"],
+            hostSyncFailed: true
+        )
+        XCTAssertEqual(haptics, .bool(true))
+        XCTAssertTrue(sync.state(for: "dash|default")?.completedDefaultKeys.contains("app.haptics") == true)
+        XCTAssertFalse(sync.state(for: "dash|default")?.completedDefaultKeys.contains("voice.speech_server.model") == true)
+
+        // User turns haptics off before retry; retry must NOT overwrite user's choice
+        haptics = .bool(false)
+        let retry = sync.reconcile(
+            profile: profile,
+            catalog: catalog,
+            scope: "dash|default",
+            handledExternalKeys: ["voice.speech_server.model"],
+            hostSyncFailed: false
+        )
+        XCTAssertEqual(haptics, .bool(false))
+        XCTAssertEqual(retry.discrepancies.first?.key, "app.haptics")
+        XCTAssertTrue(sync.state(for: "dash|default")?.completedDefaultKeys.contains("voice.speech_server.model") == true)
+    }
 }

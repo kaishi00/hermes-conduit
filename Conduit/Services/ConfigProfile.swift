@@ -207,6 +207,10 @@ struct ConfigProfileScopeState: Equatable, Codable {
     /// Host-side default keys queued for re-application via `/api/config`
     /// after the user taps "Re-apply default".
     var pendingHostReapplyKeys: [String] = []
+    /// Default keys whose initial/version-introduced application has already
+    /// completed, so partial-failure retries never overwrite user changes to
+    /// already-completed defaults and unfinished defaults stay retryable.
+    var completedDefaultKeys: [String] = []
 }
 
 /// One extensible setting entry that a Configuration Profile can read and write.
@@ -387,8 +391,10 @@ final class ConfigProfileSync: ObservableObject {
             }
         }
 
-        // 2. Default settings: applied on first onboarding (or newly added key on version bump).
-        // On subsequent checks, drift is reported as a discrepancy without clobbering user choice.
+        // 2. Default settings: applied when not yet completed for this scope
+        //    (initial onboarding, newly added key on version bump, or retry of
+        //    a previously failed default). Already-completed defaults preserve
+        //    user overrides and surface discrepancies.
         for key in profile.defaults.keys.sorted() {
             guard profile.enforced[key] == nil else { continue }
             guard let expected = profile.defaults[key] else { continue }
@@ -402,12 +408,19 @@ final class ConfigProfileSync: ObservableObject {
             let matches = current.map { $0.roughlyEquals(expected) } ?? false
             if matches {
                 scopeState.keptDefaultKeys.removeAll { $0 == key }
+                if !scopeState.completedDefaultKeys.contains(key) {
+                    scopeState.completedDefaultKeys.append(key)
+                }
                 continue
             }
+            let alreadyCompleted = scopeState.completedDefaultKeys.contains(key)
             let isNewDefaultKey = isVersionChange && previousDefaults[key] == nil
-            if isFirstApply || isNewDefaultKey {
+            if !alreadyCompleted || isNewDefaultKey {
                 if descriptor.write(expected) {
                     appliedKeys.append(key)
+                    if !scopeState.completedDefaultKeys.contains(key) {
+                        scopeState.completedDefaultKeys.append(key)
+                    }
                 } else {
                     ignoredKeys.append(key)
                 }
@@ -423,6 +436,17 @@ final class ConfigProfileSync: ObservableObject {
                     expectedDisplay: descriptor.displayValue(expected),
                     actualDisplay: current.map(descriptor.displayValue) ?? AppLocalization.string("Unset", table: .settings)
                 ))
+            }
+        }
+
+        // Mark successfully handled/applied external (host) defaults as completed
+        // so failed host defaults stay retryable while succeeded ones are not
+        // re-applied over later user changes.
+        if !hostSyncFailed {
+            for key in profile.defaults.keys where handledExternalKeys.contains(key) {
+                if !scopeState.completedDefaultKeys.contains(key) {
+                    scopeState.completedDefaultKeys.append(key)
+                }
             }
         }
 

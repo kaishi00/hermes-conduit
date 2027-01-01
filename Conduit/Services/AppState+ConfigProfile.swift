@@ -80,8 +80,12 @@ extension AppState {
                 hostResult = await applyHostVoiceProfileKeys(
                     document: document,
                     previousProfile: priorState?.lastProfile,
+                    completedDefaultKeys: Set(priorState?.completedDefaultKeys ?? []),
                     keptDefaultKeys: priorState?.keptDefaultKeys ?? [],
-                    pendingReapplyKeys: Set(priorState?.pendingHostReapplyKeys ?? []),
+                    currentPendingReapplyKeys: { [weak self] in
+                        Set(self?.configProfile.state(for: scope)?.pendingHostReapplyKeys ?? [])
+                    },
+                    isStillCurrent: isStillCurrent,
                     bridge: bridge,
                     profileName: profileName,
                     isFirstApply: isFirstApply
@@ -326,8 +330,10 @@ extension AppState {
     private func applyHostVoiceProfileKeys(
         document: ConfigProfileDocument,
         previousProfile: ConfigProfileDocument?,
+        completedDefaultKeys: Set<String>,
         keptDefaultKeys: [String],
-        pendingReapplyKeys: Set<String>,
+        currentPendingReapplyKeys: @escaping @MainActor () -> Set<String>,
+        isStillCurrent: @escaping @MainActor () -> Bool,
         bridge: DashboardTicketBridge,
         profileName: String,
         isFirstApply: Bool
@@ -336,6 +342,10 @@ extension AppState {
         guard let config = try? await bridge.requestJSON(path: configPath, method: "GET") else {
             return HostVoiceProfileResult(failed: true)
         }
+        guard isStillCurrent() else {
+            return HostVoiceProfileResult(failed: false)
+        }
+        let livePendingReapply = currentPendingReapplyKeys()
         let voice = config["voice"] as? [String: Any] ?? [:]
         let currentSpeech = voice["speech_server"] as? [String: Any] ?? [:]
         let currentLocalLive = (voice["local_live"] as? [String: Any])?["front_model"] as? [String: Any] ?? [:]
@@ -374,9 +384,10 @@ extension AppState {
             let matches = existing.map { $0.roughlyEquals(value) } ?? false
             if matches { return }
 
+            let notYetCompleted = !enforced && !completedDefaultKeys.contains(key)
             let isNewDefault = !enforced && isVersionChange && previousDefaults[key] == nil
-            let isRequestedReapply = !enforced && pendingReapplyKeys.contains(key)
-            if enforced || isFirstApply || isNewDefault || isRequestedReapply {
+            let isRequestedReapply = !enforced && livePendingReapply.contains(key)
+            if enforced || notYetCompleted || isNewDefault || isRequestedReapply {
                 if isSpeech { speechPatch[field] = value.json } else { frontPatch[field] = value.json }
                 applied.append(key)
                 if enforced && !isFirstApply {
@@ -415,6 +426,11 @@ extension AppState {
 
         guard !speechPatch.isEmpty || !frontPatch.isEmpty else {
             return HostVoiceProfileResult(appliedKeys: [], discrepancies: discrepancies, failed: false)
+        }
+        // Re-validate immediately before PUT so a concurrent "Keep mine" or newer
+        // sync generation can never be overwritten by a stale in-flight write.
+        guard isStillCurrent() else {
+            return HostVoiceProfileResult(appliedKeys: [], discrepancies: [], failed: false)
         }
         var voicePatch: [String: Any] = [:]
         if !speechPatch.isEmpty { voicePatch["speech_server"] = speechPatch }
