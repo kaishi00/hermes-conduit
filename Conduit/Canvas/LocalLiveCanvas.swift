@@ -632,12 +632,12 @@ struct LiveCanvasScreen: View {
                         } else {
                             Text(verbatim: "\(canvas.title) · r\(canvas.revision)")
                         }
-                    }.font(.headline).lineLimit(1)
+                    }.scaledFont(.headline).lineLimit(1)
                     Text(canvas.status.isEmpty ? AppLocalization.string("Shared Canvas") : canvas.status)
-                        .font(.caption).foregroundStyle(.secondary)
+                        .scaledFont(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Label(String(describing:call.phase).capitalized,systemImage:"waveform").font(.subheadline.bold()).foregroundStyle(.mint)
+                Label(String(describing:call.phase).capitalized,systemImage:"waveform").scaledFont(.subheadline.bold()).foregroundStyle(.mint)
                 if wide { controls }
             }
             if let link = canvas.selectedLink {
