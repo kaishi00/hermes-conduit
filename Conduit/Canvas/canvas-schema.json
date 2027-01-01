@@ -89,7 +89,7 @@
   },
   "tool": {
     "name": "conduit_canvas",
-    "description": "Open, edit, navigate, snapshot, undo/redo, or export a live shared vector canvas visible to the user on iOS and Desktop. Supports concurrent edits from both live voice and Hermes via rev-based auto-rebased commits.",
+    "description": "Open and edit a live shared vector canvas in Conduit. Supports concurrent voice and Hermes edits, viewport control, snapshots, undo/redo, and PNG/Live Page export.",
     "parameters": {
       "type": "object",
       "properties": {
