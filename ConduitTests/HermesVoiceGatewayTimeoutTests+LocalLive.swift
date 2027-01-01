@@ -1743,6 +1743,8 @@ extension HermesVoiceGatewayTimeoutTests {
         supervisor.tellHeldProgress(jobID)
         XCTAssertNil(supervisor.takePendingChatContext())
         supervisor.observe(.jobPromptClosed(sessionId: sessionID, requestID: "deny", approval: true, continues: false))
+        // A second local send lost the race; its cleanup cannot undo the first.
+        supervisor.observe(.jobDenialPending(sessionId: sessionID, requestID: "deny", pending: false))
         supervisor.tellHeldProgress(jobID)
         XCTAssertNil(supervisor.takePendingChatContext())
         supervisor.observe(.toolComplete(sessionId: sessionID, toolName: "terminal", toolOutput: nil))

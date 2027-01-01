@@ -241,6 +241,8 @@ struct VoiceBackgroundJob: Identifiable, Equatable {
     /// end says nothing about it.
     var currentStepToolID: String?
     var currentStepToolName: String?
+    // Even two consecutive ID-less calls with identical labels are different steps.
+    var progressStepID = UUID()
     // Prompt identities only, never answer text. A replay of an answered
     // prompt must not park the same step again.
     var closedProgressPrompts: Set<String> = []
@@ -668,8 +670,9 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// Replaceable progress notes for active background jobs, kept separate
     /// from `chatNotes` so job progress never evicts photo/screenshot context
     /// and settles/clears with the job or call.
-    private struct ProgressNote {
+    struct ProgressNote {
         let jobID: UUID
+        let stepID: UUID
         let text: String
     }
     static let progressNoteInitialDelaySeconds: TimeInterval = 12
@@ -1051,7 +1054,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 jobs[index].status = .running
                 // The wait can end while the step waits for this yes: Hermes only starts it once.
                 if let id = approval.requestId { jobs[index].closedProgressPrompts.insert("approval:" + id) }
-                if choice == "once" { tellHeldProgress(jobID) }
+                if choice == "once" {
+                    jobs[index].uncertainApproval = nil
+                    tellHeldProgress(jobID)
+                }
                 else if approval.requestId == nil { jobs[index].currentStepEnded = true }
             }
         }
@@ -3967,7 +3973,10 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             guard liveCallReceivesProgressNotes else { return }
             if approval, before.uncertainApproval == id, let continues {
                 jobs[index].uncertainApproval = nil
-                if !continues { jobs[index].progressDenial = id }
+                if !continues {
+                    jobs[index].progressDenial = id
+                    progressNotes.removeAll { $0.jobID == before.id }
+                }
                 return
             }
             guard before.status == .needsInput,
@@ -3978,7 +3987,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
             jobs[index].status = .running
             jobs[index].inputRequestDelivered = false
             if approval {
-                if continues == nil { jobs[index].uncertainApproval = id }
+                jobs[index].uncertainApproval = continues == nil ? id : nil
                 if continues == false { jobs[index].progressDenial = id }
             } else if continues == false { jobs[index].currentStepEnded = true }
         }
@@ -4007,6 +4016,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
                 jobs[index].currentStep = step
                 jobs[index].currentStepToolID = toolID
                 jobs[index].currentStepToolName = toolName
+                jobs[index].progressStepID = UUID()
                 jobs[index].progressDenial = nil
                 jobs[index].uncertainApproval = nil
                 jobs[index].currentStepEnded = false
@@ -4312,7 +4322,8 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
     /// told that step yet and the wait is over. Before that the step is
     /// looked at again when the wait ends: one long step sends nothing more.
     private func releaseUnconfirmedDenial(_ jobID: UUID, _ id: String?) {
-        guard let id, let index = jobs.firstIndex(where: { $0.id == jobID }), jobs[index].progressDenial == id else { return }
+        guard let id, let index = jobs.firstIndex(where: { $0.id == jobID }), jobs[index].progressDenial == id,
+              jobs[index].waitingApproval?.requestId == id || jobs[index].uncertainApproval == id else { return }
         jobs[index].progressDenial = nil
         tellHeldProgress(jobID)
     }
@@ -4342,7 +4353,7 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         // never makes it a yes, even if the tool has not yet ended.
         let text = job.uncertainApproval == nil ? Self.backgroundProgressPrompt(title: job.title, step: step)
             : "[Background progress only — do not speak or interrupt. Hermes job \"\(job.title)\" last reported: \(step). No completion received. The approval outcome is unknown; do not assume permission or execution.]"
-        return ProgressNote(jobID: job.id, text: text)
+        return ProgressNote(jobID: job.id, stepID: job.progressStepID, text: text)
     }
 
     /// The wait is over for a step held back by it: told if it still runs.
@@ -4522,29 +4533,40 @@ final class VoiceBackgroundJobSupervisor: ObservableObject, VoiceBackgroundJobHa
         "[Background progress only — do not speak or interrupt the user for this note. Hermes job \"\(title)\" is currently \(step). Use this only if the user asks how it's going or adds details for it.]"
     }
 
-    /// Removes and returns the oldest exchange or active progress note
-    /// waiting for the call, carrying `progressJobID` when the note came from
-    /// an active job's tool step so idle queues can drop it if the job
-    /// settles before sending.
-    func takePendingChatContextNote() -> (text: String, progressJobID: UUID?)? {
-        if !chatNotes.isEmpty {
-            let note = chatNotes.removeFirst()
-            if let uri = note.screenshotURI { screenshotNotesHeard[uri] = true }
-            return (note.text, nil)
-        }
+    func takePendingChatOnly() -> String? {
+        guard !chatNotes.isEmpty else { return nil }
+        let note = chatNotes.removeFirst()
+        if let uri = note.screenshotURI { screenshotNotesHeard[uri] = true }
+        return note.text
+    }
+
+    // Leave progress here until the actual idle send. A prompt, completion
+    // or replacement during that wait can still withdraw it by identity.
+    var hasPendingJobProgress: Bool { !progressNotes.isEmpty }
+
+    private func isCurrentProgress(_ note: ProgressNote) -> Bool {
+        guard liveCallReceivesProgressNotes, let job = job(note.jobID) else { return false }
+        return job.status == .running && !job.currentStepEnded && !job.isDetachedThreadTurn
+            && job.progressDenial == nil && job.progressStepID == note.stepID
+    }
+
+    func takeJobProgress() -> ProgressNote? {
         while !progressNotes.isEmpty {
             let note = progressNotes.removeFirst()
-            if let job = job(note.jobID), job.status == .running, !job.currentStepEnded,
-               !job.isDetachedThreadTurn, job.currentStep == job.lastProgressNoteStep {
-                return (note.text, note.jobID)
-            }
+            if isCurrentProgress(note) { return note }
         }
         return nil
     }
 
-    /// Removes and returns the oldest exchange waiting for the call.
+    func retryJobProgress(_ notes: [ProgressNote]) {
+        for note in notes.reversed() where isCurrentProgress(note) {
+            guard !progressNotes.contains(where: { $0.jobID == note.jobID }) else { continue }
+            progressNotes.insert(note, at: 0)
+        }
+    }
+
     func takePendingChatContext() -> String? {
-        takePendingChatContextNote()?.text
+        takePendingChatOnly() ?? takeJobProgress()?.text
     }
 
     static let maximumTypedCharacters = 2_000

@@ -1887,7 +1887,7 @@ final class GeminiLiveConversationController: ObservableObject {
     }
 
     private var hasPendingIdleSends: Bool {
-        !pendingTextTurns.isEmpty || !pendingContextNotes.isEmpty || !heldOutcomes.isEmpty
+        !pendingTextTurns.isEmpty || !pendingContextNotes.isEmpty || !heldOutcomes.isEmpty || tools.hasPendingJobProgress
             || (deferredJobNoticeCheck && hasUserSpoken) || workClaim.isWaiting
     }
 
@@ -1990,18 +1990,15 @@ final class GeminiLiveConversationController: ObservableObject {
     /// fails is retried whole, ahead of newer ones, on this call; a call that
     /// ended drops it.
     private func sendPendingContextNotes(on session: GeminiLiveSessionControlling) {
-        guard !pendingContextNotes.isEmpty else { return }
-        let rawNotes = pendingContextNotes
-        pendingContextNotes = []
-        let notes = rawNotes.filter { tools.isContextNoteCurrent($0) }
+        let progress = tools.takeJobProgress()
+        let chat = pendingContextNotes
+        let notes = chat + progress.map(\.text)
         guard !notes.isEmpty else { return }
-        session.send(.contextNote(notes.joined(separator: "\n\n")), onSent: { [weak self] in
-            self?.tools.contextNotesSent(notes)
-        }, onFailure: { [weak self, weak session] in
+        pendingContextNotes = []
+        session.send(.contextNote(notes.joined(separator: "\n\n")), onFailure: { [weak self, weak session] in
             guard let self, self.isActive, self.endRequestedAt == nil, let session, self.session === session else { return }
-            let stillCurrent = notes.filter { self.tools.isContextNoteCurrent($0) }
-            guard !stillCurrent.isEmpty else { return }
-            self.pendingContextNotes.insert(contentsOf: stillCurrent, at: 0)
+            self.tools.retryJobProgress(progress)
+            self.pendingContextNotes.insert(contentsOf: chat, at: 0)
             self.scheduleIdleFlush()
         })
     }
