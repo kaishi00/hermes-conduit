@@ -73,6 +73,14 @@ final class LocalLiveClient: LocalLiveConnecting {
         return SpeechServerVoiceStatus(response: response, dashboardBaseURL: dashboardBaseURL())
     }
 
+    func videoPermission() async -> Bool {
+        let path = DashboardPath.withProfile(LocalLiveProtocol.statusPath + "?video_only=true",
+                                             profile: profile(), parameter: profileParameter())
+        guard let result = try? await request(path, "GET", nil, 3_000),
+              let video = result["video"] as? NSNumber, CFGetTypeID(video) == CFBooleanGetTypeID() else { return false }
+        return video.boolValue
+    }
+
     func socketRequest() async throws -> URLRequest {
         let ticket = try await mintTicket()
         return try await makeSocketRequest(LocalLiveProtocol.socketPath,

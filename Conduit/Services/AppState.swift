@@ -3166,10 +3166,14 @@ final class AppState: ObservableObject {
     /// The fast model's request for a picture, on the call screen until answered.
     let localLivePhotoRequests = LocalLivePhotoRequests()
     weak var activeLocalLiveSession: LocalLiveSession?
+    var localLiveVideoChanges: AnyCancellable?
     var localLiveVideoControllerCreated = false
     lazy var localLiveVideoController: LocalLiveVideoController = {
         localLiveVideoControllerCreated = true
         let video = LocalLiveVideoController()
+        video.mayStart = { [weak self] in
+            self?.localLiveVideoSupported == true && self?.activeLocalLiveSession?.isReady == true
+        }
         video.onStateChanged = { [weak self] active, source, label in
             self?.isLocalLiveVideoStreaming = active
             self?.activeLocalLiveSession?.sendLiveVideoState(active: active, source: source, label: label)
@@ -3198,6 +3202,8 @@ final class AppState: ObservableObject {
     ) async -> String? {
         let target = chosen ?? voicePhotoTarget
         let originatingSession = activeLocalLiveSession
+        let videoEpoch = originatingSession?.videoEpoch
+        let couldPin = originatingSession?.takesPhotos == true
         let originatingCallLookup = localLivePersonaLookup
         guard let thread = target.callThread else {
             return AppLocalization.string("The photo goes to the call's chat. Ask for something first, so the call has a chat, then add it.", table: .voice)
@@ -3254,10 +3260,11 @@ final class AppState: ObservableObject {
             return AppLocalization.string("Conduit couldn't save the photo. Try again.", table: .voice)
         }
         guard isSameOriginatingCall() else { return nil }
+        guard couldPin, originatingSession?.videoEpoch == videoEpoch else { return nil }
         if let frame, originatingSession?.sendPinnedVideoFrame(frame, source: "camera") == true {
             onPinned?()
+            if let note { originatingSession?.sendAgentNote(note) }
         }
-        if let note { originatingSession?.sendAgentNote(note) }
         return nil
     }
 
@@ -3444,7 +3451,7 @@ final class AppState: ObservableObject {
             makeSession: { [weak self] in
                 let session = LocalLiveSession(client: client)
                 self?.activeLocalLiveSession = session
-                session.supportsVideo = { [weak self] in self?.localLiveVideoSupported == true }
+                self?.observeLocalLiveVideo(session, client: client)
                 session.onTrace = { LiveCallTrace.shared.note($0) }
                 // The greeting setting, said by the speech server itself:
                 // Hermes isn't asked, so "own words" is a short fixed line.
@@ -3530,16 +3537,6 @@ final class AppState: ObservableObject {
             }
             if self.localLiveController.isMicrophoneMuted {
                 self.activeLocalLiveSession?.sendLiveAudioState(muted: true)
-            }
-            if self.localLiveVideoControllerCreated, self.localLiveVideoController.isStreaming {
-                self.activeLocalLiveSession?.sendLiveVideoState(
-                    active: true,
-                    source: "camera",
-                    label: self.localLiveVideoController.cameraLabel
-                )
-                if let jpeg = self.localLiveVideoController.latestFrameJPEG {
-                    self.activeLocalLiveSession?.sendLiveVideoFrame(jpeg, source: "camera")
-                }
             }
         }
         controller.startsMuted = { [weak self] in self?.consumeLiveCallStartsMuted(for: .localLive) ?? false }

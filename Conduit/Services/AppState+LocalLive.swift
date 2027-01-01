@@ -85,12 +85,10 @@ extension AppState {
                 if self.localLivePersonaLookup == lookup {
                     self.localLiveWebLookUps = webLookUps
                     self.localLivePersonality = self.voiceCallProfile == profile ? persona : nil
-                    self.localLiveVideoSupported = currentStatus.video
                 }
                 await hostTools
             } else if self.localLivePersonaLookup == lookup {
                 self.localLivePersonality = nil
-                self.localLiveVideoSupported = currentStatus.video
             }
             return .available(model: currentStatus.modelName)
         }
@@ -214,6 +212,33 @@ extension AppState {
             let request = URLRequest(url: url).applyingProxyHeaders(cloudflare: bridge.cloudflareAccess)
             return try await bridge.requestAuthorizer.authorizeUpgrade(request)
         })
+    }
+
+    private var localLiveVideoScope: HermesVoiceConfigurationService.VideoScope? {
+        guard let callBridge else { return nil }
+        return .init(bridge: ObjectIdentifier(callBridge), profile: voiceCallSpeakerProfile)
+    }
+
+    func observeLocalLiveVideo(_ session: LocalLiveSession, client: LocalLiveClient) {
+        session.supportsVideo = { [weak self, weak session] in
+            guard let self, let session, self.activeLocalLiveSession === session else { return false }
+            return self.localLiveVideoSupported
+        }
+        session.readVideoPermission = { [weak self] in
+            guard let scope = self?.localLiveVideoScope,
+                  HermesVoiceConfigurationService.videoWrites[scope] == nil else { return false }
+            let allowed = await client.videoPermission()
+            return allowed && self?.localLiveVideoScope == scope && HermesVoiceConfigurationService.videoWrites[scope] == nil
+        }
+        session.onVideoPermission = { [weak self, weak session] allowed in
+            guard let self, let session, self.activeLocalLiveSession === session else { return }
+            self.localLiveVideoSupported = allowed
+            self.localLiveController.syncPictureSupport()
+        }
+        localLiveVideoChanges = HermesVoiceConfigurationService.videoChanged.sink { [weak self, weak session] scope in
+            guard self?.localLiveVideoScope == scope else { return }
+            session?.refreshVideoPermission()
+        }
     }
 
     /// Whether a Local Live call is running, without creating one.
