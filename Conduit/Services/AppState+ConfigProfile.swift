@@ -131,16 +131,22 @@ extension AppState {
 
     func reapplyConfigProfileDefaults(_ keys: [String]) {
         guard let scope = configProfileScope else { return }
+        configProfile.cancelInFlightSync()
         _ = configProfile.reapplyDefaults(keys: keys, scope: scope, catalog: configProfileCatalog)
         objectWillChange.send()
-        Task { await syncConfigProfile(force: true) }
+        configProfile.startSyncTask { [weak self] in
+            await self?.syncConfigProfile(force: true)
+        }
     }
 
     func keepConfigProfileDefaults(_ keys: [String]) {
         guard let scope = configProfileScope else { return }
+        configProfile.cancelInFlightSync()
         configProfile.keepCurrentDefaults(keys: keys, scope: scope)
         objectWillChange.send()
-        Task { await syncConfigProfile(force: true) }
+        configProfile.startSyncTask { [weak self] in
+            await self?.syncConfigProfile(force: true)
+        }
     }
 
     /// Extensible catalog of client settings a provider Configuration Profile
@@ -429,7 +435,7 @@ extension AppState {
         }
         // Re-validate immediately before PUT so a concurrent "Keep mine" or newer
         // sync generation can never be overwritten by a stale in-flight write.
-        guard isStillCurrent() else {
+        guard !Task.isCancelled, isStillCurrent() else {
             return HostVoiceProfileResult(appliedKeys: [], discrepancies: [], failed: false)
         }
         var voicePatch: [String: Any] = [:]

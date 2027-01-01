@@ -278,10 +278,24 @@ final class ConfigProfileSync: ObservableObject {
     @Published var lastError: String?
 
     private(set) var syncGeneration: UInt64 = 0
+    private var activeSyncTask: Task<Void, Never>?
 
     func nextSyncGeneration() -> UInt64 {
         syncGeneration &+= 1
         return syncGeneration
+    }
+
+    /// Cancels any in-flight profile sync task and advances the generation
+    /// synchronously so a stale host PUT cannot race with a user action.
+    func cancelInFlightSync() {
+        syncGeneration &+= 1
+        activeSyncTask?.cancel()
+        activeSyncTask = nil
+    }
+
+    func startSyncTask(_ operation: @escaping @MainActor () async -> Void) {
+        cancelInFlightSync()
+        activeSyncTask = Task { await operation() }
     }
 
     private let defaults: UserDefaults
@@ -351,6 +365,10 @@ final class ConfigProfileSync: ObservableObject {
 
         if isVersionChange {
             scopeState.keptDefaultKeys = []
+            // Prune completion markers for keys removed from defaults so a later
+            // re-introduction is treated as a fresh default and retried on failure.
+            let activeDefaults = Set(profile.defaults.keys)
+            scopeState.completedDefaultKeys.removeAll { !activeDefaults.contains($0) }
         }
 
         let previousDefaults = scopeState.lastProfile?.defaults ?? [:]
