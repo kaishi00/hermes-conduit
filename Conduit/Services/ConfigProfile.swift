@@ -267,6 +267,13 @@ final class ConfigProfileSync: ObservableObject {
     @Published var isChecking = false
     @Published var lastError: String?
 
+    private(set) var syncGeneration: UInt64 = 0
+
+    func nextSyncGeneration() -> UInt64 {
+        syncGeneration &+= 1
+        return syncGeneration
+    }
+
     private let defaults: UserDefaults
     private var states: [String: ConfigProfileScopeState]
 
@@ -318,6 +325,10 @@ final class ConfigProfileSync: ObservableObject {
         profile: ConfigProfileDocument,
         catalog: [ConfigProfileSettingDescriptor],
         scope: String,
+        additionalDiscrepancies: [ConfigProfileDiscrepancy] = [],
+        additionalAppliedKeys: [String] = [],
+        additionalIgnoredKeys: [String] = [],
+        hostSyncFailed: Bool = false,
         now: Date = Date()
     ) -> ConfigProfileReconcileOutcome {
         var scopeState = states[scope] ?? ConfigProfileScopeState()
@@ -332,15 +343,18 @@ final class ConfigProfileSync: ObservableObject {
         }
 
         let previousDefaults = scopeState.lastProfile?.defaults ?? [:]
-        var appliedKeys: [String] = []
-        var ignoredKeys: [String] = []
-        var discrepancies: [ConfigProfileDiscrepancy] = []
+        var appliedKeys: [String] = additionalAppliedKeys
+        var ignoredKeys: [String] = additionalIgnoredKeys
+        var discrepancies: [ConfigProfileDiscrepancy] = additionalDiscrepancies
+        var anyWriteFailed = hostSyncFailed
 
         // 1. Enforced settings: always applied; any drift after first apply notifies user.
         for key in profile.enforced.keys.sorted() {
             guard let expected = profile.enforced[key] else { continue }
             guard let descriptor = byKey[key] else {
-                ignoredKeys.append(key)
+                if !additionalAppliedKeys.contains(key) && !additionalDiscrepancies.contains(where: { $0.key == key }) {
+                    ignoredKeys.append(key)
+                }
                 continue
             }
             let current = descriptor.read()
@@ -360,6 +374,8 @@ final class ConfigProfileSync: ObservableObject {
                             actualDisplay: current.map(descriptor.displayValue) ?? AppLocalization.string("Unset", table: .settings)
                         ))
                     }
+                } else {
+                    anyWriteFailed = true
                 }
             }
         }
@@ -369,7 +385,9 @@ final class ConfigProfileSync: ObservableObject {
         for key in profile.defaults.keys.sorted() {
             guard let expected = profile.defaults[key] else { continue }
             guard let descriptor = byKey[key] else {
-                ignoredKeys.append(key)
+                if !additionalAppliedKeys.contains(key) && !additionalDiscrepancies.contains(where: { $0.key == key }) {
+                    ignoredKeys.append(key)
+                }
                 continue
             }
             let current = descriptor.read()
@@ -382,6 +400,8 @@ final class ConfigProfileSync: ObservableObject {
             if isFirstApply || isNewDefaultKey {
                 if descriptor.write(expected) {
                     appliedKeys.append(key)
+                } else {
+                    anyWriteFailed = true
                 }
             } else {
                 let kept = scopeState.keptDefaultKeys.contains(key)
@@ -399,15 +419,21 @@ final class ConfigProfileSync: ObservableObject {
         }
 
         let timestamp = now.timeIntervalSince1970
-        scopeState.appliedProfileID = profile.id
-        scopeState.appliedProfileVersion = profile.version
+        // Do not mark initial/version-changed defaults complete if a write failed,
+        // so failed defaults remain eligible for retry on the next check.
+        if !anyWriteFailed || !isFirstApply {
+            scopeState.appliedProfileID = profile.id
+            if !anyWriteFailed {
+                scopeState.appliedProfileVersion = profile.version
+            }
+        }
         if isFirstApply || isVersionChange || !appliedKeys.isEmpty {
             scopeState.appliedAt = timestamp
         }
         scopeState.lastCheckedAt = timestamp
         scopeState.lastProfile = profile
-        scopeState.appliedKeys = appliedKeys
-        scopeState.ignoredKeys = ignoredKeys
+        scopeState.appliedKeys = Array(Set(appliedKeys)).sorted()
+        scopeState.ignoredKeys = Array(Set(ignoredKeys)).sorted()
         scopeState.discrepancies = discrepancies
         states[scope] = scopeState
         persist()
@@ -419,8 +445,8 @@ final class ConfigProfileSync: ObservableObject {
         }
 
         return ConfigProfileReconcileOutcome(
-            appliedKeys: appliedKeys,
-            ignoredKeys: ignoredKeys,
+            appliedKeys: scopeState.appliedKeys,
+            ignoredKeys: scopeState.ignoredKeys,
             discrepancies: discrepancies,
             shouldNotifyUser: !visibleDiscrepancies.isEmpty
         )

@@ -21,11 +21,12 @@ extension AppState {
     }
 
     /// Periodic background check while Conduit is active (mirrors runNeedsYouPoll).
+    /// Wakes every 60 seconds and checks `shouldCheck(scope:)` so a newly fetched
+    /// profile with a shorter `refresh_interval_seconds` (e.g. 300s) is respected
+    /// without waiting for a stale 1-hour fallback sleep.
     func runConfigProfilePoll() async {
         while !Task.isCancelled {
-            let interval = configProfile.state(for: configProfileScope)?.lastProfile?.refreshIntervalSeconds ?? 3600
-            let sleepSeconds = max(300, min(86_400, interval))
-            try? await Task.sleep(for: .seconds(sleepSeconds))
+            try? await Task.sleep(for: .seconds(60))
             guard !Task.isCancelled else { break }
             await syncConfigProfile(force: false)
         }
@@ -44,14 +45,27 @@ extension AppState {
             return
         }
         let profileName = activeProfile
+        let generation = configProfile.nextSyncGeneration()
+        let isStillCurrent = { [weak self] () -> Bool in
+            guard let self else { return false }
+            return self.configProfile.syncGeneration == generation
+                && bridge === self.dashboardTicketBridge
+                && self.activeProfile == profileName
+                && self.configProfileScope == scope
+        }
+
         configProfile.isChecking = true
         configProfile.lastError = nil
-        defer { configProfile.isChecking = false }
+        defer {
+            if configProfile.syncGeneration == generation {
+                configProfile.isChecking = false
+            }
+        }
 
         let getPath = DashboardPath.withProfile(ConfigProfileSync.getPath, profile: profileName)
         do {
             let response = try await bridge.requestJSON(path: getPath, method: "GET")
-            guard bridge === dashboardTicketBridge, activeProfile == profileName else { return }
+            guard isStillCurrent() else { return }
 
             guard let document = ConfigProfileDocument.parse(from: response) else {
                 configProfile.markUnconfigured(scope: scope)
@@ -59,33 +73,31 @@ extension AppState {
                 return
             }
 
-            let hadPriorProfile = configProfile.state(for: scope)?.appliedProfileID != nil
-            var hostAppliedKeys: [String] = []
+            let priorState = configProfile.state(for: scope)
+            let isFirstApply = priorState?.appliedProfileID == nil
+            var hostResult = HostVoiceProfileResult()
             if Self.hasHostVoiceKeys(in: document) {
-                hostAppliedKeys = await applyHostVoiceProfileKeys(
+                hostResult = await applyHostVoiceProfileKeys(
                     document: document,
+                    previousProfile: priorState?.lastProfile,
+                    keptDefaultKeys: priorState?.keptDefaultKeys ?? [],
                     bridge: bridge,
                     profileName: profileName,
-                    isFirstApply: !hadPriorProfile
+                    isFirstApply: isFirstApply
                 )
+                guard isStillCurrent() else { return }
             }
 
             let catalog = configProfileCatalog
             let outcome = configProfile.reconcile(
                 profile: document,
                 catalog: catalog,
-                scope: scope
+                scope: scope,
+                additionalDiscrepancies: hostResult.discrepancies,
+                additionalAppliedKeys: hostResult.appliedKeys,
+                hostSyncFailed: hostResult.failed
             )
             objectWillChange.send()
-
-            // Merge any host-applied keys out of ignoredKeys into appliedKeys for the server report.
-            let hostAppliedSet = Set(hostAppliedKeys)
-            let mergedOutcome = ConfigProfileReconcileOutcome(
-                appliedKeys: Array(Set(outcome.appliedKeys).union(hostAppliedSet)).sorted(),
-                ignoredKeys: outcome.ignoredKeys.filter { !hostAppliedSet.contains($0) && !Self.isHostVoiceKey($0) },
-                discrepancies: outcome.discrepancies,
-                shouldNotifyUser: outcome.shouldNotifyUser
-            )
 
             // Report applied profile version & any discrepancies back for server-side observability.
             let reportPath = DashboardPath.withProfile(ConfigProfileSync.reportPath, profile: profileName)
@@ -94,14 +106,16 @@ extension AppState {
             let appliedAt = configProfile.state(for: scope)?.appliedAt ?? Date().timeIntervalSince1970
             let payload = configProfile.buildReportPayload(
                 profile: document,
-                outcome: mergedOutcome,
+                outcome: outcome,
                 appVersion: appVersion,
                 deviceName: deviceName,
                 appliedAt: appliedAt
             )
             _ = try? await bridge.requestJSON(path: reportPath, method: "POST", body: payload)
         } catch {
-            configProfile.lastError = UserFacingError.message(for: error)
+            if isStillCurrent() {
+                configProfile.lastError = UserFacingError.message(for: error)
+            }
         }
     }
 
@@ -213,7 +227,7 @@ extension AppState {
             key: "app.stop_at_reply_start",
             title: { AppLocalization.string("Stop at reply start", table: .settings) },
             defaultsKey: ChatReplyStartPreference.key,
-            fallback: false
+            fallback: true
         ))
         descriptors.append(boolDefaultsDescriptor(
             key: "app.take_over_chats",
@@ -239,13 +253,21 @@ extension AppState {
             defaultsKey: "conduit.voice.animateCallOrb",
             fallback: true
         ))
-        descriptors.append(doubleDefaultsDescriptor(
+        descriptors.append(ConfigProfileSettingDescriptor(
             key: "voice.read_aloud_speed",
-            title: { AppLocalization.string("Read aloud speed", table: .settings) },
-            defaultsKey: "conduit.voice.readAloudSpeed",
-            fallback: 1.0,
-            minValue: 0.5,
-            maxValue: 2.0
+            displayTitle: { AppLocalization.string("Read aloud speed", table: .settings) },
+            read: {
+                let stored = self.defaults.double(forKey: "conduit.voice.readAloudSpeed")
+                let supported = [1.0, 1.25, 1.5, 1.75, 2.0]
+                return .double(supported.contains(where: { abs($0 - stored) < 0.001 }) ? stored : 1.0)
+            },
+            write: { value in
+                guard let number = value.doubleValue else { return false }
+                let supported = [1.0, 1.25, 1.5, 1.75, 2.0]
+                guard let matched = supported.first(where: { abs($0 - number) < 0.001 }) else { return false }
+                self.defaults.set(matched, forKey: "conduit.voice.readAloudSpeed")
+                return true
+            }
         ))
 
         return descriptors
@@ -283,62 +305,111 @@ extension AppState {
         document.enforced.keys.contains(where: isHostVoiceKey) || document.defaults.keys.contains(where: isHostVoiceKey)
     }
 
+    private struct HostVoiceProfileResult {
+        var appliedKeys: [String] = []
+        var discrepancies: [ConfigProfileDiscrepancy] = []
+        var failed: Bool = false
+    }
+
     private func applyHostVoiceProfileKeys(
         document: ConfigProfileDocument,
+        previousProfile: ConfigProfileDocument?,
+        keptDefaultKeys: [String],
         bridge: DashboardTicketBridge,
         profileName: String,
         isFirstApply: Bool
-    ) async -> [String] {
+    ) async -> HostVoiceProfileResult {
         let configPath = DashboardPath.withProfile("/api/config", profile: profileName)
-        guard let config = try? await bridge.requestJSON(path: configPath, method: "GET") else { return [] }
+        guard let config = try? await bridge.requestJSON(path: configPath, method: "GET") else {
+            return HostVoiceProfileResult(failed: true)
+        }
         let voice = config["voice"] as? [String: Any] ?? [:]
         let currentSpeech = voice["speech_server"] as? [String: Any] ?? [:]
         let currentLocalLive = (voice["local_live"] as? [String: Any])?["front_model"] as? [String: Any] ?? [:]
+        let isVersionChange = previousProfile != nil
+            && (previousProfile?.id != document.id || previousProfile?.version != document.version)
+        let previousDefaults = previousProfile?.defaults ?? [:]
 
         var speechPatch: [String: Any] = [:]
         var frontPatch: [String: Any] = [:]
         var applied: [String] = []
+        var discrepancies: [ConfigProfileDiscrepancy] = []
+
+        func display(_ key: String, _ value: ConfigProfileValue?) -> String {
+            guard let value else { return AppLocalization.string("Unset", table: .settings) }
+            if ConfigProfileSync.isSensitiveKey(key) {
+                if case .string(let text) = value, text.isEmpty {
+                    return AppLocalization.string("Unset", table: .settings)
+                }
+                return ConfigProfileSync.redactedValue
+            }
+            return value.displayText
+        }
 
         func consider(_ key: String, value: ConfigProfileValue, enforced: Bool) {
-            if key.hasPrefix(Self.speechServerPrefix) {
-                let field = String(key.dropFirst(Self.speechServerPrefix.count))
-                guard !field.isEmpty else { return }
-                let existing = ConfigProfileValue(json: currentSpeech[field])
-                if enforced || isFirstApply {
-                    if existing.map({ !$0.roughlyEquals(value) }) ?? true {
-                        speechPatch[field] = value.json
-                        applied.append(key)
-                    }
+            let existing: ConfigProfileValue?
+            let isSpeech = key.hasPrefix(Self.speechServerPrefix)
+            let field: String
+            if isSpeech {
+                field = String(key.dropFirst(Self.speechServerPrefix.count))
+                existing = ConfigProfileValue(json: currentSpeech[field])
+            } else {
+                field = String(key.dropFirst(Self.localLiveFrontPrefix.count))
+                existing = ConfigProfileValue(json: currentLocalLive[field])
+            }
+            guard !field.isEmpty else { return }
+            let matches = existing.map { $0.roughlyEquals(value) } ?? false
+            if matches { return }
+
+            let isNewDefault = !enforced && isVersionChange && previousDefaults[key] == nil
+            if enforced || isFirstApply || isNewDefault {
+                if isSpeech { speechPatch[field] = value.json } else { frontPatch[field] = value.json }
+                applied.append(key)
+                if enforced && !isFirstApply {
+                    discrepancies.append(ConfigProfileDiscrepancy(
+                        key: key,
+                        title: key,
+                        mode: .enforced,
+                        action: .reapplied,
+                        expected: value,
+                        actual: existing,
+                        expectedDisplay: display(key, value),
+                        actualDisplay: display(key, existing)
+                    ))
                 }
-            } else if key.hasPrefix(Self.localLiveFrontPrefix) {
-                let field = String(key.dropFirst(Self.localLiveFrontPrefix.count))
-                guard !field.isEmpty else { return }
-                let existing = ConfigProfileValue(json: currentLocalLive[field])
-                if enforced || isFirstApply {
-                    if existing.map({ !$0.roughlyEquals(value) }) ?? true {
-                        frontPatch[field] = value.json
-                        applied.append(key)
-                    }
-                }
+            } else {
+                let kept = !isVersionChange && keptDefaultKeys.contains(key)
+                discrepancies.append(ConfigProfileDiscrepancy(
+                    key: key,
+                    title: key,
+                    mode: .default,
+                    action: kept ? .kept : .detected,
+                    expected: value,
+                    actual: existing,
+                    expectedDisplay: display(key, value),
+                    actualDisplay: display(key, existing)
+                ))
             }
         }
 
-        for (k, v) in document.defaults where Self.isHostVoiceKey(k) {
-            consider(k, value: v, enforced: false)
+        for key in document.defaults.keys.sorted() where Self.isHostVoiceKey(key) {
+            if let v = document.defaults[key] { consider(key, value: v, enforced: false) }
         }
-        for (k, v) in document.enforced where Self.isHostVoiceKey(k) {
-            consider(k, value: v, enforced: true)
+        for key in document.enforced.keys.sorted() where Self.isHostVoiceKey(key) {
+            if let v = document.enforced[key] { consider(key, value: v, enforced: true) }
         }
 
-        guard !speechPatch.isEmpty || !frontPatch.isEmpty else { return [] }
+        guard !speechPatch.isEmpty || !frontPatch.isEmpty else {
+            return HostVoiceProfileResult(appliedKeys: [], discrepancies: discrepancies, failed: false)
+        }
         var voicePatch: [String: Any] = [:]
         if !speechPatch.isEmpty { voicePatch["speech_server"] = speechPatch }
         if !frontPatch.isEmpty { voicePatch["local_live"] = ["front_model": frontPatch] }
         do {
             _ = try await bridge.requestJSON(path: configPath, method: "PUT", body: ["config": ["voice": voicePatch]])
-            return applied
+            return HostVoiceProfileResult(appliedKeys: applied, discrepancies: discrepancies, failed: false)
         } catch {
-            return []
+            return HostVoiceProfileResult(appliedKeys: [], discrepancies: [], failed: true)
         }
     }
 
