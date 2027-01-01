@@ -594,6 +594,7 @@ final class GeminiLiveToolBridge {
     /// The call screen's card for request_photo; nil on a call that never
     /// asks for one.
     var photoRequests: LocalLivePhotoRequests?
+    var canvasTool: (@MainActor (GeminiLiveProtocol.FunctionCall) async -> [String:String])?
     /// Whether open_chat is offered: a Watch call's search answers never
     /// suggest opening a chat.
     private let opensChats: Bool
@@ -831,6 +832,12 @@ final class GeminiLiveToolBridge {
         // than reading as a missing argument; nothing runs.
         if call.hasInvalidArguments, Tool(rawValue: call.name) != .endConversation {
             return [.toolResponse(id: call.id, name: call.name, result: ["error": Self.invalidArgumentsError(call.name)], scheduling: .whenIdle)]
+        }
+        if call.name == "conduit_canvas", let canvasTool {
+            guard !isEnding else { return [] }
+            let result = await canvasTool(call)
+            guard !isEnding else { return [] }
+            return [.toolResponse(id:call.id, name:call.name, result:result, scheduling:.silent)]
         }
         // A Hermes tool the host offers for voice (the user's health data).
         if Tool(rawValue: call.name) == nil, let tool = supervisor.hostTools.first(where: { $0.name == call.name }) {

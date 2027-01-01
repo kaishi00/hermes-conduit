@@ -3839,3 +3839,191 @@ extension CompactResumeTranscriptTests {
         XCTAssertEqual(appState.messages.count, 120 + 2)
     }
 }
+
+extension CompactResumeTranscriptTests {
+    private func canvasChat(
+        anchor: Int = 105,
+        earlier: @escaping @MainActor (String, String, Int) async -> PersistedTranscriptFetchOutcome
+    ) async throws -> AppState {
+        let harness = try makeHarness(
+            openSession: { _, _, _ in
+                SessionResumeResult(sessionId: "runtime-a", messages: [],
+                    snapshot: SessionRuntimeSnapshot(object: ["running": .bool(false)]))
+            },
+            persistedTranscript: { _, _, _ in
+                self.tailPagePayload(sessionId: "stored-a", rows: self.syntheticRows(241..<361), offset: 0)
+            },
+            loadEarlierTranscriptPage: earlier
+        )
+        let app = harness.appState
+        app.sessions = [session("stored-a", alternateIDs: ["runtime-a"])]
+        let opened = await app.openSession("stored-a")
+        XCTAssertTrue(opened)
+        app.voiceBackgroundJobSupervisor.liveThread = VoiceThreadTarget(
+            runtimeSessionID: "runtime-a", storedSessionID: "stored-a", title: "Canvas")
+        await app.localLiveCanvas.attach(sessionID: "stored-a") { _, _ in
+            ["active": ["id": "canvas-test", "title": "Network", "rev": 1,
+                        "nodes": [["id": "redis", "label": "Redis", "info": ["link": "#\(anchor)"]],
+                                  ["id": "cache", "label": "Cache", "info": ["link": "#\(anchor)"]]],
+                        "edges": []] as [String: Any]]
+        }
+        app.localLiveCanvas.select("redis")
+        app.showLocalLiveSheet = true
+        return app
+    }
+
+    func testCanvasAnchorAlreadyLoadedNeedsNoReads() async throws {
+        let app = try await canvasChat(anchor: 301) { _, _, _ in
+            XCTFail("A loaded row should reveal immediately")
+            return .failed(URLError(.badServerResponse))
+        }
+        let shown = await app.showLiveCanvasMessage(301)
+        XCTAssertEqual(shown, .found)
+        let target = try XCTUnwrap(app.messages.first { $0.rowId == 301 })
+        XCTAssertEqual(app.pendingQuotedReplyJump?.messageID, target.id)
+        XCTAssertFalse(app.showLocalLiveSheet)
+    }
+
+    func testCanvasAnchorLoadsThroughOverlapToExactOlderRow() async throws {
+        var offsets = [Int]()
+        let app = try await canvasChat { session, profile, offset in
+            XCTAssertEqual(session, "stored-a")
+            XCTAssertEqual(profile, "default")
+            offsets.append(offset)
+            let rows: Range<Int>
+            switch offset {
+            case 120: rows = 241..<361 // a duplicate-only page
+            case 240: rows = 121..<241
+            case 360: rows = 1..<121
+            default:
+                XCTFail("Read beyond the target page")
+                return .failed(URLError(.badServerResponse))
+            }
+            return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(rows), offset: offset)
+        }
+        XCTAssertFalse(app.messages.contains { $0.rowId == 105 })
+        let shown = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(shown, .found)
+        XCTAssertEqual(offsets, [120, 240, 360])
+        let target = try XCTUnwrap(app.messages.first { $0.rowId == 105 })
+        XCTAssertEqual(app.pendingQuotedReplyJump?.messageID, target.id)
+        XCTAssertFalse(app.showLocalLiveSheet)
+        XCTAssertEqual(app.voiceBackgroundJobSupervisor.liveThread?.storedSessionID, "stored-a")
+    }
+
+    func testCanvasAnchorUnavailableDoesNotJumpToNeighbourOrDismiss() async throws {
+        let app = try await canvasChat { session, _, offset in
+            let rows = self.syntheticRows(101..<110).filter { $0["id"] as? Int != 105 }
+            return self.tailPagePayload(sessionId: session, rows: rows, offset: offset)
+        }
+        let shown = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(shown, .missing)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertEqual(app.persistedTranscriptWindow?.canLoadEarlier, false)
+    }
+
+    func testCanvasAnchorFailedPageCanBeRetried() async throws {
+        var attempts = 0
+        let app = try await canvasChat { session, _, offset in
+            attempts += 1
+            if attempts == 1 { return .failed(URLError(.timedOut)) }
+            return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(101..<110), offset: offset)
+        }
+        let first = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(first, .missing)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+        let second = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(second, .found)
+        XCTAssertEqual(attempts, 2)
+    }
+
+    func testCanvasAnchorFailedReadAfterViewportTransitionIsInterrupted() async throws {
+        var changeViewport: (() -> Void)?
+        let app = try await canvasChat { _, _, _ in
+            changeViewport?()
+            return .failed(URLError(.timedOut))
+        }
+        changeViewport = { [weak app] in app?.chatViewportTransitionGeneration &+= 1 }
+        let result = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(result, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+    }
+
+    func testCanvasAnchorReturningFromBackgroundCanRetryWithoutAnAlert() async throws {
+        var background: (() -> Void)?
+        let app = try await canvasChat { session, _, offset in
+            background?()
+            return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(101..<110), offset: offset)
+        }
+        background = { [weak app] in
+            app?.isSceneActive = false
+            app?.isSceneActive = true
+        }
+        let first = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(first, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+        let second = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(second, .found)
+    }
+
+    func testCanvasAnchorDiscardsResultAfterCallChanges() async throws {
+        var changeCall: (() -> Void)?
+        let app = try await canvasChat { session, _, offset in
+            changeCall?()
+            return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(101..<110), offset: offset)
+        }
+        changeCall = { [weak app] in
+            app?.voiceBackgroundJobSupervisor.liveThread = VoiceThreadTarget(
+                runtimeSessionID: "runtime-b", storedSessionID: "stored-b", title: "Other")
+        }
+        let shown = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(shown, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+    }
+
+    func testCanvasAnchorChangingNodesWithSameLinkInterruptsSeek() async throws {
+        var changeNode: (() -> Void)?
+        let app = try await canvasChat { session, _, offset in
+            changeNode?()
+            return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(101..<110), offset: offset)
+        }
+        changeNode = { [weak app] in app?.localLiveCanvas.select("cache") }
+        let result = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(app.localLiveCanvas.selectedLink, .message(105))
+        XCTAssertEqual(result, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+    }
+
+    func testCanvasAnchorCancelledDuringReadIsInterrupted() async throws {
+        var seek: Task<CanvasMessageOutcome, Never>?
+        let app = try await canvasChat { _, _, _ in
+            seek?.cancel()
+            return .failed(URLError(.cancelled))
+        }
+        let task = Task { await app.showLiveCanvasMessage(105) }
+        seek = task
+        let result = await task.value
+        XCTAssertEqual(result, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+    }
+
+    func testCanvasAnchorDiscardsResultAfterDeselecting() async throws {
+        var deselect: (() -> Void)?
+        let app = try await canvasChat { session, _, offset in
+            deselect?()
+            return self.tailPagePayload(sessionId: session, rows: self.syntheticRows(101..<110), offset: offset)
+        }
+        deselect = { [weak app] in app?.localLiveCanvas.select(nil) }
+        let shown = await app.showLiveCanvasMessage(105)
+        XCTAssertEqual(shown, .interrupted)
+        XCTAssertTrue(app.showLocalLiveSheet)
+        XCTAssertNil(app.pendingQuotedReplyJump)
+    }
+}

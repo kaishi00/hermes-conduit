@@ -1151,12 +1151,17 @@ struct ChatView: View {
             .onChange(of: appState.pendingPinnedReplyReveal) { _, _ in revealPendingPinnedReply() }
             // The Needs you list's or banner's Open: the chat's waiting card.
             .onChange(of: appState.pendingNeedsYouReveal) { _, _ in revealPendingNeedsYou() }
-            // A "Replying to" card's tap (issue 1420): the reply it quoted.
-            .onChange(of: appState.pendingQuotedReplyJump) { _, jump in
+            // Canvas can return from a full-screen cover with the target
+            // newly prepended. Let the transcript install its targets first.
+            .onChange(of: appState.pendingQuotedReplyJump, initial: true) { _, jump in
                 guard let jump else { return }
-                appState.pendingQuotedReplyJump = nil
-                openWorkedSection(of: jump.messageID)
-                scroller.explicitMessageRequested(id: jump.messageID)
+                let chat = appState.shownChat
+                DispatchQueue.main.async {
+                    guard appState.shownChat === chat, appState.pendingQuotedReplyJump == jump else { return }
+                    appState.pendingQuotedReplyJump = nil
+                    openWorkedSection(of: jump.messageID)
+                    scroller.explicitMessageRequested(id: jump.messageID)
+                }
             }
             .onAppear {
                 revealPendingArtifact()

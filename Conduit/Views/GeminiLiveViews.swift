@@ -368,6 +368,11 @@ struct GeminiLiveVoiceSheet: View {
                 }
             }
         )
+        .safeAreaInset(edge:.top, spacing:0) {
+            if engine == .local && controller.isActive {
+                LiveCanvasButton(canvas:appState.localLiveCanvas, call:controller, end:onClose, showMessage:appState.showLiveCanvasMessage)
+            }
+        }
         // The status and new turns change without focus moving.
         .onChange(of: controller.phase) { _, _ in
             // A consent stop shows the question, not the Watch's wording.
@@ -420,9 +425,17 @@ struct GeminiLiveVoiceSheet: View {
     }
 
     private var statusText: String {
-        switch controller.phase {
+        Self.statusText(for: controller.phase, engine: engine, microphoneMuted: controller.isMicrophoneMuted,
+                        speakerMuted: controller.isSpeakerMuted)
+    }
+
+    /// Canvas shares the call's captions but leaves long diagnostics on the call screen.
+    static func statusText(for phase: GeminiLiveConversationController.Phase, engine: Engine,
+                           microphoneMuted: Bool, speakerMuted: Bool, compact: Bool = false) -> String {
+        switch phase {
         case .idle: return AppLocalization.string("Not connected")
         case .connecting:
+            if compact { return AppLocalization.string("Connecting…") }
             switch engine {
             case .gemini: return AppLocalization.string("Connecting to Gemini Live…", table: .voice)
             case .qwen: return AppLocalization.string("Connecting to Qwen Live…", table: .voice)
@@ -430,11 +443,11 @@ struct GeminiLiveVoiceSheet: View {
             case .local: return AppLocalization.string("Connecting to your speech server…", table: .voice)
             }
         case .reconnecting: return AppLocalization.string("Reconnecting…")
-        case .listening: return controller.isMicrophoneMuted ? AppLocalization.string("Microphone muted", table: .voice) : AppLocalization.string("Listening")
-        case .speaking: return controller.isSpeakerMuted ? AppLocalization.string("Speaking, silenced", table: .voice) : AppLocalization.string("Speaking")
-        case .paused: return AppLocalization.string("Paused while another sound plays", table: .voice)
+        case .listening: return microphoneMuted ? AppLocalization.string("Microphone muted", table: .voice) : AppLocalization.string("Listening")
+        case .speaking: return speakerMuted ? AppLocalization.string("Speaking, silenced", table: .voice) : AppLocalization.string("Speaking")
+        case .paused: return compact ? AppLocalization.string("Paused") : AppLocalization.string("Paused while another sound plays", table: .voice)
         case .ending: return AppLocalization.string("Ending conversation…", table: .voice)
-        case .failed(let message): return message
+        case .failed(let message): return compact ? AppLocalization.string("Failed") : message
         }
     }
 }
