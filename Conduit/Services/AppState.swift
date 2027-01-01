@@ -3269,6 +3269,7 @@ final class AppState: ObservableObject {
     }
 
     /// Built on first use only, like the other live modes'.
+    let localLiveCanvas = LocalLiveCanvas()
     var localLiveControllerCreated = false
 
     /// The chat a Local Live call that started with none made for its
@@ -3439,6 +3440,10 @@ final class AppState: ObservableObject {
         let hostContext = geminiLiveTokenClient
         let tools = GeminiLiveToolBridge(supervisor: self.voiceBackgroundJobSupervisor, webSearch: hostContext, memory: hostContext, holdsJobCalls: false, requestWordsWait: GeminiLiveToolBridge.phoneRequestWordsWait)
         tools.photoRequests = localLivePhotoRequests
+        tools.canvasTool = { [weak self] call in
+            guard let self, self.callRunsLocalLiveAgent else { return ["error":"Canvas is unavailable."] }
+            return await self.localLiveCanvas.handle(call)
+        }
         let audio = makeLiveVoiceAudio(outputSampleRate: LocalLiveProtocol.sampleRate)
         let controller = GeminiLiveConversationController(
             makeSession: { [weak self] in
@@ -3484,7 +3489,11 @@ final class AppState: ObservableObject {
                     status: { try await client.status() },
                     personality: { await hostContext.personality() },
                     webSearchAvailable: { await hostContext.webSearchAvailable() },
-                    prepareHostTools: { await self.prepareVoiceHostTools(for: .localLive) }
+                    prepareHostTools: {
+                        async let host: Void = self.prepareVoiceHostTools(for: .localLive)
+                        await self.prepareLocalLiveCanvas()
+                        await host
+                    }
                 )
             },
             // Tools run only in agent mode, where the host's fast model calls

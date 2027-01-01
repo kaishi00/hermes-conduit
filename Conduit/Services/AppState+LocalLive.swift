@@ -69,7 +69,9 @@ extension AppState {
             if let reason = LocalLiveClient.unavailableReason(currentStatus) {
                 throw LocalLiveClientError.unavailable(reason)
             }
-            if self.callRunsLocalLiveAgent {
+            // A previous status request can outlive hangup. Starting its
+            // preparation would clear the next call's selected Canvas.
+            if self.callRunsLocalLiveAgent, self.localLivePersonaLookup == lookup {
                 // The phone's own tools (calendar, reminders, alarms,
                 // maps, health, location) the user lets Local Live use.
                 async let hostTools: Void = prepareHostTools()
@@ -98,6 +100,7 @@ extension AppState {
 
     /// Personal text goes, and any lookup still running is dropped.
     private func dropLocalLivePersonality() {
+        localLiveCanvas.finish()
         localLivePersonality = nil
         localLiveVideoSupported = false
         isLocalLiveVideoStreaming = false
@@ -156,7 +159,45 @@ extension AppState {
             jobApprovals: true,
             photos: CameraCapture.isAvailable
         ) + VoiceHostTool.declarations(supervisor.hostTools)
-        return LocalLiveProtocol.AgentSetup(instructions: instructions, functions: functions)
+        guard localLiveCanvas.attached else {
+            return LocalLiveProtocol.AgentSetup(instructions: instructions, functions: functions)
+        }
+        return .init(instructions: instructions + LocalLiveCanvas.instructions,
+                     functions: functions + [LocalLiveCanvas.declaration])
+    }
+
+    func prepareLocalLiveCanvas() async {
+        localLiveCanvas.reset()
+        guard onCallRuntime({ notifierPlugin.reports("canvas-handoff-v1") }),
+              let thread = voiceBackgroundJobSupervisor.liveThread, let bridge = callBridge else { return }
+        let id = thread.storedSessionID ?? thread.runtimeSessionID
+        let profile = thread.profile ?? voiceCallProfile
+        let parameter = onCallRuntime { notifierPlugin.dashboardProfileParameter }
+        localLiveCanvas.onContext = { [weak self] note in self?.activeLocalLiveSession?.sendAgentNote(note) }
+        // The final preview may outlive liveThread. Keep the original bridge,
+        // dashboard, session and profile, and stop on a connection change.
+        let boundRequest: LocalLiveCanvas.Request = { [weak self] path, body in
+            guard self?.callBridge === bridge else {
+                throw URLError(.cancelled)
+            }
+            return try await bridge.requestJSON(
+                path: DashboardPath.withProfile(path, profile:profile, parameter:parameter),
+                method: body == nil ? "GET" : "POST", body:body, timeoutMilliseconds:5000)
+        }
+        await localLiveCanvas.attach(sessionID: id, finishRequest: boundRequest) { [weak self] path, body in
+            guard let current = self?.voiceBackgroundJobSupervisor.liveThread,
+                  current.isSameConversation(as: thread) else { throw URLError(.cancelled) }
+            return try await boundRequest(path, body)
+        }
+    }
+
+    func showLiveCanvasMessage(_ messageID: Int) -> Bool {
+        guard let thread = voiceBackgroundJobSupervisor.liveThread, isOpenChat(thread),
+              callProfileOffScreen == nil, activeRoomSurface == nil,
+              let row = messages.first(where: { $0.rowId == messageID }) else { return false }
+        pendingQuotedReplyJump = QuotedReplyJump(messageID: row.id)
+        showLocalLiveSheet = false
+        return true
     }
 
     func setLocalLiveEnabled(_ enabled: Bool) {

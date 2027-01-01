@@ -16,6 +16,7 @@ struct ConduitCanvasWebView: UIViewRepresentable {
     let docJSON: String
     let light: Bool
     var onPin: ((String, Double, Double) -> Void)?
+    var onSelection: ((String?) -> Void)?
     var onExportedPng: ((String) -> Void)?
     @Binding var cameraTrigger: String?
     @Binding var exportTrigger: Bool
@@ -36,22 +37,28 @@ struct ConduitCanvasWebView: UIViewRepresentable {
         context.coordinator.pendingJSON = docJSON
         let html = ConduitCanvasResources.htmlShell(
             runtimeJS: ConduitCanvasResources.loadRuntimeJS(),
-            light: light
+            light: light, selectable:onSelection != nil
         )
         webView.loadHTMLString(html, baseURL: nil)
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
+        context.coordinator.onSelection = onSelection
         context.coordinator.onPin = onPin
         context.coordinator.onExportedPng = onExportedPng
         if context.coordinator.lastJSON != docJSON {
             context.coordinator.lastJSON = docJSON
             context.coordinator.pushDoc(docJSON, to: webView)
         }
-        if let cam = cameraTrigger {
+        if cameraTrigger == nil { context.coordinator.cameraPending = false }
+        if let cam = cameraTrigger, !context.coordinator.cameraPending {
+            context.coordinator.cameraPending = true
             webView.evaluateJavaScript("window.__conduitCamera && window.__conduitCamera(\(cam));", completionHandler: nil)
-            DispatchQueue.main.async { cameraTrigger = nil }
+            DispatchQueue.main.async {
+                context.coordinator.cameraPending = false
+                if cameraTrigger == cam { cameraTrigger = nil }
+            }
         }
         if exportTrigger {
             webView.evaluateJavaScript("window.__conduitExportPng && window.__conduitExportPng();", completionHandler: nil)
@@ -65,7 +72,9 @@ struct ConduitCanvasWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         var onPin: ((String, Double, Double) -> Void)?
+        var onSelection: ((String?) -> Void)?
         var onExportedPng: ((String) -> Void)?
+        var cameraPending = false
         var pendingJSON: String?
         var lastJSON: String?
         private var loaded = false
@@ -93,6 +102,7 @@ struct ConduitCanvasWebView: UIViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+            if type == "selection" { onSelection?(body["id"] as? String); return }
             if type == "pin",
                let id = body["id"] as? String,
                let x = body["x"] as? Double,
@@ -117,6 +127,7 @@ struct ConduitCanvasSheet: View {
     var onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSize
     @State private var cameraTrigger: String?
     @State private var exportTrigger = false
 
@@ -148,15 +159,17 @@ struct ConduitCanvasSheet: View {
                     }
                 }
                 Spacer()
+                if verticalSize == .compact { actions }
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
                         .scaledFont(.title3)
                         .foregroundStyle(.secondary)
                 }
+                .buttonStyle(CanvasControlStyle())
                 .accessibilityLabel(Text(verbatim: "Close canvas"))
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, verticalSize == .compact ? 2 : 8)
             .background(.ultraThinMaterial)
 
             ConduitCanvasWebView(
@@ -169,46 +182,63 @@ struct ConduitCanvasSheet: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            HStack(spacing: 14) {
-                Button(action: onUndo) {
-                    Image(systemName: "arrow.uturn.backward")
-                }
-                .disabled(!doc.canUndo)
-                .accessibilityLabel(Text(verbatim: "Undo"))
-
-                Button(action: onRedo) {
-                    Image(systemName: "arrow.uturn.forward")
-                }
-                .disabled(!doc.canRedo)
-                .accessibilityLabel(Text(verbatim: "Redo"))
-
-                Button { cameraTrigger = "{\"mode\":\"fit\"}" } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                }
-                .accessibilityLabel(Text(verbatim: "Fit canvas"))
-
-                Button(action: onSnapshot) {
-                    Image(systemName: "bookmark")
-                }
-                .accessibilityLabel(Text(verbatim: "Snapshot"))
-
-                Button(action: onToggleAutoEnrich) {
-                    Image(systemName: doc.autoEnrich ? "sparkles" : "sparkle")
-                        .foregroundStyle(doc.autoEnrich ? .yellow : .primary)
-                }
-                .accessibilityLabel(Text(verbatim: doc.autoEnrich ? "Disable auto-enrich" : "Enable auto-enrich"))
-
-                Button { exportTrigger = true } label: {
-                    Image(systemName: "square.and.arrow.down")
-                }
-                .accessibilityLabel(Text(verbatim: "Save PNG"))
+            if verticalSize != .compact {
+                actions
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.bottom, 8)
             }
-            .scaledFont(.body.weight(.medium))
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
-            .padding(.bottom, 12)
         }
         .background(colorScheme == .light ? Color(red: 0.97, green: 0.98, blue: 0.99) : Color(red: 0.04, green: 0.06, blue: 0.09))
+        .turnsWithPhone()
+    }
+
+    private var actions: some View {
+        HStack(spacing: 4) {
+            Button(action: onUndo) {
+                Image(systemName: "arrow.uturn.backward")
+            }
+            .disabled(!doc.canUndo)
+            .accessibilityLabel(Text(verbatim: "Undo"))
+
+            Button(action: onRedo) {
+                Image(systemName: "arrow.uturn.forward")
+            }
+            .disabled(!doc.canRedo)
+            .accessibilityLabel(Text(verbatim: "Redo"))
+
+            Button { cameraTrigger = "{\"mode\":\"fit\"}" } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+            }
+            .accessibilityLabel(Text(verbatim: "Fit canvas"))
+
+            Button(action: onSnapshot) {
+                Image(systemName: "bookmark")
+            }
+            .accessibilityLabel(Text(verbatim: "Snapshot"))
+
+            Button(action: onToggleAutoEnrich) {
+                Image(systemName: doc.autoEnrich ? "sparkles" : "sparkle")
+                    .foregroundStyle(doc.autoEnrich ? .yellow : .primary)
+            }
+            .accessibilityLabel(Text(verbatim: doc.autoEnrich ? "Disable auto-enrich" : "Enable auto-enrich"))
+
+            Button { exportTrigger = true } label: {
+                Image(systemName: "square.and.arrow.down")
+            }
+            .accessibilityLabel(Text(verbatim: "Save PNG"))
+        }
+        .scaledFont(.body.weight(.medium))
+        .padding(.horizontal, 6)
+        .buttonStyle(CanvasControlStyle())
+    }
+}
+
+private struct CanvasControlStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(!enabled ? 0.35 : configuration.isPressed ? 0.55 : 1)
     }
 }

@@ -97,7 +97,7 @@ enum ConduitCanvasResources {
     both models share the same canvas concurrently via rev-based auto-rebased commits.
     """
 
-    static func htmlShell(runtimeJS: String, light: Bool = false) -> String {
+    static func htmlShell(runtimeJS: String, light: Bool = false, selectable: Bool = false) -> String {
         let bg = light ? "#F8FAFC" : "#0B0F17"
         return """
         <!DOCTYPE html>
@@ -117,7 +117,9 @@ enum ConduitCanvasResources {
         <script>
           window.__conduitCtrl = ConduitCanvasRuntime.mount(document.getElementById('stage'), {
             light: \(light ? "true" : "false"),
-            onPin: function (id, x, y) {
+            onSelect: \(selectable ? "function(id) { window.webkit.messageHandlers.conduitCanvas.postMessage({ type: 'selection', id: id }); }" : "null"),
+            onView: function (view) { window.__conduitViewport = view; },
+            onPin: \(selectable ? "true" : "false") ? null : function (id, x, y) {
               if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.conduitCanvas) {
                 window.webkit.messageHandlers.conduitCanvas.postMessage({ type: 'pin', id: id, x: x, y: y });
               }

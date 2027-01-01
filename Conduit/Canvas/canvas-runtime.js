@@ -15,6 +15,21 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  var ICONS = {
+    "user": "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a7 6 0 0 1 7-6h2a7 6 0 0 1 7 6v1Z",
+    "users": "M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20q0-7 7.5-7T17 20ZM16 4q6 3 0 6m2 4q4 1 4 6",
+    "computer": "M2 4h20v13H2ZM12 17v4m-5 0h10",
+    "phone": "M6 2h12v20H6ZM10 19h4",
+    "server": "M3 3h18v7H3ZM3 14h18v7H3ZM6 6.5h1M6 17.5h1",
+    "database": "M3 6a9 3.5 0 1 0 18 0 9 3.5 0 1 0-18 0v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0",
+    "router": "M2 13h20v7H2ZM5 13V4m14 9V4M6 16.5h1m3 0h1M9 8q3-3 6 0M11 10h2",
+    "firewall": "M2 4h20v16H2ZM2 9h20M2 15h20M8 4v5m8-5v5m-4 0v6m-4 0v5m8-5v5",
+    "browser": "M2 4h20v16H2ZM2 9h20M5 6.5h.5m2.5 0h.5",
+    "cloud": "M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8Z",
+    "lock": "M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",
+    "agent": "M3 7h18v13H3ZM12 7V3m-2 0h4M8 12v2m8-2v2m-6 3h4"
+  };
+
   var TONE_PALETTE = {
     neutral: { fill: "#181C24", stroke: "#475569", text: "#F1F5F9", muted: "#94A3B8", badgeBg: "#263042" },
     accent: { fill: "#162033", stroke: "#3B82F6", text: "#EFF6FF", muted: "#93C5FD", badgeBg: "#1D3557" },
@@ -62,6 +77,31 @@
     return fallback;
   }
 
+  // Match the palette shown in the editor. For explicit fills, choose the more
+  // legible foreground by relative luminance unless the author chose their own.
+  function nodeColors(node, light) {
+    var st = node.style || {};
+    var palette = paletteFor(node.tone || st.tone || "neutral", light);
+    var fill = safeColor(st.fill, palette.fill);
+    var stroke = safeColor(st.stroke, palette.stroke);
+    var fg = palette.text, muted = palette.muted;
+    if (st.fill && node.shape !== "text" && node.shape !== "line" && node.shape !== "path") {
+      var rgb = fill[0] === "#" ? fill.slice(1) : "";
+      if (rgb.length === 3 || rgb.length === 4) rgb = rgb.replace(/./g, "$&$&");
+      var channels = rgb.length >= 6 ? rgb.slice(0, 6).match(/../g).map(function (c) { return parseInt(c, 16); })
+        : (fill.match(/\d+/g) || []).map(Number);
+      if (channels.length >= 3) {
+        var v = channels.map(function (c) {
+          var s = c / 255;
+          return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        });
+        fg = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.179 ? "#000000" : "#FFFFFF";
+        muted = fg;
+      }
+    }
+    return { fill: fill, stroke: stroke, text: safeColor(st.color, fg), muted: muted };
+  }
+
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
   }
@@ -69,6 +109,55 @@
   function paletteFor(tone, light) {
     var map = light ? LIGHT_PALETTE : TONE_PALETTE;
     return map[tone] || map.neutral;
+  }
+
+  // Use the same measurements for placement and drawing. A fixed 88px
+  // channel used to put protocol and port labels underneath the nodes.
+  function edgeCaption(label) {
+    var words = String(label).trim().split(/\s+/);
+    var lines = [];
+    var current = "";
+    var longest = 0;
+    function flush() {
+      if (!current) return;
+      lines.push(current);
+      longest = Math.max(longest, current.length);
+      current = "";
+    }
+    for (var i = 0; i < words.length; i++) {
+      var word = words[i];
+      if (current && (current.length + word.length >= 20 || word === "·")) flush();
+      if (word === "·" && !current && i < words.length - 1) continue;
+      if (current) current += " ";
+      for (var ch of word) {
+        if (current.length >= 20) flush();
+        current += ch;
+      }
+    }
+    flush();
+    return { lines: lines, w: Math.ceil(longest * 6.5 + 18), h: lines.length * 14 + 8 };
+  }
+
+  // Share line breaking between SVG export and layout, including long tokens.
+  function noteLines(note, width, limit) {
+    var text = Array.from(note.replace(/\s+/g, " ").trim());
+    var rows = [];
+    while (text.length && rows.length < limit) {
+      var used = 0, end = 0, space = -1;
+      while (end < text.length) {
+        var ch = text[end];
+        used += /[^\x00-\xff]/.test(ch) ? 11 : /[MW@%]/.test(ch) ? 10 :
+          /[il.,;:!| ']/.test(ch) ? 3.6 : /[A-Z]/.test(ch) ? 7.8 : 6.4;
+        if (used > width - 26) break;
+        if (ch === " ") space = end;
+        end++;
+      }
+      if (end < text.length && space > 0) end = space + 1;
+      var row = text.splice(0, Math.max(1, end)).join("").trim();
+      if (rows.length + 1 === limit && text.length) row = row.slice(0, -2) + "…";
+      rows.push(row);
+    }
+    return rows;
   }
 
   /** Estimate intrinsic node dimensions from label, subtitle, badges, kv rows, note. */
@@ -100,12 +189,29 @@
     if (subtitle) h += 16;
     if (badges.length > 0) h += 26;
     if (kv.length > 0) h += 12 + kv.length * 20;
-    if (note) h += 14 + Math.min(4, Math.ceil(note.length / 36)) * 15;
+    // A compact box can acquire details after it was sized by a caller.
+    // Treat its dimensions as a minimum while a note needs more space.
+    var fitNote = note && (shape === "rect" || shape === "card" || shape === "annotation" || shape === "note");
+    if (note) {
+      w = Math.max(w, Math.min(248, 32 + note.length * 6));
+      h += noteLines(note, fitNote ? Math.max(Number(node.width) || 0, w) : Number(node.width) || w, 5).length * 15;
+    }
     if (shape === "diamond") {
       w = Math.max(w, 170);
       h = Math.max(h + 24, 108);
     } else if (shape === "cylinder") {
       h += 18;
+    }
+    if (shape === "icon") { w = Math.max(88, 20 + label.length * 8); h = 84; }
+    if (shape === "image") { w = 180; h = 130; }
+    if (shape === "text") { w = 16 + label.length * 8; h = 28; }
+    if (shape === "circle") { w = h = Math.max(88, 24 + label.length * 8); }
+    w = clamp(Number(node.width) || w, fitNote ? w : 1, 2048);
+    h = clamp(Number(node.height) || h, fitNote ? h : 1, 2048);
+    if (shape === "circle") w = h = Number(node.width) || Number(node.height) || w;
+    if (Array.isArray(node.points) && node.points.length) {
+      w = h = 1;
+      node.points.forEach(function (p) { w = Math.max(w, +p[0]); h = Math.max(h, +p[1]); });
     }
     return { w: w, h: h, shape: shape };
   }
@@ -180,12 +286,79 @@
    * Deterministic lightweight Sugiyama layered + radial/mindmap + compound-group
    * layout engine. Respects pinned node coordinates (`node.pin = {x, y}`).
    */
+  // Kinship diagrams use generation rows. Partnership is symmetric and
+  // contributes no generation. Non-family and inconsistent graphs keep
+  // their normal layout. There are no person-specific coordinates.
+  function familyRows(nodes, edges, sizes) {
+    if (!nodes.length || !nodes.every(n => n.id.startsWith("p-") && ["card","image"].includes(n.shape)) ||
+        !edges.every(e => ["parent", "co-parent", "partner", "sibling"].includes(e.label))) return null;
+    var levels = new Map(), order = new Map(), placed = Object.create(null);
+    nodes.forEach(function (n, index) {
+      order.set(n.id, index);
+      if (levels.has(n.id)) return;
+      levels.set(n.id, 0);
+      var queue = [n.id];
+      while (queue.length) {
+        var cur = queue.shift();
+        edges.forEach(function (e) {
+          if (e.from !== cur && e.to !== cur) return;
+          var other = e.from === cur ? e.to : e.from;
+          var depth = levels.get(cur) + (e.label !== "parent" ? 0 : e.from === cur ? 1 : -1);
+          if (!levels.has(other)) { levels.set(other, depth); queue.push(other); }
+        });
+      }
+    });
+    if (edges.some(e => levels.get(e.to) - levels.get(e.from) !== (e.label === "parent" ? 1 : 0))) return null;
+    edges.forEach(function (e) {
+      if (e.label !== "parent") order.set(e.to, order.get(e.from) + (e.label === "partner" ? 0.5 : -0.5));
+    });
+    var rows = new Map();
+    nodes.forEach(function (n) {
+      var row = levels.get(n.id);
+      if (!rows.has(row)) rows.set(row, []);
+      rows.get(row).push(n);
+    });
+    // Keep parents together above their own children, even when a second
+    // branch is added later. Only change order above a row of children.
+    Array.from(rows.keys()).sort((a,b) => b-a).forEach(function (level) {
+      var row = rows.get(level);
+      var children = row.map(n => edges.filter(e => e.label === "parent" && e.from === n.id)
+        .map(e => order.get(e.to)));
+      if (children.every(group => group.length)) {
+        row.forEach((n,i) => order.set(n.id, Math.min(...children[i]) + i / (row.length + 1) * 0.01));
+        row.slice().sort((a,b) => order.get(a.id) - order.get(b.id)).forEach((n,i) => order.set(n.id,i));
+      }
+      row.forEach(n => { sizes[n.id] = measureNode(Object.assign({},n,{shape:"card"})); });
+    });
+    var y = 0;
+    Array.from(rows.keys()).sort((a,b) => a-b).forEach(function (depth) {
+      var row = rows.get(depth).sort((a,b) => order.get(a.id) - order.get(b.id));
+      var h = Math.max(68, ...row.map(n => sizes[n.id].h));
+      var widths = row.map(n => Math.max(198, sizes[n.id].w + 24));
+      var gaps = row.map((n,i) => i === 0 ? 0 : edges.some(e => e.label !== "parent" &&
+        [e.from,e.to].includes(n.id) && [e.from,e.to].includes(row[i-1].id)) ? 104 : 32);
+      var x = -widths.concat(gaps).reduce((a,b) => a+b,0) / 2;
+      row.forEach(function (n,i) {
+        x += gaps[i];
+        placed[n.id] = { x:x, y:y, w:widths[i], h:h };
+        x += widths[i];
+      });
+      y += h + 58;
+    });
+    return placed;
+  }
+
   function computeLayout(doc) {
     var nodes = Array.isArray(doc && doc.nodes) ? doc.nodes : [];
     var edges = Array.isArray(doc && doc.edges) ? doc.edges : [];
     var groups = Array.isArray(doc && doc.groups) ? doc.groups : [];
     var layout = (doc && doc.layout) || "LR";
 
+    // Pinned overlays must not move the graph under the user's pen.
+    var allNodes = nodes;
+    nodes = nodes.filter(function (node) {
+      return !node.pin || node.group || edges.some(function (e) { return e.from === node.id || e.to === node.id; });
+    });
     var nodeById = {};
     var sizes = {};
     for (var i = 0; i < nodes.length; i++) {
@@ -309,8 +482,8 @@
         list0.sort(function (a, b) {
           var ga = (nodeById[a].group || "");
           var gb = (nodeById[b].group || "");
-          if (ga !== gb) return ga < gb ? -1 : 1;
-          return a < b ? -1 : 1;
+          // Stable ties preserve author order. Generated element IDs are random.
+          return ga < gb ? -1 : ga > gb ? 1 : 0;
         });
         for (var idx0 = 0; idx0 < list0.length; idx0++) orderPos[list0[idx0]] = idx0;
       }
@@ -331,7 +504,13 @@
 
       var horiz = layout === "LR" || layout === "RL";
       var reverse = layout === "RL" || layout === "BT";
-      var gapMain = 88;
+      var channel = {};
+      edges.forEach(function (edge) {
+        if (!edge.label) return;
+        var index = (reverse ? Math.max : Math.min)(rank[edge.from], rank[edge.to]);
+        var caption = edgeCaption(edge.label);
+        channel[index] = Math.max(channel[index] || 88, (horiz ? caption.w : caption.h) + 44);
+      });
       var gapCross = 46;
       var cursorMain = 80;
 
@@ -358,10 +537,13 @@
           positions[id2] = { x: x, y: y, w: s2.w, h: s2.h };
           cursorCross += (horiz ? s2.h : s2.w) + gapCross;
         }
-        cursorMain += layerThick + gapMain;
+        cursorMain += layerThick + (channel[layerIndices[step]] || 88);
       }
     }
 
+    var family = layout === "TB" && familyRows(nodes, edges, sizes);
+    if (family) positions = family;
+    nodes = allNodes;
     // Respect explicit user or model pin coordinates
     for (var pi = 0; pi < nodes.length; pi++) {
       var pn = nodes[pi];
@@ -369,8 +551,8 @@
         positions[pn.id] = {
           x: Math.round(pn.pin.x),
           y: Math.round(pn.pin.y),
-          w: sizes[pn.id].w,
-          h: sizes[pn.id].h
+          w: (sizes[pn.id] || measureNode(pn)).w,
+          h: (sizes[pn.id] || measureNode(pn)).h
         };
       }
     }
@@ -418,6 +600,7 @@
     }
 
     return {
+      family: !!family,
       nodes: positions,
       groups: groupBoxes,
       bounds: { x: bMinX - 48, y: bMinY - 48, w: (bMaxX - bMinX) + 96, h: (bMaxY - bMinY) + 96 }
@@ -593,15 +776,40 @@
       var cls = eStyleName === "animated" ? ' class="cc-anim"' : "";
       var dash = eStyleName === "dashed" ? ' stroke-dasharray="7 5"' : eStyleName === "dotted" ? ' stroke-dasharray="2 4"' : "";
       var route = routeEdge(sBox, tBox, doc.layout || "LR");
+      if (laid.family) {
+        if (ed.label === "parent") {
+          var sx = sBox.x + sBox.w / 2, sy = sBox.y + sBox.h;
+          var fx = tBox.x + tBox.w / 2, fy = tBox.y;
+          // Each set of parents has a distinct junction. A single
+          // horizontal line across the generation implies false kinship.
+          var sources = edges.filter(e => e.label === "parent" && e.to === ed.to && laid.nodes[e.from])
+            .map(e => laid.nodes[e.from]).map(b => b.x + b.w/2);
+          var join = (Math.min(...sources) + Math.max(...sources))/2;
+          var top = sy + (fy-sy)*0.24, bottom = fy - (fy-sy)*0.24;
+          var siblings = edges.some(e => e.label === "parent" && e.from === ed.from && e.to !== ed.to);
+          route.d = "M " + sx + " " + sy + " V " + top + " H " + join +
+            (siblings ? " V " + bottom + " H " + fx :
+             " C " + join + " " + bottom + " " + fx + " " + top + " " + fx + " " + bottom) + " V " + fy;
+        } else {
+          var left = sBox.x < tBox.x ? sBox : tBox, right = left === sBox ? tBox : sBox;
+          route.mx = (left.x + left.w + right.x) / 2;
+          route.my = left.y + left.h / 2;
+          route.d = "M " + (left.x + left.w) + " " + route.my + " L " + right.x + " " + (right.y + right.h / 2);
+        }
+      }
       parts.push('<g class="cc-edge" data-edge-id="' + esc(ed.id || ("e_" + ei)) + '">');
       parts.push('<path d="' + route.d + '" fill="none" stroke="' + eStroke + '" stroke-width="' + eWidth +
-        '" opacity="' + eOp + '"' + cls + dash + ' marker-end="url(#cc-arrow)"/>');
-      if (ed.label) {
-        var lw = Math.round(String(ed.label).length * 6.4 + 14);
-        parts.push('<rect x="' + (route.mx - lw / 2) + '" y="' + (route.my - 12) + '" width="' + lw +
-          '" height="18" rx="6" fill="' + bg + '" stroke="' + eStroke + '" stroke-width="0.9" opacity="0.94"/>');
-        parts.push('<text x="' + route.mx + '" y="' + (route.my + 1) + '" text-anchor="middle" fill="' +
-          ep.text + '" font-size="10.5" font-weight="500">' + esc(ed.label) + "</text>");
+        '" opacity="' + eOp + '"' + cls + dash + (laid.family ? '/>' : ' marker-end="url(#cc-arrow)"/>'));
+      if (ed.label && !(laid.family && ed.label === "parent")) {
+        var cap = edgeCaption(ed.label);
+        var cy = route.my + (doc.layout === "LR" || doc.layout === "RL" || !doc.layout ? 8 : 0);
+        parts.push('<rect x="' + (route.mx - cap.w / 2) + '" y="' + (cy - cap.h / 2) + '" width="' + cap.w +
+          '" height="' + cap.h + '" rx="6" fill="' + bg + '" stroke="' + eStroke + '" stroke-width="0.9"/>');
+        for (var li = 0; li < cap.lines.length; li++) {
+          var baseline = cy + 4 + (li - (cap.lines.length - 1) / 2) * 14;
+          parts.push('<text x="' + route.mx + '" y="' + baseline + '" text-anchor="middle" fill="' +
+            ep.text + '" font-size="11" font-weight="500">' + esc(cap.lines[li]) + "</text>");
+        }
       }
       parts.push("</g>");
     }
@@ -613,10 +821,11 @@
       var n = nodes[ni];
       var box = laid.nodes[n.id];
       if (!box) continue;
-      var np = paletteFor(n.tone || (n.style && n.style.tone) || "neutral", light);
-      var fill = safeColor(n.style && n.style.fill, np.fill);
-      var stroke = safeColor(n.style && n.style.stroke, np.stroke);
-      var textColor = safeColor(n.style && n.style.color, np.text);
+      var np = nodeColors(n, light);
+      var fill = np.fill;
+      var stroke = np.stroke;
+      var textColor = np.text;
+      var painted = n.style && (n.style.fill || n.style.stroke);
       var sw = (n.style && n.style.strokeWidth) || 1.7;
       var dashN = n.style && n.style.dash;
       var opN = n.style && n.style.opacity != null ? Number(n.style.opacity) : 1;
@@ -624,23 +833,87 @@
       var badges = Array.isArray(info.badges) ? info.badges : [];
       var kv = Array.isArray(info.kv) ? info.kv : [];
       var note = typeof info.note === "string" ? info.note.trim() : "";
-      var shape = n.shape || (kv.length > 0 || badges.length > 0 ? "card" : "rect");
+      var shape = laid.family ? "card" : n.shape || (kv.length > 0 || badges.length > 0 ? "card" : "rect");
 
       parts.push('<g class="cc-node" data-node-id="' + esc(n.id) + '">');
       var haloActor = recentActors[n.id];
-      if (haloActor && ACTOR_HALO[haloActor]) {
+      var cx = box.x + box.w / 2, mid = box.y + box.h / 2;
+      if (n.created_by || n.updated_by) {
+        parts.push("<title>" + esc((n.label || n.id) + " · Created by " + (n.created_by || "unknown") +
+          " · Edited by " + n.updated_by + " (r" + n.updated_rev + ")") + "</title>");
+      }
+      if (!laid.family && !painted && haloActor && ACTOR_HALO[haloActor] && !n.points && shape !== "text" && shape !== "circle") {
         parts.push('<rect x="' + (box.x - 4) + '" y="' + (box.y - 4) + '" width="' + (box.w + 8) +
           '" height="' + (box.h + 8) + '" rx="14" fill="none" stroke="' + ACTOR_HALO[haloActor] +
           '" stroke-width="2.2" opacity="0.72"/>');
       }
-      parts.push(renderShapeSvg(shape, box.x, box.y, box.w, box.h, fill, stroke, sw, dashN, opN, sketch));
+      if (shape === "icon" || shape === "image" || shape === "text" || shape === "circle" || n.points) {
+        var caption = n.label || "";
+        var space = Math.max(1, box.h - (caption ? 24 : 0));
+        var baselineY = mid + 5;
+        parts.push('<g opacity="' + opN + '">');
+        if (painted && (shape === "icon" || shape === "image")) {
+          parts.push(renderShapeSvg("rect", box.x, box.y, box.w, box.h, fill, stroke, sw, dashN, 1, sketch));
+        }
+        if (shape === "icon" && Object.prototype.hasOwnProperty.call(ICONS, n.icon)) {
+          var side = Math.min(box.w, space) * 0.82;
+          parts.push('<path transform="translate(' + (cx - side / 2) + ' ' + (box.y + (space - side) / 2) +
+            ') scale(' + side / 24 + ')" d="' + ICONS[n.icon] + '" stroke="' +
+            textColor + '" fill="none" stroke-width="' + sw +
+            '" stroke-linejoin="round" stroke-linecap="round"/>');
+          baselineY = box.y + box.h - 8;
+        } else if (shape === "image") {
+          var src = doc._assets && doc._assets[n.image_id];
+          if (typeof src === "string" && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(src)) {
+            parts.push('<image href="' + src + '" x="' + box.x + '" y="' + box.y + '" width="' +
+              box.w + '" height="' + space + '" preserveAspectRatio="xMidYMid meet"/>');
+            baselineY = box.y + box.h - 8;
+          } else caption = "Image unavailable";
+        } else if (shape === "circle") {
+          parts.push('<circle cx="' + cx + '" cy="' + mid + '" r="' + box.w / 2 +
+            '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + sw + '"/>');
+        } else if (n.points) {
+          var tag = shape === "polygon" ? "polygon" : "polyline";
+          var coords = n.points.map(function (p) { return (box.x + Number(p[0])) + "," + (box.y + Number(p[1])); });
+          parts.push('<' + tag + ' points="' + coords.join(" ") + '" fill="' + (tag === "polygon" ? fill : "none") +
+            '" stroke="' + safeColor(n.style && n.style.stroke, textColor) + '" stroke-width="' + sw +
+            '" stroke-linecap="round" stroke-linejoin="round"/>');
+        }
+        if (caption) parts.push('<text x="' + cx + '" y="' + baselineY + '" text-anchor="middle" fill="' +
+          textColor + '" font-size="14" font-weight="600">' + esc(caption) + "</text>");
+        parts.push("</g></g>");
+        continue;
+      }
+      parts.push(renderShapeSvg(shape === "annotation" ? "note" : shape, box.x, box.y, box.w, box.h,
+        fill, stroke, sw, shape === "annotation" ? "4 3" : dashN, opN, sketch));
 
-      var ty = box.y + (shape === "diamond" ? Math.round(box.h / 2 - (n.subtitle ? 4 : -4)) : shape === "cylinder" ? 34 : 26);
+      if (laid.family && !kv.length && badges.length <= 1 && note.length <= 28) {
+        var initials = String(n.label || "").split(/\s+/).filter(Boolean);
+        var monogram = initials.length ? initials[0][0] + (initials.length > 1 ? initials[initials.length - 1][0] : "") : "";
+        var portrait = doc._assets && doc._assets[n.image_id];
+        var disc = '<circle cx="' + (box.x+29) + '" cy="' + mid + '" r="21"/>';
+        if (typeof portrait === "string" && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(portrait)) {
+          parts.push('<clipPath id="cc-portrait-' + ni + '">' + disc + '</clipPath>');
+          parts.push('<image href="' + portrait + '" x="' + (box.x+8) + '" y="' + (mid-21) + '" width="42" height="42" preserveAspectRatio="xMidYMid slice" clip-path="url(#cc-portrait-' + ni + ')"/>');
+        } else {
+          parts.push('<g fill="' + stroke + '" fill-opacity=".15">' + disc + '</g>');
+          parts.push('<text x="' + (box.x+29) + '" y="' + (mid+4) + '" text-anchor="middle" fill="' + np.muted + '" font-size="12" font-weight="700">' + esc(monogram) + '</text>');
+        }
+        var role = badges.length ? badges[0].text : n.subtitle;
+        var lines = [n.label,role,note].filter(Boolean);
+        lines.forEach(function (line,i) {
+          var ink = i === 0 ? textColor : line === role ? stroke : np.muted;
+          parts.push('<text x="' + (box.x+58) + '" y="' + (mid+5+(i-(lines.length-1)/2)*19) + '" fill="' + ink + '" font-size="' + (i ? 13 : 14) + '" font-weight="' + (i ? 500 : 650) + '">' + esc(line) + '</text>');
+        });
+        parts.push("</g>");
+        continue;
+      }
+      var ty = box.y + ((shape === "rect" && !kv.length && !badges.length && !note && !n.subtitle) ? box.h / 2 + 4 : shape === "diamond" ? Math.round(box.h / 2 - (n.subtitle ? 4 : -4)) : shape === "cylinder" ? 34 : 26);
       var centered = shape === "diamond" || shape === "pill" || (kv.length === 0 && badges.length === 0 && !note);
       var tx = centered ? box.x + box.w / 2 : box.x + 14;
       var anchor = centered ? "middle" : "start";
       parts.push('<text x="' + tx + '" y="' + ty + '" text-anchor="' + anchor + '" fill="' + textColor +
-        '" font-size="13.5" font-weight="600" opacity="' + opN + '">' + esc(n.label || n.id) + "</text>");
+        '" font-size="13.5" font-weight="600" opacity="' + opN + '">' + esc(n.label == null ? n.id : n.label) + "</text>");
       if (n.subtitle) {
         ty += 16;
         parts.push('<text x="' + tx + '" y="' + ty + '" text-anchor="' + anchor + '" fill="' + np.muted +
@@ -670,17 +943,20 @@
         for (var ki = 0; ki < kv.length; ki++) {
           ty += 18;
           var row = kv[ki];
-          var kp = paletteFor(row.tone || "neutral", light);
+          var kp = n.style && n.style.fill ? np : paletteFor(row.tone || "neutral", light);
           parts.push('<text x="' + (box.x + 12) + '" y="' + ty + '" fill="' + np.muted +
             '" font-size="11">' + esc(row.k || "") + "</text>");
           parts.push('<text x="' + (box.x + box.w - 12) + '" y="' + ty + '" text-anchor="end" fill="' + kp.text +
             '" font-size="11" font-weight="500">' + esc(row.v || "") + "</text>");
         }
       }
-      if (note) {
-        ty += 16;
-        parts.push('<text x="' + (box.x + 12) + '" y="' + ty + '" fill="' + np.muted +
-          '" font-size="10.5">' + esc(note.slice(0, 48)) + "</text>");
+      if (note && box.w >= 48 && shape !== "diamond" && shape !== "circle") {
+        var available = Math.min(5, Math.floor((box.y + box.h - ty - 9) / 15));
+        noteLines(note, box.w, available).forEach(function (row) {
+          ty += 15;
+          parts.push('<text x="' + (box.x + 12) + '" y="' + ty + '" fill="' + np.muted +
+            '" font-size="10.5">' + esc(row) + "</text>");
+        });
       }
       parts.push("</g>");
     }
@@ -702,6 +978,30 @@
     var currentLayout = null;
     var cam = { x: 0, y: 0, zoom: 1 };
     var hasFitted = false;
+    var manualView = false;
+    var drawing = false;
+    var laser = false;
+    var pointed = null;
+    var selected = null;
+    var selectedRev = 0;
+    var markers = [], selection = [], multiple = false;
+    var dot = null;
+    var editable = !!(onSelect || opts.onLaser || opts.onRemove);
+    var stroke = null;
+    var resize = null;
+    var viewTimer = null;
+    function reportView() {
+      if (!currentLayout || !opts.onView || !container.clientWidth || !container.clientHeight) return;
+      opts.onView({
+        width: container.clientWidth, height: container.clientHeight, fit: !manualView, laser: pointed,
+        x: currentLayout.bounds.x - cam.x / cam.zoom, y: currentLayout.bounds.y - cam.y / cam.zoom, zoom: cam.zoom
+      });
+    }
+    function reportSoon() {
+      if (!opts.onView) return;
+      clearTimeout(viewTimer);
+      viewTimer = setTimeout(reportView, 550);
+    }
     var lastCameraKey = null;
     var drag = null;
     var activePointers = {};
@@ -724,6 +1024,7 @@
     container.appendChild(stage);
 
     function applyTransform(instant) {
+      reportSoon();
       stage.style.transition = instant ? "none" : "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)";
       stage.style.transform = "translate(" + cam.x + "px, " + cam.y + "px) scale(" + cam.zoom + ")";
     }
@@ -732,7 +1033,7 @@
       if (!box) return;
       var cw = container.clientWidth || 800;
       var ch = container.clientHeight || 500;
-      var scale = clamp(Math.min((cw - 32) / Math.max(1, box.w), (ch - 32) / Math.max(1, box.h)), 0.2, 2.2);
+      var scale = clamp(Math.min((cw - 32) / Math.max(1, box.w), (ch - 32) / Math.max(1, box.h)), 0.01, 2.2);
       cam.zoom = scale;
       cam.x = Math.round((cw - box.w * scale) / 2);
       cam.y = Math.round((ch - box.h * scale) / 2);
@@ -742,6 +1043,7 @@
     function applyCamera(camera) {
       if (!camera || !currentLayout) return;
       var mode = camera.mode || "fit";
+      manualView = mode !== "fit";
       if (mode === "fit") {
         fitBounds({ x: 0, y: 0, w: currentLayout.bounds.w, h: currentLayout.bounds.h });
       } else if (mode === "focus" && Array.isArray(camera.targets) && camera.targets.length > 0) {
@@ -768,26 +1070,187 @@
         cam.x -= Number(camera.dx) || 0;
         cam.y -= Number(camera.dy) || 0;
         applyTransform(false);
+      } else if (mode === "step" && Number.isFinite(camera.factor)) {
+        var next = clamp(cam.zoom * camera.factor, 0.2, 3);
+        var halfW = container.clientWidth/2, halfH = container.clientHeight/2;
+        cam.x = halfW - (halfW - cam.x) * next / cam.zoom;
+        cam.y = halfH - (halfH - cam.y) * next / cam.zoom;
+        cam.zoom = next;
+        applyTransform(false);
       } else if (mode === "zoom" && typeof camera.zoom === "number") {
         cam.zoom = clamp(camera.zoom, 0.2, 3.0);
         applyTransform(false);
       }
     }
 
+    // Interaction decorations exist only in the mounted DOM. Neither PNG/SVG
+    // export nor the shared graph includes a cursor, selection or laser glow.
+    function hitElement(kind, id) {
+      var groups = stage.querySelectorAll(".cc-" + kind);
+      for (var i = 0; i < groups.length; i++) {
+        if (groups[i].getAttribute("data-" + kind + "-id") === id) return groups[i];
+      }
+      return null;
+    }
+
+    function paintTarget() {
+      markers.forEach(function (marker) { marker.remove(); });
+      markers = [];
+      if (pointed) mark(pointed);
+      else selection.forEach(function (id) { mark({kind: hitElement("node", id) ? "node" : "edge", id:id}); });
+    }
+
+    function mark(target) {
+      var marker;
+      if (!target) return;
+      var group = hitElement(target.kind, target.id);
+      if (!group) return;
+      var line = group.querySelector(target.kind === "edge" ? "path" : "polyline");
+      if (line) {
+        marker = line.cloneNode(false);
+        marker.removeAttribute("marker-end");
+        marker.removeAttribute("stroke-dasharray");
+        marker.removeAttribute("opacity");
+      } else {
+        var box = currentLayout.nodes[target.id];
+        var margin = 6 + 4 / cam.zoom;
+        marker = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        marker.setAttribute("x", box.x - margin);
+        marker.setAttribute("y", box.y - margin);
+        marker.setAttribute("width", box.w + margin * 2);
+        marker.setAttribute("height", box.h + margin * 2);
+        marker.setAttribute("rx", "15");
+      }
+      markers.push(marker);
+      marker.setAttribute("class", pointed ? "cc-laser-target" : "cc-selected");
+      marker.setAttribute("pointer-events", "none");
+      marker.setAttribute("fill", "none");
+      marker.setAttribute("vector-effect", "non-scaling-stroke");
+      marker.setAttribute("stroke", pointed ? "#ff385d" : "#55dfff");
+      marker.setAttribute("stroke-width", pointed ? "4" : "2");
+      marker.setAttribute("stroke-linecap", "round");
+      if (line) group.insertBefore(marker, line.nextSibling);
+      else group.appendChild(marker);
+    }
+
+    function setSelection(ids) {
+      selection = ids;
+      selected = ids[ids.length-1] || null;
+      selectedRev = currentDoc ? currentDoc.rev : 0;
+      if (!selected) multiple = false;
+      paintTarget();
+      if (onSelect) onSelect(selected, ids.slice());
+    }
+
+    function select(id, toggle) {
+      if (toggle && id && (!selected || hitElement("node", selected))) {
+        setSelection(selection.includes(id) ? selection.filter(key => key !== id) : selection.concat(id));
+      } else if (selected !== id || selection.length > 1) setSelection(id ? [id] : []);
+    }
+
+    function point(target) {
+      if ((!target && !pointed) || (target && pointed && target.id === pointed.id && target.kind === pointed.kind)) return;
+      pointed = target;
+      paintTarget();
+      if (opts.onLaser) opts.onLaser(target);
+      reportView();
+    }
+
+    function clearTarget() {
+      select(null);
+      point(null);
+    }
+
+    function removeSelection() {
+      if (!selected || selection.length !== 1 || drag || !opts.onRemove || drawing || laser) return;
+      opts.onRemove(selected, selectedRev);
+    }
+
+    function setTool(tool) {
+      if (tool !== "select") select(null);
+      if (tool !== "laser") point(null);
+      laser = tool === "laser";
+      setDrawing(tool === "draw");
+      if (dot) dot.hidden = true;
+      container.setAttribute("data-tool", tool);
+    }
+
+    function moveLaser(ev) {
+      if (!laser || !dot) return;
+      var rect = container.getBoundingClientRect();
+      dot.hidden = false;
+      dot.style.transform = "translate(" + (ev.clientX - rect.left) + "px," + (ev.clientY - rect.top) + "px)";
+    }
+
+    function hideLaser() { if (dot) dot.hidden = true; }
+
+    function decorate() {
+      if (!editable) return;
+      // A thin line or the empty interior of an actor icon should be easy to target.
+      stage.querySelectorAll(".cc-edge > path, .cc-node polyline").forEach(function (line) {
+        var hit = line.cloneNode(false);
+        hit.setAttribute("class", "cc-hit");
+        hit.setAttribute("stroke", "transparent");
+        hit.setAttribute("stroke-width", "16");
+        hit.setAttribute("vector-effect", "non-scaling-stroke");
+        hit.setAttribute("pointer-events", "stroke");
+        hit.removeAttribute("marker-end");
+        hit.removeAttribute("stroke-dasharray");
+        line.parentNode.appendChild(hit);
+      });
+      stage.querySelectorAll(".cc-node").forEach(function (el) {
+        if (!el.querySelector("polyline,polygon")) el.setAttribute("pointer-events", "bounding-box");
+      });
+      var kept = selection.filter(key => hitElement("node", key) || hitElement("edge", key));
+      if (kept.length !== selection.length) setSelection(kept);
+      if (pointed && !hitElement(pointed.kind, pointed.id)) point(null);
+      paintTarget();
+    }
+
+    // Preview only the moved node and incident paths until one pin is committed.
+    function previewMove(dx, dy) {
+      var box = currentLayout.nodes[drag.id];
+      if (!box || !drag.el.isConnected) return;
+      drag.el.setAttribute("transform", "translate(" + dx + " " + dy + ")");
+      var moved = { x: box.x + dx, y: box.y + dy, w: box.w, h: box.h };
+      drag.links.forEach(function (link) {
+        var edge = link.edge;
+        var next = routeEdge(edge.from === drag.id ? moved : currentLayout.nodes[edge.from],
+          edge.to === drag.id ? moved : currentLayout.nodes[edge.to], currentDoc.layout || "LR");
+        link.el.querySelectorAll("path").forEach(function (p) { p.setAttribute("d", next.d); });
+        link.el.querySelectorAll("rect,text").forEach(function (label) {
+          label.setAttribute("transform", "translate(" + (next.mx - link.route.mx) + " " + (next.my - link.route.my) + ")");
+        });
+      });
+    }
+
+    function cancelDrag() {
+      if (drag && drag.kind === "node" && drag.moved) previewMove(0, 0);
+      drag = null;
+    }
+
     function update(doc) {
       var prevId = currentDoc ? currentDoc.id : null;
       var prevBounds = currentLayout ? currentLayout.bounds : null;
+      if (prevId !== doc.id) clearTarget();
+      if (drag && drag.kind === "node") cancelDrag();
       currentDoc = doc;
       currentLayout = computeLayout(doc);
       if (doc && doc.title) container.setAttribute("aria-label", "Conduit Canvas: " + doc.title);
       var svgStr = renderSvg(doc, { light: light, layoutResult: currentLayout, width: Math.round(currentLayout.bounds.w), height: Math.round(currentLayout.bounds.h) });
       stage.innerHTML = svgStr;
+      setDrawing(drawing);
+      if (editable) stage.firstChild.style.overflow = "visible";
+      if (stroke) stage.firstChild.appendChild(stroke.line);
       var camKey = doc && doc.camera ? JSON.stringify(doc.camera) : null;
       if (!hasFitted || (doc && doc.id !== prevId)) {
         hasFitted = true;
         lastCameraKey = camKey;
         if (doc && doc.camera) applyCamera(doc.camera);
         else fitBounds({ x: 0, y: 0, w: currentLayout.bounds.w, h: currentLayout.bounds.h });
+      } else if (!drawing && !manualView && (!doc.camera || doc.camera.mode === "fit") &&
+                 (prevBounds.w !== currentLayout.bounds.w || prevBounds.h !== currentLayout.bounds.h)) {
+        applyCamera({ mode: "fit" });
       } else if (camKey && camKey !== lastCameraKey) {
         lastCameraKey = camKey;
         applyCamera(doc.camera);
@@ -798,6 +1261,8 @@
         }
         applyTransform(true);
       }
+      decorate();
+      if (selected) selectedRev = doc.rev;
     }
 
     function pinchMetrics() {
@@ -808,11 +1273,56 @@
       return { dist: Math.max(1, Math.hypot(dx, dy)), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
     }
 
+    function setDrawing(enabled) {
+      drawing = !!enabled;
+      container.style.cursor = drawing ? "crosshair" : "";
+      if (stage.firstChild) stage.firstChild.style.pointerEvents = drawing ? "none" : "";
+    }
+
+    function inkPoint(ev) {
+      var svg = stage.firstChild;
+      var matrix = svg && svg.getScreenCTM();
+      if (!matrix) return;
+      var pt = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(matrix.inverse());
+      var prev = stroke.points[stroke.points.length - 1];
+      if (prev && Math.hypot(pt.x - prev[0], pt.y - prev[1]) * cam.zoom < 1.5) return;
+      stroke.points.push([pt.x, pt.y]);
+      if (stroke.points.length > 512) stroke.points = stroke.points.filter(function (_, i) { return i % 2 === 0; });
+      stroke.line.setAttribute("points", stroke.points.join(" "));
+    }
+
     function onPointerDown(ev) {
+      if (ev.button !== 0 || !currentLayout) return;
+      if (editable) {
+        container.focus({ preventScroll: true });
+        if (laser) {
+          ev.preventDefault();
+          moveLaser(ev);
+          var hit = ev.target.closest(".cc-node,.cc-edge");
+          var edge = hit && hit.hasAttribute("data-edge-id");
+          point(hit ? { kind: edge ? "edge" : "node", id: hit.getAttribute(edge ? "data-edge-id" : "data-node-id") } : null);
+          return;
+        }
+      }
+      if (drawing && opts.onStroke && currentLayout) {
+        if (stroke || ev.button !== 0) return;
+        ev.preventDefault();
+        var line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+        line.setAttribute("stroke", "#67e8f9");
+        line.setAttribute("fill", "none");
+        line.setAttribute("stroke-width", String(Math.min(8, 2.5 / cam.zoom)));
+        line.setAttribute("stroke-linecap", "round");
+        stage.firstChild.appendChild(line);
+        stroke = { pointerId: ev.pointerId, points: [], line: line };
+        manualView = true;
+        if (opts.onStrokeStart) opts.onStrokeStart();
+        inkPoint(ev);
+        return;
+      }
       activePointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       var count = Object.keys(activePointers).length;
       if (count === 2) {
-        drag = null;
+        cancelDrag();
         var m = pinchMetrics();
         if (m) pinchStart = { dist: m.dist, cx: m.cx, cy: m.cy, zoom: cam.zoom, x: cam.x, y: cam.y };
         return;
@@ -821,17 +1331,33 @@
       var nodeEl = ev.target && ev.target.closest ? ev.target.closest(".cc-node") : null;
       if (nodeEl && currentLayout) {
         var nid = nodeEl.getAttribute("data-node-id");
-        if (onSelect) onSelect(nid);
+        if (editable) {
+          var toggle = multiple || ev.shiftKey || ev.metaKey || ev.ctrlKey;
+          select(nid, toggle);
+          if (toggle) return;
+        }
         var box = currentLayout.nodes[nid];
         if (box) {
-          drag = { kind: "node", pointerId: ev.pointerId, id: nid, startX: ev.clientX, startY: ev.clientY, origX: box.x, origY: box.y, moved: false };
+          var links = [];
+          (currentDoc.edges || []).forEach(function (item) {
+            if (item.from !== nid && item.to !== nid) return;
+            var el = hitElement("edge", item.id);
+            if (el) links.push({ edge: item, el: el,
+              route: routeEdge(currentLayout.nodes[item.from], currentLayout.nodes[item.to], currentDoc.layout || "LR") });
+          });
+          drag = { kind: "node", pointerId: ev.pointerId, id: nid, rev: currentDoc.rev, el: nodeEl, links: links,
+            startX: ev.clientX, startY: ev.clientY, origX: box.x, origY: box.y, moved: false };
           return;
         }
       }
+      var connector = editable && ev.target.closest(".cc-edge");
+      select(connector ? connector.getAttribute("data-edge-id") : null);
       drag = { kind: "pan", pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, origX: cam.x, origY: cam.y, moved: false };
     }
 
     function onPointerMove(ev) {
+      if (stroke && stroke.pointerId === ev.pointerId) { inkPoint(ev); return; }
+      if (pinchStart) manualView = true;
       if (activePointers[ev.pointerId]) {
         activePointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       }
@@ -854,6 +1380,9 @@
       var dx = ev.clientX - drag.startX;
       var dy = ev.clientY - drag.startY;
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      manualView = true;
+      if (drag.kind === "node" && onPin) previewMove(dx / cam.zoom, dy / cam.zoom);
       if (drag.kind === "pan") {
         cam.x = drag.origX + dx;
         cam.y = drag.origY + dy;
@@ -862,18 +1391,28 @@
     }
 
     function onPointerUp(ev) {
+      if (stroke && stroke.pointerId === ev.pointerId) {
+        if (ev.type !== "pointercancel") inkPoint(ev);
+        var finished = stroke;
+        stroke = null;
+        finished.line.remove();
+        opts.onStroke(ev.type === "pointercancel" ? [] : finished.points, Math.min(8, 2.5 / cam.zoom));
+        return;
+      }
       delete activePointers[ev.pointerId];
       if (Object.keys(activePointers).length < 2) pinchStart = null;
       if (!drag || drag.pointerId !== ev.pointerId) return;
+      if (ev.type === "pointercancel") { cancelDrag(); return; }
       if (drag.kind === "node" && drag.moved && onPin) {
         var nx = Math.round(drag.origX + (ev.clientX - drag.startX) / cam.zoom);
         var ny = Math.round(drag.origY + (ev.clientY - drag.startY) / cam.zoom);
-        onPin(drag.id, nx, ny);
+        onPin(drag.id, nx, ny, drag.rev);
       }
       drag = null;
     }
 
     function onWheel(ev) {
+      manualView = true;
       ev.preventDefault();
       var factor = ev.deltaY < 0 ? 1.09 : 0.92;
       var nextZoom = clamp(cam.zoom * factor, 0.2, 3.0);
@@ -888,7 +1427,29 @@
     }
 
     function onKeyDown(ev) {
-      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing || ev.target !== container) return;
+      if (onSelect && currentDoc && !drawing && !laser && !drag && (ev.key === "]" || ev.key === "[")) {
+        var choices = (currentDoc.nodes || []).concat(currentDoc.edges || []).map(function (item) { return item.id; });
+        if (!choices.length) return;
+        var pos = choices.indexOf(selected);
+        select(choices[ev.key === "]" ? (pos + 1) % choices.length : (pos < 1 ? choices.length : pos) - 1]);
+        ev.preventDefault();
+        return;
+      }
+      if (ev.key === "Escape" && (selected || pointed || drag)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        cancelDrag();
+        clearTarget();
+        return;
+      }
+      if ((ev.key === "Delete" || ev.key === "Backspace") && selected && opts.onRemove) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!ev.repeat && !ev.shiftKey) removeSelection();
+        return;
+      }
+      if (ev.key.indexOf("Arrow") === 0 || "+=-".indexOf(ev.key) >= 0) manualView = true;
       var step = ev.shiftKey ? 90 : 40;
       if (ev.key === "ArrowLeft") { cam.x += step; applyTransform(true); ev.preventDefault(); }
       else if (ev.key === "ArrowRight") { cam.x -= step; applyTransform(true); ev.preventDefault(); }
@@ -899,6 +1460,15 @@
       else if (ev.key === "0" || ev.key === "Enter") { applyCamera({ mode: "fit" }); ev.preventDefault(); }
     }
 
+    if (opts.onLaser) {
+      dot = document.createElement("div");
+      dot.className = "cc-laser-dot";
+      dot.hidden = true;
+      dot.setAttribute("aria-hidden", "true");
+      container.appendChild(dot);
+      container.addEventListener("pointermove", moveLaser);
+      container.addEventListener("pointerleave", hideLaser);
+    }
     container.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
@@ -958,7 +1528,19 @@
       });
     }
 
+    if (typeof ResizeObserver !== "undefined" && opts.onView) {
+      resize = new ResizeObserver(function () {
+        if (!manualView && !drawing && currentLayout) applyCamera({mode: "fit"});
+        else reportSoon();
+      });
+      resize.observe(container);
+    }
     function destroy() {
+      if (resize) resize.disconnect();
+      clearTimeout(viewTimer);
+      container.removeEventListener("pointermove", moveLaser);
+      container.removeEventListener("pointerleave", hideLaser);
+      if (dot) dot.remove();
       container.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
@@ -967,10 +1549,12 @@
       container.removeEventListener("keydown", onKeyDown);
     }
 
-    return { update: update, applyCamera: applyCamera, exportSvg: exportSvg, exportPng: exportPng, destroy: destroy };
+    return { update: update, setMultiple: function (value) { multiple = value; }, setDrawing: setDrawing, setTool: setTool, clearTarget: clearTarget,
+      removeSelection: removeSelection, applyCamera: applyCamera, exportSvg: exportSvg, exportPng: exportPng, destroy: destroy };
   }
 
   return {
+    nodeColors: nodeColors,
     measureNode: measureNode,
     toElkGraph: toElkGraph,
     computeLayout: computeLayout,

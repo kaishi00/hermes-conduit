@@ -368,6 +368,11 @@ struct GeminiLiveVoiceSheet: View {
                 }
             }
         )
+        .safeAreaInset(edge:.top, spacing:0) {
+            if engine == .local && controller.isActive {
+                LiveCanvasButton(canvas:appState.localLiveCanvas, call:controller, end:onClose, showMessage:appState.showLiveCanvasMessage)
+            }
+        }
         // The status and new turns change without focus moving.
         .onChange(of: controller.phase) { _, _ in
             // A consent stop shows the question, not the Watch's wording.
