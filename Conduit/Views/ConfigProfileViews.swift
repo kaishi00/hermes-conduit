@@ -142,6 +142,12 @@ struct ConfigProfileReviewSheet: View {
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.small)
+                                    .accessibilityLabel(
+                                        String(
+                                            format: AppLocalization.string("Re-apply default, %@", table: .settings),
+                                            item.title
+                                        )
+                                    )
 
                                     if item.action != .kept {
                                         Button(AppLocalization.string("Keep mine", table: .settings)) {
@@ -149,6 +155,12 @@ struct ConfigProfileReviewSheet: View {
                                         }
                                         .buttonStyle(.bordered)
                                         .controlSize(.small)
+                                        .accessibilityLabel(
+                                            String(
+                                                format: AppLocalization.string("Keep mine, %@", table: .settings),
+                                                item.title
+                                            )
+                                        )
                                     }
                                 }
                             }

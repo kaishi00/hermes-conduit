@@ -291,6 +291,7 @@ final class ConfigProfileSync: ObservableObject {
         syncGeneration &+= 1
         activeSyncTask?.cancel()
         activeSyncTask = nil
+        isChecking = false
     }
 
     func startSyncTask(_ operation: @escaping @MainActor () async -> Void) {
@@ -508,8 +509,13 @@ final class ConfigProfileSync: ObservableObject {
     func markUnconfigured(scope: String, now: Date = Date()) {
         var scopeState = states[scope] ?? ConfigProfileScopeState()
         scopeState.lastCheckedAt = now.timeIntervalSince1970
+        scopeState.appliedProfileID = nil
+        scopeState.appliedProfileVersion = nil
         scopeState.lastProfile = nil
         scopeState.discrepancies = []
+        scopeState.completedDefaultKeys = []
+        scopeState.keptDefaultKeys = []
+        scopeState.pendingHostReapplyKeys = []
         states[scope] = scopeState
         persist()
         if activeScope == scope {
