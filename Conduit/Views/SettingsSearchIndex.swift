@@ -115,6 +115,7 @@ extension SettingsSearch {
         Card(page: .conduitPlugin, title: .key("What it does here", .notifications), within: [], rows: []),
         Card(page: .conduitPlugin, title: .key("Do it manually", .notifications), within: [], rows: []),
         Card(page: .conduitPlugin, title: .key("Other dashboards", .notifications), within: [], rows: []),
+        Card(page: .conduitPlugin, title: .key("Configuration profile", .settings), within: [], rows: []),
         Card(page: .savedDashboards, title: .key("Saved Dashboards"), within: [], rows: []),
         Card(page: .appearance, title: .key("Theme"), within: [], rows: [.key("Theme")], choices: [.key("Theme"): [.key("Dark"), .key("Light"), .key("System")]]),
         Card(page: .appearance, title: .key("Accent color", .settings), within: [], rows: []),

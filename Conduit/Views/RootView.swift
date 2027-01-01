@@ -556,6 +556,8 @@ struct MainView: View {
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
                 AgentSettingsBanner(sync: appState.agentSettings)
+                // Provider Configuration Profile discrepancies or re-applied enforced settings.
+                ConfigProfileBanner(sync: appState.configProfile)
                 // A newer Conduit plugin for this dashboard's host.
                 NotifierPluginUpdateBanner()
                 // Send the report of a crash or freeze? (CrashReportOffer.swift)
@@ -580,6 +582,8 @@ struct MainView: View {
         }
         // Every profile's waiting chats, read while Conduit is on screen.
         .task { await appState.runNeedsYouPoll() }
+        // Provider Configuration Profile periodic re-check while active.
+        .task { await appState.runConfigProfilePoll() }
         // Confirmations Hermes asks to present (PresentedScreens.swift); a
         // call's screen shows its own over the call.
         .overlay(alignment: .bottom) {

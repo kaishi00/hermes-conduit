@@ -156,6 +156,8 @@ extension AppState {
         Task { await refreshWatchCallVoices() }
         // Settings Hermes may change: share them, take its requests.
         Task { await syncAgentSettings() }
+        // Provider Configuration Profile: apply defaults/enforced settings and report version.
+        Task { await syncConfigProfile(force: true) }
         // The new way of working goes on for this host, unless it chose.
         // Named now: by the time it runs another dashboard may be open.
         let reported = notifierPlugin, reportedBy = activeDashboardID
