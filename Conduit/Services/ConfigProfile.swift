@@ -481,13 +481,13 @@ final class ConfigProfileSync: ObservableObject {
         var applied: [String] = []
         for key in keys {
             guard let expected = profile.defaults[key] else { continue }
-            if let descriptor = byKey[key] {
+            if let descriptor = byKey[key], !Self.isSensitiveKey(key) {
                 if descriptor.write(expected) {
                     applied.append(key)
                     scopeState.keptDefaultKeys.removeAll { $0 == key }
                 }
             } else {
-                // Host-side key (e.g. voice.speech_server.*): queue for the next host sync.
+                // Host-side or sensitive key: queue for fresh re-application on the next sync.
                 if !scopeState.pendingHostReapplyKeys.contains(key) {
                     scopeState.pendingHostReapplyKeys.append(key)
                 }
@@ -508,6 +508,7 @@ final class ConfigProfileSync: ObservableObject {
         for key in keys where !scopeState.keptDefaultKeys.contains(key) {
             scopeState.keptDefaultKeys.append(key)
         }
+        scopeState.pendingHostReapplyKeys.removeAll { keys.contains($0) }
         scopeState.discrepancies = scopeState.discrepancies.map { item in
             guard item.mode == .default, keys.contains(item.key) else { return item }
             return ConfigProfileDiscrepancy(

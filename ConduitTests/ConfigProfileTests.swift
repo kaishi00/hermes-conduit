@@ -151,4 +151,45 @@ final class ConfigProfileTests: XCTestCase {
         XCTAssertEqual(payload["expected"] as? String, ConfigProfileSync.redactedValue)
         XCTAssertEqual(payload["actual"] as? String, ConfigProfileSync.redactedValue)
     }
+
+    func testKeepCurrentDefaultsCancelsPendingHostReapplyAndRedactsPersistedState() throws {
+        let testDefaults = try XCTUnwrap(defaults)
+        let sync = ConfigProfileSync(defaults: testDefaults)
+        let scope = "dash|default"
+        let profile = ConfigProfileDocument(
+            id: "farm-default",
+            name: "Hermes Farm",
+            version: "1",
+            provider: "farm",
+            refreshIntervalSeconds: 3600,
+            defaults: [
+                "voice.speech_server.model": .string("moshi"),
+                "voice.speech_server.api_key": .string("secret-token-xyz"),
+            ],
+            enforced: [:],
+            metadata: [:]
+        )
+
+        _ = sync.reconcile(
+            profile: profile,
+            catalog: [],
+            scope: scope,
+            handledExternalKeys: ["voice.speech_server.model", "voice.speech_server.api_key"]
+        )
+
+        // Persisted state must redact sensitive keys in UserDefaults
+        let storedState = sync.state(for: scope)
+        XCTAssertEqual(
+            storedState?.lastProfile?.defaults["voice.speech_server.api_key"],
+            .string(ConfigProfileSync.redactedValue)
+        )
+
+        // Queue host re-apply, then cancel it via Keep mine
+        _ = sync.reapplyDefaults(keys: ["voice.speech_server.model"], scope: scope, catalog: [])
+        XCTAssertEqual(sync.state(for: scope)?.pendingHostReapplyKeys, ["voice.speech_server.model"])
+
+        sync.keepCurrentDefaults(keys: ["voice.speech_server.model"], scope: scope)
+        XCTAssertEqual(sync.state(for: scope)?.pendingHostReapplyKeys, [])
+        XCTAssertTrue(sync.state(for: scope)?.keptDefaultKeys.contains("voice.speech_server.model") == true)
+    }
 }
