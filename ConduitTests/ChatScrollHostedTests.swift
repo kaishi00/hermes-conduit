@@ -1833,6 +1833,21 @@ final class ChatScrollHostedTests: XCTestCase {
                 let box = frame(label)
                 let safe = view.safeAreaLayoutGuide.layoutFrame
                 let text = try XCTUnwrap(field())
+                print("ROOM5606 \(label) window \(view.bounds) safe \(safe) field \(box) line \(text.font?.lineHeight ?? 0) clearance \(safe.maxY-box.maxY) reference \(clearance)")
+                if rests {
+                    let fmt = UIGraphicsImageRendererFormat()
+                    fmt.scale = 1
+                    let image = UIGraphicsImageRenderer(size: safe.size, format: fmt).image { ctx in
+                        ctx.cgContext.translateBy(x: -safe.minX, y: -safe.minY)
+                        let drawn = view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+                        XCTAssertTrue(drawn)
+                    }
+                    let data = try XCTUnwrap(image.jpegData(compressionQuality: 0.85))
+                    let enc = data.base64EncodedString()
+                    for index in stride(from: 0, to: enc.count, by: 3000) {
+                        print("W115PIC room-\(name.contains("Repeat"))-\(large)-\(Int(available)) \(index / 3000) \(enc.dropFirst(index).prefix(3000)) END")
+                    }
+                }
                 XCTAssertEqual(safe.height, available, accuracy: 1, label)
                 XCTAssertEqual(safe.maxY - box.maxY, clearance, accuracy: 1, label)
                 XCTAssertTrue(text.isScrollEnabled, label)
@@ -2045,5 +2060,28 @@ private struct OpeningRow: View {
                     .transition(.opacity)
             }
         }
+    }
+}
+
+extension ChatScrollHostedTests {
+    func testShortRoomRepeatDefault() throws { try checkShortRoom(large: false) }
+    func testShortRoomRepeatLarge() throws { try checkShortRoom(large: true) }
+    func testRoomKeyboardProbe() throws {
+        let (m, gateway) = try mountRoom(inScene: true, composerRests: true)
+        defer { gateway.land(); m.appState.closeGroupRoom() }
+        let view: UIView = m.host.view
+        let field = try XCTUnwrap(Self.find(ReturnKeyTextView.self, in: view))
+        XCTAssertTrue(field.becomeFirstResponder())
+        defer { field.resignFirstResponder() }
+        field.insertText(String(repeating: "Long room draft. ", count: 42))
+        let up = PerformanceFixtureWait.eventually(pumpingLayoutOf: view, cap: 5) {
+            view.keyboardLayoutGuide.layoutFrame.height > 100
+        }
+        let frame = atRest(view, "keyboard") { field.convert(field.bounds, to: view) }
+        let keyboard = view.keyboardLayoutGuide.layoutFrame
+        print("ROOM5606 software keyboard \(up) guide \(keyboard) field \(frame) focus \(field.isFirstResponder)")
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertTrue(field.isScrollEnabled)
+        if up { XCTAssertGreaterThanOrEqual(keyboard.minY - frame.maxY, 44) }
     }
 }
