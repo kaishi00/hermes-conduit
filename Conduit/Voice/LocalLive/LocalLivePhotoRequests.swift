@@ -181,12 +181,10 @@ struct LocalLivePhotoRequestPanel: View {
 
     var body: some View {
         if let request = requests.request {
-            Group {
-                if let liveVideo {
-                    WithLiveVideo(video: liveVideo) { card(request, video: liveVideo) }
-                } else {
-                    card(request, video: nil)
-                }
+            // Keep the same card identity (and full-screen Camera target)
+            // when the live feed becomes unavailable during a chat photo.
+            WithLiveVideo(video: liveVideo ?? appState.localLiveVideoController) {
+                card(request, video: liveVideo)
             }
             .id(request.id)
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in

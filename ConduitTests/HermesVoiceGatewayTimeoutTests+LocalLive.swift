@@ -459,6 +459,58 @@ extension HermesVoiceGatewayTimeoutTests {
         session.stop()
     }
 
+    func testLocalLiveStuckVideoReconnectsOnceAndStopCancelsTheNextStall() async throws {
+        let (session, sockets) = makeLocalLiveSession()
+        session.supportsVideo = { true }
+        session.start()
+        defer {
+            session.stop()
+            sockets().forEach { $0.releaseSend() }
+        }
+        await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
+        let first = try XCTUnwrap(sockets().first)
+        first.deliver(["type": "session.updated"])
+        try await passLocalLiveReadiness(first, session: session)
+        await localLiveSettle(until: { first.sent.last?["type"] as? String == "conduit.turn.done" })
+        XCTAssertEqual(first.sent.last?["type"] as? String, "conduit.turn.done")
+        let jpeg = Data(repeating: 1, count: 190_000)
+        first.holdsNextSend = true
+        session.sendLiveVideoFrame(jpeg)
+        await localLiveSettle(until: { first.isHoldingSend })
+        XCTAssertTrue(first.isHoldingSend)
+        let pcm = Data([1, 0, 3, 0])
+        for _ in 0..<LiveVoiceSocketWriter.defaultMaxQueuedAudio { session.send(.audio(pcm)) }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        while !first.closed, ContinuousClock.now < deadline {
+            session.send(.audio(pcm))
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(first.closed)
+        first.releaseSend()
+        await localLiveSettle(until: { first.sent.last?["type"] as? String == "conduit.video.frame" })
+        await localLiveSettle(until: { sockets().count == 2 && !sockets()[1].sent.isEmpty })
+        let second = try XCTUnwrap(sockets().dropFirst().first)
+        XCTAssertEqual(first.sent.last?["type"] as? String, "conduit.video.frame")
+        second.deliver(["type": "session.updated"])
+        try await passLocalLiveReadiness(second, session: session)
+        session.send(.audio(Data([5, 0])))
+        await localLiveSettle(until: { second.sent.last?["type"] as? String == "input_audio_buffer.append" })
+        XCTAssertEqual(second.sent.last?["audio"] as? String, Data([5, 0]).base64EncodedString())
+
+        second.holdsNextSend = true
+        session.sendLiveVideoFrame(jpeg)
+        await localLiveSettle(until: { second.isHoldingSend })
+        XCTAssertTrue(second.isHoldingSend)
+        for _ in 0...LiveVoiceSocketWriter.defaultMaxQueuedAudio { session.send(.audio(pcm)) }
+        session.stop()
+        second.releaseSend()
+        await localLiveSettle(until: { second.sent.last?["type"] as? String == "conduit.video.frame" })
+        XCTAssertTrue(second.closed)
+        XCTAssertEqual(session.state, .stopped)
+        XCTAssertEqual(sockets().count, 2)
+        XCTAssertEqual(second.sent.filter { $0["type"] as? String == "input_audio_buffer.append" }.count, 1)
+    }
+
     /// The upsampler is the connection's: a dropped connection's held
     /// sample never reaches the next connection's first chunk.
     func testLocalLiveReconnectStartsTheMicrophoneStreamAfresh() async throws {
@@ -1566,6 +1618,94 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(tail[1]["pinned"] as? Bool, false)
         XCTAssertEqual(tail[2]["pinned"] as? Bool, true)
         session.stop()
+    }
+
+    func testLocalLiveVideoOnlyReadRequiresABooleanOnTheCallProfile() async {
+        var result: [String: Any] = [:]
+        let client = LocalLiveClient(profile: { "work" }, request: { path, method, _, _ in
+            XCTAssertEqual(path, LocalLiveProtocol.statusPath + "?video_only=true&profile=work")
+            XCTAssertEqual(method, "GET")
+            return result
+        }, mintTicket: { "test" }, socketRequest: { _, _ in throw LocalLiveClientError.socketUnavailable })
+        for value: Any? in [nil, "true", 1, false, true] as [Any?] {
+            result["video"] = value
+            let allowed = await client.videoPermission()
+            XCTAssertEqual(allowed, value is Bool && (value as? Bool) == true)
+        }
+    }
+
+    func testLocalLiveVideoLegacyMiniCPMRequiresANewOmniConnection() async throws {
+        var enabled = false
+        let client = LocalLiveClient(request: { _, _, _, _ in
+            ["video": enabled, "speech_server": ["protocol": "map.realtime", "video": enabled] as [String: Any]]
+        }, mintTicket: { "test" }, socketRequest: { _, _ in throw LocalLiveClientError.socketUnavailable })
+        await client.prepareVideoConnection()
+        enabled = true
+        let before = await client.videoPermission()
+        XCTAssertFalse(before)
+        await client.prepareVideoConnection()
+        let after = await client.videoPermission()
+        XCTAssertTrue(after)
+        enabled = false
+        let stopped = await client.videoPermission()
+        XCTAssertFalse(stopped)
+    }
+
+    func testLocalLiveVideoOffDropsQueuedPicturesAndDoesNotRestartCapture() async throws {
+        let (session, sockets) = makeLocalLiveSession()
+        let camera = LocalLiveVideoController(forceSyntheticCapture: true)
+        var allowed = false
+        var setting = false
+        session.supportsVideo = { allowed }
+        session.readVideoPermission = { setting }
+        session.onVideoPermission = { value in
+            allowed = value
+            if !value { camera.stop() }
+        }
+        camera.mayStart = { allowed }
+        camera.onStateChanged = { active, _, _ in session.sendLiveVideoState(active: active) }
+        camera.onFrame = { jpeg, _ in session.sendLiveVideoFrame(jpeg) }
+        session.start()
+        defer { camera.stop(); session.stop() }
+        await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
+        let socket = try XCTUnwrap(sockets().first)
+        socket.deliver(["type": "session.updated", "session": [String: Any]()])
+        try await passLocalLiveReadiness(socket, session: session)
+        socket.deliver(["type": "response.done"])
+        camera.start()
+        XCTAssertFalse(camera.isStreaming)
+        setting = true
+        session.refreshVideoPermission()
+        await localLiveSettle(until: { session.takesPhotos })
+        XCTAssertFalse(camera.isStreaming)
+        camera.start()
+        await localLiveSettle(until: { socket.sent.contains { $0["type"] as? String == "conduit.video.frame" } })
+        XCTAssertTrue(camera.isStreaming)
+        let count = socket.sent.count
+        let jpeg = Data([1, 2, 3])
+        var delivered: Bool?
+        let grant = session.videoEpoch
+        XCTAssertTrue(session.sendPinnedVideoFrame(jpeg) { delivered = $0 })
+        session.send(.image(jpeg: jpeg), onSent: nil, onFailure: nil)
+        session.sendLiveVideoState(active: true)
+        session.sendLiveVideoFrame(jpeg)
+        setting = false
+        session.refreshVideoPermission()
+        XCTAssertFalse(camera.isStreaming)
+        XCTAssertNil(camera.latestFrameJPEG)
+        XCTAssertFalse(session.takesPhotos)
+        session.sendLiveAudioState(muted: true)
+        await localLiveSettle(until: { socket.sent.last?["muted"] as? Bool == true })
+        XCTAssertEqual(socket.sent.dropFirst(count).compactMap { $0["type"] as? String },
+                       ["conduit.video.state", "conduit.audio.state"])
+        XCTAssertEqual(socket.sent.dropFirst(count).first?["active"] as? Bool, false)
+        XCTAssertEqual(delivered, false)
+        XCTAssertNotEqual(session.videoEpoch, grant)
+        setting = true
+        session.refreshVideoPermission()
+        await localLiveSettle(until: { session.takesPhotos })
+        XCTAssertFalse(camera.isStreaming)
+        XCTAssertTrue(session.sendPinnedVideoFrame(jpeg))
     }
 
     func testLocalLiveSyntheticVideoCaptureEmitsBoundedJPEGFramesAndStopsCleanly() async throws {

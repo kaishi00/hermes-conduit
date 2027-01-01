@@ -26881,6 +26881,94 @@
         }
       }
     },
+    "Live video stopped. Check video access before sharing again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live-Video gestoppt. Prüfe den Videozugriff, bevor du wieder teilst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live video stopped. Check video access before sharing again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El video en vivo se detuvo. Revisa el acceso al video antes de volver a compartirlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vidéo en direct s’est arrêtée. Vérifiez l’accès à la vidéo avant de la partager à nouveau."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video langsung berhenti. Periksa akses video sebelum berbagi lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video in diretta interrotto. Controlla l’accesso al video prima di condividerlo di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライブビデオが停止しました。再び共有する前に、ビデオへのアクセスを確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실시간 비디오가 중지되었습니다. 다시 공유하기 전에 비디오 접근 권한을 확인하세요."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wideo na żywo zostało zatrzymane. Sprawdź dostęp do wideo przed ponownym udostępnieniem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O vídeo ao vivo foi interrompido. Confira o acesso ao vídeo antes de compartilhar novamente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Живое видео остановлено. Перед повторной трансляцией проверьте доступ к видео."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı video durdu. Tekrar paylaşmadan önce video erişimini kontrol edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时视频已停止。再次共享前，请检查视频访问权限。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時視訊已停止。再次分享前，請檢查視訊存取權限。"
+          }
+        }
+      }
+    },
     "Live video" : {
       "localizations" : {
         "de" : {

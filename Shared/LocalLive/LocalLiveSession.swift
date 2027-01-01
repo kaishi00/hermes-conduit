@@ -42,7 +42,11 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     static let maximumReconnectAttempts = 3
 
     private(set) var state: State = .idle {
-        didSet { if state != oldValue { onStateChange?(state) } }
+        didSet {
+            guard state != oldValue else { return }
+            refreshVideoPermission()
+            onStateChange?(state)
+        }
     }
 
     var onEvent: (@MainActor (GeminiLiveProtocol.ServerEvent) -> Void)?
@@ -71,6 +75,54 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     /// still photo frames (`conduit.video.frame`).
     var supportsVideo: (@MainActor () -> Bool) = { false }
     var takesPhotos: Bool { supportsVideo() }
+    var prepareVideoConnection: (@MainActor () async -> Void)?
+    var readVideoPermission: (@MainActor () async -> Bool)?
+    var onVideoPermission: (@MainActor (Bool) -> Void)?
+    private var videoCheck: Task<Void, Never>?
+    private(set) var videoEpoch = UUID()
+
+    /// Runs even when the sheet is minimised. Never use a previous socket's
+    /// answer, or an answer from before a local settings save.
+    func refreshVideoPermission() {
+        guard let readVideoPermission else { return }
+        videoCheck?.cancel()
+        videoCheck = nil
+        setVideoPermission(false)
+        guard isReady else { return }
+        videoCheck = Task { @MainActor [weak self] in
+            while !Task.isCancelled, self?.isReady == true {
+                let allowed = await readVideoPermission()
+                guard !Task.isCancelled, self?.isReady == true else { return }
+                self?.setVideoPermission(allowed)
+                try? await Task.sleep(for: .seconds(allowed ? 1 : 5))
+            }
+        }
+    }
+
+    private func setVideoPermission(_ allowed: Bool) {
+        guard supportsVideo() != allowed else { return }
+        if !allowed { videoEpoch = UUID() }
+        onVideoPermission?(allowed)
+        if !allowed, isReady {
+            var frame = LocalLiveProtocol.videoState(active: false)
+            frame["revoked"] = true
+            if let text = try? LocalLiveProtocol.encode(frame) {
+                enqueue([text], onSent: nil, onFailure: nil)
+            }
+        }
+    }
+
+    /// Recheck at the socket, not just at enqueue. Even Off followed by
+    /// On cannot restore an old JPEG waiting behind microphone audio.
+    private func videoPermit() -> @MainActor () -> Bool {
+        let epoch = videoEpoch
+        let id = connectionID
+        return { [weak self] in
+            guard let self else { return false }
+            return self.isReady && self.connectionID == id && self.videoEpoch == epoch && self.supportsVideo()
+        }
+    }
+
     /// Whether the current connection runs in agent mode.
     private var isAgent = false
     /// That mode, for the phone: what Hermes finds out mid-call (a finished
@@ -249,7 +301,7 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
                 onFailure?()
                 return
             }
-            enqueue([text], onSent: onSent, onFailure: onFailure)
+            enqueue([text], permitted: videoPermit(), onSent: onSent, onFailure: onFailure)
             return
         case .audio, .audioStreamEnd, .textTurn:
             break
@@ -360,9 +412,9 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
 
     /// Sends live video on/off state (with optional camera label) to the plugin's Local Live relay.
     func sendLiveVideoState(active: Bool, source: String = "camera", label: String? = nil) {
-        guard state == .ready, socket != nil,
+        guard supportsVideo(), state == .ready, socket != nil,
               let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoState(active: active, source: source, label: label)) else { return }
-        enqueue([text], onSent: nil, onFailure: nil)
+        enqueue([text], permitted: active ? videoPermit() : nil, onSent: nil, onFailure: nil)
     }
 
     /// Sends microphone mute/unmute state to the plugin's Local Live relay.
@@ -375,20 +427,26 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     /// Sends a pinned high-resolution snapshot frame to the fast model immediately.
     /// False when the call can't take one now.
     @discardableResult
-    func sendPinnedVideoFrame(_ jpeg: Data, source: String = "camera") -> Bool {
+    func sendPinnedVideoFrame(_ jpeg: Data, source: String = "camera", completed: (@MainActor (Bool) -> Void)? = nil) -> Bool {
         guard supportsVideo(), state == .ready, socket != nil,
-              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: source)) else { return false }
-        // A writer that takes no more frames says so at once.
+              let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: true, source: source)) else {
+            completed?(false)
+            return false
+        }
+        let permitted = videoPermit()
         var refused = false
-        let queued = enqueue([text], onSent: nil, onFailure: { refused = true })
+        let queued = enqueue([text], permitted: permitted, onSent: { completed?(permitted()) }, onFailure: {
+            refused = true
+            completed?(false)
+        })
         return queued && !refused
     }
 
-    /// Appends a quiet background note to the fast model without triggering speech.
+    /// The companion note for a pinned picture shares its permission guard.
     func sendAgentNote(_ note: String) {
         guard state == .ready, socket != nil,
               let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.agentNote(note)) else { return }
-        enqueue([text], onSent: nil, onFailure: nil)
+        enqueue([text], permitted: videoPermit(), onSent: nil, onFailure: nil)
     }
 
     /// Sends one 1 fps live video JPEG frame to the plugin's Local Live relay.
@@ -402,7 +460,7 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
               let text = try? LocalLiveProtocol.encode(LocalLiveProtocol.videoFrame(jpeg: jpeg, pinned: false, source: source)) else { return }
         videoFrameInFlightConnectionID = id
         enqueue(
-            [text],
+            [text], permitted: videoPermit(),
             onSent: { [weak self] in
                 if self?.videoFrameInFlightConnectionID == id {
                     self?.videoFrameInFlightConnectionID = nil
@@ -468,16 +526,16 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     /// False when nothing went to the writer: no socket, or audio dropped
     /// behind a full queue.
     @discardableResult
-    private func enqueue(_ texts: [String], isAudio: Bool = false, onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?) -> Bool {
+    private func enqueue(_ texts: [String], isAudio: Bool = false, permitted: (@MainActor () -> Bool)? = nil, onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?) -> Bool {
         guard !texts.isEmpty else {
             onSent?()
             return false
         }
-        return enqueue(.texts(texts), isAudio: isAudio, onSent: onSent, onFailure: onFailure)
+        return enqueue(.texts(texts), isAudio: isAudio, permitted: permitted, onSent: onSent, onFailure: onFailure)
     }
 
     @discardableResult
-    private func enqueue(_ payload: LiveVoiceSocketWriter.Payload, isAudio: Bool, onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?) -> Bool {
+    private func enqueue(_ payload: LiveVoiceSocketWriter.Payload, isAudio: Bool, permitted: (@MainActor () -> Bool)? = nil, onSent: (@MainActor () -> Void)?, onFailure: (@MainActor () -> Void)?) -> Bool {
         guard let socket else {
             onFailure?()
             return false
@@ -490,7 +548,7 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
             writer = LiveVoiceSocketWriter(socket: socket)
             self.writer = writer
         }
-        let queued = writer.enqueue(payload, isAudio: isAudio) { [weak self] error in
+        let queued = writer.enqueue(payload, isAudio: isAudio, permitted: permitted) { [weak self] error in
             guard let error else {
                 onSent?()
                 return
@@ -552,6 +610,8 @@ final class LocalLiveSession: GeminiLiveSessionControlling {
     private func connect(attempt: Int) async {
         let request: URLRequest
         do {
+            await prepareVideoConnection?()
+            guard !Task.isCancelled, state != .stopped, !isFailed else { return }
             request = try await client.socketRequest()
         } catch {
             guard !Task.isCancelled, state != .stopped, !isFailed else { return }
