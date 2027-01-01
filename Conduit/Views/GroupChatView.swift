@@ -102,6 +102,11 @@ struct GroupChatView: View {
                 }
             }
         }
+        // Measure the space offered, not the minimum height of the room
+        // with its current draft. Otherwise an overflowing field increases
+        // its own limit. Keep Send above the keyboard even when the bars
+        // and one line together are taller than the space left.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
         .environment(sentDrip)
         // On the room's whole area, where the bar is anchored.

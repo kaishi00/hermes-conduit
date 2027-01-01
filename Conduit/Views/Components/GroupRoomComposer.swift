@@ -520,11 +520,13 @@ struct GroupRoomComposer: View {
     }
 
     /// The most the field takes: a chat's, or less of a room short of space
-    /// (a keyboard up), where the To row and the buttons need the rest. Six
-    /// lines at the default size fit it on every iPhone held upright.
+    /// (a keyboard up). In a short room leave up to 200 pt for the member
+    /// strip, To row, controls and spacing (199 pt at the largest size).
+    /// ReturnKeyTextEditor always keeps at least one whole line.
     static func fieldMaximum(visibleHeight: CGFloat?) -> CGFloat {
         guard let visibleHeight, visibleHeight > 0 else { return ComposerPasteTextView.tallest }
-        return min(ComposerPasteTextView.tallest, floor(visibleHeight * 0.4))
+        let remaining = max(0, visibleHeight - 200)
+        return min(ComposerPasteTextView.tallest, floor(visibleHeight * 0.4), remaining)
     }
 
     private var field: some View {
