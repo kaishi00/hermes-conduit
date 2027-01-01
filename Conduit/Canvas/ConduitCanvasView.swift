@@ -60,7 +60,7 @@ struct ConduitCanvasWebView: UIViewRepresentable {
                 if cameraTrigger == cam { cameraTrigger = nil }
             }
         }
-        if exportTrigger {
+        if context.coordinator.consumeExport(exportTrigger) {
             webView.evaluateJavaScript("window.__conduitExportPng && window.__conduitExportPng();", completionHandler: nil)
             DispatchQueue.main.async { exportTrigger = false }
         }
@@ -75,6 +75,7 @@ struct ConduitCanvasWebView: UIViewRepresentable {
         var onSelection: ((String?) -> Void)?
         var onExportedPng: ((String) -> Void)?
         var cameraPending = false
+        private var exportPending = false
         var pendingJSON: String?
         var lastJSON: String?
         private var loaded = false
@@ -90,6 +91,12 @@ struct ConduitCanvasWebView: UIViewRepresentable {
                 pendingJSON = nil
                 pushDoc(json, to: webView)
             }
+        }
+
+        // SwiftUI can update again before the binding resets on the next main queue turn.
+        func consumeExport(_ requested: Bool) -> Bool {
+            defer { exportPending = requested }
+            return requested && !exportPending
         }
 
         func pushDoc(_ json: String, to webView: WKWebView) {

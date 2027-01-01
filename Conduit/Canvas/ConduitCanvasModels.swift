@@ -99,6 +99,13 @@ enum ConduitCanvasResources {
 
     static func htmlShell(runtimeJS: String, light: Bool = false, selectable: Bool = false) -> String {
         let bg = light ? "#F8FAFC" : "#0B0F17"
+        let pinHandler = selectable ? "null" : """
+        function (id, x, y) {
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.conduitCanvas) {
+            window.webkit.messageHandlers.conduitCanvas.postMessage({ type: 'pin', id: id, x: x, y: y });
+          }
+        }
+        """
         return """
         <!DOCTYPE html>
         <html>
@@ -118,12 +125,9 @@ enum ConduitCanvasResources {
           window.__conduitCtrl = ConduitCanvasRuntime.mount(document.getElementById('stage'), {
             light: \(light ? "true" : "false"),
             onSelect: \(selectable ? "function(id) { window.webkit.messageHandlers.conduitCanvas.postMessage({ type: 'selection', id: id }); }" : "null"),
-            onView: function (view) { window.__conduitViewport = view; },
-            onPin: \(selectable ? "true" : "false") ? null : function (id, x, y) {
-              if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.conduitCanvas) {
-                window.webkit.messageHandlers.conduitCanvas.postMessage({ type: 'pin', id: id, x: x, y: y });
-              }
-            }
+            // The shared renderer enables rotate-to-fit only for viewport observers.
+            onView: function () {},
+            onPin: \(pinHandler)
           });
           window.__conduitUpdate = function (doc) {
             if (window.__conduitCtrl) window.__conduitCtrl.update(doc);

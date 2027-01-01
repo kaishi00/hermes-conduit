@@ -5,6 +5,30 @@ enum CanvasMessageOutcome: Equatable {
     case found, missing, interrupted
 }
 
+enum LiveCanvasStatus: Equatable {
+    case shared, creationFailed, noneSelected, openFailed
+    case updatedByHermes, savedByLive, editedByUser, reconnecting
+    case selectionChanged, sent, read(Int), handoffUnconfirmed, checkRevision
+
+    func caption(language: AppLanguage? = nil) -> String {
+        switch self {
+        case .shared: return AppLocalization.string("Shared Canvas", language: language)
+        case .creationFailed: return AppLocalization.string("Could not create canvas", table: .chat, language: language)
+        case .noneSelected: return AppLocalization.string("No canvas selected in this chat", table: .chat, language: language)
+        case .openFailed: return AppLocalization.string("Could not open the selected canvas", table: .chat, language: language)
+        case .updatedByHermes: return AppLocalization.string("Updated by Hermes", table: .chat, language: language)
+        case .savedByLive: return AppLocalization.string("Saved by Local Live", table: .chat, language: language)
+        case .editedByUser: return AppLocalization.string("Edited by you", table: .chat, language: language)
+        case .reconnecting: return AppLocalization.string("Reconnecting…", language: language)
+        case .selectionChanged: return AppLocalization.string("Canvas selection changed", table: .chat, language: language)
+        case .sent: return AppLocalization.string("Sent to Hermes.", language: language)
+        case .read(let revision): return AppLocalization.string("Agent read revision \(String(revision))", table: .chat, language: language)
+        case .handoffUnconfirmed: return AppLocalization.string("Hermes handoff unconfirmed", table: .chat, language: language)
+        case .checkRevision: return AppLocalization.string("Check the latest revision", table: .chat, language: language)
+        }
+    }
+}
+
 enum CanvasDestination: Equatable {
     case page(URL)
     case message(Int)
@@ -33,7 +57,7 @@ final class LocalLiveCanvas: ObservableObject {
     @Published private(set) var document = ""
     @Published private(set) var title = ""
     @Published private(set) var revision = -1
-    @Published private(set) var status = ""
+    @Published private(set) var status: LiveCanvasStatus = .shared
     private var request: Request?
     private var finishRequest: Request?
     private var pendingWrite: Task<[String: Any], Error>?
@@ -155,7 +179,7 @@ final class LocalLiveCanvas: ObservableObject {
                   doc["session_id"] as? String == session else { throw URLError(.badServerResponse) }
             try activate(doc, edited: true)
         } catch {
-            if token == generation { status = "Could not create Canvas" }
+            if token == generation { status = .creationFailed }
         }
     }
 
@@ -322,7 +346,7 @@ final class LocalLiveCanvas: ObservableObject {
         document = ""
         title = ""
         revision = -1
-        status = ""
+        status = .shared
     }
 
     func attach(sessionID: String, finishRequest: Request? = nil, request: @escaping Request) async {
@@ -389,12 +413,12 @@ final class LocalLiveCanvas: ObservableObject {
             let result = try await request(selectionPath, nil)
             guard token == generation, !Task.isCancelled else { return }
             guard let doc = result["active"] as? [String: Any] else {
-                status = "No canvas selected in this chat"
+                status = .noneSelected
                 return
             }
             try activate(doc, edited: false)
         } catch {
-            if token == generation { status = "Could not open the selected canvas" }
+            if token == generation { status = .openFailed }
         }
     }
 
@@ -435,10 +459,10 @@ final class LocalLiveCanvas: ObservableObject {
             let changed = ["nodes","edges","groups"].flatMap { doc[$0] as? [[String:Any]] ?? [] }
                 .first { $0["updated_rev"] as? Int == rev }
             switch changed?["updated_by"] as? String {
-            case "hermes": status = "Updated by Hermes"
-            case "live": status = "Saved by Local Live"
-            case "user": status = "Edited by you"
-            default: status = ""
+            case "hermes": status = .updatedByHermes
+            case "live": status = .savedByLive
+            case "user": status = .editedByUser
+            default: status = .shared
             }
         }
         return rev
@@ -451,13 +475,13 @@ final class LocalLiveCanvas: ObservableObject {
                 let graph = try await currentDiagram(token: token)
                 try apply(graph, token:token)
                 await hydrate(graph,token:token)
-                if status == "Reconnecting…" { status = "" }
+                if status == .reconnecting { status = .shared }
             } catch is SelectionChanged {
-                status = "Canvas selection changed"
+                status = .selectionChanged
                 return
             } catch {
                 guard !Task.isCancelled, token == generation else { return }
-                status = "Reconnecting…"
+                status = .reconnecting
             }
             try? await Task.sleep(for:.milliseconds(1200))
         }
@@ -481,7 +505,7 @@ final class LocalLiveCanvas: ObservableObject {
                 guard generation == token, let state = answer["status"] as? String, ["queued","started"].contains(state)
                 else { return ["error":"Handoff unconfirmed. Do not retry automatically."] }
                 touched = true
-                if revision <= (answer["rev"] as? Int ?? revision) { status = "Request sent to Hermes" }
+                if revision <= (answer["rev"] as? Int ?? revision) { status = .sent }
                 return ["status":"queued for Hermes, not yet saved","rev":String(revision)]
             case "read":
                 let doc = try await currentDiagram(token: token)
@@ -508,7 +532,7 @@ final class LocalLiveCanvas: ObservableObject {
                     let result = ["diagram": String(decoding: data, as: UTF8.self)]
                     return try JSONSerialization.data(withJSONObject: result).count <= 16_000 ? result : nil
                 }
-                status = "Agent read r\(rev)"
+                status = .read(rev)
                 if let full = try answer(compact) {
                     readRevision = rev
                     return full
@@ -549,19 +573,19 @@ final class LocalLiveCanvas: ObservableObject {
                 _ = try await currentDiagram(token: token)
                 let result = try await commit(base: base, ops: ops, request: request, token: token)
                 let rev = try apply(result["canvas"] as? [String:Any] ?? [:], token:token)
-                if revision == rev { status = "Saved by Local Live" }
+                if revision == rev { status = .savedByLive }
                 return ["status":"saved","rev":String(rev)]
             default: return ["error":"Use read or commit."]
             }
         } catch is SelectionChanged {
-            status = "Canvas selection changed"
+            status = .selectionChanged
             return ["error": "Canvas selection changed. Ask the user to open the current Canvas before editing."]
         } catch {
             if args["action"] == "delegate" {
-                if generation == token { status = "Hermes handoff unconfirmed" }
+                if generation == token { status = .handoffUnconfirmed }
                 return ["error":"Handoff unconfirmed. Do not retry automatically."]
             }
-            if generation == token { status = "Check the latest revision" }
+            if generation == token { status = .checkRevision }
             return ["error":"Could not verify this operation. Read the current graph before retrying."]
         }
     }
@@ -645,11 +669,14 @@ struct LiveCanvasScreen: View {
                             Text(verbatim: "\(canvas.title) · r\(canvas.revision)")
                         }
                     }.scaledFont(.headline).lineLimit(1)
-                    Text(canvas.status.isEmpty ? AppLocalization.string("Shared Canvas") : canvas.status)
+                    Text(canvas.status.caption())
                         .scaledFont(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Label(String(describing:call.phase).capitalized,systemImage:"waveform").scaledFont(.subheadline.bold()).foregroundStyle(.mint)
+                Label(GeminiLiveVoiceSheet.statusText(for: call.phase, engine: .local,
+                    microphoneMuted: call.isMicrophoneMuted, speakerMuted: call.isSpeakerMuted, compact: true),
+                    systemImage: "waveform")
+                    .scaledFont(.subheadline.bold()).foregroundStyle(.mint).lineLimit(1)
                 if wide { controls }
             }
             if let link = canvas.selectedLink {

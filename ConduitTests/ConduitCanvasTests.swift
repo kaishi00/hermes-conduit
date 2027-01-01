@@ -43,6 +43,52 @@ final class ConduitCanvasTests: XCTestCase {
         XCTAssertTrue(html.contains("/* test-runtime */"))
         XCTAssertTrue(html.contains("ConduitCanvasRuntime.mount"))
         XCTAssertTrue(html.contains("window.webkit.messageHandlers.conduitCanvas"))
+        XCTAssertTrue(html.contains("onPin: function"))
+        XCTAssertTrue(html.contains("onSelect: null"))
+        let selection = ConduitCanvasResources.htmlShell(runtimeJS: "", selectable: true)
+        XCTAssertTrue(selection.contains("onPin: null"))
+        XCTAssertTrue(selection.contains("onSelect: function"))
+        XCTAssertFalse(selection.contains("type: 'pin'"))
+        for shell in [html, selection] {
+            // ResizeObserver runs only when the shared renderer has a viewport callback.
+            XCTAssertTrue(shell.contains("onView: function"))
+            XCTAssertFalse(shell.contains("__conduitViewport"))
+        }
+    }
+
+    @MainActor
+    func testExportConsumesOneRequestAcrossRepeatedViewUpdates() {
+        let coordinator = ConduitCanvasWebView.Coordinator(onPin: nil, onExportedPng: nil)
+        XCTAssertFalse(coordinator.consumeExport(false))
+        XCTAssertTrue(coordinator.consumeExport(true))
+        XCTAssertFalse(coordinator.consumeExport(true))
+        XCTAssertFalse(coordinator.consumeExport(false))
+        XCTAssertTrue(coordinator.consumeExport(true))
+    }
+
+    @MainActor
+    func testLiveCanvasCaptionsUseTheSelectedLanguage() throws {
+        for language in AppLanguage.selectable where language != .system && language != .source {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language.rawValue, ofType: "lproj"))
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            let expected = bundle.localizedString(forKey: "Saved by Local Live", value: "missing", table: "Chat")
+            XCTAssertEqual(LiveCanvasStatus.savedByLive.caption(language: language), expected)
+            let format = bundle.localizedString(forKey: "Agent read revision %@", value: "missing", table: "Chat")
+            XCTAssertEqual(LiveCanvasStatus.read(42).caption(language: language), String(format: format, "42"))
+        }
+    }
+
+    @MainActor
+    func testCanvasReusesLocalizedCallPhasesAndKeepsFailuresCompact() {
+        func caption(_ phase: GeminiLiveConversationController.Phase, compact: Bool = true) -> String {
+            GeminiLiveVoiceSheet.statusText(for: phase, engine: .local, microphoneMuted: true,
+                                             speakerMuted: true, compact: compact)
+        }
+        XCTAssertEqual(caption(.listening), AppLocalization.string("Microphone muted", table: .voice))
+        XCTAssertEqual(caption(.speaking), AppLocalization.string("Speaking, silenced", table: .voice))
+        XCTAssertEqual(caption(.reconnecting), AppLocalization.string("Reconnecting…"))
+        XCTAssertEqual(caption(.failed("Details")), AppLocalization.string("Failed"))
+        XCTAssertEqual(caption(.failed("Details"), compact: false), "Details")
     }
 }
 
@@ -78,7 +124,7 @@ extension ConduitCanvasTests {
         _ = await canvas.handle(read)
         _ = await canvas.handle(write)
         XCTAssertEqual(canvas.revision,5)
-        XCTAssertEqual(canvas.status,"Saved by Local Live")
+        XCTAssertEqual(canvas.status, .savedByLive)
         _ = await canvas.handle(write)
         XCTAssertEqual(writes,1)
         let stale = await canvas.handle(read)
