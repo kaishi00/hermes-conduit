@@ -397,3 +397,44 @@ extension ConduitCanvasTests {
         XCTAssertTrue(try LocalLiveCanvas.familyOps(["person":"李","partner":"Ada","co_parent":"Ada"],doc:doc).isEmpty)
     }
 }
+
+extension ConduitCanvasTests {
+    @MainActor
+    func testPortraitLimitCountsUniqueImagesInFirstUseOrder() async {
+        let canvas = LocalLiveCanvas()
+        let ids = (1...33).map { String(format: "img_%032x", $0) }
+        let repeated = Array(repeating: ids[0], count: 40) + ids
+        var doc = Self.graph
+        doc["nodes"] = repeated.enumerated().map { ["id":"n-\($0.offset)", "label":"A", "image_id":$0.element] }
+        var fetched = [String]()
+        var reads = 0
+        await canvas.attach(sessionID:"chat") { path, _ in
+            if path.contains("/assets/image/") {
+                fetched.append(String(path.split(separator: "/").last!))
+                return ["data_url":"data:image/png;base64,sample"]
+            }
+            reads += 1
+            // Stop the visible polling loop on the second tick.
+            return reads <= 2 ? ["active":doc] : [:]
+        }
+        await canvas.follow()
+        XCTAssertEqual(fetched, Array(ids.prefix(32)))
+    }
+
+    @MainActor
+    func testFamilyLongNamesShareSlugButKeepDistinctReusableNodes() throws {
+        let prefix = "Alexandria Dominique Lee"
+        let first = prefix + " Wilson", second = prefix + " West"
+        let args = ["person": first, "partner": second]
+        var doc = Self.graph
+        let ops = try LocalLiveCanvas.familyOps(args, doc:doc)
+        let nodes = ops.filter { $0["op"] as? String == "upsert_node" }
+        let ids = nodes.compactMap { $0["id"] as? String }
+        XCTAssertEqual(Set(ids).count, 2)
+        let partner = try XCTUnwrap(ids.last)
+        XCTAssertNotNil(UUID(uuidString: String(partner.dropFirst(2))))
+        doc["nodes"] = nodes
+        doc["edges"] = ops.filter { $0["op"] as? String == "connect" }
+        XCTAssertTrue(try LocalLiveCanvas.familyOps(args, doc: doc).isEmpty)
+    }
+}

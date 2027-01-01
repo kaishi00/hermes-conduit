@@ -16558,7 +16558,7 @@ An owner shares one or more bots with people who have no Hermes (a spouse, kids,
 
 A shared, live vector diagram canvas (Conduit Vector Graph + lightweight ELK-compatible layout) that both a Local Live Mode 2 (hybrid) realtime voice model and Hermes can edit concurrently with rev-based auto-rebase, yield-queued steering, named snapshots, undo/redo, optional background auto-enrich, and 2x PNG / Live Card / Live Page export.
 
-**Siblings:** Local Live (own-model hybrid and agent mode) · typed chats · Conduit for desktop (CanvasPane beside LocalLiveCall) · Live Pages · Live Cards · the notifier (canvas store, tool, API module, shared runtime/schema, yield-queued own-model steering, capability `canvas-v1`) · not needed: Watch and CarPlay (no canvas surface there; voice describes changes aloud)
+**Siblings:** Local Live (own-model hybrid and agent mode) · Local Live Canvas model instructions, tool declaration and results, selection and revision notes · typed chats · Conduit for desktop (CanvasPane beside LocalLiveCall) · Live Pages · Live Cards · the notifier (canvas store, tool, API module, shared runtime/schema, yield-queued own-model steering, capabilities `canvas-v1` and `canvas-handoff-v1`) · not needed: Watch and CarPlay (no canvas surface there; voice describes changes aloud)
 
 **Desktop app:** has it: desktop#2749 (shared ELK-compatible SVG runtime, nanostores state store, CanvasPane, and LocalLiveCall wiring).
 

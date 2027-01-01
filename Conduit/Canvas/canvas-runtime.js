@@ -15,6 +15,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  var MIN_ZOOM = 0.01;
   var ICONS = {
     "user": "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-1a7 6 0 0 1 7-6h2a7 6 0 0 1 7 6v1Z",
     "users": "M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM2 20q0-7 7.5-7T17 20ZM16 4q6 3 0 6m2 4q4 1 4 6",
@@ -72,8 +73,8 @@
   function safeColor(value, fallback) {
     if (typeof value !== "string") return fallback;
     var s = value.trim();
-    if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return s;
-    if (/^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[0-9.]+)?\s*\)$/.test(s)) return s;
+    if (/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s)) return s;
+    if (/^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*(?:\d*\.)?\d+)?\s*\)$/.test(s)) return s;
     return fallback;
   }
 
@@ -88,11 +89,14 @@
     if (st.fill && node.shape !== "text" && node.shape !== "line" && node.shape !== "path") {
       var rgb = fill[0] === "#" ? fill.slice(1) : "";
       if (rgb.length === 3 || rgb.length === 4) rgb = rgb.replace(/./g, "$&$&");
-      var channels = rgb.length >= 6 ? rgb.slice(0, 6).match(/../g).map(function (c) { return parseInt(c, 16); })
-        : (fill.match(/\d+/g) || []).map(Number);
+      var channels = rgb ? rgb.match(/../g).map(function (c) { return parseInt(c, 16); })
+        : (fill.match(/(?:\d*\.)?\d+/g) || []).map(Number);
       if (channels.length >= 3) {
-        var v = channels.map(function (c) {
-          var s = c / 255;
+        // The contrast target is the fill as composited on the grid background.
+        var alpha = channels.length === 4 ? clamp(channels[3] / (rgb ? 255 : 1), 0, 1) : 1;
+        var background = light ? [248, 250, 252] : [11, 15, 23];
+        var v = channels.slice(0, 3).map(function (c, i) {
+          var s = (clamp(c, 0, 255) * alpha + background[i] * (1 - alpha)) / 255;
           return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
         });
         fg = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.179 ? "#000000" : "#FFFFFF";
@@ -357,6 +361,8 @@
     // Pinned overlays must not move the graph under the user's pen.
     var allNodes = nodes;
     nodes = nodes.filter(function (node) {
+      // A lone pinned family member still needs the same card measurements.
+      if (layout === "TB" && node.id.startsWith("p-") && ["card", "image"].includes(node.shape)) return true;
       return !node.pin || node.group || edges.some(function (e) { return e.from === node.id || e.to === node.id; });
     });
     var nodeById = {};
@@ -548,11 +554,12 @@
     for (var pi = 0; pi < nodes.length; pi++) {
       var pn = nodes[pi];
       if (pn.pin && typeof pn.pin.x === "number" && typeof pn.pin.y === "number") {
+        var dimensions = positions[pn.id] || sizes[pn.id] || measureNode(pn);
         positions[pn.id] = {
           x: Math.round(pn.pin.x),
           y: Math.round(pn.pin.y),
-          w: (sizes[pn.id] || measureNode(pn)).w,
-          h: (sizes[pn.id] || measureNode(pn)).h
+          w: dimensions.w,
+          h: dimensions.h
         };
       }
     }
@@ -826,7 +833,8 @@
       var stroke = np.stroke;
       var textColor = np.text;
       var painted = n.style && (n.style.fill || n.style.stroke);
-      var sw = (n.style && n.style.strokeWidth) || 1.7;
+      var sw = n.style && n.style.strokeWidth;
+      sw = Number.isFinite(sw) ? clamp(sw, 0.5, 8) : 1.7;
       var dashN = n.style && n.style.dash;
       var opN = n.style && n.style.opacity != null ? Number(n.style.opacity) : 1;
       var info = n.info && typeof n.info === "object" ? n.info : {};
@@ -1033,7 +1041,7 @@
       if (!box) return;
       var cw = container.clientWidth || 800;
       var ch = container.clientHeight || 500;
-      var scale = clamp(Math.min((cw - 32) / Math.max(1, box.w), (ch - 32) / Math.max(1, box.h)), 0.01, 2.2);
+      var scale = clamp(Math.min((cw - 32) / Math.max(1, box.w), (ch - 32) / Math.max(1, box.h)), MIN_ZOOM, 2.2);
       cam.zoom = scale;
       cam.x = Math.round((cw - box.w * scale) / 2);
       cam.y = Math.round((ch - box.h * scale) / 2);
@@ -1061,7 +1069,7 @@
           var ch = container.clientHeight || 500;
           var bw = Math.max(120, maxX - minX + 80);
           var bh = Math.max(90, maxY - minY + 80);
-          cam.zoom = clamp(Math.min(cw / bw, ch / bh), 0.3, 2.0);
+          cam.zoom = clamp(Math.min(cw / bw, ch / bh), MIN_ZOOM, 2.0);
           cam.x = Math.round(cw / 2 - ((minX + maxX) / 2) * cam.zoom);
           cam.y = Math.round(ch / 2 - ((minY + maxY) / 2) * cam.zoom);
           applyTransform(false);
@@ -1071,14 +1079,14 @@
         cam.y -= Number(camera.dy) || 0;
         applyTransform(false);
       } else if (mode === "step" && Number.isFinite(camera.factor)) {
-        var next = clamp(cam.zoom * camera.factor, 0.2, 3);
+        var next = clamp(cam.zoom * camera.factor, MIN_ZOOM, 3);
         var halfW = container.clientWidth/2, halfH = container.clientHeight/2;
         cam.x = halfW - (halfW - cam.x) * next / cam.zoom;
         cam.y = halfH - (halfH - cam.y) * next / cam.zoom;
         cam.zoom = next;
         applyTransform(false);
       } else if (mode === "zoom" && typeof camera.zoom === "number") {
-        cam.zoom = clamp(camera.zoom, 0.2, 3.0);
+        cam.zoom = clamp(camera.zoom, MIN_ZOOM, 3.0);
         applyTransform(false);
       }
     }
@@ -1365,7 +1373,7 @@
         var m = pinchMetrics();
         if (m) {
           var rect = container.getBoundingClientRect();
-          var nextZoom = clamp(pinchStart.zoom * (m.dist / pinchStart.dist), 0.2, 3.0);
+          var nextZoom = clamp(pinchStart.zoom * (m.dist / pinchStart.dist), MIN_ZOOM, 3.0);
           var ratio = nextZoom / pinchStart.zoom;
           var px = pinchStart.cx - rect.left;
           var py = pinchStart.cy - rect.top;
@@ -1415,7 +1423,7 @@
       manualView = true;
       ev.preventDefault();
       var factor = ev.deltaY < 0 ? 1.09 : 0.92;
-      var nextZoom = clamp(cam.zoom * factor, 0.2, 3.0);
+      var nextZoom = clamp(cam.zoom * factor, MIN_ZOOM, 3.0);
       var ratio = nextZoom / cam.zoom;
       var rect = container.getBoundingClientRect();
       var px = ev.clientX - rect.left;
@@ -1455,8 +1463,8 @@
       else if (ev.key === "ArrowRight") { cam.x -= step; applyTransform(true); ev.preventDefault(); }
       else if (ev.key === "ArrowUp") { cam.y += step; applyTransform(true); ev.preventDefault(); }
       else if (ev.key === "ArrowDown") { cam.y -= step; applyTransform(true); ev.preventDefault(); }
-      else if (ev.key === "+" || ev.key === "=") { cam.zoom = clamp(cam.zoom * 1.15, 0.2, 3.0); applyTransform(true); ev.preventDefault(); }
-      else if (ev.key === "-") { cam.zoom = clamp(cam.zoom / 1.15, 0.2, 3.0); applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "+" || ev.key === "=") { cam.zoom = clamp(cam.zoom * 1.15, MIN_ZOOM, 3.0); applyTransform(true); ev.preventDefault(); }
+      else if (ev.key === "-") { cam.zoom = clamp(cam.zoom / 1.15, MIN_ZOOM, 3.0); applyTransform(true); ev.preventDefault(); }
       else if (ev.key === "0" || ev.key === "Enter") { applyCamera({ mode: "fit" }); ev.preventDefault(); }
     }
 

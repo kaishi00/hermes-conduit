@@ -63,10 +63,15 @@ final class LocalLiveCanvas: ObservableObject {
     }
     private func hydrate(_ doc:[String:Any], token:UUID) async {
         guard let request, let rev = doc["rev"] as? Int, rev == revision else { return }
-        let ids = (doc["nodes"] as? [[String:Any]] ?? []).compactMap { $0["image_id"] as? String }
+        // Count distinct valid portraits in first-use order. Multiple boxes
+        // can refer to the same image, including one already in the cache.
+        var seen = Set<String>()
         var changed = false
-        for id in ids.prefix(32) where portraits[id] == nil {
-            guard id.range(of:"^img_[a-f0-9]{32}$",options:.regularExpression) != nil else { continue }
+        for node in doc["nodes"] as? [[String: Any]] ?? [] {
+            if seen.count == 32 { break }
+            guard let id = node["image_id"] as? String,
+                  id.range(of: "^img_[a-f0-9]{32}$", options: .regularExpression) != nil,
+                  seen.insert(id).inserted, portraits[id] == nil else { continue }
             let asset = try? await request(ConduitCanvasResources.basePath + "/assets/image/" + id,nil)
             guard generation == token, rev == revision, !Task.isCancelled else { return }
             if let url = asset?["data_url"] as? String, url.hasPrefix("data:image/png;base64,") {
@@ -158,6 +163,8 @@ final class LocalLiveCanvas: ObservableObject {
         else { throw URLError(.badURL) }
         var ops = [[String:Any]]()
         var people = nodes
+        let groups = doc["groups"] as? [[String: Any]] ?? []
+        var usedIDs = Set((nodes + edges + groups).compactMap { $0["id"] as? String })
         let locale = Locale(identifier:"en_US_POSIX")
         func key(_ name:String) -> String {
             name.folding(options:[.caseInsensitive,.diacriticInsensitive],locale:locale)
@@ -181,8 +188,8 @@ final class LocalLiveCanvas: ObservableObject {
                 if let id = short.first?["id"] as? String { return id }
             }
             let slug = String(normalized.prefix(22))
-            let id = "p-" + (slug.utf8.allSatisfy { $0 < 128 } ? slug : UUID().uuidString)
-            guard !people.contains(where:{ $0["id"] as? String == id }) else { throw URLError(.badURL) }
+            var id = "p-" + (slug.utf8.allSatisfy { $0 < 128 } ? slug : UUID().uuidString)
+            while !usedIDs.insert(id).inserted { id = "p-" + UUID().uuidString }
             let op:[String:Any] = ["op":"upsert_node","label":name,"id":id,"tone":tone,"shape":"card"]
             people.append(op)
             ops.append(op)
