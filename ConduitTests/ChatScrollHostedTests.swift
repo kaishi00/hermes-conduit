@@ -1857,20 +1857,33 @@ final class ChatScrollHostedTests: XCTestCase {
                     let origin = try XCTUnwrap(controller.sentDrip?.origin)
                     XCTAssertFalse(origin.isDescendant(of: bar), "the flying bubble must escape the scroll clip")
                     XCTAssertTrue(origin.convert(origin.bounds, to: view).contains(CGPoint(x: box.midX, y: box.midY)))
+                    func originY() -> CGFloat { origin.convert(origin.bounds, to: view).minY }
+                    let startY = originY()
                     let top = -bar.adjustedContentInset.top
                     let bottom = maxOffset(bar)
                     XCTAssertGreaterThan(bottom, top, label)
                     bar.setContentOffset(CGPoint(x: 0, y: top), animated: false)
                     let raised = frame("To in reach")
+                    let shift = raised.minY - box.minY
+                    print("ORIGIN5606 rests \(rests) field delta \(shift), origin delta \(originY()-startY), start \(startY) top \(originY())")
+                    XCTAssertGreaterThan(shift, 5)
+                    XCTAssertEqual(originY()-startY, shift, accuracy: 1, label)
                     XCTAssertGreaterThanOrEqual(raised.minY - safe.minY, 44, label)
                     bar.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
                     XCTAssertEqual(frame("back to Send").maxY, box.maxY, accuracy: 1, label)
+                    print("ORIGIN5606 back to Send delta \(originY()-startY)")
+                    XCTAssertEqual(originY(), startY, accuracy: 1, label)
                     text.selectedRange = NSRange(location: 0, length: 0)
                     text.insertText("/help ")
                     _ = frame("slash notice")
                     XCTAssertGreaterThan(maxOffset(bar), bottom, label)
+                    let noticeY = originY()
+                    let offset = bar.contentOffset.y
                     bar.setContentOffset(CGPoint(x: 0, y: top), animated: false)
                     XCTAssertGreaterThan(frame("notice in reach").minY, raised.minY, label)
+                    print("ORIGIN5606 notice delta \(offset-top) origin delta \(originY()-noticeY)")
+                    XCTAssertGreaterThan(offset-top, 5)
+                    XCTAssertEqual(originY()-noticeY, offset-top, accuracy: 1, label)
                     XCTAssertEqual(text.text, "/help A" + draft, label)
                 }
             }
