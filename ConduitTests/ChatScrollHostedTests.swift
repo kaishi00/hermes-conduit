@@ -1779,6 +1779,90 @@ final class ChatScrollHostedTests: XCTestCase {
         }
     }
 
+    func testShortRoomKeepsSendAboveTheKeyboard() throws {
+        try checkShortRoom(large: false)
+    }
+
+    func testShortRoomKeepsSendAboveTheKeyboardAtTheLargestSizes() throws {
+        try checkShortRoom(large: true)
+    }
+
+    private func checkShortRoom(large: Bool) throws {
+        let key = ChatTypography.preferenceKey
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        let size: ChatTextSize = large ? .largest : .default
+        UserDefaults.standard.set(size.rawValue, forKey: key)
+        for rests in [false, true] {
+            let (mounted, gateway) = try mountRoom(
+                inScene: true, composerRests: rests, sizeCategory: large ? .accessibilityExtraExtraExtraLarge : .large
+            )
+            defer { gateway.land(); mounted.appState.closeGroupRoom() }
+            let host = mounted.host
+            let window = try XCTUnwrap(host.view.window)
+            window.rootViewController = nil
+            window.rootViewController = UINavigationController(rootViewController: host)
+            window.layoutIfNeeded()
+            let view: UIView = host.view
+            func field() -> ReturnKeyTextView? { Self.find(ReturnKeyTextView.self, in: view) }
+            XCTAssertTrue(PerformanceFixtureWait.eventually(pumpingLayoutOf: window) { field() != nil })
+            func frame(_ label: String) -> CGRect {
+                atRest(window, label) {
+                    guard let text = field() else { return CGRect.zero }
+                    return text.convert(text.bounds, to: view)
+                }
+            }
+            field()?.insertText("A")
+            let short = frame("one letter")
+            let clearance = view.safeAreaLayoutGuide.layoutFrame.maxY - short.maxY
+            XCTAssertGreaterThan(clearance, 44)
+            let draft = String(repeating: " Some more words for the room.", count: 30)
+            field()?.insertText(draft)
+            // A keyboard's height, then turn the window sideways. Account for
+            // the scene's own insets rather than assuming one phone model.
+            for available: CGFloat in [344, 292, 180] {
+                host.additionalSafeAreaInsets = .zero
+                if available == 180 {
+                    window.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
+                }
+                _ = frame("before the keyboard")
+                let inset = view.safeAreaLayoutGuide.layoutFrame.height - available
+                XCTAssertGreaterThan(inset, 0)
+                host.additionalSafeAreaInsets.bottom = inset
+                let label = "room \(available), large \(large), rests \(rests)"
+                let box = frame(label)
+                let safe = view.safeAreaLayoutGuide.layoutFrame
+                let text = try XCTUnwrap(field())
+                print("ROOM5606 \(label) window \(view.bounds) safe \(safe) field \(box) line \(text.font?.lineHeight ?? 0) clearance \(safe.maxY-box.maxY) reference \(clearance)")
+                if rests {
+                    let fmt = UIGraphicsImageRendererFormat()
+                    fmt.scale = 1
+                    let image = UIGraphicsImageRenderer(size: safe.size, format: fmt).image { ctx in
+                        ctx.cgContext.translateBy(x: -safe.minX, y: -safe.minY)
+                        let drawn = view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+                        XCTAssertTrue(drawn)
+                    }
+                    let data = try XCTUnwrap(image.jpegData(compressionQuality: 0.85))
+                    let enc = data.base64EncodedString()
+                    for index in stride(from: 0, to: enc.count, by: 3000) {
+                        print("W115PIC room-\(name.contains("Repeat"))-\(large)-\(Int(available)) \(index / 3000) \(enc.dropFirst(index).prefix(3000)) END")
+                    }
+                }
+                XCTAssertEqual(safe.height, available, accuracy: 1, label)
+                XCTAssertEqual(safe.maxY - box.maxY, clearance, accuracy: 1, label)
+                XCTAssertTrue(text.isScrollEnabled, label)
+                XCTAssertGreaterThanOrEqual(box.height, try XCTUnwrap(text.font).lineHeight, label)
+                XCTAssertEqual(text.text, "A" + draft, label)
+                if available != 180 {
+                    // Expand editor takes the last 32 pt beside the field.
+                    XCTAssertEqual(box.width, short.width - 32, accuracy: 1, label)
+                } else {
+                    XCTAssertGreaterThan(view.bounds.width, view.bounds.height, label)
+                }
+            }
+        }
+    }
+
     func testARoomOffersTheFullEditorForWhatItsFieldCantShow() {
         XCTAssertFalse(GroupRoomComposer.showsExpand(draft: "A\nB\nC", fieldScrolls: false))
         XCTAssertTrue(GroupRoomComposer.showsExpand(draft: "A\nB\nC", fieldScrolls: true))

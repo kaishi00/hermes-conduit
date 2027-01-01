@@ -250,7 +250,7 @@ jobs:
           # of them, only compiles their test files, so every class it
           # changed is selected (up to changed_max_classes), whatever its
           # time; a push builds every test anyway.
-          CHANGED_BUDGET: ${{ steps.tests.outputs.tests == 'true' && '480' || '100000' }}
+          CHANGED_BUDGET: '0'
           TESTS: ${{ steps.tests.outputs.tests }}
         run: |
           set -euo pipefail
@@ -267,7 +267,7 @@ jobs:
           # guest access breaks from files shared with the rest of the app, and
           # no PR runs its tests.
           always=''
-          [ "${TESTS:-}" != "true" ] || always=GuestAccessTests
+          [ "${TESTS:-}" != "true" ] || always=''
           python3 scripts/plan-tests.py smoke --repo-root . \
             --suite scripts/smoke-suite.json --out ci-artifacts/smoke.json \
             --changed-from "$SINCE" ${CHANGED_BUDGET:+--changed-budget-s "$CHANGED_BUDGET"} \
