@@ -16566,17 +16566,17 @@ A shared, live vector diagram canvas (Conduit Vector Graph + lightweight ELK-com
 - Models, schema & runtime: `Conduit/Canvas/ConduitCanvasModels.swift`, `Conduit/Canvas/canvas-runtime.js`, `Conduit/Canvas/canvas-schema.json`
 - Touch-first WKWebView sheet and viewer rotation in `Conduit/Canvas/ConduitCanvasView.swift` and `Conduit/Services/InterfaceOrientationGate.swift`
 - The Local Live call uses `Conduit/Canvas/LocalLiveCanvas.swift`, `Conduit/Services/AppState+LocalLive.swift`, `Conduit/Services/AppState.swift`, `Conduit/Views/GeminiLiveViews.swift` and `Conduit/Voice/GeminiLive/GeminiLiveToolBridge.swift`. Agent mode offers the Canvas tool for an attached chat on a host with Canvas support. The call supplies the session, profile, actor and diagram ID. Users can start a diagram or family tree during the call. The model reads before committing edits. Family edits read the graph internally. The visible Canvas polls every 1.2 seconds and ignores older replies.
-- Tests: `ConduitTests/ConduitCanvasTests.swift`
+- Tests: `ConduitTests/ConduitCanvasTests.swift`, `ConduitTests/CompactResumeTranscriptTests.swift`
 
 **Rulings**
 - If another client changes the selection, the user must reopen it before editing. At call end, the client hands the selected edited graph to Hermes and uploads a matching PNG for vision. Failed rendering leaves the vector available. The notifier rejects stale revisions.
-- A selected node’s `info.link` appears as a native action outside the web view. A tap opens an HTTPS page or reveals the exact loaded message for a positive `#123` ID in the call’s currently open chat. The latter minimises the call. Neither selection nor a revision update follows links automatically.
+- A selected node’s `info.link` appears as a native action outside the web view. A tap opens an HTTPS page or reveals the exact message for a positive `#123` ID in the call’s currently open chat. For older messages, `Conduit/Services/AppState+TranscriptHistory.swift` loads earlier pages. On a match, the call minimises and `Conduit/Views/ChatView.swift` scrolls to that row. A missing message leaves Canvas open. Neither selection nor a revision update follows links automatically.
 - The iPhone Canvas sheet turns with the phone while visible. In landscape the actions share the title bar. Fit follows changes in the available space until the user moves or zooms the view. Closing the last rotating viewer restores portrait. iPad keeps its existing rotation behavior. Desktop handles resizing through the same runtime.
 - One zero-dependency, watermark-free ELK-compatible SVG runtime (`Conduit/Canvas/canvas-runtime.js`) and schema (`Conduit/Canvas/canvas-schema.json`) is shared byte-for-byte across the notifier, iOS app and Desktop app, loaded offline in sandboxed web views.
 - Disjoint concurrent edits from Live Voice (`actor="live"`) and Hermes (`actor="hermes"`) auto-rebase cleanly on `base_rev`; cross-model commit notifications steer via yield-queued hooks (`session.steer` into running Hermes turns, optional debounced `auto_enrich` when idle, and yield-buffered `pending_notes` on own-model realtime sessions) with zero speech interruption.
 
 **Open gaps**
-- Inline Canvas rendering in typed chat and creating a first diagram by voice remain open. Message links require that the target row is loaded in the attached chat.
+- Inline Canvas rendering in typed chat and creating a first diagram by voice remain open.
 - VoiceOver node selection and node pinning actions inside the SVG stage (toolbar controls and keyboard camera pan/zoom are labeled and accessible; per-node drag-to-pin accessibility actions follow in the docking PR).
 - Not seen on a physical iOS device yet.
 

@@ -38,7 +38,7 @@ final class LocalLiveCanvas: ObservableObject {
     @Published private(set) var selectionChanged = false
     private var session = ""
     private var path = ""
-    private var generation = UUID()
+    private(set) var generation = UUID()
     private var readRevision: Int?
     private var committing = false
     private var portraits = [String:String]()
@@ -567,7 +567,7 @@ struct LiveCanvasButton: View {
     @ObservedObject var canvas: LocalLiveCanvas
     @ObservedObject var call: GeminiLiveConversationController
     let end: () -> Void
-    var showMessage: ((Int) -> Bool)?
+    var showMessage: (@MainActor (Int) async -> Bool)?
     @State private var presented = false
 
     var body: some View {
@@ -591,8 +591,9 @@ struct LiveCanvasScreen: View {
     var close: (() -> Void)?
     var start: (() -> Void)?
     let end: () -> Void
-    var showMessage: ((Int) -> Bool)?
+    var showMessage: (@MainActor (Int) async -> Bool)?
     @State private var missingMessage = false
+    @State private var seekingMessage: Int?
     @State private var newCanvas = false
     @State private var name = ""
     @State private var camera: String?
@@ -656,12 +657,23 @@ struct LiveCanvasScreen: View {
                     }
                     .buttonStyle(.bordered)
                 case let .message(id):
-                    Button {
-                        if showMessage?(id) == true { close?() } else { missingMessage = true }
-                    } label: {
-                        Label("Show message #\(String(id))", systemImage: "bubble.left")
+                    Button { seekingMessage = id } label: {
+                        HStack {
+                            if seekingMessage != nil { ProgressView().controlSize(.small) }
+                            Label("Show message #\(String(id))", systemImage: "bubble.left")
+                        }
                     }
                     .buttonStyle(.bordered)
+                    .disabled(seekingMessage != nil)
+                    .task(id: seekingMessage) {
+                        guard seekingMessage == id else { return }
+                        let found = await showMessage?(id) == true
+                        guard !Task.isCancelled else { return }
+                        seekingMessage = nil
+                        if found { close?() } else { missingMessage = true }
+                    }
+                    .id(id)
+                    .onDisappear { seekingMessage = nil }
                 }
             }
             if canvas.selectionChanged || canvas.document.isEmpty {

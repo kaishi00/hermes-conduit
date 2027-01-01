@@ -191,13 +191,39 @@ extension AppState {
         }
     }
 
-    func showLiveCanvasMessage(_ messageID: Int) -> Bool {
-        guard let thread = voiceBackgroundJobSupervisor.liveThread, isOpenChat(thread),
-              callProfileOffScreen == nil, activeRoomSurface == nil,
-              let row = messages.first(where: { $0.rowId == messageID }) else { return false }
-        pendingQuotedReplyJump = QuotedReplyJump(messageID: row.id)
-        showLocalLiveSheet = false
-        return true
+    /// Look up the exact persisted row, using the same bounded history pages
+    /// as Load earlier. Leave the call open on a miss or a failed read.
+    func showLiveCanvasMessage(_ messageID: Int) async -> Bool {
+        guard messageID > 0, let thread = voiceBackgroundJobSupervisor.liveThread else { return false }
+        let chat = shownChat
+        let transition = chatViewportTransitionGeneration
+        let attachment = localLiveCanvas.generation
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+
+        while !Task.isCancelled, ContinuousClock.now < deadline,
+              isSceneActive, showLocalLiveSheet, localLiveCanvas.generation == attachment,
+              localLiveCanvas.selectedLink == .message(messageID),
+              shownChat === chat, chatViewportTransitionGeneration == transition,
+              thread.isSameConversation(as: voiceBackgroundJobSupervisor.liveThread),
+              isOpenChat(thread), callProfileOffScreen == nil, activeRoomSurface == nil {
+            if let row = messages.first(where: { $0.rowId == messageID }) {
+                pendingQuotedReplyJump = QuotedReplyJump(messageID: row.id)
+                showLocalLiveSheet = false
+                return true
+            }
+            guard canLoadEarlierMessagesForActiveConversation,
+                  let window = persistedTranscriptWindow else { return false }
+            if window.isLoadingEarlier {
+                // A manual or automatic page read already owns this offset.
+                try? await Task.sleep(for: .milliseconds(80))
+                continue
+            }
+            // A duplicate-only page still advances the offset. Carry on
+            // past it, but never retry a failed or stalled page in a loop.
+            guard await loadEarlierPage() != .failed,
+                  let next = persistedTranscriptWindow, next.nextOffset > window.nextOffset else { return false }
+        }
+        return false
     }
 
     func setLocalLiveEnabled(_ enabled: Bool) {
