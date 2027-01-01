@@ -1844,6 +1844,30 @@ final class ChatScrollHostedTests: XCTestCase {
                 } else {
                     XCTAssertGreaterThan(view.bounds.width, view.bounds.height, label)
                 }
+                if available == 180, large {
+                    // The one-line floor plus the buttons leaves too little
+                    // room for To. The card itself must scroll, not just the
+                    // draft. Check both ends, and a notice above To as well.
+                    var parent = text.superview
+                    while let current = parent, !(current is UIScrollView) { parent = current.superview }
+                    let bar = try XCTUnwrap(parent as? UIScrollView, label)
+                    XCTAssertTrue(bar.isScrollEnabled, label)
+                    let top = -bar.adjustedContentInset.top
+                    let bottom = maxOffset(bar)
+                    XCTAssertGreaterThan(bottom, top, label)
+                    bar.setContentOffset(CGPoint(x: 0, y: top), animated: false)
+                    let raised = frame("To in reach")
+                    XCTAssertGreaterThanOrEqual(raised.minY - safe.minY, 44, label)
+                    bar.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+                    XCTAssertEqual(frame("back to Send").maxY, box.maxY, accuracy: 1, label)
+                    text.selectedRange = NSRange(location: 0, length: 0)
+                    text.insertText("/help ")
+                    _ = frame("slash notice")
+                    XCTAssertGreaterThan(maxOffset(bar), bottom, label)
+                    bar.setContentOffset(CGPoint(x: 0, y: top), animated: false)
+                    XCTAssertGreaterThan(frame("notice in reach").minY, raised.minY, label)
+                    XCTAssertEqual(text.text, "/help A" + draft, label)
+                }
             }
         }
     }
