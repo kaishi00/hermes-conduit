@@ -459,6 +459,58 @@ extension HermesVoiceGatewayTimeoutTests {
         session.stop()
     }
 
+    func testLocalLiveStuckVideoReconnectsOnceAndStopCancelsTheNextStall() async throws {
+        let (session, sockets) = makeLocalLiveSession()
+        session.supportsVideo = { true }
+        session.start()
+        defer {
+            session.stop()
+            sockets().forEach { $0.releaseSend() }
+        }
+        await localLiveSettle(until: { sockets().first?.sent.isEmpty == false })
+        let first = try XCTUnwrap(sockets().first)
+        first.deliver(["type": "session.updated"])
+        try await passLocalLiveReadiness(first, session: session)
+        await localLiveSettle(until: { first.sent.last?["type"] as? String == "conduit.turn.done" })
+        XCTAssertEqual(first.sent.last?["type"] as? String, "conduit.turn.done")
+        let jpeg = Data(repeating: 1, count: 190_000)
+        first.holdsNextSend = true
+        session.sendLiveVideoFrame(jpeg)
+        await localLiveSettle(until: { first.isHoldingSend })
+        XCTAssertTrue(first.isHoldingSend)
+        let pcm = Data([1, 0, 3, 0])
+        for _ in 0..<LiveVoiceSocketWriter.defaultMaxQueuedAudio { session.send(.audio(pcm)) }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        while !first.closed, ContinuousClock.now < deadline {
+            session.send(.audio(pcm))
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(first.closed)
+        first.releaseSend()
+        await localLiveSettle(until: { first.sent.last?["type"] as? String == "conduit.video.frame" })
+        await localLiveSettle(until: { sockets().count == 2 && !sockets()[1].sent.isEmpty })
+        let second = try XCTUnwrap(sockets().dropFirst().first)
+        XCTAssertEqual(first.sent.last?["type"] as? String, "conduit.video.frame")
+        second.deliver(["type": "session.updated"])
+        try await passLocalLiveReadiness(second, session: session)
+        session.send(.audio(Data([5, 0])))
+        await localLiveSettle(until: { second.sent.last?["type"] as? String == "input_audio_buffer.append" })
+        XCTAssertEqual(second.sent.last?["audio"] as? String, Data([5, 0]).base64EncodedString())
+
+        second.holdsNextSend = true
+        session.sendLiveVideoFrame(jpeg)
+        await localLiveSettle(until: { second.isHoldingSend })
+        XCTAssertTrue(second.isHoldingSend)
+        for _ in 0...LiveVoiceSocketWriter.defaultMaxQueuedAudio { session.send(.audio(pcm)) }
+        session.stop()
+        second.releaseSend()
+        await localLiveSettle(until: { second.sent.last?["type"] as? String == "conduit.video.frame" })
+        XCTAssertTrue(second.closed)
+        XCTAssertEqual(session.state, .stopped)
+        XCTAssertEqual(sockets().count, 2)
+        XCTAssertEqual(second.sent.filter { $0["type"] as? String == "input_audio_buffer.append" }.count, 1)
+    }
+
     /// The upsampler is the connection's: a dropped connection's held
     /// sample never reaches the next connection's first chunk.
     func testLocalLiveReconnectStartsTheMicrophoneStreamAfresh() async throws {

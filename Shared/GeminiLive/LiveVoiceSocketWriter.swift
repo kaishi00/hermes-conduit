@@ -18,7 +18,8 @@ private let liveVoiceWriterLogger = Logger(subsystem: "com.milim.relay", categor
 /// microphone to send sat on "Listening" with every chunk dropped behind a
 /// send that never completed (issue 5207). A microphone frame that stays on
 /// the socket for about five seconds with more waiting behind it
-/// (`LiveSendStall`) is given up on the same way.
+/// (`LiveSendStall`) is given up on the same way. So is any send that
+/// blocks the microphone long enough to keep dropping chunks (#5725).
 @MainActor
 final class LiveVoiceSocketWriter {
     /// A count of capture chunks, not a time: for Gemini, about two
@@ -62,7 +63,8 @@ final class LiveVoiceSocketWriter {
     /// The frame on the socket now is a microphone chunk. A picture or a
     /// long text turn can take a slow link longer than a chunk may.
     private var audioIsOnTheSocket = false
-    /// Frames that left the socket, sent or failed.
+    private var droppedSinceCheck = false
+    /// Completed socket sends, including each piece of a long reply.
     private var framesDone = 0
     private var stall = LiveSendStall()
     private var stallTask: Task<Void, Never>?
@@ -102,6 +104,7 @@ final class LiveVoiceSocketWriter {
         }
         if isAudio {
             guard queuedAudio < maxQueuedAudio else {
+                droppedSinceCheck = true
                 droppedAudio += 1
                 // The first of a run, then every 50th: a slow link that
                 // loses speech shows in the log without flooding it.
@@ -141,12 +144,18 @@ final class LiveVoiceSocketWriter {
     private func checkForAStall() -> Bool {
         guard !isClosed, drainTask != nil else {
             stallTask = nil
+            droppedSinceCheck = false
             stall = LiveSendStall()
             return false
         }
         // A private frame that lost its permission will never go out, so it
         // isn't waiting: alone, it's cancelled in its turn as `drain` does.
-        let waiting = audioIsOnTheSocket && queue.contains { $0.permitted?() != false }
+        // A slow picture gets extra time until audio actually overflows.
+        // Require fresh loss each check: a burst followed by mute isn't a stall.
+        let waiting = queue.contains { frame in
+            (audioIsOnTheSocket || (droppedSinceCheck && frame.isAudio)) && frame.permitted?() != false
+        }
+        droppedSinceCheck = false
         guard stall.check(done: framesDone, waiting: waiting) else { return true }
         liveVoiceWriterLogger.error("Live voice socket stopped taking audio: \(self.queue.count + 1, privacy: .public) frames outstanding")
         fail(with: Backlogged())
@@ -193,15 +202,23 @@ final class LiveVoiceSocketWriter {
             do {
                 switch frame.payload {
                 case .texts(let texts):
-                    for text in texts { try await socket.send(text) }
+                    for text in texts {
+                        try Task.checkCancellation()
+                        try await socket.send(text)
+                        // Each piece is progress, even if the whole reply takes
+                        // longer than the stall limit to send.
+                        framesDone += 1
+                        droppedSinceCheck = false
+                    }
                 case .audio(let pcm16, let encode):
                     try await socket.sendAudio(pcm16, encode: encode)
+                    framesDone += 1
                 }
             } catch let failure {
                 error = failure
             }
             audioIsOnTheSocket = false
-            framesDone += 1
+            droppedSinceCheck = false
             // Counted until it left: the bound covers the frame on the
             // socket too. A close meanwhile already reset the count.
             if !isClosed {
@@ -234,8 +251,8 @@ struct LiveSendStall {
     private var lastDone: Int?
     private var stuck = 0
 
-    /// `done` counts the sends that completed so far; `waiting` says audio is
-    /// out and more waits behind it. True once the socket is given up on.
+    /// `done` counts completed sends; `waiting` says a microphone send is
+    /// blocked or is blocking more work. True once we give up on the socket.
     mutating func check(done: Int, waiting: Bool) -> Bool {
         defer { lastDone = done }
         guard waiting, done == lastDone else {
