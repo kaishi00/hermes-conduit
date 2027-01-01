@@ -4998,6 +4998,55 @@ extension HermesVoiceGatewayTimeoutTests {
         XCTAssertEqual(outcomes, ["picture": true, "a1": true, "a2": true])
     }
 
+    func testLiveVideoCannotHideContinuousMicrophoneDrops() async throws {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, stallCheckInterval: .milliseconds(20))
+        defer { writer.close(); socket.release() }
+        let video = String(repeating: "A", count: 253_336)
+        writer.enqueue([video], isAudio: false) { _ in }
+        await settle(until: { socket.isStalled })
+        var failures = 0
+        for _ in 0..<writer.maxQueuedAudio {
+            XCTAssertTrue(writer.enqueue(["mic"], isAudio: true) { error in
+                if error is LiveVoiceSocketWriter.Backlogged { failures += 1 }
+            })
+        }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while failures == 0, ContinuousClock.now < deadline {
+            writer.enqueue(["mic"], isAudio: true) { _ in }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        XCTAssertGreaterThan(writer.droppedAudio, 0)
+        XCTAssertEqual(failures, writer.maxQueuedAudio)
+        socket.release()
+        await settle(until: { !socket.sent.isEmpty })
+        XCTAssertEqual(socket.sent.count, 1, "no queued audio follows a late completion")
+    }
+
+    func testSlowVideoWithoutContinuingDropsCanFinish() async throws {
+        let socket = StallingLiveSocket()
+        let writer = LiveVoiceSocketWriter(socket: socket, maxQueuedAudio: 2, stallCheckInterval: .milliseconds(10))
+        defer { writer.close(); socket.release() }
+        var completed = 0
+        writer.enqueue(["video"], isAudio: false) { _ in }
+        await settle(until: { socket.isStalled })
+        writer.enqueue(["keepalive"], isAudio: false) { _ in }
+        try await Task.sleep(for: .milliseconds(120))
+        // One short burst and then the microphone is muted.
+        for _ in 0..<3 {
+            writer.enqueue(["mic"], isAudio: true) { error in
+                XCTAssertNil(error)
+                completed += 1
+            }
+        }
+        XCTAssertEqual(writer.droppedAudio, 1)
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertEqual(completed, 0)
+        socket.release()
+        await settle(until: { completed == 2 })
+        XCTAssertEqual(socket.sent, ["video", "keepalive", "mic", "mic"])
+    }
+
     func testMicrophoneSendsStallOnlyWhenNoneCompletesForSeveralChecks() {
         var stall = LiveSendStall()
         XCTAssertFalse(stall.check(done: 5, waiting: true), "the first look only notes the count")
