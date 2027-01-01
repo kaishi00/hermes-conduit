@@ -704,6 +704,8 @@
     var hasFitted = false;
     var lastCameraKey = null;
     var drag = null;
+    var activePointers = {};
+    var pinchStart = null;
 
     container.style.position = "relative";
     container.style.overflow = "hidden";
@@ -774,6 +776,7 @@
 
     function update(doc) {
       var prevId = currentDoc ? currentDoc.id : null;
+      var prevBounds = currentLayout ? currentLayout.bounds : null;
       currentDoc = doc;
       currentLayout = computeLayout(doc);
       if (doc && doc.title) container.setAttribute("aria-label", "Conduit Canvas: " + doc.title);
@@ -789,26 +792,65 @@
         lastCameraKey = camKey;
         applyCamera(doc.camera);
       } else {
+        if (prevBounds) {
+          cam.x += Math.round((currentLayout.bounds.x - prevBounds.x) * cam.zoom);
+          cam.y += Math.round((currentLayout.bounds.y - prevBounds.y) * cam.zoom);
+        }
         applyTransform(true);
       }
     }
 
+    function pinchMetrics() {
+      var ids = Object.keys(activePointers);
+      if (ids.length < 2) return null;
+      var a = activePointers[ids[0]], b = activePointers[ids[1]];
+      var dx = b.x - a.x, dy = b.y - a.y;
+      return { dist: Math.max(1, Math.hypot(dx, dy)), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+    }
+
     function onPointerDown(ev) {
+      activePointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      var count = Object.keys(activePointers).length;
+      if (count === 2) {
+        drag = null;
+        var m = pinchMetrics();
+        if (m) pinchStart = { dist: m.dist, cx: m.cx, cy: m.cy, zoom: cam.zoom, x: cam.x, y: cam.y };
+        return;
+      }
+      if (count > 2 || drag) return;
       var nodeEl = ev.target && ev.target.closest ? ev.target.closest(".cc-node") : null;
       if (nodeEl && currentLayout) {
         var nid = nodeEl.getAttribute("data-node-id");
         if (onSelect) onSelect(nid);
         var box = currentLayout.nodes[nid];
         if (box) {
-          drag = { kind: "node", id: nid, startX: ev.clientX, startY: ev.clientY, origX: box.x, origY: box.y, moved: false };
+          drag = { kind: "node", pointerId: ev.pointerId, id: nid, startX: ev.clientX, startY: ev.clientY, origX: box.x, origY: box.y, moved: false };
           return;
         }
       }
-      drag = { kind: "pan", startX: ev.clientX, startY: ev.clientY, origX: cam.x, origY: cam.y, moved: false };
+      drag = { kind: "pan", pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, origX: cam.x, origY: cam.y, moved: false };
     }
 
     function onPointerMove(ev) {
-      if (!drag) return;
+      if (activePointers[ev.pointerId]) {
+        activePointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      }
+      if (pinchStart && Object.keys(activePointers).length >= 2) {
+        var m = pinchMetrics();
+        if (m) {
+          var rect = container.getBoundingClientRect();
+          var nextZoom = clamp(pinchStart.zoom * (m.dist / pinchStart.dist), 0.2, 3.0);
+          var ratio = nextZoom / pinchStart.zoom;
+          var px = pinchStart.cx - rect.left;
+          var py = pinchStart.cy - rect.top;
+          cam.zoom = nextZoom;
+          cam.x = Math.round(px - (px - pinchStart.x) * ratio + (m.cx - pinchStart.cx));
+          cam.y = Math.round(py - (py - pinchStart.y) * ratio + (m.cy - pinchStart.cy));
+          applyTransform(true);
+        }
+        return;
+      }
+      if (!drag || drag.pointerId !== ev.pointerId) return;
       var dx = ev.clientX - drag.startX;
       var dy = ev.clientY - drag.startY;
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
@@ -820,7 +862,9 @@
     }
 
     function onPointerUp(ev) {
-      if (!drag) return;
+      delete activePointers[ev.pointerId];
+      if (Object.keys(activePointers).length < 2) pinchStart = null;
+      if (!drag || drag.pointerId !== ev.pointerId) return;
       if (drag.kind === "node" && drag.moved && onPin) {
         var nx = Math.round(drag.origX + (ev.clientX - drag.startX) / cam.zoom);
         var ny = Math.round(drag.origY + (ev.clientY - drag.startY) / cam.zoom);
@@ -844,6 +888,7 @@
     }
 
     function onKeyDown(ev) {
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       var step = ev.shiftKey ? 90 : 40;
       if (ev.key === "ArrowLeft") { cam.x += step; applyTransform(true); ev.preventDefault(); }
       else if (ev.key === "ArrowRight") { cam.x -= step; applyTransform(true); ev.preventDefault(); }
@@ -857,6 +902,7 @@
     container.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
     container.addEventListener("wheel", onWheel, { passive: false });
     container.addEventListener("keydown", onKeyDown);
 
@@ -865,8 +911,16 @@
     }
 
     function exportPng(scale) {
+      var baseW = Math.max(640, Math.round(currentLayout ? currentLayout.bounds.w : 800));
+      var baseH = Math.max(400, Math.round(currentLayout ? currentLayout.bounds.h : 500));
       var dpr = scale || 2;
-      var svg = exportSvg();
+      var maxArea = 16000000;
+      if (baseW * dpr * baseH * dpr > maxArea) {
+        dpr = Math.sqrt(maxArea / (baseW * baseH));
+      }
+      var targetW = Math.max(1, Math.round(baseW * dpr));
+      var targetH = Math.max(1, Math.round(baseH * dpr));
+      var svg = currentDoc ? renderSvg(currentDoc, { light: light, layoutResult: currentLayout, width: baseW, height: baseH }) : "";
       if (!svg) return Promise.reject(new Error("empty_canvas"));
       return new Promise(function (resolve, reject) {
         var blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
@@ -874,15 +928,23 @@
         var img = new Image();
         img.onload = function () {
           try {
-            var w = Math.max(640, Math.round((currentLayout ? currentLayout.bounds.w : 800) * dpr));
-            var h = Math.max(400, Math.round((currentLayout ? currentLayout.bounds.h : 500) * dpr));
             var c = document.createElement("canvas");
-            c.width = w;
-            c.height = h;
+            c.width = targetW;
+            c.height = targetH;
             var ctx = c.getContext("2d");
-            ctx.drawImage(img, 0, 0, w, h);
+            if (!ctx) {
+              URL.revokeObjectURL(url);
+              reject(new Error("canvas_context_unavailable"));
+              return;
+            }
+            ctx.drawImage(img, 0, 0, targetW, targetH);
             URL.revokeObjectURL(url);
-            resolve(c.toDataURL("image/png"));
+            var out = c.toDataURL("image/png");
+            if (!out || out.indexOf("data:image/png") !== 0) {
+              reject(new Error("raster_empty"));
+              return;
+            }
+            resolve(out);
           } catch (err) {
             URL.revokeObjectURL(url);
             reject(err);
@@ -900,6 +962,7 @@
       container.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
       container.removeEventListener("wheel", onWheel);
       container.removeEventListener("keydown", onKeyDown);
     }

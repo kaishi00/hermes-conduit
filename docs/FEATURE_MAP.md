@@ -16573,6 +16573,7 @@ A shared, live vector diagram canvas (Conduit Vector Graph + lightweight ELK-com
 
 **Open gaps**
 - Live call top-pill docking and SSE live-stream attachment in `Conduit/Views/LiveVoiceCallSheet.swift` and inline canvas rendering in `Conduit/Views/Components/MarkdownText.swift` are staged for follow-up once the host `canvas-v1` capability merges upstream.
+- VoiceOver node selection and node pinning actions inside the SVG stage (toolbar controls and keyboard camera pan/zoom are labeled and accessible; per-node drag-to-pin accessibility actions follow in the docking PR).
 - Not seen on a physical iOS device yet.
 
 **Checked:** 2026-12-31, #5731 (initial Conduit Canvas implementation: models, WKWebView sheet, bundled runtime & schema, tests; Desktop desktop#2749 and notifier#2196 siblings added in parallel PRs).
