@@ -1833,6 +1833,22 @@ final class ChatScrollHostedTests: XCTestCase {
                 let box = frame(label)
                 let safe = view.safeAreaLayoutGuide.layoutFrame
                 let text = try XCTUnwrap(field())
+                print("ROOM5606 \(label) window \(view.bounds) safe \(safe) field \(box) line \(text.font?.lineHeight ?? 0) clearance \(safe.maxY-box.maxY) reference \(clearance)")
+                func snap(_ stage: String) {
+                    let fmt = UIGraphicsImageRendererFormat()
+                    fmt.scale = 1
+                    let image = UIGraphicsImageRenderer(size: safe.size, format: fmt).image { ctx in
+                        ctx.cgContext.translateBy(x: -safe.minX, y: -safe.minY)
+                        let drawn = view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+                        XCTAssertTrue(drawn)
+                    }
+                    guard let data = image.jpegData(compressionQuality: 0.85) else { return XCTFail() }
+                    let enc = data.base64EncodedString()
+                    for index in stride(from: 0, to: enc.count, by: 3000) {
+                        print("W115PIC \(stage)-\(rests)-\(name.contains("Repeat"))-\(large)-\(Int(available)) \(index / 3000) \(enc.dropFirst(index).prefix(3000)) END")
+                    }
+                }
+                if !name.contains("Repeat") { snap("room") }
                 XCTAssertEqual(safe.height, available, accuracy: 1, label)
                 XCTAssertEqual(safe.maxY - box.maxY, clearance, accuracy: 1, label)
                 XCTAssertTrue(text.isScrollEnabled, label)
@@ -1857,6 +1873,7 @@ final class ChatScrollHostedTests: XCTestCase {
                     XCTAssertGreaterThan(bottom, top, label)
                     bar.setContentOffset(CGPoint(x: 0, y: top), animated: false)
                     let raised = frame("To in reach")
+                    if !name.contains("Repeat") { snap("recipient") }
                     XCTAssertGreaterThanOrEqual(raised.minY - safe.minY, 44, label)
                     bar.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
                     XCTAssertEqual(frame("back to Send").maxY, box.maxY, accuracy: 1, label)
@@ -1866,6 +1883,7 @@ final class ChatScrollHostedTests: XCTestCase {
                     XCTAssertGreaterThan(maxOffset(bar), bottom, label)
                     bar.setContentOffset(CGPoint(x: 0, y: top), animated: false)
                     XCTAssertGreaterThan(frame("notice in reach").minY, raised.minY, label)
+                    if !name.contains("Repeat") { snap("notice") }
                     XCTAssertEqual(text.text, "/help A" + draft, label)
                 }
             }
@@ -2069,5 +2087,28 @@ private struct OpeningRow: View {
                     .transition(.opacity)
             }
         }
+    }
+}
+
+extension ChatScrollHostedTests {
+    func testShortRoomRepeatDefault() throws { try checkShortRoom(large: false) }
+    func testShortRoomRepeatLarge() throws { try checkShortRoom(large: true) }
+    func testRoomKeyboardProbe() throws {
+        let (m, gateway) = try mountRoom(inScene: true, composerRests: true)
+        defer { gateway.land(); m.appState.closeGroupRoom() }
+        let view: UIView = m.host.view
+        let field = try XCTUnwrap(Self.find(ReturnKeyTextView.self, in: view))
+        XCTAssertTrue(field.becomeFirstResponder())
+        defer { field.resignFirstResponder() }
+        field.insertText(String(repeating: "Long room draft. ", count: 42))
+        let up = PerformanceFixtureWait.eventually(pumpingLayoutOf: view, cap: 5) {
+            view.keyboardLayoutGuide.layoutFrame.height > 100
+        }
+        let frame = atRest(view, "keyboard") { field.convert(field.bounds, to: view) }
+        let keyboard = view.keyboardLayoutGuide.layoutFrame
+        print("ROOM5606 software keyboard \(up) guide \(keyboard) field \(frame) focus \(field.isFirstResponder)")
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertTrue(field.isScrollEnabled)
+        if up { XCTAssertGreaterThanOrEqual(keyboard.minY - frame.maxY, 44) }
     }
 }
