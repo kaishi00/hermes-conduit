@@ -4278,7 +4278,7 @@ private struct AppearanceSettingsDetail: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.tabs.edit")
-                    .sheet(isPresented: $showsTabsOrder) { V2TabsOrderSheet() }
+                    .sheet(isPresented: $showsTabsOrder) { V2TabsOrderSheet().environmentObject(appState) }
                 }
 
                 ConduitSettingsSection(title: AppLocalization.string("Main button"), symbol: "circle.circle.fill", tint: .conduitAccent) {

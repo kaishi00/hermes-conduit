@@ -207,6 +207,21 @@ extension AppState {
             .filter { !$0.isEmpty }
         return names.isEmpty ? nil : names
     }
+
+    /// UI-test-only bot roster: `-CONDUIT_UI_TEST_BOT_ROSTER "default,work,research"`
+    /// (comma-separated). Seeds `botRoster`, `botModePhase = .available`, and
+    /// `botRosterVerifiedForCurrentConnection = true` when the connected UI-test
+    /// stub is active, leaving existing `-CONDUIT_UI_TEST_PROFILES` tests unchanged.
+    private static func uiTestSeededBotRoster() -> [String]? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-CONDUIT_UI_TEST_BOT_ROSTER"),
+              index + 1 < arguments.count else { return nil }
+        let names = arguments[index + 1]
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return names.isEmpty ? nil : names
+    }
 #endif
 
     /// The setting behind Ask Which Dashboard at Launch (#1908).
@@ -335,6 +350,34 @@ extension AppState {
             if let seededProfiles = Self.uiTestSeededProfiles() {
                 lifecycleLog.notice("UI-test profile roster seeded: \(seededProfiles.count, privacy: .public) profiles")
                 profiles = orderedProfiles(seededProfiles + [activeProfile, "default"])
+            }
+            if let seededBots = Self.uiTestSeededBotRoster() {
+                lifecycleLog.notice("UI-test bot roster seeded: \(seededBots.count, privacy: .public) bots")
+                let roster = seededBots.map { name in
+                    BotProfile(
+                        name: name,
+                        botTitle: nil,
+                        displayName: BotManagement.isDefaultProfile(name) ? "Hermes" : name.capitalized,
+                        profileDescription: "",
+                        model: nil,
+                        provider: nil,
+                        hasAvatar: false,
+                        isPinned: false,
+                        isHiddenByMeta: false,
+                        appearanceColor: nil,
+                        canonicalSession: BotCanonicalSession(
+                            id: "ui-test-bot-\(name)",
+                            resolvedID: "ui-test-bot-\(name)",
+                            lastActive: nil,
+                            preview: nil
+                        ),
+                        lastActive: nil,
+                        isDefault: BotManagement.isDefaultProfile(name)
+                    )
+                }
+                botRoster = StarterFaces.assign(roster)
+                botModePhase = .available
+                botRosterVerifiedForCurrentConnection = true
             }
             return
         }

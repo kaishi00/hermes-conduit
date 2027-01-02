@@ -25,11 +25,11 @@ struct V2TabLayout: Equatable {
     static let standardOrder: [V2Tab] = [.bots, .chats, .tasks, .places, .settings]
 
     /// Pages that can be tabs and aren't until the user turns them on.
-    static let optional: [V2Tab] = [.pulse, .artifacts, .inbox, .pages, .studio, .code]
+    static let optional: [V2Tab] = [.pulse, .artifacts, .inbox, .pages, .studio, .code, .pinnedBot]
 
     /// Every tab there is, in the order an unset list has them: the
     /// optional ones wait before Settings, so one turned on lands there.
-    static let allTabs: [V2Tab] = [.bots, .chats, .tasks, .places, .pulse, .artifacts, .inbox, .pages, .studio, .code, .settings]
+    static let allTabs: [V2Tab] = [.bots, .chats, .tasks, .places, .pulse, .artifacts, .inbox, .pages, .studio, .code, .pinnedBot, .settings]
 
     /// The most tabs the bar shows: five items are what fits beside the
     /// main button on a phone.
@@ -246,10 +246,20 @@ final class V2TabLayoutStore: ObservableObject {
 /// Settings > Appearance > Tabs' sheet: the tabs with drag handles and a
 /// switch on each one that can be hidden.
 struct V2TabsOrderSheet: View {
+    @EnvironmentObject private var appState: AppState
     @ObservedObject private var store = V2TabLayoutStore.shared
+    @ObservedObject private var pinnedBotStore = PinnedBotStore.shared
     @ObservedObject private var appLanguage = AppLanguageStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var editMode: EditMode = .active
+
+    private var ownBots: [BotProfile] {
+        appState.shownBotRoster.filter { !$0.isHiddenByMeta }
+    }
+
+    private var combinedSections: [CombinedDashboardBotsSection] {
+        appState.otherCombinedDashboardsBots
+    }
 
     var body: some View {
         let layout = store.layout
@@ -278,6 +288,7 @@ struct V2TabsOrderSheet: View {
                 } footer: {
                     Text(AppLocalization.string("Drag tabs into the order you want, and turn off the ones you don't use. Conduit opens on the first tab. Sessions, Places and Settings always stay in the bar, which holds up to five tabs.", table: .settings))
                 }
+                pinnedBotSection
                 if !layout.isStandard {
                     Section {
                         Button(AppLocalization.string("Reset Tabs", table: .settings)) {
@@ -304,9 +315,152 @@ struct V2TabsOrderSheet: View {
     }
 
     @ViewBuilder
+    private var pinnedBotSection: some View {
+        let currentSelection = pinnedBotStore.selection(for: appState.activeDashboardID)
+        Section {
+            Button {
+                Haptics.selection()
+                pinnedBotStore.unpin(for: appState.activeDashboardID)
+                appState.refreshTabMarks()
+            } label: {
+                HStack(spacing: 12) {
+                    V2TabGlyph(tab: .pinnedBot, size: 18, weight: .semibold)
+                        .foregroundStyle(Color.conduitAccent)
+                        .frame(width: 28, height: 28)
+                        .accessibilityHidden(true)
+                    Text(AppLocalization.string("Default"))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    if currentSelection == nil {
+                        Image(systemName: "checkmark")
+                            .scaledFont(.footnote.weight(.semibold))
+                            .foregroundStyle(Color.conduitAccent)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .moveDisabled(true)
+            .deleteDisabled(true)
+            .accessibilityAddTraits(currentSelection == nil ? .isSelected : [])
+            .accessibilityIdentifier("settings.tabs.pinnedBot.default")
+
+            ForEach(ownBots) { bot in
+                let selected = pinnedBotStore.isPinned(
+                    profileName: bot.name,
+                    botDashboardID: nil,
+                    for: appState.activeDashboardID
+                )
+                Button {
+                    Haptics.selection()
+                    pinnedBotStore.pin(
+                        profileName: bot.name,
+                        botDashboardID: nil,
+                        for: appState.activeDashboardID
+                    )
+                    appState.refreshTabMarks()
+                } label: {
+                    HStack(spacing: 12) {
+                        BotMonogramView(bot: bot, size: 28)
+                            .accessibilityHidden(true)
+                        Text(verbatim: bot.displayLabel)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if selected {
+                            Image(systemName: "checkmark")
+                                .scaledFont(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.conduitAccent)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .moveDisabled(true)
+                .deleteDisabled(true)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+
+            ForEach(combinedSections, id: \.dashboardID) { section in
+                ForEach(section.bots) { bot in
+                    let selected = pinnedBotStore.isPinned(
+                        profileName: bot.name,
+                        botDashboardID: section.dashboardID,
+                        for: appState.activeDashboardID
+                    )
+                    let avatarURL = AppState.avatar(in: section.avatars, for: bot.name)
+                    Button {
+                        Haptics.selection()
+                        pinnedBotStore.pin(
+                            profileName: bot.name,
+                            botDashboardID: section.dashboardID,
+                            for: appState.activeDashboardID
+                        )
+                        appState.refreshTabMarks()
+                    } label: {
+                        HStack(spacing: 12) {
+                            BotAvatarView(
+                                name: bot.name,
+                                label: bot.displayLabel,
+                                colorString: bot.shownColor,
+                                image: avatarURL.flatMap { ProfileAvatarImageCache.image(at: $0) },
+                                size: 28,
+                                face: bot.faceLook
+                            )
+                            .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: bot.displayLabel)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                HStack(spacing: 4) {
+                                    CombinedDashboardBadge.Mark(badge: section.badge, size: 14)
+                                    Text(verbatim: section.badge.name)
+                                        .scaledFont(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .scaledFont(.footnote.weight(.semibold))
+                                    .foregroundStyle(Color.conduitAccent)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .moveDisabled(true)
+                    .deleteDisabled(true)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        } header: {
+            Text(AppLocalization.string("Pinned Bot"))
+        } footer: {
+            Text(AppLocalization.string("Choose which bot opens in the Pinned Bot tab on this dashboard. When set to Default, Conduit opens this dashboard's default bot.", table: .settings))
+        }
+    }
+
+    @ViewBuilder
     private func row(_ tab: V2Tab, in layout: V2TabLayout) -> some View {
         let label = HStack(spacing: 8) {
-            Label(tab.title, systemImage: tab.symbol)
+            if let assetName = tab.customImageName {
+                Label {
+                    Text(tab.title)
+                } icon: {
+                    Image(decorative: assetName)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 20, height: 20)
+                }
+            } else {
+                Label(tab.title, systemImage: tab.symbol)
+            }
             if layout.first(without: store.unavailable) == tab {
                 Text(AppLocalization.string("Opens first", table: .settings))
                     .scaledFont(.caption)

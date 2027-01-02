@@ -61,7 +61,11 @@ extension AppState {
     /// Blocked, which waits on the user, on any board of the dashboard on
     /// screen. All of them follow the state itself: opening the tab clears
     /// nothing.
-    func currentTabMarks(defaults: UserDefaults = .standard) -> [V2Tab: TabMark] {
+    func currentTabMarks(
+        defaults: UserDefaults = .standard,
+        pinnedBotStore: PinnedBotStore? = nil
+    ) -> [V2Tab: TabMark] {
+        let store = pinnedBotStore ?? .shared
         var marks: [V2Tab: TabMark] = [:]
         let waits = needsYou.everyItem
         let botWaits = waits.filter { waitsInBots($0) }.count
@@ -76,7 +80,41 @@ extension AppState {
             marks[.chats] = .unread
         }
         if tabMarks.blocked(on: activeDashboardID) > 0 { marks[.tasks] = .needsYou }
+        if let pinnedMark = pinnedBotTabMark(waits: waits, store: store) {
+            marks[.pinnedBot] = pinnedMark
+        }
         return marks
+    }
+
+    /// The mark for `.pinnedBot`: `.needsYou` when the resolved pinned bot's
+    /// Bot Chat or any of its workstreams has a wait in `needsYou`, else
+    /// `.unread` when its Bot Chat has unread messages.
+    func pinnedBotTabMark(waits: [NeedsYouItem], store: PinnedBotStore? = nil) -> TabMark? {
+        guard case .bot(let bot, let farDashboardID) = resolvedPinnedBot(store: store) else {
+            return nil
+        }
+        let readIDs = botChatReadIDs(bot, dashboardID: farDashboardID)
+        if waits.contains(where: { waitsInPinnedBot($0, bot: bot, farDashboardID: farDashboardID, botChatIDs: readIDs) }) {
+            return .needsYou
+        }
+        if isBotChatUnread(bot, dashboardID: farDashboardID) {
+            return .unread
+        }
+        return nil
+    }
+
+    private func waitsInPinnedBot(
+        _ item: NeedsYouItem,
+        bot: BotProfile,
+        farDashboardID: UUID?,
+        botChatIDs: Set<String>
+    ) -> Bool {
+        guard item.roomID == nil else { return false }
+        let itemFar = item.dashboardID.flatMap { $0 == activeDashboardID ? nil : $0 }
+        guard itemFar == farDashboardID else { return false }
+        guard Self.profilesMatch(bot.name, item.profile) else { return false }
+        if item.work != nil || item.asked != nil { return true }
+        return !botChatIDs.isDisjoint(with: item.sessionIDs)
     }
 
     /// Whether a wait is one Bots shows: a workstream's, a group chat's, a
@@ -116,7 +154,7 @@ extension AppState {
         while !Task.isCancelled {
             if isConnected {
                 // Side by side: neither waits for the other's slow answer.
-                let showsBots = shows(.bots)
+                let showsBots = shows(.bots) || shows(.pinnedBot)
                 async let bots: Void = readBotsForTabMark(shown: showsBots)
                 async let pulse: Void = readPulseDueForBadge()
                 // A Hermes without Kanban refuses each read: asked less often.
