@@ -16,6 +16,7 @@ struct BotRosterView: View {
     /// Language changes must re-render localized strings immediately while
     /// the Bots tab stays selected (same contract as SessionList/CronList).
     @ObservedObject private var appLanguage = AppLanguageStore.shared
+    @ObservedObject private var pinnedBotStore = PinnedBotStore.shared
     @State private var presentedDesktopGroup: DesktopGroupChat?
     /// The group support probe a show started, waiting for the list to settle.
     @State private var groupProbe = BotsGroupProbe()
@@ -1906,8 +1907,24 @@ struct BotRosterView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
+    private func togglePinnedToTabBar(profileName: String, botDashboardID: UUID?) {
+        Haptics.selection()
+        if pinnedBotStore.isPinned(profileName: profileName, botDashboardID: botDashboardID, for: appState.activeDashboardID) {
+            pinnedBotStore.unpin(for: appState.activeDashboardID)
+        } else {
+            pinnedBotStore.pin(profileName: profileName, botDashboardID: botDashboardID, for: appState.activeDashboardID)
+            var layout = V2TabLayoutStore.shared.layout
+            if layout.canShow(.pinnedBot) {
+                layout.setHidden(.pinnedBot, false)
+                V2TabLayoutStore.shared.save(layout)
+            }
+        }
+        appState.refreshTabMarks()
+    }
+
     private func actions(for bot: BotProfile, reorders: Bool = true) -> BotRosterRow.Actions {
-        BotRosterRow.Actions(
+        let isTabPinned = pinnedBotStore.isPinned(profileName: bot.name, botDashboardID: nil, for: appState.activeDashboardID)
+        return BotRosterRow.Actions(
             overview: { showOverview(bot) },
             edit: { editorMode = .edit(bot) },
             togglePin: {
@@ -1940,6 +1957,10 @@ struct BotRosterView: View {
                 }
             },
             reorder: createRequest == nil || !reorders ? nil : { showingReorder = true },
+            isPinnedToTabBar: isTabPinned,
+            togglePinToTabBar: V2ShellPreference.isOn && (!bot.isHiddenByMeta || isTabPinned) ? {
+                togglePinnedToTabBar(profileName: bot.name, botDashboardID: nil)
+            } : nil,
             shareWithGuest: appState.canShareWithGuests && !bot.isHiddenByMeta ? {
                 guestShareTarget = GuestShareTarget(
                     bot: GuestBot(id: bot.name, name: bot.displayLabel),
@@ -1982,6 +2003,7 @@ struct BotRosterView: View {
         let bot = item.bot
         let dashboardID = section.dashboardID
         let key = item.id
+        let isTabPinned = pinnedBotStore.isPinned(profileName: bot.name, botDashboardID: dashboardID, for: appState.activeDashboardID)
         return BotRosterRow.Actions(
             overview: farBotOverview(bot, in: dashboardID),
             edit: {
@@ -2025,6 +2047,10 @@ struct BotRosterView: View {
                 }
             },
             reorder: nil,
+            isPinnedToTabBar: isTabPinned,
+            togglePinToTabBar: V2ShellPreference.isOn && (!bot.isHiddenByMeta || isTabPinned) ? {
+                togglePinnedToTabBar(profileName: bot.name, botDashboardID: dashboardID)
+            } : nil,
             shareWithGuest: appState.servesGuests(onFarDashboard: dashboardID) && !bot.isHiddenByMeta ? {
                 guard let client = appState.guestsClient(onFarDashboard: dashboardID) else {
                     // Its kept connection went since the menu was drawn: say so, as every far action does.
@@ -2862,6 +2888,9 @@ private struct BotRosterRow: View {
         /// tap or a drag, and Reorder Bots.
         var startRoom: (() -> Void)?
         var reorder: (() -> Void)?
+        /// Pin or unpin this bot for the optional Pinned Bot tab (`V2Tab.pinnedBot`).
+        var isPinnedToTabBar: Bool = false
+        var togglePinToTabBar: (() -> Void)?
         /// Share with a guest, on a plugin that keeps guests (notifier#1771).
         var shareWithGuest: (() -> Void)?
     }
@@ -3214,6 +3243,26 @@ private struct BotRosterMenu: View {
         if let reorder = actions.reorder {
             Button(action: reorder) {
                 Label(AppLocalization.string("Reorder Bots", table: .bots), systemImage: "arrow.up.arrow.down")
+            }
+        }
+        if let togglePinToTabBar = actions.togglePinToTabBar {
+            Button(action: togglePinToTabBar) {
+                if actions.isPinnedToTabBar {
+                    Label(
+                        AppLocalization.string("Unpin from Tab Bar", table: .bots),
+                        systemImage: "minus.circle"
+                    )
+                } else if let assetName = V2Tab.pinnedBot.customImageName {
+                    Label(
+                        AppLocalization.string("Pin to Tab Bar", table: .bots),
+                        image: assetName
+                    )
+                } else {
+                    Label(
+                        AppLocalization.string("Pin to Tab Bar", table: .bots),
+                        systemImage: V2Tab.pinnedBot.symbol
+                    )
+                }
             }
         }
         if canManage {

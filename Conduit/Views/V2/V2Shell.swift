@@ -49,6 +49,7 @@ enum V2Tab: String, Identifiable, Hashable {
     /// Studio; otherwise they open from Places.
     case studio
     case code
+    case pinnedBot
 
     /// A page made a tab: its root is the page, and a chat opened from it
     /// is pushed over it.
@@ -72,6 +73,7 @@ enum V2Tab: String, Identifiable, Hashable {
         case .places: return AppLocalization.string("Places")
         case .studio: return AppLocalization.string("Studio")
         case .code: return AppLocalization.string("Code", table: .chat)
+        case .pinnedBot: return AppLocalization.string("Pinned Bot")
         }
     }
 
@@ -88,6 +90,34 @@ enum V2Tab: String, Identifiable, Hashable {
         case .places: return "circle.grid.2x2"
         case .studio: return "film.stack"
         case .code: return "terminal"
+        case .pinnedBot: return "face.smiling"
+        }
+    }
+
+    /// Custom template vector asset used in place of `symbol` when present.
+    var customImageName: String? {
+        self == .pinnedBot ? "PinnedBotTabIcon" : nil
+    }
+}
+
+/// Renders a tab's glyph (either its custom template vector asset or SF Symbol)
+/// with consistent optical sizing across the capsule bar, Duo strip, sheets and menus.
+struct V2TabGlyph: View {
+    let tab: V2Tab
+    var size: CGFloat = 19
+    var weight: Font.Weight = .semibold
+
+    var body: some View {
+        if let assetName = tab.customImageName {
+            Image(decorative: assetName)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size + 3, height: size + 3)
+        } else {
+            Image(systemName: tab.symbol)
+                .font(.system(size: size, weight: weight))
+                .conduitFixedGlyph()
         }
     }
 }
@@ -817,7 +847,13 @@ struct V2Shell: View {
     @Environment(\.layoutDirection) private var layoutDirection
     /// The bar's order and the tabs it shows (Settings > Appearance > Tabs).
     @ObservedObject private var tabLayout = V2TabLayoutStore.shared
+    /// Per-dashboard pinned bot selection for `V2Tab.pinnedBot`.
+    @ObservedObject private var pinnedBotStore = PinnedBotStore.shared
     @State private var selectedTab: V2Tab
+    /// Composer expansion / typing state emitted by `V2Tab.pinnedBot`'s root
+    /// `V2ConversationScreen`, used to hide the floating tab bar while typing.
+    @State private var pinnedComposerExpanded = false
+    @State private var pinnedComposerTyping = false
     /// The app opens on the first tab (Bots, until the user reorders them),
     /// or on the chat iOS closed it on (`V2ReopenedConversation`). Nothing
     /// is pushed during the launch's first layout: a push then, even
@@ -922,7 +958,7 @@ struct V2Shell: View {
         case .places?:
             opensOn = .places
             _placesPath = State(initialValue: launch?.path ?? [])
-        case .tasks?, .settings?, .pages?, .studio?, .code?, nil:
+        case .tasks?, .settings?, .pages?, .studio?, .code?, .pinnedBot?, nil:
             break
         }
         _selectedTab = State(initialValue: opensOn)
@@ -946,6 +982,26 @@ struct V2Shell: View {
 
     private var conversationVisible: Bool {
         path(of: selectedTab).last == .conversation
+    }
+
+    /// Whether `V2Tab.pinnedBot` currently resolves to a live bot (showing its
+    /// root `V2ConversationScreen`, not the deleted/loading empty state).
+    private var pinnedBotShowsChat: Bool {
+        if case .bot = appState.resolvedPinnedBot(store: pinnedBotStore) {
+            return true
+        }
+        return false
+    }
+
+    /// Whether the pinned bot tab's composer is expanded or actively typing.
+    private var pinnedComposerActive: Bool {
+        pinnedComposerExpanded || pinnedComposerTyping
+    }
+
+    /// Whether the visible tab is showing a conversation screen (either a pushed
+    /// `.conversation` route or `.pinnedBot`'s root Bot Chat).
+    private var conversationShowingOnScreen: Bool {
+        conversationVisible || (selectedTab == .pinnedBot && pinnedBotShowsChat)
     }
 
     /// Whether the visible tab shows the Pulse screen, which takes the
@@ -1066,7 +1122,7 @@ struct V2Shell: View {
         case .artifacts: artifactsPath
         case .inbox: inboxPath
         case .places: placesPath
-        case .tasks, .settings, .pages, .studio, .code: []
+        case .tasks, .settings, .pages, .studio, .code, .pinnedBot: []
         }
     }
 
@@ -1079,7 +1135,7 @@ struct V2Shell: View {
         case .artifacts: change(&artifactsPath)
         case .inbox: change(&inboxPath)
         case .places: change(&placesPath)
-        case .tasks, .settings, .pages, .studio, .code: break
+        case .tasks, .settings, .pages, .studio, .code, .pinnedBot: break
         }
     }
 
@@ -1164,7 +1220,7 @@ struct V2Shell: View {
         sizedTabs
             .background { HermesInboxReader() }
             .callEndingSwitchConfirmation($pendingCallEndingSwitch)
-            .onChange(of: conversationVisible, initial: true) { _, visible in
+            .onChange(of: conversationShowingOnScreen, initial: true) { _, visible in
                 // A main window opened by a chat window's Open in Main
                 // Window shows that chat, not the list.
                 if !visible, appState.mainWindowOpensChat {
@@ -1222,7 +1278,7 @@ struct V2Shell: View {
                 if !presented { appState.clearShownChatNotifications() }
             }
             .onChange(of: appState.showSidebar) { _, covered in
-                if !covered, !conversationVisible {
+                if !covered, !conversationShowingOnScreen {
                     // A call's screen covers the chat on its own; the list
                     // stays where it was behind it.
                     if appState.isVoiceCallScreenPresented {
@@ -1233,6 +1289,16 @@ struct V2Shell: View {
                 } else if covered, conversationVisible {
                     closeConversation()
                 }
+            }
+            .onChange(of: appState.isStartingNewChat || appState.showsPendingNewChat) { _, starting in
+                // Tapping New Chat (e.g. V2NewChatButton when mainButtonNewChat
+                // is enabled) while on Pinned Bot opens the ordinary new chat in Chats.
+                if starting, selectedTab == .pinnedBot {
+                    openConversation(ordinary: true)
+                }
+            }
+            .onChange(of: pinnedBotStore.selections) { _, _ in
+                appState.refreshTabMarks()
             }
             // The room's screen was popped (Back, the edge swipe, or the
             // return-to-list setting): leave the room, so it stops polling
@@ -1293,6 +1359,10 @@ struct V2Shell: View {
                 // track can be lined up with what the person saw.
                 ResponsivenessSignposts.signposter.emitEvent("Tab selected", "\(tab.rawValue, privacy: .public)")
                 visitedTabs.insert(tab)
+                if tab != .pinnedBot {
+                    pinnedComposerExpanded = false
+                    pinnedComposerTyping = false
+                }
                 giveUpRoomIfLeft()
                 // Only a tab the user picked clicks; a chat or link that
                 // switches tabs for them doesn't.
@@ -1483,6 +1553,24 @@ struct V2Shell: View {
         let dotted = dottedTabs(bar: barTabs)
         // Every tab, hidden ones included: one that's been opened stays
         // made behind the others, as a shown one does.
+        let showsFloatingBar = V2PinnedBotBarLayout.showsFloatingTabBar(
+            hasStatusStrip: strip != nil,
+            selectedTab: selectedTab,
+            split: split,
+            listSetAside: list.isSetAside,
+            conversationVisible: conversationVisible,
+            pulseVisible: pulseVisible,
+            pinnedBotShowsChat: pinnedBotShowsChat,
+            pinnedComposerActive: pinnedComposerActive
+        )
+        let barChatVoiceBeside = V2PinnedBotBarLayout.hasChatVoiceBeside(
+            selectedTab: selectedTab,
+            split: split,
+            path: path(of: selectedTab),
+            inRoom: appState.activeRoomSurface != nil,
+            pinnedBotShowsChat: pinnedBotShowsChat,
+            roundButtonBeside: ChatVoiceButtonAction.roundButtonBeside()
+        )
         return ZStack {
             ForEach(V2TabLayout.allTabs) { tab in
                 // The selected tab shows from the tap's own frame; it joins
@@ -1540,10 +1628,10 @@ struct V2Shell: View {
             ZStack(alignment: .bottom) {
                 // The list set aside for a chat's panel takes its bar with
                 // it, as a chat pushed over the list on a phone does.
-                if strip == nil, (split && !list.isSetAside) || (!conversationVisible && !pulseVisible) {
+                if showsFloatingBar {
                     HStack(spacing: 10) {
                         V2CapsuleTabBar(selection: $selectedTab, tabs: barTabs, dotted: dotted, marks: appState.tabMarks)
-                        voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
+                        voiceButton(chatVoiceBeside: barChatVoiceBeside)
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 6)
@@ -1566,7 +1654,7 @@ struct V2Shell: View {
                     .transition(.conduitSlide(edge: .bottom, reduceMotion: reduceMotion))
                 }
             }
-            .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: conversationVisible || pulseVisible)
+            .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: showsFloatingBar)
         }
         .overlay {
             if let strip {
@@ -1606,7 +1694,14 @@ struct V2Shell: View {
                                   dotted: dottedTabs(bar: tabLayout.layout.bar(selected: selectedTab, without: tabLayout.unavailable)),
                                   marks: appState.tabMarks,
                                   width: strip.columnWidth)
-                    voiceButton(chatVoiceBeside: V2SplitLayout.hasChatVoiceBeside(split: split, path: path(of: selectedTab), inRoom: appState.activeRoomSurface != nil))
+                    voiceButton(chatVoiceBeside: V2PinnedBotBarLayout.hasChatVoiceBeside(
+                        selectedTab: selectedTab,
+                        split: split,
+                        path: path(of: selectedTab),
+                        inRoom: appState.activeRoomSurface != nil,
+                        pinnedBotShowsChat: pinnedBotShowsChat,
+                        roundButtonBeside: ChatVoiceButtonAction.roundButtonBeside()
+                    ))
                         .environment(\.v2MainButtonDiameter, strip.columnWidth)
                 }
                 .frame(width: strip.columnWidth)
@@ -1760,6 +1855,20 @@ struct V2Shell: View {
         case .studio:
             // Studio's own stack, with its films pushed in it; no Close as a tab.
             tabBarClearance(V2StudioScreen(appState: appState, inTab: true))
+        case .pinnedBot:
+            V2PinnedBotTab()
+                .environment(\.v2TabBarClearance, V2PinnedBotBarLayout.pinnedConversationClearance(
+                    tabBarHeight: tabBarHeight,
+                    hasStatusStrip: statusStrip != nil,
+                    pinnedBotShowsChat: pinnedBotShowsChat,
+                    pinnedComposerActive: pinnedComposerActive
+                ))
+                .onPreferenceChange(V2ComposerExpandedKey.self) { expanded in
+                    if pinnedComposerExpanded != expanded { pinnedComposerExpanded = expanded }
+                }
+                .onPreferenceChange(V2ComposerTypingKey.self) { typing in
+                    if pinnedComposerTyping != typing { pinnedComposerTyping = typing }
+                }
         case .settings:
             // Settings puts the clearance inside its own stack, on its home
             // and on every page it pushes (`v2TabBarClearance()`).
@@ -2053,7 +2162,7 @@ struct V2Shell: View {
         case .pulse, .artifacts, .inbox, .places:
             appState.botZoom.left()
             if conversationVisible { changePath(of: selectedTab) { $0.removeLast() } }
-        case .tasks, .settings, .pages, .studio, .code:
+        case .tasks, .settings, .pages, .studio, .code, .pinnedBot:
             appState.botZoom.left()
         }
     }
@@ -2454,10 +2563,10 @@ enum V2SplitLayout {
     }
 
     /// The bar sits under the list column only where there is one: Chats
-    /// and Bots, split, and Settings beside the Chats list. Tasks, Pages and a
-    /// list shown alone, center it under the screen.
+    /// and Bots, split, and Settings beside the Chats list. Tasks, Pages,
+    /// Pinned Bot and a list shown alone, center it under the screen.
     static func tabBarUnderList(split: Bool, tab: V2Tab) -> Bool {
-        split && tab != .tasks && tab != .pages
+        split && tab != .tasks && tab != .pages && tab != .pinnedBot
     }
 
     /// Split, Settings opens in the chat's column with the Chats list kept
@@ -2721,9 +2830,7 @@ private struct V2CapsuleTabBar: View {
                         selection = tab
                     }
                 } label: {
-                    Image(systemName: tab.symbol)
-                        .font(.system(size: 19, weight: .semibold))
-                        .conduitFixedGlyph()
+                    V2TabGlyph(tab: tab, size: 19, weight: .semibold)
                         .overlay(alignment: .topTrailing) { V2TabDot(mark: mark) }
                         .foregroundStyle(isSelected ? Color.conduitAccent : Color.secondary)
                         .frame(maxWidth: .infinity, minHeight: 48)
@@ -2741,7 +2848,11 @@ private struct V2CapsuleTabBar: View {
                 .accessibilityValue(mark?.spoken ?? "")
                 .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
                 .accessibilityShowsLargeContentViewer {
-                    Label(tab.title, systemImage: tab.symbol)
+                    if let assetName = tab.customImageName {
+                        Label(tab.title, image: assetName)
+                    } else {
+                        Label(tab.title, systemImage: tab.symbol)
+                    }
                 }
                 .macTooltip(tab.title)
             }
@@ -2878,9 +2989,7 @@ private struct V2StripTabBar: View {
                         selection = tab
                     }
                 } label: {
-                    Image(systemName: tab.symbol)
-                        .font(.system(size: 18, weight: .semibold))
-                        .conduitFixedGlyph()
+                    V2TabGlyph(tab: tab, size: 18, weight: .semibold)
                         .overlay(alignment: .topTrailing) { V2TabDot(mark: mark) }
                         .foregroundStyle(isSelected ? Color.conduitAccent : Color.secondary)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -2900,7 +3009,11 @@ private struct V2StripTabBar: View {
                 // The titles don't fit the controls' column: a long press
                 // shows the tab's name, as at large Text Sizes.
                 .accessibilityShowsLargeContentViewer {
-                    Label(tab.title, systemImage: tab.symbol)
+                    if let assetName = tab.customImageName {
+                        Label(tab.title, image: assetName)
+                    } else {
+                        Label(tab.title, systemImage: tab.symbol)
+                    }
                 }
             }
         }
@@ -3039,10 +3152,63 @@ struct V2ReopenedConversation: Codable, Equatable {
             // which still shows conversations, rather than being dropped.
             guard lastChat != nil || hasSavedCopy else { return nil }
             return Launch(tab: showsInbox ? .inbox : .chats, path: under + [.conversation])
-        case .tasks, .settings, .pages, .studio, .code:
+        case .tasks, .settings, .pages, .studio, .code, .pinnedBot:
             return nil
         }
         return Launch(tab: tab, path: under + [.conversation])
+    }
+}
+
+/// Pure layout decisions for the floating tab bar, voice button and bottom
+/// clearance when `V2Tab.pinnedBot` is selected.
+enum V2PinnedBotBarLayout {
+    /// Whether the floating capsule tab bar is visible at the bottom of the shell.
+    static func showsFloatingTabBar(
+        hasStatusStrip: Bool,
+        selectedTab: V2Tab,
+        split: Bool,
+        listSetAside: Bool,
+        conversationVisible: Bool,
+        pulseVisible: Bool,
+        pinnedBotShowsChat: Bool,
+        pinnedComposerActive: Bool
+    ) -> Bool {
+        guard !hasStatusStrip else { return false }
+        if selectedTab == .pinnedBot {
+            return !pinnedBotShowsChat || !pinnedComposerActive
+        }
+        return (split && !listSetAside) || (!conversationVisible && !pulseVisible)
+    }
+
+    /// Whether the active chat already shows its own round voice button beside
+    /// the composer, so the shell's floating voice button steps aside to avoid
+    /// two stacked voice buttons.
+    static func hasChatVoiceBeside(
+        selectedTab: V2Tab,
+        split: Bool,
+        path: [V2Route],
+        inRoom: Bool,
+        pinnedBotShowsChat: Bool,
+        roundButtonBeside: Bool
+    ) -> Bool {
+        if selectedTab == .pinnedBot {
+            return pinnedBotShowsChat && !inRoom && roundButtonBeside
+        }
+        return V2SplitLayout.hasChatVoiceBeside(split: split, path: path, inRoom: inRoom)
+    }
+
+    /// Bottom clearance applied to `V2Tab.pinnedBot` while the floating tab bar
+    /// is visible: lifts the resting composer and round voice button above the
+    /// bar, and keeps deleted/error/loading states centered above it too.
+    static func pinnedConversationClearance(
+        tabBarHeight: CGFloat,
+        hasStatusStrip: Bool,
+        pinnedBotShowsChat: Bool,
+        pinnedComposerActive: Bool
+    ) -> CGFloat {
+        guard !hasStatusStrip else { return 0 }
+        guard !pinnedBotShowsChat || !pinnedComposerActive else { return 0 }
+        return tabBarHeight
     }
 }
 

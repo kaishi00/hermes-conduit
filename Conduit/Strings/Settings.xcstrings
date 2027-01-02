@@ -51826,6 +51826,88 @@
           }
         }
       }
+    },
+    "Choose which bot opens in the Pinned Bot tab on this dashboard. When set to Default, Conduit opens this dashboard's default bot." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle, welcher Bot auf diesem Dashboard im Tab „Angehefteter Bot“ geöffnet wird. Bei „Standard“ öffnet Conduit den Standard-Bot dieses Dashboards."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige qué bot se abre en la pestaña Bot fijado en este panel. Si eliges Predeterminado, Conduit abre el bot predeterminado de este panel."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez quel bot s’ouvre dans l’onglet Bot épinglé sur ce tableau de bord. Avec Par défaut, Conduit ouvre le bot par défaut de ce tableau de bord."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pilih bot yang dibuka di tab Bot Disematkan pada dasbor ini. Saat diatur ke Default, Conduit membuka bot default dasbor ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli quale bot si apre nella scheda Bot fissato in questa dashboard. Se impostato su Predefinito, Conduit apre il bot predefinito di questa dashboard."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このダッシュボードの「ピン留めボット」タブで開くボットを選択します。「デフォルト」にすると、このダッシュボードのデフォルトのボットが開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 대시보드의 ‘고정된 봇’ 탭에서 열릴 봇을 선택하세요. ‘기본’으로 설정하면 Conduit이 이 대시보드의 기본 봇을 엽니다."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz, który bot otwiera się na karcie Przypięty bot w tym panelu. Gdy wybrano Domyślnie, Conduit otwiera domyślnego bota tego panelu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha qual bot abre na aba Bot fixado neste painel. Quando definido como Padrão, o Conduit abre o bot padrão deste painel."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите, какой бот открывается на вкладке «Закреплённый бот» на этом дашборде. При выборе «По умолчанию» Conduit открывает основного бота этого дашборда."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu panelde Sabitlenmiş Bot sekmesinde hangi botun açılacağını seçin. Varsayılan olarak ayarlandığında Conduit bu panelin varsayılan botunu açar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择在此仪表板的“固定机器人”标签页中打开哪个机器人。设为“默认”时，Conduit 会打开此仪表板的默认机器人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇在此儀表板的「釘選機器人」分頁中開啟哪個機器人。設為「預設」時，Conduit 會開啟此儀表板的預設機器人。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

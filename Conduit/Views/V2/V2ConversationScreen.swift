@@ -130,9 +130,14 @@ enum BotChatSwap: Equatable {
 }
 
 struct V2ConversationScreen: View {
+    /// True when mounted as the root of `V2Tab.pinnedBot` (no Back button,
+    /// no swipe-back, no split list controls, and resting composer clears
+    /// the floating tab bar via `v2TabBarClearance`).
+    var isPinnedBotRoot = false
     @EnvironmentObject private var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.v2Shell) private var shell
+    @Environment(\.v2TabBarClearance) private var tabBarClearance
     @State private var composerExpanded = false
     /// Someone is typing in the composer, which stays expanded on a wide
     /// window: the swipe back waits, so a caret dragged along a line stays.
@@ -238,13 +243,19 @@ struct V2ConversationScreen: View {
     /// a panel in the other (issue 3593). The shell's reading, once it has
     /// set the list aside and this screen spans its width.
     private var foldHalves: WindowFold.Halves? { shell.foldHalves }
+    /// Bottom clearance for the floating tab bar when mounted as the root of
+    /// `V2Tab.pinnedBot` while the composer rests; 0 on pushed chats and Duo.
+    private var floatingTabBarClearance: CGFloat {
+        isPinnedBotRoot ? tabBarClearance : 0
+    }
+
     /// A Duo's outer screen, this chat pushed over its tab: the toolbar
     /// stands in the status strip in the tabs' place (issue 3593).
     private var showsStripNeedsYouSlot: Bool {
         // Not gated on offersNeedsYouList: the screen doesn't redraw for the
         // store, so another dashboard's first wait would miss it; with
         // nothing waiting the count is 0 anyway.
-        shell.hasStatusStrip && !shell.isSplit && shell.isTabActive
+        !isPinnedBotRoot && shell.hasStatusStrip && !shell.isSplit && shell.isTabActive
     }
 
     /// How far the title moves from the bar's centre to the chat's half,
@@ -254,7 +265,7 @@ struct V2ConversationScreen: View {
         return -(foldHalves.crease + foldHalves.trailing) / 2
     }
     /// Half open as a book with the list beside: a panel takes its half.
-    private var panelTakesFoldHalf: Bool { shell.listBesideByFold }
+    private var panelTakesFoldHalf: Bool { shell.listBesideByFold && !isPinnedBotRoot }
     /// As wide as the user dragged it, less on a window without the room;
     /// the trailing half of a book's crease.
     private var sidePanelWidth: CGFloat {
@@ -653,9 +664,17 @@ struct V2ConversationScreen: View {
     /// stands taller than the button, so the two share a centre line. Beside
     /// a composer that stays expanded, the button sits level with its
     /// bottom, by the controls row, however tall the draft grows.
-    static func voiceButtonBottomPadding(restingComposerHeight: CGFloat, composerStaysExpanded: Bool = false) -> CGFloat {
-        guard !composerStaysExpanded else { return 10 }
-        return 10 + max(0, (restingComposerHeight - V2VoiceButton.diameter) / 2)
+    /// `tabBarClearance` lifts the button along with the resting composer
+    /// above the floating tab bar on `V2Tab.pinnedBot`.
+    static func voiceButtonBottomPadding(
+        restingComposerHeight: CGFloat,
+        composerStaysExpanded: Bool = false,
+        tabBarClearance: CGFloat = 0
+    ) -> CGFloat {
+        let base: CGFloat = composerStaysExpanded
+            ? 10
+            : 10 + max(0, (restingComposerHeight - V2VoiceButton.diameter) / 2)
+        return base + tabBarClearance
     }
 
     private var chatColumn: some View {
@@ -678,6 +697,14 @@ struct V2ConversationScreen: View {
                         BotWorkHeader(work: appState.chatBotWork, farDashboardID: appState.farChatDashboardID)
                     }
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if floatingTabBarClearance > 0 {
+                        Color.clear
+                            .frame(height: floatingTabBarClearance)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     // The chat's call, on an iPhone or iPad; a Mac calls
                     // from the header (issue 1534).
@@ -692,10 +719,15 @@ struct V2ConversationScreen: View {
                             .allowsHitTesting(!hidesVoiceButton)
                             .accessibilityHidden(hidesVoiceButton)
                             .padding(.trailing, 16)
-                            .padding(.bottom, Self.voiceButtonBottomPadding(restingComposerHeight: restingComposerHeight, composerStaysExpanded: composerStaysExpanded))
+                            .padding(.bottom, Self.voiceButtonBottomPadding(
+                                restingComposerHeight: restingComposerHeight,
+                                composerStaysExpanded: composerStaysExpanded,
+                                tabBarClearance: floatingTabBarClearance
+                            ))
                             .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: hidesVoiceButton)
                     }
                 }
+                .animation(ConduitMotion.ease(reduceMotion: reduceMotion), value: floatingTabBarClearance)
                 // On a wide window the transcript, the composer and the
                 // voice button beside it keep to a readable column that
                 // widens with the window, its text a size or more larger as
@@ -753,7 +785,7 @@ struct V2ConversationScreen: View {
     /// Not while the composer is in use (a caret or selection dragged
     /// along a line) or a held voice message slides to cancel.
     private var swipesBack: Bool {
-        guard !composerExpanded, !composerTyping, !voiceMessages.isActive else { return false }
+        guard !isPinnedBotRoot, !composerExpanded, !composerTyping, !voiceMessages.isActive else { return false }
         return botChatZoomed && !shell.isSplit
             && (appState.chatBotChatProfile != nil || appState.activeWorkstream != nil || appState.activeRoomSurface != nil)
     }
@@ -829,7 +861,7 @@ struct V2ConversationScreen: View {
         // Beside the list on a wide window there is no Back: this
         // closes the chat, as Back does on a phone, and the column goes
         // back to offering a new one.
-        if shell.isSplit {
+        if shell.isSplit, !isPinnedBotRoot {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     Haptics.light()
@@ -849,7 +881,7 @@ struct V2ConversationScreen: View {
         // whole width, or bring it back beside the chat (#1164). Not on a
         // Duo half open as a book, where the list shows so no chat spans
         // the crease (issue 3593).
-        if shell.canSplit, !panelTakesFoldHalf {
+        if shell.canSplit, !panelTakesFoldHalf, !isPinnedBotRoot {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     // Its shortcut, too, does nothing behind a sheet.
