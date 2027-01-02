@@ -24,7 +24,6 @@
   "nightly_only_unit": [
     "TranscriptPerformanceFixtureTests",
     "TranscriptPerfLedgerContractTests",
-    "LongContextScalingFixtureTests",
     "SettledMessageIsolationTests",
     "MarkdownRichContentHostedTests"
   ]

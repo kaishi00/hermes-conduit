@@ -1125,6 +1125,7 @@ struct ChatView: View {
             // Fold progress notes, switched here or on another device, folds
             // the same rows another way; so does a turn starting or ending.
             .onChange(of: [showsOfflineCopy, foldsNotes, appState.foldsRunningTurn]) { _, _ in
+                print("W320FOLD observer folds \(foldsNotes) running \(appState.foldsRunningTurn) offline \(showsOfflineCopy)")
                 scroller.transcriptChanged(
                     messages: appState.chatRowsOnScreen,
                     transcriptRevision: appState.chatTranscriptRevision,
