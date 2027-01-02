@@ -1,0 +1,45 @@
+name: Watch device build check
+on:
+  push:
+    branches: ['check/watch-device-320-39a114673b']
+permissions:
+  contents: read
+jobs:
+  watch:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: sudo --preserve-env=GITHUB_ENV bash scripts/ci-select-xcode.sh
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          if command -v xcodegen >/dev/null; then xcodegen generate; else
+            # Use the verified bottle in runner scratch only, no install or linking.
+            export HOMEBREW_NO_AUTO_UPDATE=1
+            brew fetch --force-bottle xcodegen
+            tool=$(mktemp -d "$RUNNER_TEMP/xcodegen.XXXXXX")
+            tar -xzf "$(brew --cache xcodegen)" -C "$tool"
+            "$tool"/xcodegen/*/bin/xcodegen generate
+          fi
+      - name: Build Release for a generic Watch
+        run: |
+          set -euo pipefail
+          args=(-project Conduit.xcodeproj -target ConduitWatch -configuration Release -sdk watchos SYMROOT="$PWD/dd/Build/Products" OBJROOT="$PWD/dd/Build/Intermediates.noindex" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO)
+          xcodebuild -showBuildSettings "${args[@]}" 2>/dev/null | grep -E '^ +(ARCHS|EXCLUDED_ARCHS|ONLY_ACTIVE_ARCH|SDK_NAME|WATCHOS_DEPLOYMENT_TARGET|SWIFT_OPTIMIZATION_LEVEL|TARGET_NAME) =' | sort -u
+          s=$(date +%s); rc=0
+          xcodebuild build "${args[@]}" > build.log 2>&1 || rc=$?
+          echo "build exit $rc after $(( $(date +%s) - s ))s"
+          grep -E 'error:' build.log | sort -u | head -40 || true
+          tail -3 build.log
+          exit "$rc"
+      - name: Architectures built
+        run: |
+          set -euo pipefail
+          app=$(find dd/Build/Products/Release-watchos -maxdepth 1 -name 'ConduitWatch.app')
+          for b in "$app/ConduitWatch" "$app"/PlugIns/*.appex/ConduitWatchWidgets; do echo "$b: $(lipo -archs "$b")"; done
+          lipo "$app/ConduitWatch" -verify_arch arm64 arm64_32
+          grep -cE 'SwiftCompile normal arm64_32 .*ConduitWatch' build.log
