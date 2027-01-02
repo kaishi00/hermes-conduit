@@ -1380,6 +1380,16 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         let went = await send.value
         XCTAssertFalse(went)
         let submits = (socket.sentTexts + socket.refusedTexts).filter { $0.contains("prompt.submit") }
+        let frames = try submits.map { try XCTUnwrap(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]) }
+        let payloads = try frames.map { try XCTUnwrap($0["params"] as? [String: Any]) }
+        let identities = try payloads.map { try XCTUnwrap($0["submission_id"] as? String) }
+        let requests = try frames.map { try XCTUnwrap($0["id"] as? Int) }
+        let shapes = payloads.map { p in p["attachments"] is NSNull ? "null" : (p["attachments"] == nil ? "omitted" : "list") }
+        let interrupts = payloads.map { $0["interrupt_admission_id"] as? String ?? "none" }
+        print("W320PHOTO count \(frames.count) RPCs \(Set(requests).count) submissions \(Set(identities).count) shapes \(shapes) interrupt \(interrupts) went \(went) stopping \(app.authorityQueue.stoppingSend(starting: "adm-9") != nil) queued \(app.authorityQueue.queued.count)")
+        XCTAssertEqual(Set(identities).count, 1)
+        XCTAssertTrue(app.authorityQueue.queued.isEmpty)
+        XCTAssertTrue(payloads.allSatisfy { $0["interrupt_admission_id"] as? String == "adm-run" && $0["queued"] == nil })
         XCTAssertEqual(submits.count, 1)
         XCTAssertNil(app.authorityQueue.stoppingSend(starting: "adm-9"))
     }

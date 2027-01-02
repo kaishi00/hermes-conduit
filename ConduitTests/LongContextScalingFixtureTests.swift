@@ -181,6 +181,11 @@ final class LongContextScalingFixtureTests: XCTestCase {
     /// fingerprint-set build, and re-copy the ForEach source array. Steady-state
     /// reasoning must do NONE of that: it publishes through the live projection
     /// only, at O(live content) cost.
+    func testLiveReasoningRepeat2() throws { try testLiveReasoningPublishesAvoidTranscriptSizedWork() }
+    func testLiveReasoningRepeat3() throws { try testLiveReasoningPublishesAvoidTranscriptSizedWork() }
+    func testLiveReasoningRepeat4() throws { try testLiveReasoningPublishesAvoidTranscriptSizedWork() }
+    func testLiveReasoningRepeat5() throws { try testLiveReasoningPublishesAvoidTranscriptSizedWork() }
+
     func testLiveReasoningPublishesAvoidTranscriptSizedWork() throws {
         let appState = try makeAppState()
         installActiveSession(appState, id: "deep-session")
