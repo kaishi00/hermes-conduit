@@ -299,6 +299,9 @@ struct GroupRoomTileMenu: View {
         if let category = actions.category {
             category
         }
+        if appState.canMuteRoom(room) {
+            RoomMuteMenu(room: room, appState: appState)
+        }
         Button(action: actions.reorder) {
             Label(AppLocalization.string("Reorder Group Chats", table: .bots), systemImage: "arrow.up.arrow.down")
         }

@@ -288,7 +288,9 @@ extension SidebarLayoutTests {
         mutes = mutes.setting(original, duration: nil, profile: "default", dashboardID: dashboard, now: now)
         XCTAssertNil(mutes.mute(for: compacted, profile: "default", now: now), "unmuted")
 
-        XCTAssertEqual(ChatMutes.Duration.allCases.map(\.seconds), [900, 3600, 86400, nil])
+        XCTAssertEqual(ChatMutes.Duration.allCases.map(\.seconds), [900, 3600, 10800, 28800, 86400, nil])
+        XCTAssertEqual(ChatMutes.body(for: compacted, duration: .threeHours)["mute_s"] as? Int, 10800)
+        XCTAssertEqual(ChatMutes.body(for: compacted, duration: .eightHours)["mute_s"] as? Int, 28800)
         XCTAssertEqual(ChatMutes.body(for: compacted, duration: .fifteenMinutes)["mute_s"] as? Int, 900)
         XCTAssertTrue(ChatMutes.body(for: compacted, duration: .untilUnmuted)["mute_s"] is NSNull)
         XCTAssertEqual(ChatMutes.body(for: compacted, duration: nil)["mute_s"] as? Int, 0)
@@ -332,6 +334,37 @@ extension SidebarLayoutTests {
         XCTAssertTrue(replaced.hasRead("Default", dashboardID: dashboard))
         XCTAssertNil(replaced.replacing([], profile: "work", dashboardID: UUID()).mute(for: compacted, profile: "default", now: now),
                      "another dashboard's read drops this one's mutes")
+    }
+
+    func testRoomMutesFollowTheRoomAndEnd() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var mutes = RoomMutes().setting("trip", duration: .threeHours, now: now)
+        XCTAssertEqual(mutes.mute(for: "trip", now: now)?.until, now.addingTimeInterval(10800))
+        XCTAssertNil(mutes.mute(for: "other", now: now))
+        XCTAssertNil(mutes.mute(for: "trip", now: now.addingTimeInterval(10800)), "a timed mute ends")
+        mutes = mutes.setting("trip", duration: .untilUnmuted, now: now)
+        XCTAssertNotNil(mutes.mute(for: "trip", now: now.addingTimeInterval(1e9)))
+        XCTAssertNil(mutes.mute(for: "trip", now: now)?.until)
+        mutes = mutes.setting("trip", duration: nil, now: now)
+        XCTAssertNil(mutes.mute(for: "trip", now: now), "unmuted")
+
+        XCTAssertEqual(RoomMutes.body(roomID: "trip", duration: .eightHours)["mute_s"] as? Int, 28800)
+        XCTAssertTrue(RoomMutes.body(roomID: "trip", duration: .untilUnmuted)["mute_s"] is NSNull)
+        XCTAssertEqual(RoomMutes.body(roomID: "trip", duration: nil)["mute_s"] as? Int, 0)
+        XCTAssertEqual(RoomMutes.body(roomID: "trip", duration: nil)["room_id"] as? String, "trip")
+        XCTAssertEqual(RoomMutes.path(profile: "my bot"),
+                       "/api/plugins/conduit_push/rooms/muted?profile=my%20bot")
+        let read = RoomMutes.mutes(from: ["rooms": [
+            ["room_id": "trip", "remaining_s": 60],
+            ["room_id": "quiet", "remaining_s": NSNull()],
+            ["room_id": "", "remaining_s": 1],
+            ["room_id": "soon", "remaining_s": "later"]
+        ]], now: now)
+        XCTAssertEqual(read, [
+            RoomMutes.Mute(roomID: "trip", until: now.addingTimeInterval(60)),
+            RoomMutes.Mute(roomID: "quiet", until: nil)
+        ], "the time left, on this device's clock")
+        XCTAssertNil(RoomMutes.mutes(from: ["error": "nope"]))
     }
 
     /// An AppState that offers Done (V2 on, a plugin with the route) over a
