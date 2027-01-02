@@ -2550,11 +2550,25 @@ final class TranscriptScrollerTests: XCTestCase {
             return row
         }
         let surface = FakeTranscriptSurface()
+        // A short question can land at zero. The fake's default 400 pt
+        // instead puts its tail a third of the way down the 800 pt screen.
+        surface.setHeight("m0", 60)
+        surface.layOut()
         let (scroller, _) = makeScroller(surface: surface, attached: false)
         scroller.holdsRepliesAtStart = { true }
         scroller.transcriptChanged(messages: rows, transcriptRevision: 2, viewportTransitionGeneration: 1, isInitialSync: true)
         scroller.attach(surface)
         return (scroller, surface)
+    }
+
+    func testAnUnreadReplyToATallMessageKeepsItsTailAboveTheAnswer() {
+        let (scroller, surface) = makeBackgroundReplies()
+        surface.setHeight("m0", 400)
+        surface.layOut()
+        scroller.replyStartLandingRequested(.firstUnread(since: 1_000_000 + 5))
+        runScheduled()
+        XCTAssertEqual(surface.contentOffsetY, 400 - surface.viewportHeight / 3)
+        XCTAssertEqual(scroller.mode, .browsing)
     }
 
     /// Replies that came with no message of the user's open at the first

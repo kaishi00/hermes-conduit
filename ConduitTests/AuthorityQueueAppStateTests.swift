@@ -7,6 +7,7 @@
 //  back in the transcript when its turn starts.
 //
 
+import UIKit
 import XCTest
 @testable import Conduit
 
@@ -1007,10 +1008,10 @@ final class AuthorityQueueAppStateTests: XCTestCase {
     /// Sends a photo into a running turn: `resume` answers the read of the
     /// turn (nil when none may be made), and the first `prompt.submit` comes back.
     private func sendPhotoMidTurn(
-        setting: BusyInputMode, choice: BusyInputMode? = nil, resume: [String: Any]?, holdsSends: Bool = false
+        setting: BusyInputMode, choice: BusyInputMode? = nil, resume: [String: Any]?, holdsSends: Bool = false, upload: Attachment? = nil
     ) async throws -> (app: AppState, client: HermesClient, socket: ClarifyFakeSocket, submit: [String: Any], send: Task<Bool, Never>) {
         var operations = ChatResumeLifecycleOperations()
-        operations.uploadAttachment = { _, _, _ in nil }
+        if upload == nil { operations.uploadAttachment = { _, _, _ in nil } }
         let app = makeQueueAppState(operations: operations).appState
         let socket = ClarifyFakeSocket()
         let client = try await installAuthorityClient(app, socket: socket, transport: ClarifyFakeTransport())
@@ -1022,7 +1023,7 @@ final class AuthorityQueueAppStateTests: XCTestCase {
         socket.onSend = { sent.signal() }
         socket.holdSendCompletion = holdsSends
         let send = Task { @MainActor in
-            await app.submitComposer(text: "see this", attachments: [Self.photo], busyMode: choice)
+            await app.submitComposer(text: "see this", attachments: [upload ?? Self.photo], busyMode: choice)
         }
         try await sent.wait("the send's first request")
         var frame = try requestFrame(socket, at: 0)
@@ -1030,8 +1031,17 @@ final class AuthorityQueueAppStateTests: XCTestCase {
             XCTAssertEqual(frame["method"] as? String, "session.resume", "the turn is named before anything goes up")
             sent = ClarifyGate()
             try deliverResult(on: socket, to: frame, result: resume)
-            try await sent.wait("the prompt.submit")
+            try await sent.wait("the request after resume")
             frame = try requestFrame(socket, at: 1)
+        }
+        if upload != nil {
+            XCTAssertEqual(frame["method"] as? String, "image.attach_bytes")
+            sent = ClarifyGate()
+            try deliverResult(on: socket, to: frame, result: [
+                "attached": true, "path": "/synthetic/photo.jpg", "mime": "image/jpeg"
+            ])
+            try await sent.wait("the photo's prompt.submit")
+            frame = try requestFrame(socket, at: 2)
         }
         XCTAssertEqual(frame["method"] as? String, "prompt.submit")
         return (app, client, socket, frame, send)
@@ -1341,9 +1351,23 @@ final class AuthorityQueueAppStateTests: XCTestCase {
     /// A photo Hermes refused stops nothing, and one refused for another
     /// field isn't tried again as Queue.
     func testARefusedPhotoIsntTakenForALaterTurn() async throws {
+        // Bypassing upload leaves attachments null, which deliberately retries
+        // for older gateways. Stage a real synthetic image on the fake socket.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).jpg")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).jpegData(withCompressionQuality: 1) {
+            $0.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        try image.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var photo = Self.photo
+        photo.uri = url.absoluteString
         let (app, client, socket, submit, send) = try await sendPhotoMidTurn(
-            setting: .interrupt, resume: Self.running([Self.runningRow]))
+            setting: .interrupt, resume: Self.running([Self.runningRow]), upload: photo)
         defer { client.disconnect() }
+        let params = try XCTUnwrap(submit["params"] as? [String: Any])
+        XCTAssertNotNil(params["submission_id"] as? String)
+        XCTAssertEqual(params["interrupt_admission_id"] as? String, "adm-run")
+        XCTAssertEqual(params["attachments"] as? [[String: String]], [["path": "/synthetic/photo.jpg", "mime": "image/jpeg"]])
         XCTAssertNotNil(app.authorityQueue.stoppingSend(starting: "adm-9"))
         let refusal: [String: Any] = [
             "jsonrpc": "2.0", "id": try XCTUnwrap(submit["id"] as? Int),

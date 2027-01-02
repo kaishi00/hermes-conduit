@@ -844,9 +844,13 @@ extension VoiceConversationControllerTests {
         let gpt = GPTLiveDelegationBridge(supervisor: supervisor)
         let words = FakeGPTLiveSpokenWords()
         gpt.spokenWords = words
-        let retry = "try again" + WatchBridgeDelegation.contextMarker + "User (handled separately): the raised beds\n"
+        // The context builder terminates each line; the bridge trims the
+        // outer whitespace of the request, not the lines inside it.
+        let expected = "try again" + WatchBridgeDelegation.contextMarker
+            + "Assistant: Which ones?\nUser (handled separately): the raised beds"
+        let retry = expected + "\n"
         _ = await gpt.handleDelegation(id: "del_1", request: retry)
-        XCTAssertEqual(fake.workstreamSends.map(\.1), [retry])
+        XCTAssertEqual(fake.workstreamSends.map(\.1), [expected])
         XCTAssertEqual(words.settled.last, .taken("del_1"))
         fake.workstreamReply = VoiceWorkstreamSend(message: AppState.workstreamCallSent, passedOn: true, leftContext: true)
         _ = await gpt.handleDelegation(id: "del_2", request: retry)
