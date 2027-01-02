@@ -1123,8 +1123,9 @@ struct ChatView: View {
             // the next turn arms the hold. Either order with the rows'
             // change works: the second call finds them unchanged.
             // Fold progress notes, switched here or on another device, folds
-            // the same rows another way; so does a turn starting or ending.
-            .onChange(of: [showsOfflineCopy, foldsNotes, appState.foldsRunningTurn]) { _, _ in
+            // the same rows another way. Only while folding can a turn
+            // starting or ending change the placement of those rows.
+            .onChange(of: [showsOfflineCopy, foldsNotes, foldsNotes && appState.foldsRunningTurn]) { _, _ in
                 scroller.transcriptChanged(
                     messages: appState.chatRowsOnScreen,
                     transcriptRevision: appState.chatTranscriptRevision,
